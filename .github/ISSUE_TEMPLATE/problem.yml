@@ -1,0 +1,24 @@
+name: Something does not work
+description: Setup trouble, a wrong action, a crash
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you said or did, what it did, and what you expected.
+    validations: { required: true }
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Health check
+      description: "Paste what this says: .venv\\Scripts\\python src\\doctor.py"
+      render: text
+    validations: { required: true }
+  - type: input
+    id: pc
+    attributes:
+      label: Windows version and graphics card
+  - type: markdown
+    attributes:
+      value: Please leave out keys, passwords and private text. Files in `data/` can hold what you said and what was on your screen.

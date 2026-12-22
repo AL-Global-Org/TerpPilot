@@ -240,10 +240,10 @@ class Web(Warm):
         return self.dead
 
     def kill(self):
-        self.dead, s = True, self.stream
-        if s is not None:
+        self.dead = True
+        for s in (self.stream, self.client):
             try:
-                s.close()
+                s and s.close()
             except Exception:
                 pass
 
@@ -359,6 +359,8 @@ class OpenBrain(Web):
         except o.APITimeoutError as e:
             raise Down(f"{self.name} took too long to answer.") from e
         except o.APIConnectionError as e:
+            if self.dead:
+                raise RuntimeError("stopped") from e
             raise Down(f"Nothing answers at {self.where}. Is it running?") from e
         finally:
             self.stream = None

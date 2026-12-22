@@ -36,6 +36,7 @@ Nothing below is included in this repository. You install it yourself, under its
     nvidia-ml-py                            BSD-3-Clause
     playwright (tests only)                 Apache-2.0
     tokenizers, huggingface-hub             Apache-2.0
+    nvidia-cublas-cu12, nvidia-cudnn-cu12   NVIDIA's own terms (optional, graphics card only)
     torch (optional, graphics card only)    BSD-3-Clause    (its CUDA wheels contain NVIDIA libraries under NVIDIA's terms)
 
   Speech models, downloaded from Hugging Face by faster-whisper

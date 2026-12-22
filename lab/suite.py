@@ -62,7 +62,7 @@ def main():
     only = sys.argv[4].split(",") if len(sys.argv) > 4 and sys.argv[4] != "all" else list(BOARD) if "board" in sys.argv else list(TASKS)
     memory = SCRATCH / f"memory-{time.time_ns()}" if "memory" in sys.argv else None
     where = next((a for a in sys.argv if a.startswith("http")), None)       # a model that runs at home
-    setup = dict(brain=parts.mind(dict(use=dict(codex="chatgpt").get(kind, kind), model=model, **(dict(address=where) if where else {})), 0, parts.FILE))
+    setup = dict(brain=parts.mind(dict(use=dict(codex="chatgpt").get(kind, kind), model=model, **(dict(address=where) if where else {}), **{"effort": a[7:] for a in sys.argv if a.startswith("effort=")}), 0, parts.FILE))
     make = lambda: brain_of("brain", SYSTEM, setup=setup)
     hands = Hands("suite"); hands.call("set_agent_cursor_enabled", enabled=False)
     user32 = ctypes.windll.user32; results = []

@@ -1,0 +1,9 @@
+name: Idea
+description: Something it should be able to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: say
+    attributes:
+      label: What would you say to it, and what should happen?
+    validations: { required: true }

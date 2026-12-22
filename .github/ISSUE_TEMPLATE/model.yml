@@ -1,0 +1,17 @@
+name: Local model score
+description: How a model did on your PC
+labels: [local models]
+body:
+  - type: textarea
+    id: score
+    attributes:
+      label: Last line of the test
+      description: "python lab/aside.py lab/suite.py local MODEL 2 all http://127.0.0.1:11434/v1"
+      render: text
+    validations: { required: true }
+  - type: input
+    id: setup
+    attributes:
+      label: Model file, server and graphics card
+      placeholder: Qwen 3.8 27B Q4_K_M, Ollama 0.40, RTX 4090
+    validations: { required: true }

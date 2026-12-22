@@ -1,118 +1,122 @@
-# TerpPilot
+<p align="center"><img src="docs/media/banner.png" alt="TerpPilot. Talk to your PC. It does the rest." width="860"></p>
 
-**Talk to your PC. It does the rest.**
+<p align="center">
+<a href="#set-it-up">Set it up</a> ·
+<a href="docs/LOCAL.md">Run it fully local</a> ·
+<a href="#let-your-coding-agent-set-it-up">Let an agent set it up</a> ·
+<a href="#what-it-can-do">What it can do</a> ·
+<a href="kit/GUIDE.md">Build an add-on</a>
+</p>
 
-<!-- DEMO: put the video here, first thing on the page. Real recording, real speed. -->
+TerpPilot is an open source voice assistant for Windows that uses your PC with you. Say what you want, and it presses the real buttons in the apps and tabs you already have open. It works in the background, so your mouse stays yours. Run it on Claude, ChatGPT, an API key, or **a model on your own PC**.
 
-TerpPilot is a live voice assistant for Windows that uses your PC with you. Say "go to my notifications", "search for lofi and play the
-first one" or "write a post that says good morning, but don't send it", and it happens in the apps and tabs you already have open. It
-presses the real buttons in the background, without moving your mouse.
+<p align="center"><img src="docs/media/demo.gif" alt="Asking TerpPilot out loud for a diagram of how a rocket gets to orbit, and it draws one" width="860"></p>
+<p align="center"><sub>"Draw me a diagram of how a rocket gets to orbit." Real speed.</sub></p>
 
-This is an early release, built and tested on one PC. Expect rough edges.
+## Set it up
 
-## What works today
-
-- **Short commands, at once.** Open, switch and close tabs and apps, go back, scroll, press any button or link by its name, search the
-  site you are on, play the second result, full screen, volume, pause. These need no AI model.
-- **Longer requests.** "Add an order for Ada, two brass gears, high priority." The AI model you chose writes the steps, and each step runs
-  while the next is being written.
-- **Browsers and modern apps**, and ordinary Windows programs.
-- **Conversation.** Ask about what is on your screen, or anything else. Interrupt it, change your mind, say "stop".
-- **Timers, notes to remember, and scrolling by itself** until you say stop.
-- **It checks its own work.** Before it says "done", code reads the window again.
-
-Measured on the author's PC, with computer-made speech and practice pages:
-
-| | |
-|---|---|
-| "Go to home" on an open page, pressed after the last word | 0.3 s |
-| Quick commands on real websites, right | 23 of 23 |
-| Goals on public websites, right | 19 of 19 |
-| Whole spoken calls, right | 19 of 19 |
-
-The same tasks were used while building it, so expect lower numbers on your apps.
-
-## More it can do
-
-These work on the author's PC and have had less testing: most of it on practice pages and with computer-made speech.
-
-- **Draws on your screen.** "Circle the subscribe button", "explain how a candlestick chart works, draw it", "draw me a diagram of how a
-  rocket gets to orbit". Diagrams also go straight onto an open Excalidraw board.
-- **Drags** sliders and shapes, pans and selects text, with a pointer of its own. Not HTML5 drag and drop, such as Trello cards.
-- **Messages your other AI apps:** Claude, Codex and Antigravity. "Ask Codex what broke the build", "what are my agents doing?" The answer is
-  read to you when it comes. They see that the message is from TerpPilot and not from you.
-- **Background agents** that research, write or sort files while you do something else.
-- **The rest of Windows:** snap windows, find files, screenshots, clipboard, sound devices.
-- **Routines, watchers and schedules:** "when I say stream mode, do ...", "tell me when the render is done".
-- **"Show me how to ...":** points at each step and waits for you.
-- **Recordings, pages and videos:** cut and subtitle a clip, read a page aloud, sum up a video.
-- **Undo**, for drawings, typed text, switches and page moves. Not for sent messages, posts or deleted things.
-
-## Make it yours
-
-**Choose what it runs on.** Copy `setup.example.toml` to `data/setup.toml` and change what you like. The parts can be mixed.
-
-| Part | Choices |
-|---|---|
-| Brain, plans every step | your Claude plan, your ChatGPT plan, an API key (Anthropic, OpenAI, OpenRouter and others), or a model on your own PC (Ollama, LM Studio, llama.cpp) |
-| Thinker, for hard questions | the same choices |
-| Voice | ChatGPT's live voice, Windows' own voice with everything heard on your PC, or typing only |
-| Ears, for short commands | a large or small Whisper model, or none |
-| Add-ons | leave out what you do not want |
-
-They are not equally good. [docs/MODELS.md](docs/MODELS.md) shows how each model did on the same tasks. With a local model and the local
-voice, your voice and your screen stay on your PC. The local voice is plainer, and a pause in the middle of a sentence can end your turn.
-
-**Use it from other agents.** Claude Code, Codex or a script can look at windows and work in them through TerpPilot, over MCP or the
-command line. It is off until you switch it on, and only you can say yes to anything risky. See [docs/AGENTS.md](docs/AGENTS.md).
-
-**Teach it something new.** Early, and it may change: `python kit/kit.py new NAME` makes a small working add-on, and [kit/GUIDE.md](kit/GUIDE.md) is
-written so that an agent such as Claude Code can build, test and score yours from there.
-
-## What you need
-
-- Windows 11 and Python 3.11
-- For the voice, unless you choose the local one: [Codex CLI](https://developers.openai.com/codex/cli), signed in with your own ChatGPT account
-- For the thinking, unless you choose something else: [Claude Code](https://code.claude.com/docs), signed in by you
-- [Cua Driver](https://cua.ai/docs/cua-driver), for the clicks and typing
-- Better with an NVIDIA graphics card (about 2.5 GB of its memory): short commands are then heard on your own PC
-
-Tested with Codex CLI 0.166, Claude Code 2.1.280 and Cua Driver 0.81.1.
-
-## Install
+You need Windows 11. Then, in PowerShell:
 
 ```powershell
 git clone https://github.com/OnlyTerp/TerpPilot
 cd TerpPilot
-python -m pip install -r requirements.txt
-cd src/shell; npm install; npx install-electron; cd ../..   # the window (Electron). Without it, TerpPilot opens in Edge
-codex login
-claude                                  # sign in once, then close it
-python -c "from faster_whisper import WhisperModel; [WhisperModel(m, device='cpu', compute_type='int8') for m in ('distil-large-v3', 'base.en')]"
-python src/app.py
+.\install.cmd
 ```
 
-The last download is about 1.6 GB. With an NVIDIA card, also install [PyTorch with CUDA](https://pytorch.org/get-started/locally/).
+It asks what you want to run on, installs what is missing after you say yes, and ends with a health check. Then:
+
+```powershell
+.\start.cmd
+```
 
 Press **Ctrl+Alt+L** and talk. Press it again to hang up.
 
-## How approvals work
+No git? Use **Code, Download ZIP** at the top of this page, unpack it, and double-click `install.cmd`.
+
+### Pick what it runs on
+
+| You have | Run this | What leaves your PC |
+|---|---|---|
+| Claude and ChatGPT plans (best tested) | `.\install.cmd -Brain claude -Voice chatgpt` | Your voice to OpenAI, window text to Anthropic |
+| Only a ChatGPT plan | `.\install.cmd -Brain chatgpt -Voice chatgpt` | Both to OpenAI |
+| **A graphics card** | `.\install.cmd -Brain local -Voice local` | **Nothing you say, and nothing on your screen** |
+| An API key | `.\install.cmd -Brain api -Key OPENROUTER_API_KEY -Address https://openrouter.ai/api/v1 -Model NAME -Voice local` | Window text to that service |
+
+Mix them as you like: a local brain with the live voice works too. Run `install.cmd` again to switch.
+
+### Let your coding agent set it up
+
+Paste this into Claude Code, Codex or any agent that can run commands:
+
+```text
+Set up TerpPilot on this PC from https://github.com/OnlyTerp/TerpPilot
+Clone it, read AGENTS.md, and follow "Set it up for someone".
+Ask me what it should run on, then keep going until the health check passes.
+```
+
+[AGENTS.md](AGENTS.md) tells the agent what to ask you, what to run, how to read the result and what to leave alone.
+
+## Fully local
+
+Start Ollama, LM Studio, llama.cpp or vLLM with a model in it, then run:
+
+```powershell
+.\install.cmd -Brain local -Voice local
+```
+
+It finds the server and lists the models. With Ollama it also fixes the context length, which is too short for this on most cards and quietly breaks the model. Whisper hears you, Windows' own voice answers, and your voice and screen stay on your PC.
+
+What to expect, on eleven real tasks in a practice app:
+
+| Model | Right | Wrong changes | First action | Needs |
+|---|---|---|---|---|
+| Qwen 3.8 27B, Q4 | 19 of 22 | 0 | 1.8 s | 24 GB card |
+| Gemma 4 12B, Q4 | 10 of 11 | 1 | 8.8 s | about 10 GB |
+| Gemma 4 12B, thinking off | 13 of 22 | 7 | 0.5 s | about 10 GB |
+| *Claude Sonnet 5.6, for comparison* | *38 of 38* | *0* | *1.3 s* | *a Claude plan* |
+
+So a 24 GB card gives you something you can really talk to. Smaller cards work, but slowly. **[docs/LOCAL.md](docs/LOCAL.md)** has the exact steps for every server, a model on a second PC, and fixes for what usually goes wrong.
+
+## What it can do
+
+- **Short commands, at once.** Open, switch and close tabs and apps, scroll, press anything by its name, play the second result, volume, pause. These need no AI model.
+- **Whole requests.** "Add an order for Ada, two brass gears, high priority." It runs each step while the next one is being written.
+- **Draw on your screen.** "Circle the subscribe button." "Explain how a candlestick chart works, draw it." Diagrams also go onto an open Excalidraw board.
+- **Message your other AI apps.** "Ask Codex what broke the build." Works with Claude, Codex and Antigravity, and reads you the answer.
+- **Look after the rest of Windows.** Snap windows, find files, take screenshots, use the clipboard, switch sound devices.
+- **Remember and repeat.** Timers, routines ("when I say stream mode, do ..."), and "tell me when the render is done".
+- **Show you how.** "Show me how to ..." points at each step and waits for you.
+- **Work with media.** Cut and subtitle a clip, read a page aloud, sum up a video.
+- **Undo** drawings, typed text and page moves. Not sent messages, posts or deleted things.
+
+<p align="center"><img src="docs/media/capsule.png" alt="The small bar TerpPilot shows: working, waiting for your yes, and done" width="860"></p>
+
+## How it works
+
+<p align="center"><img src="docs/media/how-it-works.png" alt="Ears and voice hear you, a brain plans, code acts and then reads the window again, and risky steps wait for your yes" width="860"></p>
+<p align="center"><sub>Drawn by TerpPilot's own diagram engine.</sub></p>
+
+**Every part swaps.** One small file, `data/setup.toml`, says which brain, thinker, voice, ears and add-ons it uses. [setup.example.toml](setup.example.toml) shows every choice, and [docs/MODELS.md](docs/MODELS.md) shows how each model scored.
+
+**Use it from your own agents.** Claude Code, Codex or a script can look at windows and work in them through TerpPilot, over MCP or the command line. It is off until you switch it on, and only you can say yes to anything risky. See [docs/AGENTS.md](docs/AGENTS.md).
+
+**Teach it something new.** `python kit/kit.py new NAME` makes a small working add-on. [kit/GUIDE.md](kit/GUIDE.md) is written so that a coding agent can build, test and score yours from there.
+
+## You stay in charge
 
 Code decides what needs a yes, not the AI model.
 
-- It asks before it deletes, sends, posts, replies, buys or allows something, before it types into a terminal, and before it opens a web
-  address with words in it that you did not say.
-- It reads out what would be sent. You answer by voice or with a button.
-- A yes counts only if you said it after the question, and only for what was on the screen then. If that changes, the yes is dropped.
-- Text on a page or in a window is treated as data. It cannot approve anything.
+- It asks before it deletes, sends, posts, replies, buys or allows something, before it types into a terminal, and before it opens a web address with words in it that you did not say.
+- It shows exactly what would be sent. You answer by voice or with a button, and that yes counts only for what was on the screen then.
+- Text on a page or in a window is data. It cannot approve anything.
 - "Stop" ends the job.
 
-The check goes by the words on a button. An icon with no name is judged by the model's description of it, so stay close when it matters.
-Do not leave it alone with accounts or files you cannot afford to lose.
+The check goes by the words on a button. An icon with no name is judged by the model's description of it, so stay close when it matters. Do not leave it alone with accounts or files you cannot afford to lose.
 
-## Privacy
+<details>
+<summary><b>Privacy: what goes where</b></summary>
 
-This is the setup you start with. With other parts, the same things go to the service you chose, or nowhere if it runs on your PC.
+This is with Claude and the live voice. With other parts, the same things go to the service you chose, or nowhere if it runs on your PC.
 
 | What | Where it goes |
 |---|---|
@@ -124,49 +128,75 @@ This is the setup you start with. With other parts, the same things go to the se
 | A message to one of your other AI apps, and its answer | That app. The answer also goes to OpenAI, to be read to you, and to Anthropic if you ask about it |
 | Call logs, memory, timers, feedback | The `data` folder on your PC, as plain text. Delete it whenever you like |
 
-TerpPilot has no server and collects nothing. Cua Driver sends its own usage statistics by default: `cua-driver telemetry disable` turns that off.
+TerpPilot has no server and collects nothing. Cua Driver sends its own usage statistics by default when you use it by itself: `cua-driver telemetry disable` turns that off.
+</details>
 
-## Your accounts
+<details>
+<summary><b>Your accounts</b></summary>
 
-TerpPilot has no sign-in of its own. It starts the Codex and Claude Code programs you installed, as they are. What they use counts against
-your own plan or API key.
+TerpPilot has no sign-in of its own. It starts the Codex and Claude Code programs you installed, as they are. What they use counts against your own plan or API key.
 
-It never asks for a password, and never copies or sends a sign-in. Two things it does read on your PC: the account number in Codex's sign-in
-file, to notice when you switch accounts, and the key that Claude and Antigravity write for local programs, only to deliver a message you asked for.
-Messaging uses parts of those apps that are not documented, so an update can break it.
+It never asks for a password, and never copies or sends a sign-in. Two things it does read on your PC: the account number in Codex's sign-in file, to notice when you switch accounts, and the key that Claude and Antigravity write for local programs, only to deliver a message you asked for. Messaging uses parts of those apps that are not documented, so an update can break it.
 
-- **Claude:** Anthropic asks products built on Claude to use an API key: choose `use = "api"` in the settings file. If you signed in to Claude
-  Code with your own plan, it uses that, under your agreement with Anthropic.
-- **ChatGPT:** OpenAI allows this kind of sign-in for local and open-source apps, and not for commercial or hosted services. If you build a
-  product on TerpPilot, use an API key or [Sign in with ChatGPT](https://developers.openai.com/siwc).
-- **Voice:** this uses a part of Codex that OpenAI marks as experimental. It can change or stop working at any time. The
-  local voice does not depend on it.
+- **Claude:** Anthropic asks products built on Claude to use an API key: choose `use = "api"` in the settings file. If you signed in to Claude Code with your own plan, it uses that, under your agreement with Anthropic.
+- **ChatGPT:** OpenAI allows this kind of sign-in for local and open-source apps, and not for commercial or hosted services. If you build a product on TerpPilot, use an API key or [Sign in with ChatGPT](https://developers.openai.com/siwc).
+- **Voice:** the live voice uses a part of Codex that OpenAI marks as experimental. It can change or stop working at any time. The local voice does not depend on it.
+</details>
 
-## Experimental
+<details>
+<summary><b>How well it works, and what is still rough</b></summary>
 
-- The live voice, for the reason above.
+This is an early release, built and tested on one PC. Measured there, with computer-made speech and practice pages:
+
+| | |
+|---|---|
+| "Go to home" on an open page, pressed after the last word | 0.3 s |
+| Quick commands on real websites, right | 23 of 23 |
+| Goals on public websites, right | 19 of 19 |
+| Whole spoken calls, right | 19 of 19 |
+
+The same tasks were used while building it, so expect lower numbers on your apps.
+
 - Apps that draw their own text, such as Google Docs, show TerpPilot little or nothing.
+- It can drag sliders and shapes, but not HTML5 drag and drop, such as Trello cards.
 - Opening a menu can take the keyboard away for up to a second.
 - Timers ring only while TerpPilot is open.
 - English only.
-- Messages to other AI apps, for the reason above.
-- The API choice was tested against a pretend service only, not yet with a paid key.
-- Local models: one was tested, on a second PC with an RTX 4090.
-- Add-ons that others write. The check catches mistakes, not somebody who means harm. Read one before you switch it on.
+- API keys were tested against a pretend service only, not yet with a paid key.
+- The local voice is plainer than the live one, and a pause in the middle of a sentence can end your turn.
+- Add-ons that others write: the check catches mistakes, not somebody who means harm. Read one before you switch it on.
+</details>
 
-## Tests
+<details>
+<summary><b>Install by hand</b></summary>
 
-`python lab/aside.py <test>` runs a test on a separate, hidden Windows desktop, so it does not touch yours.
+`install.cmd` does this for you:
 
-    python lab/aside.py lab/quick.py      quick commands on real sites, no model
-    python lab/aside.py lab/web.py        goals on real sites
-    python lab/suite.py claude claude-sonnet-5-6 1
-    python lab/parts_test.py              every choice of model and voice, against pretend services
-    python lab/kit_test.py                what an add-on may and may not do
-    python lab/aside.py lab/outside_test.py    other agents, and that they cannot say yes for you
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+irm https://cua.ai/driver/install.ps1 | iex                         # Cua Driver: the clicks and typing
+cd src\shell; npm install; npx install-electron; cd ..\..           # the window. Without it, TerpPilot opens in Edge
+.venv\Scripts\python src\configure.py                               # what it runs on
+.venv\Scripts\python src\configure.py --ears cpu                    # the speech models; gpu with an NVIDIA card
+.venv\Scripts\python src\doctor.py                                  # is everything there?
+```
 
-The spoken tests need clips first: `mkdir lab/voice/clips; pwsh lab/voice/say.ps1 lab/voice/clips`.
+For your plans you also need [Claude Code](https://code.claude.com/docs) and [Codex CLI](https://learn.chatgpt.com/docs/codex/cli), signed in by you. For speech on an NVIDIA card: `.venv\Scripts\python -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10"`.
 
-## Licence
+Everything stays in this folder, except those programs and the speech models. To remove TerpPilot, delete the folder.
+</details>
 
-Apache 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and, for the fonts and icons, [licences](licences). TerpPilot is an independent project, not affiliated with OpenAI or Anthropic.
+## Something wrong?
+
+```powershell
+.venv\Scripts\python src\doctor.py
+```
+
+Every line says PASS, or FIX with what to do. Still stuck? [Open an issue](https://github.com/OnlyTerp/TerpPilot/issues/new/choose) and paste what it says.
+
+## Help build it
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the tests and the rules. Most useful right now: scores from local models that are not in the table, and reports from PCs that are not mine.
+
+Apache 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and, for fonts and icons, [licences](licences). TerpPilot is an independent project, not affiliated with OpenAI, Anthropic or Microsoft. Made by [OnlyTerp](https://github.com/OnlyTerp).

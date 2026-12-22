@@ -40,6 +40,12 @@ def load(use="auto", device="auto"):
         for name in ("cudnn64_9.dll", "cublasLt64_12.dll", "cublas64_12.dll"):
             if (lib / name).is_file():
                 ctypes.CDLL(str(lib / name))
+    else:                                                   # or NVIDIA's own small packages, which install.cmd offers
+        found = importlib.util.find_spec("nvidia")
+        for place in found.submodule_search_locations if found else ():
+            for lib in Path(place).glob("*/bin"):
+                os.add_dll_directory(str(lib))
+                os.environ["PATH"] = str(lib) + os.pathsep + os.environ["PATH"]
     from faster_whisper import WhisperModel
     try:
         if device == "cpu":
