@@ -1,0 +1,51 @@
+# What TerpPilot runs on. Copy this file to data/setup.toml, take the # away where you want something else, and start TerpPilot again.
+# As it stands here, nothing changes: Claude on your own Claude plan, and the live voice on your own ChatGPT plan.
+#
+# A key never goes in this file. Put it in an environment variable, and write only the variable's name here.
+
+
+[brain]                         # plans every step on the screen. Fast matters most here.
+# use = "claude"                # your Claude plan, through Claude Code
+# use = "chatgpt"               # your ChatGPT plan, through Codex
+# use = "api"                   # a key, billed per use
+# use = "local"                 # a model on your own PC: Ollama, LM Studio, llama.cpp, vLLM
+
+# With a Claude key:
+#   use = "api"
+#   key = "ANTHROPIC_API_KEY"
+# With OpenAI, OpenRouter or anything else that speaks the same protocol:
+#   use = "api"
+#   maker = "openai"
+#   address = "https://openrouter.ai/api/v1"
+#   key = "OPENROUTER_API_KEY"
+#   model = "..."
+# With a model on your own PC:
+#   use = "local"
+#   address = "http://127.0.0.1:11434/v1"       # Ollama. LM Studio is 1234, llama.cpp is 8080
+#   model = "..."
+#   context = 32768             # set the same in Ollama or LM Studio, or the model never sees half its rules
+#   sees = false                # true if the model can look at pictures
+#   extra = { }                 # anything more your server wants to be sent
+
+
+[thinker]                       # hard questions, diagrams, drawings, lessons. Without this part it is the same source as the brain.
+# use = "claude"
+# model = "claude-opus-5-6"
+
+
+[voice]
+# use = "chatgpt"               # live voice on your ChatGPT plan
+# use = "local"                 # Windows' own voice, and this PC's ears. No sound leaves the PC
+# use = "none"                  # typing only
+# name = "Zira"                 # which Windows voice, for "local"
+
+
+[ears]                          # hears short commands on this PC
+# use = "auto"                  # the large model with a graphics card, a small one without
+# use = "small"                 # or "large", "tiny", "off"
+# device = "auto"               # or "gpu", "cpu"
+
+
+[addons]                        # all of them, unless you say otherwise
+# leave_out = ["media", "agents"]
+# extra = ["dice"]              # add-ons that others wrote, from addons/ or data/addons/. Read them first: kit/GUIDE.md

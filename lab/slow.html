@@ -1,0 +1,7 @@
+<!doctype html><meta charset=utf-8><title>(420) Someone on X: "a long post about nothing much" / X</title>
+<style>body{font:16px system-ui;display:flex;gap:40px}nav a{display:block;padding:10px}</style><div id=app></div>
+<script>/* the user's first real miss, 2026-12-22: the tab had not been looked at, so for a moment there was nothing on it to read. */
+window.seen=[];const nav=['Home','Explore','Notifications','Direct Messages','Bookmarks','Profile','More'];
+function draw(){document.getElementById('app').innerHTML='<nav>'+nav.map(n=>`<a href="#${n.split(' ').pop().toLowerCase()}">${n}</a>`).join('')+'</nav><main><h2>Post</h2><p>a long post about nothing much</p><button>Reply</button><button>Like</button><button>Back</button></main>'}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!window.on){window.on=1;setTimeout(draw,1500)}});
+onhashchange=()=>{seen.push(location.hash);document.title=location.hash==='#home'?'(420) Home / X':'(420) '+location.hash.slice(1)+' / X'}</script>

@@ -1,0 +1,16 @@
+# they should see: a higher bracket taxes only the money above the line, not everything
+title A raise never costs you more than it pays
+sub Example with made-up brackets: you earn $60,000
+row
+  card pay wallet blue: Your income | $60,000
+  zone slices layers: Each slice has its own rate
+    card low teal: First $10,000 | 10% = $1,000
+    card mid amber: Next $40,000 | 20% = $8,000
+    card top orange: Last $10,000 | 30% = $3,000
+  card tax receipt lime big: Tax: $12,000 | 20% of it all, not 30%
+pay -> low, mid, top
+low -> tax: $1,000
+mid -> tax: $8,000
+top -> tax: $3,000
+callout top: only this slice pays 30%
+key A higher bracket taxes only the money inside it

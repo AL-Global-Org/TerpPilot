@@ -1,0 +1,147 @@
+"""Which parts TerpPilot runs on: the brain, the thinker, the voice, the ears and the add-ons.
+
+It is read once, at the start, from data/setup.toml. Without that file everything is as the owner has it: Claude and ChatGPT on his own
+plans, no keys. setup.example.toml shows every choice. A key itself never goes in the file, only the name of the variable that holds it.
+"""
+import os
+import re
+import tomllib
+from pathlib import Path
+from urllib.parse import urlsplit
+
+HERE = Path(__file__).resolve().parent
+FILE = Path(os.environ.get("TERPPILOT_SETUP") or HERE / "data" / "setup.toml")
+BRAINS = ("claude", "chatgpt", "api", "local")
+MODELS = dict(claude=("claude-sonnet-5-6", "claude-opus-5-6"), chatgpt=("gpt-6.2-sol", "gpt-6.3-astra"), anthropic=("claude-sonnet-5-6", "claude-opus-5-6"))      # who plans, who thinks
+MIND = dict(use=str, model=str, effort=str, maker=str, address=str, key=str, context=int, sees=bool, extra=dict)
+FIELDS = dict(brain=MIND, thinker=MIND, voice=dict(use=str, name=str), ears=dict(use=str, device=str), addons=dict(use=list, leave_out=list, extra=list))
+CHOICES = {("brain", "use"): BRAINS, ("thinker", "use"): BRAINS, ("brain", "maker"): ("anthropic", "openai"), ("thinker", "maker"): ("anthropic", "openai"),
+           ("voice", "use"): ("chatgpt", "local", "none"), ("ears", "use"): ("auto", "large", "small", "tiny", "off"), ("ears", "device"): ("auto", "gpu", "cpu")}
+
+
+class Wrong(RuntimeError):
+    """The file says something that cannot be. The text is for him."""
+
+
+def read(path=None):
+    path = Path(path or FILE)
+    try:
+        said = tomllib.loads(path.read_text("utf-8-sig"))
+    except FileNotFoundError:
+        said = {}
+    except (OSError, ValueError) as e:
+        raise Wrong(f"{path.name} cannot be read: {str(e)[:120]}")
+    for table, fields in said.items():
+        if table not in FIELDS or not isinstance(fields, dict):
+            raise Wrong(f"{path.name}: there is no part called [{table}]. There are {', '.join(FIELDS)}")
+        for name, value in fields.items():
+            kind = FIELDS[table].get(name)
+            if kind is None:
+                raise Wrong(f"{path.name}: [{table}] has no setting called {name}. It has {', '.join(FIELDS[table])}")
+            if type(value) is not kind:
+                raise Wrong(f"{path.name}: {name} in [{table}] should be {dict(str='text in quotes', int='a number', bool='true or false', list='a list', dict='a table')[kind.__name__]}")
+            choices = CHOICES.get((table, name))
+            if choices and value not in choices:
+                raise Wrong(f"{path.name}: {name} in [{table}] can be {', '.join(choices)}, not {value}")
+    out = {t: dict(said.get(t, {})) for t in FIELDS}
+    out["brain"] = mind(out["brain"], 0, path)
+    out["thinker"] = mind(out["thinker"], 1, path) if out["thinker"].get("use") else thinks(out["thinker"], out["brain"], path)
+    out["voice"].setdefault("use", "chatgpt")
+    out["ears"].setdefault("use", "auto")
+    out["ears"].setdefault("device", "auto")
+    if out["voice"]["use"] == "local" and out["ears"]["use"] == "off":
+        raise Wrong(f"{path.name}: the local voice needs this PC's ears, and [ears] is off")
+    return out
+
+
+def thinks(own, brain, path):
+    """Without a [thinker] of its own, the same source as the brain does the hard thinking too, with its stronger model where one is known."""
+    source = brain.get("maker") if brain["use"] == "api" else brain["use"]
+    same = {k: v for k, v in brain.items() if k != "model" or source not in MODELS}
+    return mind({**same, **own}, 1, path)
+
+
+def mind(m, at, path):
+    """One brain, with everything filled in."""
+    use = m.setdefault("use", "claude")
+    if use == "api":
+        m.setdefault("maker", "openai" if m.get("address") else "anthropic")
+        m.setdefault("key", dict(anthropic="ANTHROPIC_API_KEY", openai="OPENAI_API_KEY")[m["maker"]])
+    if use == "local":
+        m.setdefault("address", "http://127.0.0.1:11434/v1")            # Ollama; LM Studio has 1234
+        m.setdefault("context", 32768)
+        m.setdefault("sees", False)
+    known = MODELS.get(m.get("maker") if use == "api" else use)
+    if known:
+        m.setdefault("model", known[at])
+    if not m.get("model"):
+        raise Wrong(f"{path.name}: say which model to use, as model = \"...\"")
+    if use == "api" and m["key"].startswith(("sk-", "sk_")):
+        raise Wrong(f"{path.name}: that is a key itself. Put it in an environment variable, and only the variable's name here")
+    m.setdefault("sees", True)
+    m.setdefault("effort", "low" if use != "local" else "")
+    return m
+
+
+NOW = None
+
+
+def now():
+    """The choices in force. They hold until TerpPilot starts again."""
+    global NOW
+    if NOW is None:
+        NOW = read()
+    return NOW
+
+
+def called(model):
+    """"claude-sonnet-5-6" the way people say it."""
+    m = re.fullmatch(r"claude-([a-z]+)-(\d+)(?:-(\d+))?", model)
+    if m:
+        return f"Claude {m[1].title()} {m[2]}" + (f".{m[3]}" if m[3] else "")
+    m = re.fullmatch(r"gpt-([\d.]+)(?:-([a-z]+))?", model)
+    return f"GPT {m[1]}" + (f" {m[2].title()}" if m[2] else "") if m else model
+
+
+def at_home(m):
+    """Does this model run on this PC itself, not just on one nearby?"""
+    return (urlsplit(m.get("address", "")).hostname or "") in ("127.0.0.1", "localhost", "::1")
+
+
+def told(setup=None, whose="your"):
+    """The parts in plain words: for the settings page, and for the voice when he asks what it runs on."""
+    s = setup or now()
+
+    def one(m):
+        where = dict(claude=f"on {whose} Claude plan", chatgpt=f"on {whose} ChatGPT plan", api=f"with {whose} own key").get(m["use"]) or (
+            f"on {whose} own PC" if at_home(m) else f"on {whose} own network")
+        return f"{called(m['model'])}, {where}"
+    return dict(brain=one(s["brain"]), thinker=one(s["thinker"]),
+                voice=dict(chatgpt=f"ChatGPT live voice, on {whose} plan", local=f"speech on {whose} own PC", none="off, typing only")[s["voice"]["use"]],
+                ears=dict(auto="the best this PC can run", large="the large model", small="the small model", tiny="the smallest model", off="off")[s["ears"]["use"]])
+
+
+def reaches(setup=None):
+    """Everything outside this program that has to be there: (what to call it, host, port)."""
+    s, out = setup or now(), []
+    for m in (s["brain"], s["thinker"]):
+        if m["use"] == "chatgpt":
+            out.append(("ChatGPT", "chatgpt.com", 443))
+        elif m["use"] == "claude" or m.get("maker") == "anthropic":
+            out.append(("Claude", "api.anthropic.com", 443))
+        else:
+            u = urlsplit(m.get("address") or "https://api.openai.com")
+            port = u.port or (443 if u.scheme == "https" else 80)
+            out.append((f"{u.hostname}:{port}" if m["use"] == "local" else u.hostname, u.hostname, port))
+    if s["voice"]["use"] == "chatgpt":
+        out.append(("ChatGPT", "chatgpt.com", 443))
+    return list(dict.fromkeys(out))
+
+
+def addons(names, setup=None):
+    """Which of these add-ons are wanted."""
+    s = setup or now()
+    only, out = s["addons"].get("use"), s["addons"].get("leave_out", [])
+    if "claude" not in (s["brain"]["use"], s["thinker"]["use"]) and not only:
+        out = out + ["workers"]                 # its agents are Claude's own
+    return [n for n in names if (not only or n in only) and n not in out]

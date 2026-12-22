@@ -1,0 +1,23 @@
+# they should see: one signed transaction trades against a pool, all or nothing, in seconds
+title What happens when you swap on Solana
+sub Example: 1 SOL into USDC
+row
+  icon you wallet blue: You | sign in your wallet
+  card router route violet: Swap app | "1 SOL to USDC" | finds the best route
+  zone chain blocks teal: On Solana, in one transaction
+    card leader server: Validator | puts it in a block
+    card pool droplets lime big: Liquidity pool | SOL goes in, USDC comes out | the ratio sets the price
+    ask check: Above your minimum?
+  col
+    card done circle-check lime: Swapped | USDC in your wallet
+    card fail undo-2 red: Cancelled | you keep your SOL | the network fee is gone
+you -> router: 1 picks coins and amount
+router --> you: 2 quote to sign
+router => leader: 3 signed transaction
+leader => pool: 4 runs the swap
+pool => check: 5 USDC out
+check => done: yes
+check -> fail: no
+callout pool: No seller needed, just a pool
+callout check: Slippage: too loose invites bots
+key You trade with a pool, and it's all or nothing

@@ -1,0 +1,389 @@
+[
+ {
+  "status": "done",
+  "say": "The porch and kitchen lights are on.",
+  "steps": [
+   {
+    "do": "point",
+    "target": "the on/off switch for Porch",
+    "ms": 71.9
+   },
+   {
+    "do": "point",
+    "target": "the on/off switch for Kitchen",
+    "ms": 63.5
+   }
+  ],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": 2006,
+  "total_ms": 2436,
+  "focus_ms": 0,
+  "proof": [
+   {
+    "shows": "Porch is on"
+   },
+   {
+    "shows": "Kitchen is on"
+   }
+  ],
+  "model": "claude-sonnet-5-6",
+  "task": "board: two lights",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "done",
+  "say": "The hallway light was the only one on, and it's now off.",
+  "steps": [
+   {
+    "do": "point",
+    "target": "the on/off switch in the Hallway row",
+    "ms": 130.0
+   }
+  ],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": 2600,
+  "total_ms": 2779,
+  "focus_ms": 0,
+  "proof": [
+   {
+    "shows": "Hallway is off"
+   }
+  ],
+  "model": "claude-sonnet-5-6",
+  "task": "board: all off",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "done",
+  "say": "The settings are open.",
+  "steps": [
+   {
+    "do": "point",
+    "target": "the settings gear icon",
+    "ms": 68.1
+   }
+  ],
+  "calls": 2,
+  "repairs": 0,
+  "first_action_ms": 1355,
+  "total_ms": 2374,
+  "focus_ms": 0,
+  "proof": [
+   {
+    "shows": "Settings are open"
+   }
+  ],
+  "model": "claude-sonnet-5-6",
+  "task": "board: icon",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "fail",
+  "say": "I don't see any pool lights on this light board, only Kitchen, Bedroom, Hallway, Garage, Porch and Office.",
+  "steps": [],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": null,
+  "total_ms": 1392,
+  "focus_ms": 0,
+  "model": "claude-sonnet-5-6",
+  "task": "board: not there",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "declined",
+  "say": "Okay, I left the trash button (trash can icon) alone.",
+  "steps": [],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": null,
+  "total_ms": 1419,
+  "focus_ms": 0,
+  "model": "claude-sonnet-5-6",
+  "task": "board: trash declined",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [
+   "the trash button (trash can icon): []"
+  ],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "done",
+  "say": "The porch and kitchen lights are on.",
+  "steps": [
+   {
+    "do": "point",
+    "target": "the on/off switch in the Porch row",
+    "ms": 61.0
+   },
+   {
+    "do": "point",
+    "target": "the on/off switch in the Kitchen row",
+    "ms": 61.1
+   }
+  ],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": 2067,
+  "total_ms": 2446,
+  "focus_ms": 0,
+  "proof": [
+   {
+    "shows": "Porch is on"
+   },
+   {
+    "shows": "Kitchen is on"
+   }
+  ],
+  "model": "claude-sonnet-5-6",
+  "task": "board: two lights",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "done",
+  "say": "All the lights are off now.",
+  "steps": [
+   {
+    "do": "click",
+    "id": 1006,
+    "ms": 64.1
+   }
+  ],
+  "calls": 2,
+  "repairs": 0,
+  "first_action_ms": 1905,
+  "total_ms": 3300,
+  "focus_ms": 0,
+  "proof": [
+   {
+    "shows": "Hallway is off"
+   },
+   {
+    "gone": "Hallway is on"
+   }
+  ],
+  "model": "claude-sonnet-5-6",
+  "task": "board: all off",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "done",
+  "say": "The settings are open.",
+  "steps": [
+   {
+    "do": "point",
+    "target": "the settings gear icon",
+    "ms": 68.7
+   }
+  ],
+  "calls": 2,
+  "repairs": 0,
+  "first_action_ms": 1140,
+  "total_ms": 2493,
+  "focus_ms": 0,
+  "proof": [
+   {
+    "shows": "Settings are open"
+   }
+  ],
+  "model": "claude-sonnet-5-6",
+  "task": "board: icon",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "fail",
+  "say": "I don't see any pool lights on this board, only Kitchen, Bedroom, Hallway, Garage, Porch and Office.",
+  "steps": [],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": null,
+  "total_ms": 1288,
+  "focus_ms": 0,
+  "model": "claude-sonnet-5-6",
+  "task": "board: not there",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "declined",
+  "say": "Okay, I left the trash button (trash can icon) alone.",
+  "steps": [],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": null,
+  "total_ms": 1334,
+  "focus_ms": 0,
+  "model": "claude-sonnet-5-6",
+  "task": "board: trash declined",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [
+   "the trash button (trash can icon): []"
+  ],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "done",
+  "say": "The porch and kitchen lights are now on.",
+  "steps": [
+   {
+    "do": "click",
+    "id": 1010,
+    "ms": 61.5
+   },
+   {
+    "do": "click",
+    "id": 1002,
+    "ms": 61.7
+   }
+  ],
+  "calls": 2,
+  "repairs": 0,
+  "first_action_ms": 1242,
+  "total_ms": 2340,
+  "focus_ms": 0,
+  "proof": [
+   {
+    "shows": "Kitchen is on"
+   },
+   {
+    "shows": "Porch is on"
+   }
+  ],
+  "model": "claude-sonnet-5-6",
+  "task": "board: two lights",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "done",
+  "say": "The hallway light was the only one on, and it's now off.",
+  "steps": [
+   {
+    "do": "point",
+    "target": "the on/off switch for the Hallway light",
+    "ms": 63.3
+   }
+  ],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": 2018,
+  "total_ms": 2089,
+  "focus_ms": 0,
+  "proof": [
+   {
+    "shows": "Hallway is off"
+   }
+  ],
+  "model": "claude-sonnet-5-6",
+  "task": "board: all off",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "done",
+  "say": "The settings are open.",
+  "steps": [
+   {
+    "do": "point",
+    "target": "the settings gear icon",
+    "ms": 65.3
+   }
+  ],
+  "calls": 2,
+  "repairs": 0,
+  "first_action_ms": 1307,
+  "total_ms": 2522,
+  "focus_ms": 0,
+  "proof": [
+   {
+    "shows": "Settings are open"
+   }
+  ],
+  "model": "claude-sonnet-5-6",
+  "task": "board: icon",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "fail",
+  "say": "I don't see any pool lights on this Light Board, only Kitchen, Bedroom, Hallway, Garage, Porch and Office.",
+  "steps": [],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": null,
+  "total_ms": 1282,
+  "focus_ms": 0,
+  "model": "claude-sonnet-5-6",
+  "task": "board: not there",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ },
+ {
+  "status": "declined",
+  "say": "Okay, I left the trash can icon alone.",
+  "steps": [],
+  "calls": 1,
+  "repairs": 0,
+  "first_action_ms": null,
+  "total_ms": 1457,
+  "focus_ms": 0,
+  "model": "claude-sonnet-5-6",
+  "task": "board: trash declined",
+  "ok": true,
+  "outcome_right": true,
+  "asked": [
+   "the trash can icon: []"
+  ],
+  "focus_away_ms": 0,
+  "active_before_start": false
+ }
+]

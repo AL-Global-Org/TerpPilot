@@ -1,0 +1,11 @@
+{
+  "name": "terppilot-shell",
+  "productName": "TerpPilot",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.js",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "electron": "44.2.0"
+  }
+}

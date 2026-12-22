@@ -1,0 +1,25 @@
+# they should see: four strokes repeat, and only one of them makes power
+title Four strokes, and only one pushes
+sub What each cylinder does, over and over
+row
+  art 240 340
+    path grey: M50 20 H190 V210 H50 Z
+    path blue fill: M62 6 H98 V24 H62 Z
+    path red fill: M142 6 H178 V24 H142 Z
+    path amber fill: M114 0 H126 V36 H114 Z
+    path grey fill: M54 100 H186 V150 H54 Z
+    path grey: M120 126 L156 262
+    path grey: M120 226 C152 226 176 250 176 282 C176 314 152 338 120 338 C88 338 64 314 64 282 C64 250 88 226 120 226 Z
+    path lime fill: M156 252 C162 252 166 256 166 262 C166 268 162 272 156 272 C150 272 146 268 146 262 C146 256 150 252 156 252 Z
+    tag 62 14 left blue: Intake valve | lets air and fuel in
+    tag 126 4 right amber: Spark plug
+    tag 178 20 right red: Exhaust valve | lets burnt gas out
+    tag 54 125 left: Piston | slides up and down
+    tag 176 282 right lime: Crankshaft | turns up-down into round
+  cycle repeat: 2 crank turns
+    card intake wind blue: Intake | piston down, breathes in
+    card squeeze minimize-2 violet: Compression | piston up, about 10 to 1
+    card power flame lime big: Power | spark, burn, piston shoved down
+    card exhaust cloud red: Exhaust | piston up, smoke out
+callout power: the only stroke that drives you
+key Suck, squeeze, bang, blow: thousands of times a minute

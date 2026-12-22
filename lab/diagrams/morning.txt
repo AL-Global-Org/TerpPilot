@@ -1,0 +1,17 @@
+# they should see: use the fresh morning for clips and planning, before chat and stats
+title Win the stream before noon
+sub An example morning, for someone who streams in the evening
+row
+  timeline
+    at 9:00 sun amber: Wake up | same time, even after late streams
+    at 9:15 droplets blue: Water and light | 10 min outside, phone stays in
+    at 9:45 dumbbell blue: Move | 30 min, you sit all evening
+    at 10:30 scissors lime big: Cut 3 clips | best moments of last night
+    at 11:30 clipboard-list violet: Plan tonight | title, game, one highlight
+    at 12:00 message-circle violet: Open Discord | replies, post the schedule
+  zone trap triangle-alert red: Not before noon
+    no Checking viewer numbers
+    no Reading chat drama
+    no Scrolling in bed
+callout trap: this eats your best hour
+key Make first, scroll later

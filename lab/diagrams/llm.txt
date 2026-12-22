@@ -1,0 +1,22 @@
+# they should see: it picks one token at a time, then reads everything again
+title An AI writes one word at a time
+sub Simplified example, the odds are made up
+row
+  icon you user blue: You | "The capital of France is"
+  card tok scissors blue: Tokens | text cut into pieces | each becomes numbers
+  card model brain violet big: The model | weighs every token so far | scores every possible next one
+  chart odds: Chance of the next token, %
+    Paris 92 *
+    a 3
+    the 2
+    located 1
+  card pick dices amber: Pick one | mostly the likely one | sometimes a surprise
+  card out message-square lime: Answer | "Paris" | grows token by token
+you -> tok: your prompt
+tok => model: numbers
+model => odds: scores
+odds => pick: odds
+pick => out: "Paris"
+out --> model: add it, go again until done
+callout odds: Likely is not the same as true
+key It never plans on paper: it just predicts the next piece

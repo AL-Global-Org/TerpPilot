@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>TerpPilot drawing</title>
+<!--
+  One page per monitor, in a window that lies over everything and takes no clicks. draw.py sends exact shapes in that monitor's
+  physical pixels, counted from its corner; this page only inks them. Query: k (key), screen, scale. Nothing runs while nothing moves.
+
+  in   {t:"draw", op:"add",  screen, seq, still, groups:[{id, at, bare, dx, dy, show, parts:[...]}]}
+       {t:"draw", op:"move", screen, moves:[[id, dx, dy, show]]}     {t:"draw", op:"tone", screen, ids, tone}
+       {t:"draw", op:"gone", screen, ids:[...] or "*"}
+       {t:"draw", op:"touch", screen, rect:[x, y, w, h], tone, hold}     {t:"draw", op:"untouch", screen}     what is about to be pressed; not a drawing
+       {t:"draw", op:"here", at:{screen: [x, y, w, h]}}     where each monitor lies among the others
+       {t:"draw", k:"cursor", x, y, down}     in the pixels of all monitors together: a pointer that glides along while a hand works in the background
+  out  "draw ready" (connected), "draw done" {seq, n} (these shapes are in place), "draw empty" (nothing left: the window may hide)
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; pointer-events: none; }
+  svg { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; overflow: hidden; }
+  text { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; text-rendering: geometricPrecision; white-space: pre; }
+  /*fonts*/
+  text.hand { font-family: hand; } text.clean { font-family: clean; } text.loud { font-family: loud; } text.code { font-family: code; }
+  text.math { font-family: "Cambria Math", Cambria, serif; }
+  text.it { font-family: Cambria, "Cambria Math", serif; font-style: italic; }
+  .group { transition: opacity .15s linear; }
+  .away { opacity: 0; }
+  #touch rect { fill: none; }
+  #touch .once { animation: touched .42s linear forwards; }
+  @keyframes touched { 0%, 62% { opacity: 1; animation-timing-function: ease-out; } 100% { opacity: 0; } }
+  #touch .pointer { transition: transform 60ms linear, opacity 90ms ease-out; }
+  #touch .pointer.off { opacity: 0; transition: transform 60ms linear, opacity .3s cubic-bezier(.6, 0, .8, .7); }     /* hardly dims in the short gap between two strokes */
+  @media (prefers-reduced-motion: reduce) { #touch .pointer { transition: none; } }
+</style>
+<svg id="ink" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+<svg id="touch" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+<script>
+"use strict";
+const ask = new URLSearchParams(location.search), screenNo = Number(ask.get("screen") || 0), S = Number(ask.get("scale")) || devicePixelRatio || 1;
+const TONES = { lime: "#b6ff3b", white: "#f4f6ee", amber: "#ffb224", red: "#ff6153", blue: "#7db8ff", violet: "#bba4ff", grey: "#9ca292", ink: "#0b0c09" };
+const EDGE = { lime: "#31480a", white: "#20221d", amber: "#5a3a00", red: "#5e130d", blue: "#123256", violet: "#2f1f5c", grey: "#23251f", ink: "none" };      // the rim that keeps each ink readable on white
+const PLATE = "rgba(10,11,9,.976)", CASE = "rgba(9,10,8,.85)", NS = "http://www.w3.org/2000/svg";
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const root = document.querySelector("#ink"), finger = document.querySelector("#touch"), groups = new Map(), jobs = new Set();
+let ticking = 0, socket = null;
+for (const f of ["hand", "clean", "loud", "code"]) document.fonts.load(`20px ${f}`);
+
+const make = (tag, attrs, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.append(e);
+  return e;
+};
+const fitView = () => { for (const e of [root, finger]) e.setAttribute("viewBox", `0 0 ${innerWidth * S} ${innerHeight * S}`); };
+addEventListener("resize", () => { fitView(); clearTimeout(settled); settled = setTimeout(() => say({ t: "draw ready", again: true }), 300); });
+let settled = 0;
+fitView();
+
+// ---- time: one loop, and only while something is being drawn
+function run(start, ms, step) {
+  if (ms <= 0) return step(1);
+  jobs.add({ start, ms, step });
+  if (!ticking) ticking = requestAnimationFrame(tick);
+}
+function tick(now) {
+  for (const j of jobs) {
+    const p = (now - j.start) / j.ms;
+    if (p < 0) continue;
+    j.step(Math.min(1, p));
+    if (p >= 1) jobs.delete(j);
+  }
+  ticking = jobs.size ? requestAnimationFrame(tick) : 0;
+}
+
+// ---- ink: a line with a body. It starts thin, breathes a little on the way and lifts off at the end, like a good marker
+function trace(flat) {
+  const n = flat.length / 2, x = new Float64Array(n), y = new Float64Array(n), s = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    x[i] = flat[2 * i]; y[i] = flat[2 * i + 1];
+    if (i) s[i] = s[i - 1] + Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
+  }
+  return { x, y, s, n, long: s[n - 1] };
+}
+const R = v => Math.round(v * 100) / 100;
+function ribbon(line, from, to, w, thin) {
+  const { x, y, s, n, long } = line, px = [], py = [], half = [], seed = (x[0] * 7 + y[0] * 3) % 6.28;
+  to = Math.min(to, long);
+  if (to - from < .01) return "";
+  const body = at => thin ? w / 2 : w / 2 * (.86 + .14 * Math.sin(at / Math.max(34 * S, 11 * w) + seed)) * Math.min(1, .5 + at / (7 * w)) * Math.min(1, (w > 5 * S ? .85 : .42) + (long - at) / (8 * w));      // a thick arrow keeps its width up to the head
+  const put = (a, b, at) => { px.push(a); py.push(b); half.push(body(at)); };
+  const at = d => { let i = 1; while (i < n - 1 && s[i] < d) i++; const k = (d - s[i - 1]) / (s[i] - s[i - 1] || 1); return [x[i - 1] + (x[i] - x[i - 1]) * k, y[i - 1] + (y[i] - y[i - 1]) * k]; };
+  put(...at(from), from);
+  for (let i = 0; i < n; i++) if (s[i] > from + .5 && s[i] < to - .5) put(x[i], y[i], s[i]);
+  put(...at(to), to);
+  const m = px.length, L = [], Q = [];
+  for (let i = 0; i < m; i++) {
+    let ax = i ? px[i] - px[i - 1] : px[1] - px[0], ay = i ? py[i] - py[i - 1] : py[1] - py[0];
+    let bx = i < m - 1 ? px[i + 1] - px[i] : ax, by = i < m - 1 ? py[i + 1] - py[i] : ay;
+    const a = Math.hypot(ax, ay) || 1, b = Math.hypot(bx, by) || 1;
+    ax /= a; ay /= a; bx /= b; by /= b;
+    let nx = -(ay + by), ny = ax + bx;
+    const l = Math.hypot(nx, ny);
+    if (l < .2) { nx = -ay; ny = ax; } else { nx /= l; ny /= l; }
+    const h = half[i] * Math.min(1.9, 2 / Math.max(l, .2));           // a corner keeps its width
+    L.push([px[i] + nx * h, py[i] + ny * h]);
+    Q.push([px[i] - nx * h, py[i] - ny * h]);
+  }
+  const side = pts => {
+    let d = "";
+    for (let i = 1; i < pts.length - 1; i++) d += `Q${R(pts[i][0])} ${R(pts[i][1])} ${R((pts[i][0] + pts[i + 1][0]) / 2)} ${R((pts[i][1] + pts[i + 1][1]) / 2)}`;
+    const z = pts[pts.length - 1];
+    return d + `L${R(z[0])} ${R(z[1])}`;
+  };
+  Q.reverse();
+  const e = R(half[m - 1]), b = R(half[0]);
+  return `M${R(L[0][0])} ${R(L[0][1])}` + side(L) + `A${e} ${e} 0 0 0 ${R(Q[0][0])} ${R(Q[0][1])}` + side(Q) + `A${b} ${b} 0 0 0 ${R(L[0][0])} ${R(L[0][1])}Z`;
+}
+const pen = t => t < .5 ? 2.4 * t * t : 1 - Math.pow(1 - t, 2) * 1.6 > 0 ? Math.min(1, 1 - 1.6 * (1 - t) * (1 - t)) : t;       // quick off the mark, sure at the end
+const ease = t => 1 - Math.pow(1 - t, 3);
+
+const DRAW = {
+  ink(p, g, bare) {
+    const lines = p.p.map(trace), total = lines.reduce((a, l) => a + l.long, 0), all = make("g", p.a ? { opacity: p.a } : {}, g), els = [];
+    if (bare) for (const [wide, a] of [[9, .05], [5, .08]]) els.push(make("path", { fill: "none", stroke: `rgba(8,10,4,${a})`, "stroke-width": wide * S, "stroke-linejoin": "round" }, all));
+    els.push(make("path", bare ? { stroke: EDGE[p.c] || EDGE.lime, "stroke-width": 2 * S, "stroke-linejoin": "round", "paint-order": "stroke" } : {}, all));
+    els[els.length - 1].dataset.tone = p.c;
+    els[els.length - 1].style.fill = TONES[p.c] || TONES.lime;
+    const on = 3.4 * p.w + 3 * S, off = 2.6 * p.w + 2 * S;
+    return t => {
+      let left = total * pen(t), d = "";
+      for (const l of lines) {
+        const upto = Math.min(l.long, left);
+        if (upto <= 0) break;
+        if (p.dash) for (let a = 0; a < upto; a += on + off) d += ribbon(l, a, Math.min(a + on, upto), p.w, true);
+        else d += ribbon(l, 0, upto, p.w, p.thin);
+        left -= l.long;
+      }
+      for (const e of els) e.setAttribute("d", d);
+    };
+  },
+  fill(p, g, bare) {
+    const pts = p.p.map(f => { const o = []; for (let i = 0; i < f.length; i += 2) o.push([f[i], f[i + 1]]); return o; });
+    const e = make("path", { "fill-opacity": p.a }, g), write = q => e.setAttribute("d", q.map(o => "M" + o.map(v => R(v[0]) + " " + R(v[1])).join("L") + "Z").join(""));
+    e.dataset.tone = p.c;
+    e.style.fill = TONES[p.c] || TONES.lime;
+    if (p.solid) for (const [k, v] of [["stroke", EDGE[p.c]], ["stroke-width", 2 * S], ["paint-order", "stroke"]]) e.setAttribute(k, v);
+    if (p.sweep) return t => { const k = ease(t); write(pts.map(([a, b, c, d]) => [a, [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], [d[0] + (c[0] - d[0]) * k, d[1] + (c[1] - d[1]) * k], d])); };
+    write(pts);
+    if (p.grow !== undefined) return t => { const k = ease(t); e.setAttribute("transform", `matrix(1 0 0 ${k || .001} 0 ${p.grow * (1 - (k || .001))})`); };
+    if (p.solid) return t => { const [a, b] = middle(pts[0]), k = .6 + .4 * ease(t); e.setAttribute("transform", `translate(${a * (1 - k)} ${b * (1 - k)}) scale(${k})`); e.setAttribute("opacity", Math.min(1, 2 * t)); };
+    return t => e.setAttribute("opacity", t);
+  },
+  text(p, g, bare) {
+    const e = make("text", { x: p.x, y: p.y, "font-size": p.s, "font-weight": p.b, "text-anchor": p.at, class: p.f === "ui" ? "" : p.f }, g);
+    e.dataset.tone = p.c;
+    e.style.fill = p.col || TONES[p.c] || TONES.white;
+    if (p.s >= 24 * S && p.f === "ui") e.setAttribute("letter-spacing", -.012 * p.s);
+    if (bare && p.c !== "ink" && !g.querySelector("[data-plate]")) for (const [k, v] of [["stroke", CASE], ["stroke-width", Math.min(.17 * p.s, 15 * S)], ["stroke-linejoin", "round"], ["paint-order", "stroke"]]) e.setAttribute(k, v);
+    e.textContent = p.v;
+    return t => { e.style.clipPath = t < 1 ? `inset(-30% ${100 - 104 * ease(t)}% -30% -10%)` : ""; e.setAttribute("opacity", Math.min(1, 2.5 * t)); };
+  },
+  pane(p, g) {
+    const all = make("g", {}, g), at = d => ({ x: p.x - d, y: p.y - d, width: p.w + 2 * d, height: p.h + 2 * d, rx: p.r + d });
+    all.dataset.plate = p.kind;
+    if (p.kind === "board") for (let i = 7; i; i--) make("rect", { ...at(3.4 * i * S), y: p.y - 3.4 * i * S + 7 * S, fill: "rgba(0,0,0,.026)" }, all);
+    make("rect", { ...at(0), fill: PLATE }, all);
+    make("rect", { ...at(-S / 2), fill: "none", stroke: "rgba(255,255,255,.13)", "stroke-width": S }, all);
+    return t => { const k = ease(t); all.setAttribute("opacity", k); all.setAttribute("transform", t < 1 ? `translate(0 ${R((1 - k) * 7 * S)})` : ""); };
+  },
+  spot(p, g) {
+    const W = innerWidth * S * 2, H = innerHeight * S * 2, { x, y, w, h, r } = p, all = make("g", {}, g);
+    make("path", { "fill-rule": "evenodd", fill: "rgba(6,7,5,.66)", d: `M${-W} ${-H}H${W}V${H}H${-W}ZM${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}Z` }, all);
+    make("rect", { x, y, width: w, height: h, rx: r, fill: "none", stroke: TONES.lime, "stroke-width": 2 * S }, all);
+    return t => all.setAttribute("opacity", ease(t));
+  },
+};
+/* a shape out of a finished diagram: its own colours, the area first, then the pen goes round */
+DRAW.shape = (p, g) => {
+  const all = make("g", {}, g), way = q => { let d = `M${q[0]} ${q[1]}`; for (let i = 2; i < q.length; i += 2) d += `L${q[i]} ${q[i + 1]}`; return d; };
+  const area = p.area && make("path", { d: way(p.area) + "Z", fill: p.fill }, all), line = [];
+  p.p.forEach((q, i) => {
+    const e = make("path", { d: way(q), fill: "none", stroke: p.col, "stroke-width": p.w, "stroke-linecap": "round", "stroke-linejoin": "round" }, all), loose = p.dash && i < p.p.length - p.heads;
+    if (loose) e.setAttribute("stroke-dasharray", `${3.5 * p.w} ${3 * p.w}`); else { e.setAttribute("pathLength", 1); e.setAttribute("stroke-dasharray", "1 2"); }
+    line.push([e, loose, q.length === 4 && p.p.length > 1 && i > 0]);
+  });
+  return t => {
+    if (area) area.setAttribute("opacity", Math.min(1, 1.8 * t));
+    for (const [e, loose, tip] of line) {
+      const now = tip ? Math.max(0, (t - .72) / .28) : pen(Math.min(1, t / (line.some(x => x[2]) ? .75 : 1)));
+      if (loose) e.setAttribute("opacity", now); else { e.setAttribute("stroke-dashoffset", 1 - now); e.setAttribute("opacity", now > 0 ? 1 : 0); if (t >= 1) e.removeAttribute("stroke-dasharray"); }
+    }
+  };
+};
+const middle = pts => [pts.reduce((a, v) => a + v[0], 0) / pts.length, pts.reduce((a, v) => a + v[1], 0) / pts.length];
+
+// ---- what draw.py asks for
+function put(g, dx, dy, show) {
+  g.setAttribute("transform", dx || dy ? `translate(${R(dx)} ${R(dy)})` : "");
+  g.classList.toggle("away", show === false || show === 0);
+}
+function add(m) {
+  const now = performance.now(), still = m.still || calm.matches;
+  let n = 0;
+  if (window.shell) shell.show();             // the window is hidden while there is nothing on it
+  for (const s of m.groups) {
+    const old = groups.get(s.id), g = make("g", { class: "group" });
+    put(g, s.dx || 0, s.dy || 0, s.show);
+    if (s.under) root.prepend(g); else if (old && m.still) old.after(g); else root.append(g);
+    if (old) old.remove();
+    groups.set(s.id, g);
+    for (const p of s.parts) {
+      const step = DRAW[p.k] && DRAW[p.k](p, g, s.bare);
+      if (!step) continue;
+      if (still) step(1); else { step(0); run(now + (s.at || 0) + p.t, p.ms, step); }
+      n++;
+    }
+  }
+  say({ t: "draw done", seq: m.seq, n, groups: groups.size });
+}
+function gone(ids) {
+  for (const id of ids === "*" ? [...groups.keys()] : ids) {
+    const g = groups.get(id);
+    if (!g) continue;
+    groups.delete(id);
+    g.classList.add("away");
+    setTimeout(() => { g.remove(); empty(); }, 170);
+  }
+  empty();
+}
+// ---- the signature: what is about to be pressed, outlined
+function touch(m) {
+  const [x, y, w, h] = m.rect, tone = TONES[m.tone] || TONES.lime, g = make("g", { class: m.hold ? "hold" : "once" });
+  const line = (out, width, stroke, a) => make("rect", { x: x - out * S, y: y - out * S, width: w + 2 * out * S, height: h + 2 * out * S, rx: Math.min(4 + out, 40) * S, stroke, "stroke-width": width * S, "stroke-opacity": a }, g);
+  for (const [out, width, a] of [[13, 6, .03], [10, 6, .06], [7.5, 5, .11]]) line(out, width, tone, a);
+  line(5, 3.6, "#12160a", .38);               // so that it is seen on white too
+  line(5, 2, tone, 1);
+  finger.querySelector(".once, .hold")?.remove();
+  finger.append(g);
+  if (!m.hold) g.onanimationend = () => { if (g.isConnected) untouch(); };
+}
+function untouch() {
+  finger.querySelector(".once, .hold")?.remove();
+  rest();
+}
+function rest() {
+  resting = performance.now() + 2500;
+  setTimeout(empty, 2550);
+}
+
+// ---- a second pointer, for work done in the background. Its tip is the point.
+let here = null, pointer = null, lost = 0;
+function point(m) {
+  const x = m.x - (here ? here[0] : 0), y = m.y - (here ? here[1] : 0), inside = here && x >= 0 && y >= 0 && x < here[2] && y < here[3];
+  clearTimeout(lost);
+  if (!inside) return leave();
+  const to = `translate(${x}px, ${y}px)`;
+  if (!pointer) {
+    if (!m.down) return;
+    if (window.shell) shell.show();
+    pointer = make("g", { class: "pointer" });
+    const id = "halo", halo = make("radialGradient", { id }, pointer);
+    for (const [at, a] of [[0, .5], [.45, .16], [1, 0]]) make("stop", { offset: at, "stop-color": TONES.lime, "stop-opacity": a }, halo);
+    make("circle", { cx: 5 * S, cy: 7 * S, r: 24 * S, fill: `url(#${id})` }, pointer);
+    make("path", { d: "M0 0 L0 19.2 Q0 20.6 1.1 19.7 L5.3 15.9 Q5.9 15.4 6.7 15.4 L12.6 15.2 Q14 15.1 13 14.1 L1.2 .9 Q.4 0 0 0 Z", transform: `scale(${1.25 * S})`, fill: TONES.lime, stroke: "#10130a", "stroke-width": 1.5, "stroke-linejoin": "round", "paint-order": "stroke" }, pointer);
+    pointer.style.transform = to;
+    finger.append(pointer);
+  }
+  pointer.style.transform = to;
+  pointer.classList.toggle("off", !m.down);
+  lost = setTimeout(leave, m.down ? 4000 : 320);        // 4 s without a word: whoever moved it is gone
+}
+function leave() {
+  if (!pointer) return;
+  const p = pointer;
+  if (p.classList.contains("off")) { p.remove(); pointer = null; rest(); return; }
+  p.classList.add("off");
+  lost = setTimeout(leave, 320);
+}
+function take(m) {
+  if (m.t !== "draw") return;
+  if (m.k === "cursor") return point(m);
+  if (m.op === "here") { here = m.at[screenNo] || here; return; }
+  if (m.screen !== screenNo) return;
+  if (m.op === "add") add(m);
+  else if (m.op === "gone") gone(m.ids);
+  else if (m.op === "touch") touch(m);
+  else if (m.op === "untouch") { if (finger.childElementCount) untouch(); }
+  else if (m.op === "move") for (const [id, dx, dy, show] of m.moves) { const g = groups.get(id); if (g) put(g, dx, dy, show); }
+  else if (m.op === "tone") for (const id of m.ids) groups.get(id)?.querySelectorAll("[data-tone]").forEach(e => { if (e.tagName !== "text") { e.style.fill = TONES[m.tone]; if (e.getAttribute("stroke")) e.setAttribute("stroke", EDGE[m.tone]); } });
+}
+let resting = 0;                              // the window stays a moment after a touch: the next press is usually near, and showing it again costs frames
+const empty = () => { if (!groups.size && !root.childElementCount && !finger.childElementCount && performance.now() >= resting) { say({ t: "draw empty" }); if (window.shell) shell.hide(); } };
+const say = m => { if (socket && socket.readyState === 1) socket.send(JSON.stringify({ ...m, screen: screenNo })); };
+function connect(wait = 250) {
+  socket = new WebSocket(`ws://${location.host}/live?k=${encodeURIComponent(ask.get("k"))}&role=overlay&screen=${screenNo}`);
+  socket.onopen = () => { wait = 250; say({ t: "draw ready", w: innerWidth * S, h: innerHeight * S }); };
+  socket.onmessage = e => take(JSON.parse(e.data));
+  socket.onclose = () => { finger.replaceChildren(); pointer = null; gone("*"); setTimeout(connect, wait, Math.min(4000, wait * 2)); };
+}
+if (ask.get("k")) connect();
+</script>
+</html>

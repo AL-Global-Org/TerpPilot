@@ -1,0 +1,77 @@
+"""Whole diagrams over the screen: the real overlay page in a Chrome without a window, a model that answers from a file. Nothing touches his screen.
+    python lab/sheet_test.py [names]"""
+from here import LAB, ROOT, SCRATCH
+import json, queue, sys, threading, time
+from pathlib import Path
+sys.path[:0] = [ROOT, LAB]
+import draw, draw_test as d, pilot, sheet
+SCRIPTS, OUT, bad = Path(__file__).parent / "diagrams", Path(SCRATCH + "/sheets"), []
+real = d.UI.read_text
+d.UI, d.SHOTS = type("Page", (), dict(read_text=lambda s, e: sheet.fonts(real(e))))(), OUT
+
+
+def check(name, ok, more=""):
+    print(("PASS " if ok else "FAIL ") + name, more); ok or bad.append(name)
+
+
+class Mind:
+    name, pace, asked, dead = "startup", .012, [], False
+    def ask(self, text, on_text=None, picture=None):
+        self.asked.append(text); self.dead = False; time.sleep(.6)
+        for row in (SCRIPTS / f"{self.name}.txt").read_text("utf-8").splitlines(True):
+            time.sleep(self.pace * len(row) / 4)
+            if self.dead: raise RuntimeError("gone")
+            on_text(row)
+    def drop(self): self.dead = True
+    def warm(self): pass
+
+
+class Host:
+    shown, mind = 0, Mind()
+    def __init__(self, w, h, scale): self.at, self.sent, self.notes = dict(id=0, x=0, y=0, w=w, h=h, scale=scale, main=True), queue.Queue(), []
+    def screens(self): return [self.at]
+    def push(self, **m): self.sent.put((time.perf_counter(), m))
+    def shell(self, *a, **k): pass
+    def brain(self, kind): return self.mind
+    def log(self, kind, **f): self.notes.append((kind, f))
+
+
+def main(names):
+    for size, (w, h, scale) in dict(his=(2560, 1440, 1.0), wide=(3440, 1440, 1.0), laptop=(1920, 1080, 1.25)).items():
+        g = d.Glass("light" if size != "wide" else "dark", w, h, scale); host = Host(w, h, scale); D = draw.Draw(host); up = lambda: g.page.evaluate("document.querySelector('#ov').contentWindow.eval('groups.size')")
+        def run(step, during=None):
+            """The request in its own thread, the page in this one, as in the app."""
+            got, t0 = {}, time.perf_counter()
+            def go():
+                try: got["out"] = D.serve(step, None)
+                except BaseException as e: got["err"] = e
+                got["ms"] = round(1000 * (time.perf_counter() - t0))
+            t = threading.Thread(target=go); t.start(); first = {}
+            while t.is_alive() or not host.sent.empty():
+                try: at, m = host.sent.get(timeout=.02)
+                except queue.Empty: m = None
+                if m:
+                    g.page.evaluate("m => document.querySelector('#ov').contentWindow.eval('take')(m)", json.loads(json.dumps(m)))
+                    for x in m.get("groups", []): first.setdefault("board" if any(p.get("kind") == "board" for p in x["parts"]) else "words", round(1000 * (at - t0)))
+                if during and during(time.perf_counter() - t0): during = None
+            time.sleep(.4); return got, first
+        for n in names if size == "his" else names[:2]:
+            Mind.name = n; got, first = run(dict(do="draw", diagram=n)); time.sleep(.5); g.shot(f"{size}-{n}")
+            x0, y0, x1, y1 = sheet.scene.box_of_all([p for m in D.made if m["k"] == "diagram" for p in m["parts"]]); b = next(m for m in D.made if m["k"] == "board")["parts"][0]
+            check(f"{size} {n}", "err" not in got and b["x"] < x0 and b["y"] < y0 and x1 < b["x"] + b["w"] and y1 < b["y"] + b["h"] and first["board"] < 80, f"{got} board {first.get('board')} ms, headline {first.get('words')} ms")
+        if size == "his":
+            Mind.name = "dns"; got, _ = run(dict(do="draw", change="make it about DNS")); check("a change takes its place", "err" not in got and "He wants it changed" in Mind.asked[-1] and "DNS" in D.script["script"].upper() and len({m["batch"] for m in D.made}) == 1 and up() == len(D.made), f"{got.get('ms')} ms, {up()} on the page, {len(D.made)} known"); g.shot("changed")
+            check("he can name it", "your diagram" in D.around(), D.around()[:120])
+            D.serve(dict(do="draw", clear=True), None); run(dict(do="draw", clear=True)); check("clear takes it all away", up() == 0 and not D.made, up())
+            stop = lambda at: lambda t: t > at and (D.stop() or True)
+            for name, pace, at in (("while it thinks", .012, 1.4), ("while it draws", .0005, 1.9)):
+                Mind.pace = pace; Mind.name = "tax"; got, _ = run(dict(do="draw", diagram="tax"), stop(at)); time.sleep(.3)
+                check(f"stop {name}", isinstance(got.get("err"), pilot.Stop) and got["ms"] < 1000 * at + 400 and up() == 0 and not D.made, f"{got} {up()} left")
+            Mind.pace = .002
+        g.close()
+    print("all good" if not bad else f"{len(bad)} wrong: {bad}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:] or ["startup", "llm", "ai", "engine"])
+    import os; sys.stdout.flush(); os._exit(bool(bad))

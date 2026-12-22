@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>TerpPilot</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- What this bar is for: to know at a glance that he is heard and what is being done, while his eyes are on something else. It lies over games, videos and his stream,
+     so it is one dark pill of a few steady sizes, two lines of words at most, and nothing on it blinks. Boldest: the words. Lime = on or working, amber = needs him,
+     grey = stopped. Buttons come only when the mouse does. What his agents wrote waits behind one dot until he wants it. -->
+<style>
+:root{--lime:#b6ff3b;--amber:#ffb545;--red:#ff7a6b;--ink:#f4f6f0;--dim:#a6ac9f;--off:#7b8174;--solid:#0e0f0c;--hair:rgba(255,255,255,.12);--soft:rgba(255,255,255,.085);--softer:rgba(255,255,255,.055);
+ --shade:0 0 0 1px var(--hair),0 8px 24px rgba(0,0,0,.38),0 2px 6px rgba(0,0,0,.26);
+ --ease:cubic-bezier(.22,1,.36,1);color-scheme:dark;font-family:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html,body{background:transparent;overflow:hidden;height:100%}
+body{color:var(--ink);font-size:15px;line-height:20px;user-select:none;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit;border:0;background:none;padding:0}
+button{cursor:default;transition:background .12s,color .12s,transform .12s}button:active{transform:scale(.97)}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}input:focus-visible,#talk:focus-visible{outline:0}
+/* everything hangs from the bottom middle, so it grows upwards and the words stay where they are */
+#stage{position:absolute;left:0;right:0;bottom:0;padding:18px 28px var(--shell-pad,34px);display:flex;flex-direction:column;align-items:center;gap:8px}
+#wrap{position:relative}
+#cap{width:var(--w,196px);background:var(--solid);border-radius:28px;box-shadow:var(--shade);overflow:hidden;transition:width .24s var(--ease);
+ display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"tools tools tools" "row row main" "more more more";align-items:center}
+.inline #cap{grid-template-areas:"row tools main" "more more more"}
+.ask #cap{box-shadow:0 0 0 1.5px var(--amber),0 8px 24px rgba(0,0,0,.38)}
+#row{grid-area:row;display:flex;align-items:center;gap:12px;min-height:56px;padding:0 20px 0 16px}
+.acts #row{padding-right:10px}
+#mark{flex:none;width:26px;height:26px;display:flex;align-items:center;justify-content:center;gap:2.5px}
+#mark i{width:3px;height:22px;border-radius:2px;background:var(--lime);transform:scaleY(.17);transform-origin:center}
+.off #mark i,.stopped #mark i{background:var(--off)}.ask #mark i{background:var(--amber)}.broken #mark i{background:var(--red)}
+#mark svg{display:none;color:var(--dim)}.muted #mark i{display:none}.muted #mark svg{display:block}
+#words{flex:1;min-width:0}
+#line div{white-space:pre;overflow:hidden}
+#line.all{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;scrollbar-width:none;user-select:text;margin:10px 0}
+.quiet #line{color:var(--dim)}
+#sub{color:var(--dim);font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#sub:empty{display:none}
+#time{flex:none;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}#time:empty{display:none}
+#main{grid-area:main;height:36px;margin-right:10px;min-width:58px;padding:0 15px;border-radius:18px;background:var(--soft);font-weight:550}#main:hover{background:rgba(255,255,255,.16)}
+.off #main,.typed #main{background:var(--lime);color:#11160a;font-weight:650}.off #main:hover,.typed #main:hover{background:#c8ff6e}
+#main:disabled{opacity:.45}
+#tools{grid-area:tools;display:flex;justify-content:flex-end;align-items:center;gap:2px;padding:9px 10px 0}.inline #tools{padding:0 10px 0 0}
+#tools button{height:36px;border-radius:18px}
+.icon{width:36px;height:36px;border-radius:18px;color:var(--dim);display:grid;place-items:center}.icon:hover{background:var(--soft);color:var(--ink)}.icon[aria-pressed=true]{color:var(--ink);background:var(--soft)}
+#end{padding:0 14px;margin-left:4px;background:var(--soft);font-weight:550}#end:hover{background:rgba(255,255,255,.16)}
+/* waiting: only the mark is left, until he speaks or comes near */
+.tiny #row{min-height:42px;padding:0;justify-content:center}.tiny #words,.tiny #time{display:none}.tiny #cap{border-radius:21px}
+/* needs a yes */
+#ask{grid-area:more;padding:0 14px 14px}
+#ask p{padding:12px 14px;margin-bottom:10px;background:var(--softer);border-radius:14px;font-size:16px;line-height:23px;max-height:186px;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
+#ask p:empty{display:none}
+#pick{display:flex;gap:8px}#pick button{flex:1;height:44px;border-radius:14px;background:var(--soft);font-weight:550}
+#pick button:hover{background:rgba(255,255,255,.16)}#pick #yes{background:var(--amber);color:#1c1200;font-weight:650}#pick #yes:hover{background:#ffc569}
+/* typing instead of talking: the same pill, with a cursor in it */
+#type{flex:1;min-width:0}#type input{width:100%;height:36px}
+input::placeholder{color:var(--dim)}
+/* his agents: a small box while there is something new, else one dot on the pill */
+#chips{display:flex;gap:6px;justify-content:center;max-width:100%}#chips:empty{display:none}
+.chip{display:flex;align-items:center;gap:9px;height:34px;padding:0 14px 0 12px;border-radius:17px;background:var(--solid);box-shadow:var(--shade);font-size:13px;max-width:250px;min-width:0;animation:in .2s var(--ease)}
+.chip:hover{background:#1d1f19}.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip em{font-style:normal;color:var(--dim);margin-left:7px}
+.state{flex:none;width:8px;height:8px;border-radius:50%;background:var(--off)}
+.state.waiting{background:none;box-shadow:inset 0 0 0 2px var(--lime)}.state.replied{background:var(--lime)}.state.needs{background:var(--amber)}.state.failed{background:var(--red)}
+@keyframes in{from{opacity:0;transform:translateY(4px)}}
+#dot{position:absolute;top:-10px;right:-8px;width:30px;height:30px;display:grid;place-items:center;border-radius:50%}
+#dot i{width:12px;height:12px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 3px var(--solid);font:700 11px/18px "Segoe UI Variable Text","Segoe UI";color:#11160a;text-align:center;transition:transform .12s}#dot:hover i{transform:scale(1.15)}
+#dot.waiting i{background:var(--solid);box-shadow:inset 0 0 0 2.5px var(--lime),0 0 0 3px var(--solid)}#dot.needs i{background:var(--amber)}#dot.failed i{background:var(--red)}#dot i.n{width:18px;height:18px}
+.tiny #dot{top:-13px;right:-11px}
+/* what one of them wrote */
+#card{width:440px;max-width:100%;background:var(--solid);border-radius:22px;box-shadow:var(--shade);overflow:hidden;animation:in .2s var(--ease)}
+#card header{display:flex;align-items:center;gap:8px;padding:12px 10px 0 10px}
+#tabs{flex:1;min-width:0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+#tabs h2{padding-left:8px;font-size:16px;line-height:36px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tabs button{flex:none;display:flex;align-items:center;gap:8px;height:36px;padding:0 13px;border-radius:18px;color:var(--dim);max-width:170px}
+#tabs button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tabs button:hover{color:var(--ink)}#tabs button[aria-selected=true]{background:var(--soft);color:var(--ink);font-weight:550}
+#meta{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 18px;font-size:13px;color:var(--dim);min-height:28px}
+#meta button{height:28px;color:var(--ink);border-radius:8px}#meta button:hover{text-decoration:underline;text-underline-offset:3px}
+#talk{padding:10px 18px 18px;mask-image:linear-gradient(#000 calc(100% - 18px),transparent);max-height:330px;overflow:auto;display:flex;flex-direction:column;gap:12px;line-height:22px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent;user-select:text;overflow-wrap:anywhere}
+#talk>*{flex:none}
+#talk .me{align-self:flex-end;max-width:86%;padding:8px 13px;border-radius:16px 16px 5px 16px;background:var(--soft);white-space:pre-wrap}
+#talk .them p{white-space:pre-wrap}#talk .them .li{margin-top:3px;padding-left:14px;text-indent:-14px}#talk .them>*+*{margin-top:9px}
+#talk pre{padding:10px 12px;border-radius:10px;background:var(--softer);font:13px/19px "Cascadia Mono",Consolas,monospace;white-space:pre-wrap}#talk code{font:13px "Cascadia Mono",Consolas,monospace;background:var(--softer);border-radius:5px;padding:1px 5px}
+#talk b{font-weight:650}#talk .note{color:var(--dim)}#talk .bad{color:var(--red)}
+#reply{display:flex;gap:6px;margin:0 12px 12px;padding:4px 4px 4px 14px;border-radius:21px;background:var(--softer)}#reply:focus-within{box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
+#reply input{flex:1;min-width:0;height:34px}
+#go{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--lime);color:#11160a}#go:disabled{background:var(--soft);color:var(--off)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head>
+<body class="off">
+<div id="stage">
+ <section id="card" data-solid hidden role="dialog" aria-label="Your agents">
+  <header><div id="tabs"></div><button class="icon" id="shut" aria-label="Close" title="Close"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg></button></header>
+  <div id="meta"><span id="when"></span><button id="open"></button></div>
+  <div id="talk" tabindex="-1"></div>
+  <form id="reply"><input id="back" maxlength="4000" autocomplete="off" spellcheck="false"><button id="go" aria-label="Send" title="Send" disabled><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14V4M4.8 8.2 9 4l4.2 4.2"/></svg></button></form>
+ </section>
+ <div id="chips"></div>
+ <div id="wrap">
+  <section id="cap" data-solid data-drag aria-label="TerpPilot">
+   <div id="tools" hidden>
+    <button class="icon" id="write" aria-label="Type instead" title="Type instead" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="4.2" width="14.4" height="9.6" rx="2.4"/><path d="M5 7.3h.01M8 7.3h.01M11 7.3h.01M13.6 7.3h.01M5.6 10.7h6.8"/></svg></button>
+    <button class="icon" id="book" aria-label="History, agents and settings" title="History, agents and settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h7"/></svg></button>
+    <button class="icon" id="mute" aria-label="Mute" title="Mute" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.6" y="1.9" width="4.8" height="8.6" rx="2.4"/><path d="M3.8 8.6a5.2 5.2 0 0 0 10.4 0M9 13.8v2.4"/><path id="slash" d="M2.6 2.6l12.8 12.8" visibility="hidden"/></svg></button>
+    <button id="end">End</button>
+   </div>
+   <div id="row">
+    <div id="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.6" y="1.9" width="4.8" height="8.6" rx="2.4"/><path d="M3.8 8.6a5.2 5.2 0 0 0 10.4 0M9 13.8v2.4"/><path d="M2.6 2.6l12.8 12.8"/></svg></div>
+    <div id="words"><div id="line" role="status" aria-live="polite"></div><div id="sub"></div></div>
+    <form id="type" data-still hidden><input id="box" maxlength="4000" autocomplete="off" spellcheck="false" placeholder="Tell Terp what to do" aria-label="Tell Terp what to do"></form>
+    <span id="time"></span>
+   </div>
+   <button id="main" disabled>Talk</button>
+   <div id="ask" data-still hidden aria-live="assertive"><p id="item"></p><div id="pick"><button id="no">No, leave it</button><button id="yes">Yes, do it</button></div></div>
+  </section>
+  <button id="dot" data-solid hidden><i></i></button>
+ </div>
+</div>
+<script>
+const $=i=>document.getElementById(i),B=document.body,K=new URLSearchParams(location.search),key=K.get('k'),test=K.has('test');
+const none=()=>{},host=Object.assign({typing:none,muted:none,on:none},window.shell||{}),now=()=>performance.now(),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let ws,pc,mic,ctx,ear,mouth,near=null,feed,tries=0,opening=false,ready=false,keyName='',mood='warming',since=0,busy='',holding=false,typing=false,over=false,last=0,muted=false,flash='',way='';
+const send=m=>ws&&ws.readyState===1&&ws.send(JSON.stringify(m));
+const cut=(s,n)=>s.length>n?s.slice(0,n-1).trimEnd()+'\u2026':s,cap=s=>s.charAt(0).toUpperCase()+s.slice(1).replace(/\.$/,'');
+/* ---- what it shows ------------------------------------------------------------------------------------------------- */
+const live=()=>!!pc&&mood!=='calling';
+let text=['Waking up',''],kind='quiet',time='',width=0;     // kind: you = his words, it = its own, quiet = in passing
+function say(line,sub='',as='',took=''){text=[line,sub];kind=as;time=took;last=now();paint()}
+/* A few widths, and while there are words it only ever gets wider: nothing jumps about. */
+const STEPS=[196,264,320,380],WORDS=380;
+function paint(){
+ const state=holding?'ask':busy?'working':flash==='stopped'||way==='hold'?'stopped':mood==='broken'?'broken':live()?'on':'off';
+ const idle=live()&&!busy&&!holding&&way!=='hold'&&!text[0]&&!typing,tiny=idle&&!over,main=!holding&&(!!busy||!live()||typing),line=text[0]||(muted?'Muted':'Listening');
+ const spoken=kind==='you'||kind==='it',tools=over&&!holding,inline=tools&&!typing&&!spoken&&!busy&&!text[1]&&wide(line,15)<130;
+ B.className=[state,(kind==='quiet'||idle)&&'quiet',muted&&'muted',tiny&&'tiny',main&&'acts',typing&&!busy&&'typed',inline&&'inline'].filter(Boolean).join(' ');
+ $('tools').hidden=!tools;$('mute').hidden=$('end').hidden=!live();$('ask').hidden=!holding;$('type').hidden=!typing||holding;$('words').hidden=typing&&!holding;$('write').setAttribute('aria-pressed',typing);
+ const m=$('main');m.hidden=!main;m.textContent=busy?'Stop':typing?'Send':how==='none'?'Type':'Talk';m.disabled=!live()&&!busy&&(!ready||mood==='calling');
+ $('time').textContent=typing||holding?'':time;$('sub').textContent=text[1];
+ const beside=16+26+12+(main?78:20)+($('time').textContent?$('time').offsetWidth+12:0),need=Math.max(wide(line,15),wide(text[1],13))+beside+(inline?$('tools').offsetWidth:0);
+ let w=tiny?58:holding||typing||busy||spoken&&(live()||need>320)?WORDS:STEPS.find(s=>s>=need)||WORDS;
+ if(tiny||inline||line==='Terp')width=0;else w=width=Math.max(w,width);
+ $('cap').style.setProperty('--w',w+'px');
+ if(tiny||typing&&!holding)return $('line').replaceChildren(),fit();
+ /* two lines at most: of what is being said the newest two, of anything else the first two; all of it when he comes to read it */
+ const all=wrap(line,w-beside),most=text[1]?1:2,box=$('line'),whole=over&&!busy&&!holding&&kind!=='you'&&all.length>most;box.className=whole?'all':'';
+ if(whole){if(box.textContent!==line||box.firstElementChild)box.textContent=line}
+ else{const newest=spoken&&live()&&!busy,some=newest?all.slice(-most):all.slice(0,most);if(!newest&&all.length>most){const e=some[most-1];some[most-1]=(wide(e+'\u2026',15)>w-beside?e.replace(/\s*\S+$/,''):e).replace(/[\s.,;:]+$/,'')+'\u2026'};
+  if(box.firstChild&&!box.firstElementChild)box.replaceChildren();while(box.childNodes.length>some.length)box.lastChild.remove();
+  some.forEach((s,i)=>{const d=box.childNodes[i]||box.appendChild(document.createElement('div'));if(d.textContent!==s)d.textContent=s})}
+ fit()}
+const pen=document.createElement('canvas').getContext('2d');
+function wide(t,px){pen.font=px+'px "Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui';return Math.ceil(pen.measureText(t).width)+2}
+/* The breaks are made here, from the first word on, so lines that are already there never change while more words come. */
+function wrap(t,px){const out=[];for(const part of t.split('\n')){let row='';
+  for(let w of part.split(/\s+/).filter(Boolean)){while(wide(w,15)>px){let n=w.length-1;while(n>1&&wide(w.slice(0,n),15)>px)n--;if(row)out.push(row);row='';out.push(w.slice(0,n));w=w.slice(n)}
+   if(row&&wide(row+' '+w,15)>px){out.push(row);row=w}else row=row?row+' '+w:w}
+  if(row)out.push(row)}return out.length?out:['']}
+let told='';
+function fit(){if(window.shell)return;const h=Math.ceil($('stage').getBoundingClientRect().height);if(h===told)return;told=h;send({t:'size',w:Math.round(516*devicePixelRatio),h:Math.round(h*devicePixelRatio)})}
+new ResizeObserver(fit).observe($('stage'));
+/* what was said or done stays for a moment, then only the mark is left */
+setInterval(()=>{const age=now()-last;if(live()&&!busy&&!holding&&!over&&way!=='hold'&&way!=='dictate'&&text[0]&&age>(kind==='you'?2600:Math.max(3200,1200+text[0].length*55)))say('','','quiet');
+ if(!live()&&!busy&&!holding&&!over&&ready&&text[0]!=='Terp'&&age>Math.max(6000,1200+text[0].length*55))say('Terp','','quiet');
+ if(busy&&!holding){const s=Math.floor((now()-since)/1000),t=s>2?s+' s':'';if(t!==time){time=t;paint()}}crews()},300);
+/* What he says arrives as everything since it last answered. Shown is only what is new since the last pause, or since the last thing that was done;
+   and not what was already done by the time the voice service had written it down. */
+let from=0,turn=0,spoke=0,asked={text:'',at:-1e9};const plain=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+function unsaid(t){if(now()-asked.at>6000)return t;const parts=t.match(/\S+\s*/g)||[];let k=0,s='';while(k<parts.length&&asked.text.includes(s+plain(parts[k])))s+=plain(parts[k++]);return k===parts.length||k>1?parts.slice(k).join(''):t}
+function heard(m){const t=m.text||'';if(t.length<turn-12)from=0;else if(now()-spoke>1500&&t.length>turn){from=turn;while(from&&/\S/.test(t[from-1])&&/\w/.test(t[from]))from--}turn=t.length;spoke=now();
+ const fresh=unsaid(t.slice(from)).replace(/^[\s.,;:!?\u2026-]+/,'');if(m.final)from=turn=0;if(fresh&&!holding&&!busy)say(fresh,'','you')}
+/* ---- messages from the program ------------------------------------------------------------------------------------- */
+function connect(){ws=new WebSocket(`ws://127.0.0.1:${location.port}/live?k=${encodeURIComponent(key)}`);ws.onopen=()=>{told='';fit()};ws.onmessage=e=>on(JSON.parse(e.data));
+ ws.onclose=()=>{hang();ready=false;mood='broken';say('TerpPilot stopped','Open it again from its shortcut')}}
+function on(m){switch(m.t){
+ case'warming':mood='warming';say('Waking up','','quiet');break;
+ case'ready':ready=true;how=m.voice||'';mood='idle';say('Terp','','quiet');break;
+ case'key':keyName=m.name;$('main').title=m.name;break;
+ case'broken':ready=false;mood='broken';say(m.waiting?m.head||'Waiting for the internet':'Could not start',cut(m.why,80));break;
+ case'speak':m.stop?hushed():aloud(m);break;
+ case'answer':if(pc&&pc.here){tries=0;mood='listening';say('Listening','','quiet');send({t:'open'});listen();break}pc&&pc.setRemoteDescription({type:'answer',sdp:m.sdp}).catch(fail);break;
+ case'failed':fail(m.why);break;
+ case'again':send({t:'end'});hang();call();say('One second, reconnecting','Please say that again');break;
+ case'toggle':pc?end():call();break;
+ case'heard':heard(m);break;
+ case'said':if(m.text&&!holding)say(m.text,'','it',busy&&time);break;
+ case'saying':if((!live()||way)&&!holding)say(m.text,'','it');break;
+ case'mode':way=m.to;if(pc&&pc.sound)pc.sound.muted=!!way;B.dataset.way=way;if(way==='hold')say('On hold','Say \u201cI\u2019m back\u201d','quiet');else say(m.text||'',way==='dictate'&&!/^Dictating/.test(m.text||'')?'Say \u201cdone\u201d to end':'');break;
+ case'job':blip();if(!busy){busy='working';since=now()}from=turn;asked={text:plain(m.text),at:now()};say(m.text);break;
+ case'working':busy='working';since=now();say(m.text);break;
+ case'thinking':busy='thinking';say(m.web?'Checking the web':m.picture?'Looking at it':'Thinking it through','','',time);break;
+ case'step':if(!holding)say(m.text,'','',time);break;
+ case'guide':if(m.do==='step'&&!holding)say(m.say,m.done?'Done':'Step '+m.n);break;
+ case'habit':if(['run','ran','fired','missed','lost'].includes(m.do)&&m.text&&!holding)say(m.text,m.do==='run'&&m.of?`Step ${m.step} of ${m.of}`:'');break;
+ case'stopping':flash='stopped';say('Stopping');break;
+ case'ring':chime();say(m.text);break;
+ case'note':if(!holding&&!busy)say(m.text,'','quiet');break;
+ case'hold':holding=true;close();{const q=quoted(m.what),h=head(m.what);$('item').textContent=[q,m.item&&m.item!==q&&!h.includes(m.item)?m.item:''].filter(Boolean).join('\n');say((m.who?m.who+': ':'')+h,live()?'Say yes or no':'')}break;
+ case'held':holding=false;busy=m.yes?busy||'working':busy;paint();break;
+ case'result':busy='';from=turn;{const s=(m.ms/1000).toFixed(1)+' s';flash=m.status==='stopped'?'stopped':'';if(flash)setTimeout(()=>{flash='';paint()},1800);
+  if(m.status==='done'&&/^Done: /.test(m.text))say(m.text.slice(6).replace(/\.$/,''),'','quiet',s);else if(!live()||m.status==='stopped')say(m.text,'','it');else{time=s;last=now();paint()}}break;
+ case'ended':if(m.why)hang(m.why);break;
+ case'work':if(m.do==='card')worker(m);break;
+ case'agent':agent(m);break;
+ case'play':feed&&feed(m.clip);break}}
+/* 'Send "text" in the box' reads better as a question with the text under it */
+function quoted(what){const m=/"([\s\S]*)"(.*)$/.exec(what);return m&&(m[1].length>40||!m[2])?m[1]:''}      // long text, or what goes out, gets the box of its own; nothing he says yes to is left out
+function head(what){const q=quoted(what);return (q?what.replace('"'+q+'"',what.endsWith('"')?'':'this'):what).trim().replace(/:$/,'')+'?'}
+/* ---- his agents ----------------------------------------------------------------------------------------------------
+   A box over the bar while something is new, then one dot on it. Opened: who, what he asked, all of the answer, and a line to write back.
+   All of it lives in this page's memory only. */
+const crew=new Map(),boxes=new Map(),SHORT=5000,LONG=30000,MINUTE=60000;let cur=null,drawn='',tabbed='';
+function mate(id,f){let a=crew.get(id);if(!a)crew.set(id,a={key:id,log:[],state:'',step:'',unread:false,until:0,draft:''});return Object.assign(a,f,{at:now(),clock:new Date()})}
+const note=(a,who,text)=>{if(text)a.log.push({who,text});a.log.splice(0,a.log.length-40)};
+function news(a,state,step){a.state=state;a.step=step;a.unread=cur!==a.key;a.until=now()+SHORT}
+function agent(m){const id=m.app+'/'+m.id;if(m.do==='list')return;if(m.do==='trouble')return say(cap(m.why)+'.','','it');
+ if(m.do==='dropped'){const a=crew.get(id);if(a&&a.state==='waiting'){a.state=a.step='';if(!a.log.some(x=>x.who==='them'))crew.delete(id)}return crews(1)}
+ if(m.do==='sent'&&m.ok!==false&&!m.waiting&&!crew.has(id))return;       // only told something: nothing comes back
+ const a=mate(id,{app:m.app,id:m.id}),mine=a.log[a.log.length-1];a.name=m.name||a.name||m.app;
+ if(m.do==='sent'){if(mine&&mine.sending)mine.sending=false;else note(a,'me',m.text);
+  if(m.ok===false){news(a,'failed','did not arrive');note(a,'bad',cap(m.why||'It did not arrive')+'.')}else if(m.waiting){a.state='waiting';a.step='answering';a.until=now()+LONG}}
+ if(m.do==='needs'){news(a,'needs','needs you');a.until=now()+LONG;note(a,'note','It needs you in the app before it can go on.')}
+ if(m.do==='answer'){news(a,'replied','replied');note(a,m.text?'them':'note',m.text||'It is done, but wrote nothing back.')}
+ if(m.do==='done'){const need=m.state==='needs_you';news(a,need?'needs':'replied',need?'needs you':'done');note(a,'note',need?'It stopped and needs you in the app.':'It is done.')}
+ crews(1)}
+function worker(m){const id='work/'+m.id,was=crew.get(id),over_=['done','stopped','failed'].includes(m.state);if(m.parent&&crew.has('work/'+m.parent)||!was&&over_&&!m.result)return;
+ const a=was||mate(id,{work:true,app:'Background agent',id:m.id,name:m.name||'Agent',until:now()+LONG}),fresh=a.was!==m.state;a.was=m.state;a.files=(m.files||[]).length;
+ if(m.state==='working'||m.state==='queued'){a.state='waiting';a.step=m.state==='queued'?'waiting':m.step||'working'}
+ else if(fresh){mate(id);if(m.state==='stopped'){a.state='';a.step='stopped';a.until=now()+SHORT}
+  else if(m.state==='needs_you'){news(a,'needs','needs you');a.until=now()+LONG}
+  else{const good=m.state==='done';news(a,good?'replied':'failed',good?'done':'failed');note(a,good?'them':'bad',m.result||(good?'Done.':'It failed.'))}}
+ crews(fresh)}
+const dot=s=>{const i=document.createElement('i');i.className='state '+s;return i};
+function crews(fresh){const t=now();
+ for(const[k,a]of crew)if(cur!==k&&a.state!=='waiting'&&t>a.until&&t-a.at>(a.unread?30*MINUTE:a.log.length?10*MINUTE:0))crew.delete(k);
+ const all=[...crew.values()].reverse(),shown=cur?[]:all.filter(a=>a.until>t||over).slice(0,3);
+ for(const[k,b]of boxes)if(!shown.some(a=>a.key===k)){b.remove();boxes.delete(k)}
+ for(const a of shown){let b=boxes.get(a.key);if(!b){b=document.createElement('button');b.className='chip';b.dataset.solid='';b.append(dot(''),document.createElement('span'));b.onclick=()=>card(a.key);boxes.set(a.key,b);$('chips').append(b)}
+  const sig=a.state+'/'+a.name+'/'+a.step;if(b.sig!==sig){b.sig=sig;b.firstChild.className='state '+a.state;const e=document.createElement('em');e.textContent=cut(a.step||'',26);b.lastChild.replaceChildren(cut(a.name,24),e)}}
+ /* the dot stands for whatever has no box of its own right now; it stays put while the mouse is near, so it can be hit */
+ const rest=cur?[]:all.filter(a=>(a.unread||a.state==='waiting'||a.state==='needs')&&a.until<=t),n=rest.filter(a=>a.unread).length,d=$('dot'),i=d.firstChild;
+ const top=rest.find(a=>a.state==='needs')||rest.find(a=>a.unread)||rest[0];d.hidden=!top;
+ if(top){d.className=top.state==='needs'?'needs':!n?'waiting':top.state==='failed'?'failed':'';i.className=n>1?'n':'';i.textContent=n>1?Math.min(n,9):'';d.title=d.ariaLabel=n>1?n+' agents have something for you':top.name+' '+top.step;d.onclick=()=>card(top.key)}
+ if(cur&&fresh)fill()}
+function card(id){const a=crew.get(id);if(!a)return;keep();cur=id;a.unread=false;if(a.state!=='waiting')a.until=0;$('card').hidden=false;crews();fill(true);send({t:'agent',do:'card',app:a.app,id:a.work?'':a.id});
+ Promise.resolve(host.typing(true)).then(()=>cur===id&&(a.work?$('talk'):$('back')).focus())}
+function keep(){const a=crew.get(cur);if(a)a.draft=$('back').value}
+function close(){if(!cur)return;keep();cur=null;drawn=tabbed='';$('card').hidden=true;send({t:'agent',do:'card'});if(!typing)host.typing(false);crews()}
+function fill(anew){const a=crew.get(cur),all=[...crew.values()],tabs=$('tabs'),now_=all.map(x=>x.key+x.name+x.state+x.unread).join()+cur;if(!a)return close();
+ if(now_!==tabbed){tabbed=now_;
+  if(all.length<2){const h=document.createElement('h2');h.textContent=a.name;tabs.replaceChildren(h);tabs.removeAttribute('role')}
+  else{tabs.setAttribute('role','tablist');tabs.replaceChildren(...all.map(x=>{const b=document.createElement('button'),s=document.createElement('span');b.setAttribute('role','tab');b.setAttribute('aria-selected',x===a);
+    s.textContent=x.name;b.title=x.name+' in '+x.app;if(x.unread||x.state==='waiting'||x.state==='needs')b.append(dot(x.state));b.append(s);b.onclick=()=>card(x.key);return b}));
+   tabs.querySelector('[aria-selected=true]').scrollIntoView({block:'nearest',inline:'nearest'})}}
+ const o=$('open');o.textContent=!a.work?'Open '+a.app:a.state==='waiting'?'Stop it':a.files?'Open the result':'';o.hidden=!o.textContent;
+ $('when').textContent=a.app+', '+(a.state==='waiting'?(a.step||'working'):a.state==='needs'?'needs you':(a.step?a.step+' ':'')+a.clock.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false}));
+ $('reply').hidden=!!a.work;if(anew){$('back').value=a.draft;$('back').placeholder=$('back').ariaLabel='Answer '+cut(a.name,30);$('go').disabled=!a.draft.trim()}
+ const sig=a.key+'/'+a.log.length+(a.log.length?a.log[a.log.length-1].text.length:'');if(sig===drawn)return;drawn=sig;const box=$('talk');box.hidden=!a.log.length;
+ box.replaceChildren(...a.log.map(x=>{const d=document.createElement('div');d.className=x.who;d.append(x.who==='them'?rich(x.text):x.text);return d}));
+ const mine=[...box.querySelectorAll('.me')].pop(),end=a.log[a.log.length-1];box.scrollTop=end&&end.who==='them'&&mine?mine.offsetTop-box.offsetTop-10:box.scrollHeight}
+/* the little markup agents write, as text; never as HTML */
+function rich(t){const f=document.createDocumentFragment(),el=(n,s)=>{const e=document.createElement(n);e.textContent=s;return e};
+ t.split(/```[\w+-]*\n?([\s\S]*?)(?:```|$)/).forEach((part,i)=>{if(i%2)return part.trim()&&f.append(el('pre',part.replace(/\n$/,'')));
+  let p=null;for(const row of part.split('\n')){if(!row.trim()){p=null;continue}
+   const item=/^(\s*)(?:[-*\u2022]|(\d+[.)]))\s+(.*)$/.exec(row),head=/^#+\s+(.*)$/.exec(row);
+   if(item){p=document.createElement('p');p.className='li';p.style.marginLeft=Math.min(item[1].length,6)*6+'px';f.append(p);p.append((item[2]||'\u2022')+'  ')}else if(!p||p.className||head){p=document.createElement('p');f.append(p)}else p.append('\n');
+   (item?item[3]:head?'**'+head[1].replace(/\*\*/g,'')+'**':row).split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/).forEach((s,k)=>{if(k%2===0)return p.append(s);
+    if(s[0]==='*')p.append(el('b',s.slice(2,-2)));else if(s[0]==='`')p.append(el('code',s.slice(1,-1)));else{const[,n,u]=/^\[(.*)\]\((.*)\)$/.exec(s);p.append(n===u?u:n+' ('+u.replace(/^https?:\/\/(www\.)?/,'')+')')}});
+   if(head)p=null}});return f}
+$('shut').onclick=close;
+$('open').onclick=()=>{const a=crew.get(cur),stop=a&&a.work&&a.state==='waiting';if(!a)return;send(a.work?{t:'work',do:stop?'stop':'open',id:a.id}:{t:'agent',do:'open',app:a.app,id:a.id});if(!stop)close()};
+$('back').oninput=()=>{$('go').disabled=!$('back').value.trim()};
+$('reply').onsubmit=e=>{e.preventDefault();const a=crew.get(cur),v=$('back').value.trim();if(!a||!v)return;$('back').value=a.draft='';$('go').disabled=true;
+ note(a,'me',v);a.log[a.log.length-1].sending=true;a.state='waiting';a.step='answering';a.until=now()+LONG;send({t:'agent',do:'send',app:a.app,id:a.id,text:v});crews(1)};
+/* ---- clicks -------------------------------------------------------------------------------------------------------- */
+$('main').onclick=()=>busy?send({t:'stop'}):typing?$('type').requestSubmit():call();$('end').onclick=()=>end();
+$('yes').onclick=()=>send({t:'answer',yes:true});$('no').onclick=()=>send({t:'answer',yes:false});
+host.on(m=>{if(m.do==='mute')$('mute').click()});
+$('mute').onclick=()=>{if(!mic)return;const t=mic.getAudioTracks()[0];t.enabled=!t.enabled;muted=!t.enabled;$('mute').setAttribute('aria-pressed',String(muted));$('mute').title=$('mute').ariaLabel=muted?'Unmute':'Mute';$('slash').setAttribute('visibility',muted?'visible':'hidden');host.muted(muted);say('','','quiet')};
+$('book').onclick=()=>send({t:'panel',page:'history'});
+$('write').onclick=()=>write(!typing);
+function write(on){typing=on;if(on)close();paint();host.typing(on);if(on)setTimeout(()=>$('box').focus(),30)}
+$('type').onsubmit=e=>{e.preventDefault();const v=$('box').value.trim();if(!v)return;$('box').value='';write(false);send({t:'type',text:v})};
+addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(cur)close();else if(typing)write(false);else if(holding)send({t:'answer',yes:false});else if(busy)send({t:'stop'})});
+/* a click anywhere else puts the card away, and an empty text box too */
+addEventListener('pointerdown',e=>{if(cur&&!e.target.closest('#card'))close()});addEventListener('blur',()=>{close();if(typing&&!$('box').value.trim())write(false)});
+/* it opens up while the mouse is on it */
+let leave;const near_=on=>{clearTimeout(leave);if(on&&!over){over=true;paint();crews()}else if(!on&&over)leave=setTimeout(()=>{over=false;last=Math.max(last,now()-1500);paint();crews()},350)};
+addEventListener('mousemove',e=>near_(!!e.target.closest('#cap,.chip')));document.documentElement.addEventListener('mouseleave',()=>near_(false));
+/* ---- the call ------------------------------------------------------------------------------------------------------ */
+async function call(){if(pc||opening||!ready)return;if(how==='none')return write(true);opening=true;mood='calling';say('Connecting','','quiet');
+ try{ctx=ctx||new AudioContext();await ctx.resume();
+  mic=test?pretend():await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  ear=meter(mic);near=tap(mic);
+  if(how==='local'){pc={here:1,close:hushed};out=ctx.createMediaStreamDestination();mouth=meter(out.stream);hearing();send({t:'offer',sdp:'here'});return}
+  pc=new RTCPeerConnection();const me=pc;pc.addTrack(mic.getAudioTracks()[0],mic);
+  const dc=pc.createDataChannel('oai-events');dc.onopen=()=>{if(me===pc){tries=0;mood='listening';say('Listening','','quiet');send({t:'open'});listen()}};
+  setTimeout(()=>{if(me!==pc||dc.readyState==='open')return;send({t:'slow',ice:pc.iceConnectionState,state:pc.connectionState,answered:!!pc.remoteDescription});if(tries++){tries=0;fail('The voice did not connect. Try again.')}else{send({t:'end'});hang();call()}},8000);
+  pc.ontrack=e=>{const a=new Audio();a.muted=!!way;a.srcObject=e.streams[0];a.play();pc.sound=a;mouth=meter(e.streams[0]);hearing()};
+  pc.onconnectionstatechange=()=>{if(me===pc&&['failed','disconnected'].includes(pc.connectionState)){send({t:'end'});hang('The connection dropped')}};
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(r=>{if(pc.iceGatheringState==='complete')r();pc.onicegatheringstatechange=()=>pc&&pc.iceGatheringState==='complete'&&r();setTimeout(r,1500)});
+  send({t:'offer',sdp:pc.localDescription.sdp,voice:localStorage.voice||null})
+ }catch(e){fail(e.name==='NotAllowedError'?'Windows blocked the microphone. Allow it in Settings, then try again.':e.name==='NotFoundError'?'No microphone found. Plug one in, then try again.':String(e.message||e))}finally{opening=false}}
+function fail(why){send({t:'end'});hang(cut(String(why&&why.message||why),140))}
+function end(){send({t:'end'});hang()}
+function hang(why){busy='';holding=false;muted=false;flash='';way='';from=turn=0;B.dataset.way='';$('mute').setAttribute('aria-pressed','false');$('slash').setAttribute('visibility','hidden');
+ if(mic)mic.getTracks().forEach(t=>t.stop());if(pc){pc.sound&&(pc.sound.srcObject=null);const p=pc;pc=null;p.close()}if(near)near.close();near=null;mic=ear=mouth=null;mood=ready?'idle':'warming';say(why||(ready?'Terp':'Waking up'),'','quiet')}
+/* speech made on this PC, one sentence after the other */
+let how='',out=null,line=Promise.resolve(),round=0,sound=null;
+function aloud(m){const mine=round;line=line.then(async()=>{if(mine!==round||!pc)return;const b=await ctx.decodeAudioData(Uint8Array.from(atob(m.wav),c=>c.charCodeAt(0)).buffer);if(mine!==round||!pc)return;
+ await new Promise(r=>{sound=ctx.createBufferSource();sound.buffer=b;sound.connect(out);sound.connect(ctx.destination);sound.onended=r;send({t:'spoke',n:m.n});sound.start()});if(mine===round)send({t:'spoke',n:m.n,over:true})}).catch(()=>send({t:'spoke',n:m.n,over:true}))}
+function hushed(){round++;line=Promise.resolve();try{sound&&sound.stop()}catch{}sound=null}
+/* ---- sound --------------------------------------------------------------------------------------------------------- */
+function chime(){const c=ctx||(ctx=new AudioContext());c.resume();for(let k=0;k<3;k++)for(const[f,d]of[[880,0],[1175,.13],[1568,.26]]){const t=c.currentTime+k*1.1+d,o=c.createOscillator(),g=c.createGain();o.frequency.value=f;o.connect(g).connect(c.destination);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.16,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+.6);o.start(t);o.stop(t+.62)}}
+function blip(){if(!ctx)return;const t=ctx.currentTime,g=ctx.createGain();g.connect(ctx.destination);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.05,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+.16);for(const[f,d]of[[660,0],[990,.05]]){const o=ctx.createOscillator();o.frequency.value=f;o.connect(g);o.start(t+d);o.stop(t+.17)}}
+function meter(stream){const n=ctx.createAnalyser();n.fftSize=512;n.smoothingTimeConstant=.5;ctx.createMediaStreamSource(stream).connect(n);const b=new Float32Array(512),f=new Uint8Array(256);
+ return{level(){n.getFloatTimeDomainData(b);let s=0;for(const x of b)s+=x*x;return Math.min(1,Math.sqrt(s/512)*5)},bands(){n.getByteFrequencyData(f);return f}}}
+/* the same microphone, to this PC's own ears: short commands need not wait for the voice service. Only while a call is open. */
+function tap(stream){const c=new AudioContext({sampleRate:16000}),n=c.createScriptProcessor(512,1,1);c.createMediaStreamSource(stream).connect(n);n.connect(c.destination);
+ n.onaudioprocess=e=>{const f=e.inputBuffer.getChannelData(0),b=new Int16Array(f.length);for(let i=0;i<f.length;i++)b[i]=Math.max(-1,Math.min(1,f[i]))*32767;if(ws&&ws.readyState===1)ws.send(b.buffer)};return c}
+/* tests only: computer-made clips instead of the microphone */
+function pretend(){const d=ctx.createMediaStreamDestination(),g=ctx.createGain();g.gain.value=0;const o=ctx.createOscillator();o.connect(g).connect(d);o.start();
+ feed=async n=>{const b=await ctx.decodeAudioData(await(await fetch(`/clip/${n}?k=${encodeURIComponent(key)}`)).arrayBuffer());const s=ctx.createBufferSource();s.buffer=b;s.connect(d);s.onended=()=>send({t:'clip end',clip:n});s.start();send({t:'clip start',clip:n})};return d.stream}
+function hearing(){let loud=false,q=0;const t=setInterval(()=>{if(!mouth)return clearInterval(t);if(mouth.level()>.03){q=0;if(!loud){loud=true;send({t:'sound on'})}}else if(loud&&++q>50){loud=false;send({t:'sound off'})}},10)}
+/* tells the program when you are talking and when you are not */
+function listen(){let on=false,q=0;const t=setInterval(()=>{if(!ear)return clearInterval(t);if(ear.level()>.03){q=0;if(!on){on=true;send({t:'ear',on})}}else if(on&&++q>6){on=false;send({t:'ear',on})}},50)}
+/* the mark moves with whoever is talking; it rests when nobody is */
+const bars=[...document.querySelectorAll('#mark i')],h=[0,0,0,0,0];
+setInterval(()=>{const you=ear&&!muted&&way!=='hold'?ear.level():0,her=mouth?mouth.level():0,src=her>.02?mouth:ear,f=src&&Math.max(you,her)>.02?src.bands():null,t=now()/1000;
+ bars.forEach((b,i)=>{let v=f?Math.pow(f[[14,7,3,9,18][i]]/255,1.6)*1.05:0;if(busy&&!holding&&!f)v=still?.3:.26+.2*Math.sin(t*4-i*.9);const n=h[i]+(v-h[i])*(v>h[i]?.6:.22);if(Math.abs(n-h[i])>.004||n<.01&&h[i]>0){h[i]=n<.01?0:n;b.style.transform=`scaleY(${(.17+.83*Math.min(1,h[i])).toFixed(3)})`}})},33);
+say('Waking up','','quiet');if(K.has('preview')){window.preview=on;window.poke=(o)=>{eval(o)}}else connect();
+</script></body></html>

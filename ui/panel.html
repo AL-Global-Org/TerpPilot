@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>TerpPilot</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--lime:#b6ff3b;--amber:#ffb545;--red:#ff7a6b;--ink:#f1f3ec;--dim:#a0a69a;--low:#878d80;--bg:#0c0e0a;--up:#13160f;--hair:rgba(255,255,255,.08);--soft:rgba(255,255,255,.06);
+ --ease:cubic-bezier(.22,1,.36,1);color-scheme:dark;font-family:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit;color:inherit}button{border:0;background:none;cursor:default;padding:0;text-align:left}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+#bar{position:fixed;inset:0 0 auto 0;height:44px;-webkit-app-region:drag;z-index:5}
+#app{display:grid;grid-template-columns:196px 1fr;height:100%}
+nav{padding:56px 12px 16px;border-right:1px solid var(--hair);display:flex;flex-direction:column;gap:2px;user-select:none}
+#name{position:absolute;top:13px;left:22px;font-weight:650;font-size:14px;display:flex;gap:9px;align-items:center}
+#name i{display:flex;gap:2px;align-items:center;height:14px}#name i b{width:2.5px;border-radius:2px;background:var(--lime)}
+nav button{height:36px;border-radius:10px;padding:0 12px;color:var(--dim);display:flex;align-items:center;justify-content:space-between;transition:background .12s,color .12s}
+nav button:hover{background:var(--soft);color:var(--ink)}nav button[aria-current=page]{background:rgba(255,255,255,.09);color:var(--ink);font-weight:550}
+nav em{font-style:normal;font-size:12px;color:var(--low);font-variant-numeric:tabular-nums}nav em.on{color:var(--lime)}nav em.ask{color:var(--amber)}
+nav p{margin-top:auto;padding:0 12px;color:var(--low);font-size:12px}
+main{overflow:auto;padding:0 40px 56px;scrollbar-color:rgba(255,255,255,.16) transparent;scrollbar-width:thin}
+.page{max-width:760px;padding-top:58px}
+h1{font-family:"Segoe UI Variable Display","Segoe UI Variable","Segoe UI";font-size:28px;font-weight:600;letter-spacing:-.015em;line-height:1.15}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:22px}
+.note{color:var(--dim)}
+h2{font-size:14px;font-weight:600;margin:30px 0 8px;color:var(--ink);display:flex;gap:10px;align-items:baseline}h2 span{font-weight:400;color:var(--low);font-size:13px}
+.find{width:230px;height:36px;border-radius:10px;border:0;background:var(--soft);padding:0 12px}.find::placeholder{color:var(--low)}
+.row{display:grid;grid-template-columns:54px 1fr auto;gap:14px;padding:11px 0;border-top:1px solid var(--hair);width:100%;align-items:baseline}
+.row:first-child{border-top:0}
+button.row{border-radius:0}button.row:hover .t{color:#fff}
+.when,.ms{color:var(--low);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}.ms{text-align:right}
+.t{overflow-wrap:anywhere}.o{color:var(--dim);margin-top:1px;overflow-wrap:anywhere}.bad .o{color:var(--red)}.stopped .o{color:var(--low)}
+.steps{grid-column:2/4;display:none;padding:8px 0 4px;color:var(--dim);font-size:13px}.row[aria-expanded=true] .steps{display:block}
+.steps div{padding:3px 0 3px 15px;position:relative}.steps div:before{content:"";position:absolute;left:1px;top:11px;width:5px;height:5px;border-radius:50%;background:var(--low)}.steps .no:before{background:var(--red)}
+.item{display:grid;grid-template-columns:10px 1fr auto;gap:13px;padding:11px 0;border-top:1px solid var(--hair);align-items:center}.item:first-of-type{border-top:0}
+.dot{width:8px;height:8px;border-radius:50%;background:#565c50}.dot.working{background:var(--lime)}.dot.needs_you{background:var(--amber)}.dot.failed{background:var(--red)}.dot.done{background:var(--lime)}
+.do{display:flex;gap:6px;opacity:.5;transition:opacity .12s}.item:hover .do,.item:focus-within .do,.item.open .do{opacity:1}
+.b{height:32px;padding:0 13px;border-radius:10px;background:var(--soft);font-weight:500;transition:background .12s,transform .12s;white-space:nowrap}.b:hover{background:rgba(255,255,255,.13)}.b:active{transform:scale(.98)}
+.b.go{background:var(--lime);color:#11160a;font-weight:650}.b.go:hover{background:#c8ff6e}
+.say{grid-column:2/4;display:flex;gap:8px;padding-top:2px}.say input{flex:1;height:36px;border:0;border-radius:10px;background:var(--soft);padding:0 12px}
+.empty{padding:22px 0;color:var(--dim);max-width:52ch}.empty b{display:block;color:var(--ink);font-weight:550;margin-bottom:3px}
+.set{display:grid;grid-template-columns:1fr auto;gap:6px 28px;padding:16px 0;border-top:1px solid var(--hair);align-items:center}.set:first-of-type{border-top:0}.set p{color:var(--dim);max-width:56ch}.code{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 8px 8px 12px;border:1px solid var(--hair);border-radius:8px;max-width:640px}.code code{flex:1;font:12.5px/1.5 Consolas,monospace;overflow-wrap:anywhere;user-select:text}.runs{display:grid;grid-template-columns:auto 1fr;gap:2px 20px;margin:4px 0 8px}.runs dt{color:var(--dim)}.runs dd{margin:0}
+.voices{display:flex;flex-wrap:wrap;gap:6px;grid-column:1/3;margin-top:6px}.voices .b{text-transform:capitalize}.voices .b[aria-pressed=true]{background:rgba(182,255,59,.16);color:var(--lime)}
+.sw{width:44px;height:26px;border-radius:13px;background:rgba(255,255,255,.16);position:relative;transition:background .16s}.sw:after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#fff;left:3px;top:3px;transition:transform .16s var(--ease)}
+.sw[aria-checked=true]{background:var(--lime)}.sw[aria-checked=true]:after{transform:translateX(18px);background:#11160a}
+kbd{font:inherit;font-weight:550;background:var(--soft);border-radius:8px;padding:6px 11px}
+@media (max-width:760px){main{padding:0 22px 40px}#app{grid-template-columns:150px 1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head>
+<body>
+<div id="bar"></div>
+<div id="app">
+ <nav aria-label="Pages"><div id="name"><i><b style="height:5px"></b><b style="height:10px"></b><b style="height:14px"></b><b style="height:8px"></b><b style="height:5px"></b></i>TerpPilot</div>
+  <button data-page="history">History</button><button data-page="agents">Agents<em id="n-agents"></em></button><button data-page="routines">Routines<em id="n-routines"></em></button><button data-page="settings">Settings</button>
+  <p id="foot"></p></nav>
+ <main id="main" tabindex="-1"></main>
+</div>
+<script>
+const $=i=>document.getElementById(i),K=new URLSearchParams(location.search),key=K.get('k');let ws,page='',rows=null,apps=null,work=new Map(),habits=null,set={},q='',open=new Set(),keyName='Ctrl+Alt+L',writing=null,sent=new Map();
+const send=m=>ws&&ws.readyState===1&&ws.send(JSON.stringify(m));
+function el(tag,cls,...kids){const e=document.createElement(tag);if(cls)e.className=cls;for(const k of kids)if(k!=null&&k!==false)e.append(k);return e}
+function btn(text,f,cls='b'){const b=el('button',cls,text);b.type='button';b.onclick=e=>{e.stopPropagation();f(b)};return b}
+const empty=(b,t)=>el('div','empty',el('b','',b),t);
+const secs=ms=>ms==null?'':ms<9950?(ms/1000).toFixed(1)+' s':Math.round(ms/1000)+' s';
+function go(p){page=['history','agents','routines','settings'].includes(p)?p:'history';document.querySelectorAll('nav button').forEach(b=>b.dataset.page===page?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));$('main').scrollTop=0;ask();draw()}
+function ask(){if(page==='history')send({t:'history'});if(page==='agents'){send({t:'agent',do:'list'});send({t:'work',do:'list'})}if(page==='routines')send({t:'habit',do:'list'})}
+function head(title,...right){return el('header','',el('div','',el('h1','',title)),...right)}
+/* ---- pages --------------------------------------------------------------------------------------------------------- */
+const V={
+history(){const f=el('input','find');f.type='search';f.placeholder='Search';f.setAttribute('aria-label','Search history');f.value=q;f.id='find';f.oninput=()=>{q=f.value;list()};
+ const box=el('div');const out=el('div','page',head('History',f),box);
+ function list(){box.replaceChildren();if(!rows)return;const w=q.trim().toLowerCase(),hit=rows.filter(r=>!w||(r.goal+' '+r.say).toLowerCase().includes(w));
+  if(!hit.length){box.append(w?empty('Nothing with "'+q.trim()+'"','Try a shorter word.'):empty('Nothing asked yet','Press '+keyName+' and tell Terp to open something. What you ask, what it did and how long it took shows up here.'));return}
+  let day='',group;for(const r of hit){const d=new Date(r.at*1000),name=label(d);if(name!==day){day=name;box.append(el('h2','',name));group=el('div');box.append(group)}
+   const b=el('button','row '+(r.status==='done'||r.status==='ask'?'':r.status==='stopped'?'stopped':'bad'),el('span','when',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false})),
+    el('span','',el('div','t',r.goal),el('div','o',r.say.replace(/^Done: /,''))),el('span','ms',secs(r.ms)));const id=r.at+r.goal;
+   if(r.steps.length){const s=el('div','steps');for(const x of r.steps)s.append(el('div',x.ok?'':'no',x.text));b.append(s);b.setAttribute('aria-expanded',open.has(id));b.onclick=()=>{open.has(id)?open.delete(id):open.add(id);b.setAttribute('aria-expanded',open.has(id))}}
+   group.append(b)}}
+ list();return out},
+agents(){const out=el('div','page',head('Agents'));const mine=[...work.values()].sort((a,b)=>(b.at||0)-(a.at||0));
+ out.append(el('h2','','Working for you',el('span','',mine.length?'':'')));
+ if(!mine.length)out.append(empty('No agents running','Say "spawn an agent to research microphones under 200 dollars" and keep doing your thing. It reports back when it is done.'));
+ for(const w of mine){const act=el('div','do');if(['queued','working','needs_you'].includes(w.state))act.append(btn('Stop',()=>send({t:'work',do:'stop',id:w.id})));if(w.state==='done'&&(w.files||[]).length)act.append(btn('Open',()=>send({t:'work',do:'open',id:w.id})));
+  out.append(el('div','item',el('i','dot '+w.state),el('div','',el('div','t',w.name),el('div','o',w.state==='working'?w.step||'Working':w.state==='queued'?'Waiting for a free place':w.state==='needs_you'?'Needs your yes':w.result||{done:'Done',failed:'Failed',stopped:'Stopped'}[w.state]||'')),el('div','',act)))}
+ out.append(el('h2','','In your apps'));if(!apps){out.append(el('div','empty','Looking at your apps'));return out}
+ for(const a of apps){out.append(el('h2','',a.app,el('span','',a.ok?(a.agents.length?'':'nothing open'):a.why||'not running')));
+  const box=el('div');out.append(box);const show=open.has(a.app)?a.agents:a.agents.slice(0,5);
+  for(const g of show){const id=a.app+'/'+g.id,act=g.closed?el('div','do'):el('div','do',btn('Message',()=>{writing=writing===id?null:id;draw()}));
+   const it=el('div','item'+(writing===id?' open':''),el('i','dot '+g.state),el('div','',el('div','t',g.name),el('div','o',sent.get(id)||[g.closed?'Closed, open it to write to it':{working:'Working',needs_you:'Waiting for you',done:'Done'}[g.state],g.last].filter(Boolean).join(', '))),act);
+   if(writing===id){const i=el('input');i.placeholder='Message '+g.name;i.setAttribute('aria-label',i.placeholder);const f=el('form','say',i,el('button','b go','Send'));f.onsubmit=e=>{e.preventDefault();if(!i.value.trim())return;send({t:'agent',do:'send',app:a.app,id:g.id,text:i.value.trim()});sent.set(id,'Sending');writing=null;draw()};i.onkeydown=e=>{if(e.key==='Escape'){writing=null;draw()}};it.append(f);setTimeout(()=>i.focus())}
+   box.append(it)}
+  if(a.agents.length>5&&!open.has(a.app))box.append(btn('Show all '+a.agents.length,()=>{open.add(a.app);draw()}))}
+ return out},
+routines(){const out=el('div','page',head('Routines'));const h=habits||{},part=(title,list,none,hint)=>{out.append(el('h2','',title));if(!list||!list.length)return out.append(empty(none,hint));
+  for(const x of list){const act=el('div','do');if(title==='Routines')act.append(btn('Run',()=>send({t:'habit',do:'run',name:x.name})));act.append(btn('Remove',()=>send({t:'habit',do:'remove',name:x.name,id:x.id})));out.append(el('div','item',el('i','dot'+(title==='Routines'?'':' working')),el('div','',el('div','t',x.name||x.text),el('div','o',x.name?(x.about||x.text||(x.steps||[]).join(', then ')):x.about||'')),act))}};
+ part('Routines',h.routines,'No routines yet','Say "when I say stream mode, open OBS, open Twitch and put Discord on the left". From then on, "stream mode" does all of it.');
+ part('Watching',h.watchers,'Watching nothing','Say "tell me when the download finishes" or "tell me when Codex is done".');
+ part('Scheduled',h.schedules,'Nothing scheduled','Say "every weekday at nine, open my calendar".');return out},
+settings(){const out=el('div','page',head('Settings'));const voice=localStorage.voice||'cove';
+ const v=el('div','voices',...['cove','arbor','breeze','ember','juniper','maple','sol','spruce','vale'].map(n=>{const b=btn(n,()=>{localStorage.voice=n;draw()});b.setAttribute('aria-pressed',n===voice);return b}));
+ out.append(el('div','set',el('div','',el('div','t','Voice'),el('p','','Changes with the next call.')),el('div'),v));
+ out.append(el('div','set',el('div','',el('div','t','Start and end a call'),el('p','','Works in any app, games included.')),el('kbd','',keyName)));
+ const sw=(name,key,on)=>{const s=el('button','sw');s.setAttribute('role','switch');s.setAttribute('aria-checked',on);s.setAttribute('aria-label',name);s.onclick=()=>{on=!on;set[key]=on;s.setAttribute('aria-checked',on);send({t:'set',[key]:on})};return s};
+ out.append(el('div','set',el('div','',el('div','t','Show in recordings and streams'),el('p','','Off hides the bar and drawings from OBS and screen shares. You still see them.')),sw('Show in recordings','record',set.record!==false)));
+ out.append(el('div','set',el('div','',el('div','t','Hear what the PC plays'),el('p','','So you can ask "what did he just say?" about a video, a stream or a call. Keeps the last three minutes in memory during a call, never on disk. When you ask, the words go to Claude and ChatGPT. Other people on a call are heard too, so tell them.')),sw('Hear what the PC plays','listen',!!set.listen)));
+ out.append(el('div','set',el('div','',el('div','t','Let other agents use this PC'),el('p','','Claude Code, Codex or a script on this PC can look at your windows and work in them through TerpPilot. Anything risky still waits for your yes, with their name on it. When you want something yourself, they stop.'),set.agents?(()=>{const c='claude mcp add terppilot -- python "'+(set.client||'terppilot.py')+'" mcp',b=btn('Copy',()=>{navigator.clipboard.writeText(c).then(()=>{b.textContent='Copied'},()=>{b.textContent='Select it instead'});setTimeout(()=>{b.textContent='Copy'},1600)});return el('div','code',el('code','',c),b)})():''),sw('Let other agents use this PC','agents',!!set.agents)));
+ for(const x of set.extras||[])out.append(el('div','set',el('div','',el('div','t','Add-on: '+x.name),el('p','',x.about+(x.may.length?' It may '+x.may.join(', ')+'.':' It needs access to nothing.'))),el('div')));
+ if(set.runs)out.append(el('div','set',el('div','',el('div','t','Runs on'),el('dl','runs',...[['Planning',set.runs.brain],['Hard questions',set.runs.thinker],['Voice',set.runs.voice],['Ears',set.runs.ears]].flatMap(([a,b])=>[el('dt','',a),el('dd','',b)])),el('p','','To change it, copy setup.example.toml to data/setup.toml and start again.')),el('div')));
+ out.append(el('div','set',el('div','',el('div','t','Always asks first'),el('p','','Posting, sending to people, buying, deleting, installing and shutting down. This cannot be switched off.')),el('div')));
+ return out}};
+function label(d){const n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),k=Math.round((day(n)-day(d))/864e5);return k===0?'Today':k===1?'Yesterday':d.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}
+function draw(){const top=$('main').scrollTop;$('main').replaceChildren(V[page]());$('main').scrollTop=top;count()}
+function count(){const run=[...work.values()],n=run.filter(w=>w.state==='working'||w.state==='queued').length,a=run.filter(w=>w.state==='needs_you').length+(apps||[]).flatMap(x=>x.agents||[]).filter(g=>g.state==='needs_you').length,e=$('n-agents');e.textContent=a?a+' waiting':n||'';e.className=a?'ask':'on';$('n-routines').textContent=habits&&habits.watchers&&habits.watchers.length?habits.watchers.length+' on':''}
+let later;const soon=()=>{clearTimeout(later);later=setTimeout(()=>{if(!writing&&document.activeElement?.id!=='find')draw();else count()},60)};
+function on(m){switch(m.t){case'history':rows=m.rows;if(page==='history'){const typing=document.activeElement?.id==='find';draw();if(typing){$('find').focus()}}break;
+ case'settings':set={...set,...m};if(page==='settings')draw();break;case'key':keyName=m.name;break;
+ case'agent':if(m.do==='list')apps=m.apps;else{const id=m.app+'/'+m.id;if(m.do==='sent')sent.set(id,m.ok===false?m.why||'Not delivered':'Delivered');if(m.do==='answer'||m.do==='done')sent.set(id,String(m.text||'Answered').slice(0,240))}if(page==='agents')soon();count();break;
+ case'work':if(m.do==='card')work.set(m.id,{...work.get(m.id),...m,at:work.get(m.id)?.at||Date.now()});else if(m.do==='list'){for(const w of m.jobs||m.cards||[])work.set(w.id,{at:Date.now(),...w})}if(page==='agents')soon();count();break;
+ case'habit':if(m.do==='list')habits=m;if(page==='routines')soon();count();break;case'result':if(page==='history')setTimeout(ask,300);break}}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{location.hash=b.dataset.page});addEventListener('hashchange',()=>go(location.hash.slice(1)));
+addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();location.hash='history';setTimeout(()=>$('find')?.focus(),30)}});
+function connect(){ws=new WebSocket(`ws://127.0.0.1:${location.port}/live?k=${encodeURIComponent(key)}&role=panel`);ws.onopen=ask;ws.onmessage=e=>on(JSON.parse(e.data));ws.onclose=()=>{$('foot').textContent='Not connected'}}
+if(K.has('preview')){window.on=on}else connect();go(location.hash.slice(1)||'history');
+</script></body></html>

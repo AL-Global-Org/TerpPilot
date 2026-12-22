@@ -1,0 +1,22 @@
+# Computer-made speech for the tests, written to files. Nothing is played.
+param([string]$Out)
+Add-Type -AssemblyName System.Speech
+$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000,[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[System.Speech.AudioFormat.AudioChannel]::Mono)
+$lines = [ordered]@{
+ hello='Hey, how is it going?'; edit='Priya actually wants five of those mats, and it is urgent.'; again='Actually, make it six.'
+ add='Add an order for Ada Lovelace, two brass gears, high priority, gift wrapped.'; delete='Delete the standing mat order.'
+ yes='Yes, do it.'; no='No, leave it.'; stop='Stop.'; many='Set the monitor arm to three, put a note on the cable tray saying ship by Friday, and then add an order for Grace Hopper for one desk lamp.'
+ read='What is the biggest order on my screen right now?'; hard='I run a small cooking channel and I never have time to edit my videos. Should I hire an editor, or build an A I pipeline first?'
+ tube='Open up YouTube from Chrome.'; news='Go to Hacker News, there is already a tab open.'; post='Post this for me: good morning everyone, building all day.'
+ timer='Set a timer for eight seconds for the pasta.'; dog='Remember that my dog is called Biscuit.'; name='What is my dog called?'; quiet='Turn the volume down to thirty.'
+ pic='Look at the picture on this page. What do you see?'; note='When I ask for a price, just say the number, nothing else. Write that down for whoever is building you.'
+ xtab='Open the Twitter tab.'; home='Go to home.'; annoyed='That was wrong. You should have just clicked the home button.'
+ lofi='Can you search for lofi hip hop?'; first='Play the first one.'; whole='Full screen it.'; small='Exit full screen.'; pause='Pause it.'
+ jazz='Search YouTube for jazz and play the second one.'; top='Open Hacker News and tell me the top story.'; again2='Refresh the tab.'; shut='Close the Hacker News tab.'; bye='All right, you can turn yourself off.'
+ notif='Um, open my notifications.'; roll='Can you keep scrolling, like, continuously, until I say stop?'; gotcha='Gotcha. We are going to fix that. Close the Wikipedia tab.'; faster='A little faster.'
+ aloud='Read this page out loud to me.'; teach='Explain how a candlestick chart works. Draw it.'; ring='Circle the subscribe button.'; undo='Undo that.'; agents='What are my agents doing?'
+ greet='Hey, what is going on?'; ears='Are you able to hear the sound that my PC is playing?'; reach='Can you message my other agents directly, like the research bot in Grok Bot?'
+ hang='Give me one second.'; aside='No, I told you, it is on the kitchen table.'; imback='I am back.'; board='Draw me a diagram of how a rocket gets to orbit.'
+ web='Who won the most recent Formula One race?'; other='Open the calculator.'; sum='What is forty seven times twelve, plus eight? Do it in the calculator.'
+}
+foreach ($k in $lines.Keys) { $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile("$Out\$k.wav",$f); $s.Speak($lines[$k]); $s.Dispose() }

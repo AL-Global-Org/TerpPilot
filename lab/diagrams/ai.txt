@@ -1,0 +1,14 @@
+# they should see: decades of hype and winters, then data, chips and transformers made it explode
+title AI took 60 years to become an overnight success
+sub Two winters, then everything at once
+timeline
+  at 1950 lightbulb blue: Turing asks | "Can machines think?"
+  at 1956 graduation-cap blue: AI gets its name | Dartmouth workshop
+  at 1970s snowflake grey: First winter | promises fail, money dries up
+  at 1987 snowflake grey: Second winter | expert systems disappoint
+  at 1997 crown violet: Deep Blue | beats chess champion Kasparov
+  at 2012 image violet: AlexNet | neural nets learn to see
+  at 2017 zap lime big: Transformer | "Attention Is All You Need"
+  at 2022 message-circle lime: ChatGPT | 100 million users in about 2 months
+callout 2017: the T in ChatGPT
+key Old idea, new fuel: data, chips and the transformer

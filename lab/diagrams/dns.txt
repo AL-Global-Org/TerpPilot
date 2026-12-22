@@ -1,0 +1,18 @@
+# they should see: your browser first finds the address, then asks the server, then builds the page
+title What happens when you press Enter
+sub Usually all of it in about a second
+sequence
+  who you user: You | type example.com
+  who browser brand:googlechrome lime big: Browser | does most of the work
+  who dns book-open violet: DNS | the internet's phone book
+  who server server blue: Web server | where the site lives
+  you -> browser: example.com + Enter
+  browser -> dns: where is example.com?
+  dns --> browser: its IP address
+  browser -> server: hello, let's encrypt
+  server --> browser: certificate, proves who I am
+  browser -> server: GET / the page, please
+  server --> browser: 200 OK, here is the HTML
+  browser --> you: draws the page
+callout dns: skipped if the answer is remembered
+key Look up the address, lock the line, fetch, draw

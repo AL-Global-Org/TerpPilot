@@ -1,0 +1,22 @@
+# they should see: investors' money buys time, customers' money builds value, the exit pays the owners
+title A startup lives on two kinds of money
+sub From idea to exit, and who pays at each stage
+row
+  zone early hourglass amber: Burning money
+    card idea lightbulb amber: Idea | a problem people pay to fix
+    card seed sprout amber: First product | savings, angels, seed round
+  zone earn users blue: Earning money
+    card fit credit-card blue big: Paying customers | they stay and tell others
+    card grow trending-up blue: Growth | each customer brings in more than they cost
+  zone out trophy lime: Cashing out
+    card exit handshake lime: Exit | sold, or listed on the stock market
+    card owners users lime: Owners get paid | founders, team, investors
+  icon vc landmark violet: Investors | cash for a share
+idea => seed: build it
+seed => fit: first sale
+fit => grow: repeat what works
+grow => exit: a business worth buying
+exit => owners: price split by shares
+vc --> seed, grow: cash for shares
+callout seed: most startups die before the next step
+key Investors buy you time. Customers make you worth something.

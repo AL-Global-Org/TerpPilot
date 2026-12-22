@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>TerpPilot</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#07070a">
+<style>
+:root{--ground:#07070a;--raised:#121217;--line:rgba(255,255,255,.09);--ink:#f1f1f4;--soft:#a3a3b0;--live:#b6ff3b;--hold:#ffb224;--bad:#ff6b5e;
+ --ease:cubic-bezier(.22,1,.36,1);font-family:"Segoe UI Variable Display","Segoe UI Variable","Segoe UI",system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--ground);color:var(--ink);display:grid;grid-template-rows:minmax(150px,1fr) auto auto;overflow:hidden;font-size:14px;line-height:1.45;user-select:none}
+#sky{position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#mood{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-size:15px;color:var(--soft);pointer-events:none;font-variant-numeric:tabular-nums}
+#mood b{display:block;color:var(--ink);font-weight:600;font-size:19px;letter-spacing:-.01em}
+main{padding:0 24px;min-height:190px;max-height:62vh;justify-content:flex-start;display:flex;flex-direction:column;gap:18px;overflow:hidden}
+#talk{flex:none;display:flex;flex-direction:column;gap:8px;user-select:text}
+#you{color:var(--soft);font-size:15px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#her{font-size:20px;line-height:1.32;letter-spacing:-.012em;font-weight:500;overflow-wrap:anywhere;max-height:13.2em;overflow:auto;scrollbar-width:none}
+#work{min-height:0;overflow:auto;scrollbar-width:none;border-top:1px solid var(--line);padding-top:14px;user-select:text}
+#work[hidden]{display:none}
+#steps{list-style:none;padding:0;color:var(--soft);font-size:13px}
+#steps li{padding:2px 0;overflow-wrap:anywhere}
+#steps li.bad{color:var(--bad)}
+#took{color:var(--soft);font-size:13px;margin-top:6px;font-variant-numeric:tabular-nums}
+#ask{border-top:1px solid var(--hold);padding-top:14px}
+#ask[hidden]{display:none}
+#ask h2{font-size:18px;font-weight:600;letter-spacing:-.01em}
+#ask p{color:var(--soft);margin:4px 0 12px;overflow-wrap:anywhere}
+.row{display:flex;gap:8px}
+button,select{font:inherit;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 16px;cursor:pointer;transition:background .16s var(--ease),transform .12s var(--ease)}
+button:hover,select:hover{background:#1b1b22}
+button:active{transform:scale(.98)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--live);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+.go{background:var(--live);color:#0b1200;border-color:transparent;font-weight:650;flex:1}
+.go:hover{background:#c6ff66}
+.yes{background:var(--hold);color:#1a1000;border-color:transparent;font-weight:650;flex:1}
+.yes:hover{background:#ffc252}
+.grow{flex:1}
+.off{color:var(--bad)}
+footer{padding:16px 24px 20px}
+footer .row[hidden]{display:none}
+#hint{color:var(--soft);font-size:13px;margin-top:10px;text-align:center;min-height:1.45em}
+select{max-width:132px;appearance:none;text-transform:capitalize}
+#size{position:absolute;top:8px;right:8px;z-index:2;min-height:28px;width:28px;padding:0;border-color:transparent;background:transparent;color:var(--soft);display:grid;place-content:center}
+/* the small strip: it stays out of the way and grows only for a question or a longer answer */
+.small{grid-template-columns:76px 1fr;grid-template-rows:auto auto auto;align-content:start;column-gap:12px;padding:10px 14px 12px 12px;height:auto}
+.small #sky{display:contents}
+.small canvas{position:static;grid-area:1/1/4/2;width:76px;height:76px;align-self:start}
+.small #mood{position:static;grid-area:1/2;display:block;text-align:left;font-size:13px;min-height:20px;padding-right:30px}
+.small #mood b{display:inline;font-size:14px;margin-right:8px}
+.small main{grid-area:2/2;padding:0;min-height:0;max-height:none;gap:8px}
+.small #talk{gap:2px}
+.small #you{font-size:13px;-webkit-line-clamp:1}
+.small #her{font-size:15px;line-height:1.35;letter-spacing:0;max-height:8.1em}
+.small #you:empty,.small #her:empty{display:none}
+.small #work{border:0;padding:0;display:flex;gap:8px;align-items:baseline;overflow:hidden}
+.small #work[hidden]{display:none}
+.small #steps{min-width:0}
+.small #steps li{padding:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.small #steps li:not(:last-child){display:none}
+.small #took{margin:0;white-space:nowrap}
+.small #ask{padding-top:8px}
+.small #ask h2{font-size:15px}
+.small #ask p{margin:2px 0 8px;font-size:13px;max-height:7.3em;overflow:auto}
+.small footer{grid-area:3/2;padding:10px 0 0}
+.small button:not(#size){min-height:32px;padding:0 12px;border-radius:10px;font-size:13px}
+.small #voice{display:none}
+.small #hint{text-align:left;font-size:12px;margin-top:6px;min-height:0}
+.small #hint:empty{display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body>
+<button id="size" aria-label="Bigger window"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="arrow"/></svg></button>
+<div id="sky"><canvas id="ring" aria-hidden="true"></canvas><div id="mood" role="status" aria-live="polite"></div></div>
+<main>
+ <section id="talk" aria-label="Conversation"><div id="you"></div><div id="her" aria-live="polite"></div></section>
+ <section id="ask" hidden aria-live="assertive"><h2 id="what"></h2><p id="item"></p>
+  <div class="row"><button class="yes" id="yes">Yes, do it</button><button class="grow" id="no">No</button></div></section>
+ <section id="work" hidden aria-label="What TerpPilot is doing"><ul id="steps"></ul><div id="took"></div></section>
+</main>
+<footer>
+ <div class="row" id="idle"><button class="go" id="call" disabled>Start talking</button><select id="voice" aria-label="Voice"></select></div>
+ <div class="row" id="live" hidden><button class="grow" id="mute" aria-pressed="false">Mute</button><button class="grow" id="halt">Stop job</button><button class="grow off" id="hang">End call</button></div>
+ <div id="hint"></div>
+</footer>
+<script>
+const $=i=>document.getElementById(i), K=new URLSearchParams(location.search), key=K.get('k'), test=K.has('test');
+let tries=0,opening=false,ws,pc,mic,ctx,ear,mouth,near=null,feed,mood='warming',since=0,busy=false,holding=false,ready=false,keyName='',fresh=false;
+const send=m=>ws&&ws.readyState===1&&ws.send(JSON.stringify(m));
+const HINT=()=>keyName?keyName+' starts and ends a call from anywhere':'';
+const words={warming:['Waking up','a few seconds'],idle:['Ready','your microphone is off'],calling:['Connecting',''],listening:['Listening',''],speaking:['',''],working:['Working',''],thinking:['Thinking',''],hold:['Your call','say yes or no'],ended:['Ready','your microphone is off'],broken:['Could not start','']};
+function show(m,extra){mood=m;since=performance.now();const w=words[m]||['',''];$('mood').replaceChildren();if(w[0]){const b=document.createElement('b');b.textContent=w[0];$('mood').append(b)}const t=extra??w[1];if(t)$('mood').append(t);
+ const on=!['warming','idle','calling','ended','broken'].includes(m);$('live').hidden=!on;$('idle').hidden=on;$('call').disabled=!ready||m==='calling'}
+const settle=()=>show(holding?'hold':busy?busy:'listening');
+function connect(){ws=new WebSocket(`ws://127.0.0.1:${location.port}/live?k=${encodeURIComponent(key)}`);
+ ws.onopen=()=>{told='';fit()};
+ ws.onmessage=e=>on(JSON.parse(e.data));
+ ws.onclose=()=>{hang(false);ready=false;show('broken');$('hint').textContent='TerpPilot stopped. Close this window and open it again.'}}
+function on(m){
+ switch(m.t){
+ case'warming':voices(m.voices);show('warming');break;
+ case'ready':voices(m.voices);ready=true;show('idle');$('hint').textContent=HINT();$('call').focus();break;
+ case'key':keyName=m.name;$('hint').textContent=HINT();break;
+ case'broken':ready=false;show('broken');$('her').textContent=m.why;break;
+ case'answer':pc&&pc.setRemoteDescription({type:'answer',sdp:m.sdp}).catch(e=>fail(e));break;
+ case'failed':fail(m.why);break;
+ case'again':send({t:'end'});hang(true);call();$('hint').textContent='Reconnecting. Please say that again.';break;
+ case'toggle':pc?end():call();break;
+ case'heard':if(m.text){if(fresh){fresh=false;$('work').hidden=true}$('you').textContent=m.text;if(!busy&&!holding&&mood!=='listening')show('listening')}break;
+ case'said':if(m.text){$('her').textContent=m.text;$('her').scrollTop=1e6}break;
+ case'job':blip();break;
+ case'working':busy='working';fresh=false;$('work').hidden=true;$('steps').replaceChildren();$('took').textContent='';settle();break;
+ case'thinking':busy='thinking';settle();if(m.web)$('hint').textContent='Checking the web';if(m.picture)$('hint').textContent='Looking at the window';break;
+ case'step':{const li=document.createElement('li');li.textContent=m.text;if(!m.ok)li.className='bad';$('steps').append(li);$('work').hidden=false;$('work').scrollTop=1e6;break}
+ case'ring':chime();$('her').textContent=m.text;$('hint').textContent='Timer';break;
+ case'note':$('hint').textContent=m.text;break;
+ case'hold':holding=true;$('what').textContent=m.what;$('item').textContent=m.item||'TerpPilot will only do this if you say yes.';$('ask').hidden=false;$('work').hidden=true;settle();break;
+ case'held':holding=false;$('ask').hidden=true;$('work').hidden=!$('steps').children.length;settle();break;
+ case'result':busy=false;$('took').textContent=(m.status==='stopped'?'Stopped after ':m.status==='done'?'Done in ':'Took ')+(m.ms/1000).toFixed(1)+' s';$('hint').textContent='';fresh=true;settle();break;
+ case'ended':if(m.why)hang(false,m.why);break; /* without a reason it was this window that ended it, and a new call may already be open */
+ case'play':feed&&feed(m.clip);break;
+ }}
+function voices(v){if(!v||$('voice').options.length)return;for(const n of v)$('voice').add(new Option(n,n));$('voice').value=v.includes(localStorage.voice)?localStorage.voice:v[0]}
+$('voice').onchange=()=>localStorage.voice=$('voice').value;
+async function call(){
+ if(pc||opening||!ready)return;opening=true;show('calling');$('you').textContent='';$('her').textContent='';$('work').hidden=true;$('hint').textContent='';
+ try{
+  ctx=ctx||new AudioContext();await ctx.resume();
+  mic=test?pretend():await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  ear=meter(mic);near=tap(mic);pc=new RTCPeerConnection();
+  const me=pc;
+  pc.addTrack(mic.getAudioTracks()[0],mic);
+  const dc=pc.createDataChannel('oai-events');dc.onopen=()=>{if(me===pc){tries=0;settle();send({t:'open'});listen()}};
+  setTimeout(()=>{if(me!==pc||dc.readyState==='open')return;send({t:'slow',ice:pc.iceConnectionState,state:pc.connectionState,answered:!!pc.remoteDescription});
+   if(tries++){tries=0;fail('The voice did not connect. Try again.')}else{send({t:'end'});hang(true);call()}},8000);
+  pc.ontrack=e=>{const a=new Audio();a.srcObject=e.streams[0];a.play();pc.sound=a;mouth=meter(e.streams[0]);hearing()};
+  pc.onconnectionstatechange=()=>{if(me===pc&&['failed','disconnected'].includes(pc.connectionState)){send({t:'end'});hang(false,'The connection dropped.')}};
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(r=>{if(pc.iceGatheringState==='complete')r();pc.onicegatheringstatechange=()=>pc&&pc.iceGatheringState==='complete'&&r();setTimeout(r,1500)});
+  send({t:'offer',sdp:pc.localDescription.sdp,voice:$('voice').value});
+ }catch(e){fail(e.name==='NotAllowedError'?'Windows or this window blocked the microphone. Allow it, then start again.':e.name==='NotFoundError'?'No microphone was found. Plug one in, then start again.':String(e.message||e))}
+ finally{opening=false}}
+function fail(why){send({t:'end'});hang(false,String(why))}
+function end(){send({t:'end'});hang(true)}
+function hang(_,why){busy=holding=false;$('ask').hidden=true;
+ if(mic)mic.getTracks().forEach(t=>t.stop());if(pc){pc.sound&&(pc.sound.srcObject=null);const p=pc;pc=null;p.close()}
+ if(near)near.close();near=null;mic=ear=mouth=null;$('mute').setAttribute('aria-pressed','false');$('mute').textContent='Mute';show(ready?'ended':'warming');$('hint').textContent=why||HINT()}
+$('call').onclick=call;$('hang').onclick=end;$('halt').onclick=()=>send({t:'stop'});
+$('yes').onclick=()=>send({t:'answer',yes:true});$('no').onclick=()=>send({t:'answer',yes:false});
+$('mute').onclick=()=>{if(!mic)return;const t=mic.getAudioTracks()[0];t.enabled=!t.enabled;$('mute').textContent=t.enabled?'Mute':'Unmute';$('mute').setAttribute('aria-pressed',String(!t.enabled));if(!busy&&!holding)show('listening',t.enabled?'':'muted')};
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(holding)send({t:'answer',yes:false});else if(busy)send({t:'stop'})}});
+/* small by default; the app keeps the window's bottom right corner where it is */
+let small=localStorage.big!=='1',told='';
+function fit(){const w=small?372:400,h=small?Math.min(420,Math.ceil(document.body.scrollHeight)):667,r=devicePixelRatio,s=[Math.round((w+outerWidth-innerWidth)*r),Math.round((h+outerHeight-innerHeight)*r)];
+ if(String(s)!==told&&ws&&ws.readyState===1){told=String(s);send({t:'size',w:s[0],h:s[1]})}}
+function dress(){document.body.classList.toggle('small',small);$('arrow').setAttribute('d',small?'M8 1.5h4.5V6M6 12.5H1.5V8M12.5 1.5 8 6M1.5 12.5 6 8':'M12.5 6H8V1.5M1.5 8H6v4.5M8 6l4.5-4.5M6 8l-4.5 4.5');$('size').setAttribute('aria-label',small?'Bigger window':'Smaller window');fit()}
+$('size').onclick=()=>{small=!small;localStorage.big=small?'0':'1';dress()};
+new MutationObserver(()=>requestAnimationFrame(fit)).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});dress();
+/* a timer went off */
+function chime(){const c=ctx||(ctx=new AudioContext());c.resume();for(let k=0;k<3;k++)for(const[f,d]of[[880,0],[1175,.13],[1568,.26]]){const t=c.currentTime+k*1.1+d,o=c.createOscillator(),g=c.createGain();o.frequency.value=f;o.connect(g).connect(c.destination);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.16,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+.6);o.start(t);o.stop(t+.62)}}
+/* a soft tick the moment a request is taken on */
+function blip(){if(!ctx)return;const t=ctx.currentTime,g=ctx.createGain();g.connect(ctx.destination);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.05,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+.16);for(const[f,d]of[[660,0],[990,.05]]){const o=ctx.createOscillator();o.frequency.value=f;o.connect(g);o.start(t+d);o.stop(t+.17)}}
+function meter(stream){const n=ctx.createAnalyser();n.fftSize=512;n.smoothingTimeConstant=.6;ctx.createMediaStreamSource(stream).connect(n);const b=new Float32Array(512),f=new Uint8Array(256);
+ return{level(){n.getFloatTimeDomainData(b);let s=0;for(const x of b)s+=x*x;return Math.min(1,Math.sqrt(s/512)*5)},bands(){n.getByteFrequencyData(f);return f}}}
+/* tests only: computer-made clips instead of the microphone */
+/* the same microphone, to this PC's own ears: short commands need not wait for the voice service. Only while a call is open. */
+function tap(stream){const c=new AudioContext({sampleRate:16000}),n=c.createScriptProcessor(512,1,1);c.createMediaStreamSource(stream).connect(n);n.connect(c.destination);
+ n.onaudioprocess=e=>{const f=e.inputBuffer.getChannelData(0),b=new Int16Array(f.length);for(let i=0;i<f.length;i++)b[i]=Math.max(-1,Math.min(1,f[i]))*32767;if(ws&&ws.readyState===1)ws.send(b.buffer)};return c}
+function pretend(){const d=ctx.createMediaStreamDestination();const g=ctx.createGain();g.gain.value=0;const o=ctx.createOscillator();o.connect(g).connect(d);o.start();
+ feed=async n=>{const b=await ctx.decodeAudioData(await(await fetch(`/clip/${n}?k=${encodeURIComponent(key)}`)).arrayBuffer());const s=ctx.createBufferSource();s.buffer=b;s.connect(d);s.onended=()=>send({t:'clip end',clip:n});s.start();send({t:'clip start',clip:n})};return d.stream}
+function hearing(){let loud=false,q=0;const t=setInterval(()=>{if(!mouth)return clearInterval(t);if(mouth.level()>.03){q=0;if(!loud){loud=true;send({t:'sound on'})}}else if(loud&&++q>50){loud=false;send({t:'sound off'})}},10)}
+/* tells the app when you are talking and when you are not */
+function listen(){let on=false,q=0;const t=setInterval(()=>{if(!ear)return clearInterval(t);if(ear.level()>.03){q=0;if(!on){on=true;send({t:'ear',on})}}else if(on&&++q>6){on=false;send({t:'ear',on})}},50)}
+/* the ring: how loud each of you is, and what is going on */
+const cv=$('ring'),g=cv.getContext('2d'),N=132,bars=new Float32Array(N),still=matchMedia('(prefers-reduced-motion:reduce)');
+let tone=[163,163,176],lift=0;
+function draw(now){
+ const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==w*r||cv.height!==h*r){cv.width=w*r;cv.height=h*r}
+ g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);
+ const you=ear?ear.level():0,her=mouth?mouth.level():0,talking=her>.02;
+ if(mood==='listening'&&talking)$('mood').style.opacity=0;else $('mood').style.opacity=1;
+ const want=mood==='hold'?[255,178,36]:mood==='broken'?[255,107,94]:(talking||mood==='working'||mood==='thinking')?[182,255,59]:mood==='listening'?[241,241,244]:[96,96,108];
+ tone=tone.map((c,i)=>c+(want[i]-c)*.14);lift+=((talking?her:you)-lift)*.3;
+ const src=talking?mouth:ear,f=src?src.bands():null,R=Math.min(w,h*1.15,300)*.31,cx=w/2,cy=h/2+4,t=still.matches?0:now/1000;
+ const every=w<120?3:1;g.lineCap='round';g.lineWidth=w<120?1.7:2; /* fewer strokes when it is small, or they run together */
+ for(let i=0;i<N;i++){
+  const a=i/N*Math.PI*2-Math.PI/2,m=Math.abs(i-N/2)/(N/2);
+  let v=f?f[Math.floor(4+m*70)]/255:0;v=v*v*(.35+lift)*1.5;
+  v+=.035+.025*Math.sin(t*1.3+i*.19)+.02*Math.sin(t*.7-i*.11);
+  let al=.5+.5*Math.min(1,v*2.2);
+  if(mood==='working'||mood==='thinking'||mood==='calling'||mood==='warming'){const s=mood==='thinking'?.35:.8,d=((i/N-t*s)%1+1)%1,k=Math.pow(d,5);v+=k*.2;al=.16+.84*k}
+  if(mood==='idle'||mood==='ended')al=.55;
+  bars[i]+=(v-bars[i])*(v>bars[i]?.55:.16);
+  if(i%every)continue;
+  const l=Math.min(R*.62,3+bars[i]*R*.95),c=Math.cos(a),s=Math.sin(a);
+  g.strokeStyle=`rgba(${tone.map(Math.round)},${al})`;g.beginPath();g.moveTo(cx+c*(R-l*.25),cy+s*(R-l*.25));g.lineTo(cx+c*(R+l),cy+s*(R+l));g.stroke()}
+ if(busy&&!holding&&mood!=='speaking'){const s=((performance.now()-since)/1000).toFixed(1);const m=$('mood');if(m.lastChild&&m.lastChild.nodeType===3)m.lastChild.data=s+' s';else m.append(s+' s')}
+ requestAnimationFrame(draw)}
+show('warming');connect();requestAnimationFrame(draw);if(K.has('preview'))window.preview=on;
+</script></body></html>

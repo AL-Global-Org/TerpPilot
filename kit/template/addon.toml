@@ -1,0 +1,32 @@
+name = "dice"
+about = "Rolls dice and flips coins."
+author = "your name"
+version = "0.1"
+
+# What it needs. The user reads this before switching it on, and it gets nothing else.
+#   windows   read the window in front and work in it        words     know what the user said
+#   speak     say things out loud                            show      show things in the bar and on the screen
+#   brain     ask the user's AI models                       files     read and write files
+#   programs  start programs and use Windows directly        network   use the internet
+may = []
+
+# Sentences to score it with. do is the step the planner should choose first, or "" when this add-on should stay out of it.
+[[try]]
+say = "Flip a coin for me."
+do = "dice"
+
+[[try]]
+say = "I need two random numbers from one to twenty, roll for it."
+do = "dice"
+
+[[try]]
+say = "Who goes first, me or Sam? Let chance decide."
+do = "dice"
+
+[[try]]
+say = "What are the odds of rolling a seven with two dice?"
+do = ""
+
+[[try]]
+say = "Open the coin tracker I had up yesterday."
+do = ""
