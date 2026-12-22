@@ -8,7 +8,7 @@ import base64, io, json, os, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace as Fake
-sys.path[:0] = [str(Path(__file__).resolve().parents[1])]; sys.stdout.reconfigure(encoding="utf-8")
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
 import brain, chatgpt, parts
 good = bad = 0
 
@@ -39,7 +39,7 @@ def rules():
     own = parts.read("no such file.toml")
     check("without a file it is Terp's own setup", (own["brain"]["use"], own["brain"]["model"], own["thinker"]["model"], own["voice"]["use"], own["ears"]["use"]) == ("claude", "claude-sonnet-5-6", "claude-opus-5-6", "chatgpt", "auto"), own)
     check("and it names no key", "key" not in json.dumps(own), own)
-    example = parts.read(Path(parts.HERE) / "setup.example.toml")
+    example = parts.read(Path(parts.HERE).parent / "setup.example.toml")
     check("the example file changes nothing until somebody edits it", example == own, example)
     for text, says in [('[brain]\nuse="gemini"', "can be claude, chatgpt, api, local"), ('[brains]\nuse="claude"', "no part called [brains]"), ('[brain]\nmodle="x"', "no setting called modle"),
                        ('[brain]\nuse="local"', "say which model"), ('[brain]\ncontext="8k"', "a number"), ('[brain]\nuse="api"\nkey="sk-abc"', "that is a key itself"), ("[brain", "cannot be read"), ('[voice]\nuse="local"\n[ears]\nuse="off"', "needs this PC's ears")]:

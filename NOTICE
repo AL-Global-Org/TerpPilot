@@ -6,13 +6,13 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 TerpPilot is an independent project. It is not made, endorsed or supported by OpenAI, Anthropic, Microsoft, Google or Cua AI.
 Product names are used only to say what it works with.
 
-Included in this repository (see craft/LICENSES.md, full texts in licences/)
+Included in this repository (see src/craft/LICENSES.md, full texts in licences/)
 
     Line icons from Lucide                  ISC, parts from Feather under MIT
     Brand logos from Simple Icons           CC0 1.0. The brands stay trademarks of their owners
     Letters: Nunito, Lilita One, Excalifont SIL Open Font License 1.1
     Letters: Comic Shanns                   MIT
-    agent_connect/                          by the same author; the Antigravity part is also published as agy-connect, MIT
+    src/agent_connect/                      by the same author; the Antigravity part is also published as agy-connect, MIT
 
 Nothing below is included in this repository. You install it yourself, under its own licence.
 

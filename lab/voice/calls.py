@@ -9,7 +9,7 @@ from here import LAB, ROOT, SCRATCH
 import sys, threading, time, tempfile, shutil, subprocess, queue
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parents[1]), str(HERE.parent)]
+sys.path[:0] = [ROOT, str(HERE.parent)]
 sys.stdout.reconfigure(encoding="utf-8")
 from app import Server, edge
 import parts

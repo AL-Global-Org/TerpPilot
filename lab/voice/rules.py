@@ -4,7 +4,7 @@ from here import LAB, ROOT, SCRATCH
 import queue, sys, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, ROOT)
 from app import Session
 
 

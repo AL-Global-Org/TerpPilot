@@ -212,7 +212,7 @@ def toolbox():
 
 
 # ---- what is his alone --------------------------------------------------------
-PRIVATE = [HOME / n for n in ("AppData", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config", ".claude", ".claude.json", ".codex", ".gemini", ".grok", ".omp")] + [Path(__file__).resolve().parent / "data"]
+PRIVATE = [HOME / n for n in ("AppData", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config", ".claude", ".claude.json", ".codex", ".gemini", ".grok", ".omp")] + [Path(__file__).resolve().parents[1] / "data"]
 SECRET = re.compile(r"(?i)^(\.env(?!\.(example|sample|template)$).*|.*\.(pem|key|pfx|p12|kdbx|ppk|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519).*|\.?credentials?(\..*)?|(client_)?secrets?(\..*)?|(auth|access|refresh)?[-_]?tokens?(\.(json|txt|yaml|yml))?|"
                     r"cookies(\.\w+)?|login data.*|web data|\.netrc|_netrc|\.npmrc|\.pypirc|\.git-credentials|wallet\.dat|passwords?(\..*)?|seed[-_ ]?phrase.*)$")
 SPAWNERS = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk", ".reg", ".scr", ".com", ".hta", ".jar", ".py", ".pyw", ".url"}

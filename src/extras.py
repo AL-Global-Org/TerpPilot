@@ -13,7 +13,7 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PLACES = (HERE / "addons", HERE / "data" / "addons")       # shipped ones, and his own
+PLACES = (HERE.parent / "addons", HERE.parent / "data" / "addons")       # shipped ones, and his own
 # What an add-on can ask for, in the words he reads, and what it gets for it.
 MAY = dict(
     windows=("read the window in front and work in it", {"desktop", "screens", "step"}),

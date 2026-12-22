@@ -1,6 +1,6 @@
 """TerpPilot, live. One window, one key to start a call, then you just talk.
 
-    python app.py            open the call window
+    python src/app.py            open the call window
     Ctrl+Alt+L               start or end a call from anywhere
 
     which parts      one small file, data/setup.toml                    parts.py
@@ -52,7 +52,7 @@ from pilot import DESK, SYSTEM, TerpPilot
 from voice import ABOUT, CAN, RUNS_ON, VOICES, plainly
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE / "data"
+DATA = HERE.parent / "data"
 PORT = 47615
 EDGE = [Path(os.environ.get(v, "")) / "Microsoft/Edge/Application/msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")]
 KEPT = {"agent", "work", "habit", "settings"}       # what a panel that opens later still needs to know

@@ -19,7 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace as Fake
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 sys.stdout.reconfigure(encoding="utf-8")
 import page                                                     # noqa: F401  first: it decides how COM runs in this program
 import extras

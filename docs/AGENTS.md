@@ -3,11 +3,11 @@
 Any program on this PC can use TerpPilot as its hands. TerpPilot has to be running, and **Let other agents use this PC** has to be on in its settings (it is off at first).
 
 ```
-claude mcp add terppilot -- python C:/path/to/terppilot.py mcp
-codex mcp add terppilot -- python C:/path/to/terppilot.py mcp
+claude mcp add terppilot -- python C:/path/to/TerpPilot/src/terppilot.py mcp
+codex mcp add terppilot -- python C:/path/to/TerpPilot/src/terppilot.py mcp
 ```
 
-Everything else that speaks MCP starts the same command: `python terppilot.py mcp`. Without MCP, the same five verbs work in a terminal: `python terppilot.py --help`.
+Everything else that speaks MCP starts the same command: `python src/terppilot.py mcp`. Without MCP, the same five verbs work in a terminal: `python src/terppilot.py --help`.
 
 | | |
 |---|---|

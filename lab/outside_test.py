@@ -6,8 +6,8 @@ from here import LAB, ROOT, SCRATCH
 import asyncio, json, os, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from pathlib import Path
 from types import SimpleNamespace as Fake
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "lab" / "voice"), str(ROOT / "lab")][:1]; sys.path.append(str(ROOT / "lab"))
+ROOT = Path(ROOT)
+sys.path.insert(0, str(ROOT)); sys.path.append(LAB)
 sys.stdout.reconfigure(encoding="utf-8")
 import app, outside, pilot
 from desk import Desk

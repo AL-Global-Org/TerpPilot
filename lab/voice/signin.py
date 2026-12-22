@@ -9,7 +9,7 @@ import base64, json, os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parents[1]), str(HERE.parent), str(HERE)]
+sys.path[:0] = [ROOT, str(HERE.parent), str(HERE)]
 sys.stdout.reconfigure(encoding="utf-8")
 import app, voice; import chatgpt
 SCRATCH = Path(SCRATCH + "/calls")

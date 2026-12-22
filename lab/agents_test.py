@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.path.insert(0, str(Path(__file__).parents[1]))
+sys.path.insert(0, ROOT)
 import pc                                                                       # noqa: E402
 from agents import APPS, ME, NOTE, Agents, brief                                # noqa: E402
 from agent_connect.core import DONE, IDLE, NEEDS_YOU, WORKING, Adapter, ConnectError, NotOpen, receipt_for      # noqa: E402

@@ -85,11 +85,11 @@ Tested with Codex CLI 0.166, Claude Code 2.1.280 and Cua Driver 0.81.1.
 git clone https://github.com/OnlyTerp/TerpPilot
 cd TerpPilot
 python -m pip install -r requirements.txt
-cd shell; npm install; npx install-electron; cd ..   # the window (Electron). Without it, TerpPilot opens in Edge
+cd src/shell; npm install; npx install-electron; cd ../..   # the window (Electron). Without it, TerpPilot opens in Edge
 codex login
 claude                                  # sign in once, then close it
 python -c "from faster_whisper import WhisperModel; [WhisperModel(m, device='cpu', compute_type='int8') for m in ('distil-large-v3', 'base.en')]"
-python app.py
+python src/app.py
 ```
 
 The last download is about 1.6 GB. With an NVIDIA card, also install [PyTorch with CUDA](https://pytorch.org/get-started/locally/).

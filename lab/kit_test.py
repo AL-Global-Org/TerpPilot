@@ -6,7 +6,7 @@ from here import LAB, ROOT, SCRATCH
 import sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
-sys.path[:0] = [str(Path(__file__).resolve().parents[1])]; sys.stdout.reconfigure(encoding="utf-8")
+sys.path[:0] = [ROOT]; sys.stdout.reconfigure(encoding="utf-8")
 import page, extras, host, parts
 HOME = Path(tempfile.mkdtemp(prefix="kit-", dir=SCRATCH)); extras.PLACES = (HOME,); good = bad = 0
 asked, logged = [], []

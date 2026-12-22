@@ -1,15 +1,15 @@
 """Use this PC through TerpPilot, from any program: a terminal, a script, or an agent such as Claude Code or Codex.
 
-    python terppilot.py look                          what the window in front shows, with an id for every control
-    python terppilot.py look --window "Order Desk" --picture shot.png
-    python terppilot.py act '[{"do":"set","id":7,"value":"5"},{"do":"click","id":12}]'
-    python terppilot.py check --shows "Order saved" --seconds 5
-    python terppilot.py task "Add an order for Ada Lovelace, two brass gears"
-    python terppilot.py stop
-    python terppilot.py mcp                           the same five as an MCP server
+    python src/terppilot.py look                          what the window in front shows, with an id for every control
+    python src/terppilot.py look --window "Order Desk" --picture shot.png
+    python src/terppilot.py act '[{"do":"set","id":7,"value":"5"},{"do":"click","id":12}]'
+    python src/terppilot.py check --shows "Order saved" --seconds 5
+    python src/terppilot.py task "Add an order for Ada Lovelace, two brass gears"
+    python src/terppilot.py stop
+    python src/terppilot.py mcp                           the same five as an MCP server
 
-    claude mcp add terppilot -- python C:/path/to/terppilot.py mcp
-    codex mcp add terppilot -- python C:/path/to/terppilot.py mcp
+    claude mcp add terppilot -- python C:/path/to/TerpPilot/src/terppilot.py mcp
+    codex mcp add terppilot -- python C:/path/to/TerpPilot/src/terppilot.py mcp
 
 TerpPilot has to be running, with "Let other agents use this PC" switched on in its settings. Whatever sends, deletes, buys or installs waits
 until the user says yes on their own screen. Nothing here can answer for them.
@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-DATA = Path(os.environ.get("TERPPILOT_DATA") or Path(__file__).resolve().parent / "data")
+DATA = Path(os.environ.get("TERPPILOT_DATA") or Path(__file__).resolve().parents[1] / "data")
 PORT = int(os.environ.get("TERPPILOT_PORT") or 47615)
 OFF = 'TerpPilot does not let other programs in. The user can switch on "Let other agents use this PC" in its settings.'
 GOING = ("in line", "running", "waiting for the user")
