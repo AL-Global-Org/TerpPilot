@@ -50,7 +50,7 @@ KEEP = {"csrss", "wininit", "winlogon", "lsass", "services", "smss", "dwm", "sys
 KINDS = {"video": "mp4 mkv mov avi webm m4v flv wmv", "picture": "png jpg jpeg webp gif heic bmp tiff svg avif", "pdf": "pdf", "document": "docx doc pdf txt md rtf odt", "spreadsheet": "xlsx xls csv ods", "presentation": "pptx ppt key odp",
          "audio": "mp3 wav flac m4a ogg aac opus", "archive": "zip rar 7z tar gz", "app": "exe msi msix", "folder": "", "file": ""}
 KINDS = {name: set(x.split()) for name, x in KINDS.items()}
-CALLED = {"photo": "picture", "image": "picture", "screenshot": "picture", "recording": "video", "clip": "video", "movie": "video", "doc": "document", "word doc": "document", "text file": "document", "sheet": "spreadsheet", "song": "audio",
+CALLED = {"photo": "picture", "image": "picture", "screenshot": "picture", "recording": "video", "clip": "video", "movie": "video", "doc": "document", "word doc": "document", "text file": "document", "text": "document", "note": "document", "sheet": "spreadsheet", "song": "audio",
           "zip": "archive", "zip file": "archive", "slide": "presentation", "powerpoint": "presentation", "download": "file", "installer": "app", "pdf file": "pdf", "video file": "video"}
 SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv", "site-packages", "$recycle.bin", "appdata"}
 RUNS = {".py", ".pyw", ".ps1", ".lnk", ".url", ".jar", ".sh"}           # these run something when opened, though Windows does not count them as dangerous
@@ -991,6 +991,8 @@ class System:
         if not where and re.match(r"(?:screen ?)?recording|screen ?shot", kind) and self.files.places.get(name := "recordings" if "rec" in kind else "screenshots"):
             where = name                        # he means the folder these go to, not every video there is
         hits, n, behind = self.files.find(step.get("words"), kind, where, step.get("when"))
+        if not hits and not kind:               # he said no kind, and no file is called that: perhaps a folder is
+            hits, n, behind = self.files.find(step.get("words"), "folder", where, step.get("when"))
         self.found, self.fresh = [p for p, *_ in hits], time.time()
         late = f" I am still looking through {listed(os.path.basename(b) for b in behind)}." if behind else ""
         if not hits:
@@ -1009,7 +1011,7 @@ class System:
         os.startfile(path)
         new = lambda: next((x[0] for x in self.windows() if x[0] not in before or before[x[0]] != x[3] and stem in x[3].casefold()), None)
         if not until(new, 6, .04):
-            return f"Windows took {os.path.basename(path)}, but no window has come up for it yet."
+            return f"Windows took {os.path.basename(path)}, but no window has come up for it yet. Do not open it again: that would open it twice."
         self.front(new())
 
     def enter(self, window, label):
