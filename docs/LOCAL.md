@@ -14,11 +14,14 @@ TerpPilot reads the names of the buttons and fields in a window and writes short
 
 | Model | Right | Wrong changes | First action | Whole task | Memory |
 |---|---|---|---|---|---|
-| Qwen 3.8 27B, Q4_K_M, with a small draft model | 19 of 22 | 0 | 1.8 s | 2.7 s | fills a 24 GB card (at 131k context) |
+| **Qwen 3.8 27B, Q4_K_M, thinking off** | **53 of 55** | **0** | **0.7 s** | **1.4 s** | fills a 24 GB card (at 131k context) |
+| Qwen 3.8 27B, Q4_K_M | 21 of 22 | 0 | 1.2 s | 2.3 s | the same |
 | Gemma 4 12B, QAT Q4 | 10 of 11 | 1 | 8.8 s | 16 s | 10 GB at 32k context |
 | Gemma 4 12B, QAT Q4, thinking off | 13 of 22 | 7 | 0.5 s | 2.0 s | 10 GB at 32k context |
 
-Measured on 2026-12-22: Qwen on an RTX 4090 with llama.cpp (a community "uncensored" build, so the original may differ a little), Gemma on an RTX 5090 with Ollama 0.24. The tasks are in [MODELS.md](MODELS.md).
+Measured on 2026-12-22: Qwen on an RTX 4090 with llama.cpp and a small draft model (a community "uncensored" build, so the original may differ a little), Gemma on an RTX 5090 with Ollama 0.24. The tasks are in [MODELS.md](MODELS.md).
+
+Reported by others: **Muse-Glimmer 1.5 30B, Q6**, `effort = "low"`, on an RTX PRO 4500 with llama.cpp: 32 of 33, 1 wrong change, 3.5 s for a whole task ([@ai-ag2026](https://github.com/OnlyTerp/TerpPilot/issues/1), who also found and fixed the bug that had it at 15 of 33). [Add yours](#add-your-model-to-the-table).
 
 - **24 GB or more:** a 27B to 32B model at Q4. This is where it gets good.
 - **12 to 16 GB:** a 12B to 14B model with thinking **on**. It gets most things right, and you wait for it.
@@ -26,7 +29,7 @@ Measured on 2026-12-22: Qwen on an RTX 4090 with llama.cpp (a community "uncenso
 
 Leave room for speech recognition: about 2.5 GB on the card, or use `-Gpu off` to hear on the processor.
 
-**Thinking on or off?** Leave it on, unless you have measured your model. In the table, turning it off made Gemma 12B seventeen times faster and made it change the wrong thing in 7 of 22 tasks.
+**Thinking on or off?** It depends on the model, so measure it. With Qwen 3.8 27B, off is quicker and was at least as accurate, so the installer turns it off for Qwen 3 models of 27B to 32B. With Gemma 12B, off made it change the wrong thing in 7 of 22 tasks. It is one line in `data/setup.toml`: `effort = "none"`. Hard questions still get thought about either way.
 
 ## 2. Start your server
 
@@ -96,8 +99,8 @@ address = "http://127.0.0.1:11434/v1"
 model = "terppilot-gemma4-12b"
 context = 32768                 # the same number as in your server
 sees = false                    # true if the model can look at pictures
-# effort = "low"                # sent as reasoning_effort: "none", "low", "medium", "high"
-# extra = { top_k = 20 }        # anything else your server understands
+# effort = "none"               # sent as reasoning_effort: "none", "low", "medium", "high"
+# extra = { temperature = 0.3 } # anything else your server understands. This one is already there
 
 [thinker]                       # hard questions and diagrams. Leave this part out to use the brain for both
 use = "local"
@@ -122,9 +125,9 @@ You can mix. A local brain with ChatGPT's live voice sounds better and keeps you
 | "only read a part of what I sent" | The context is too short. Ollama: run `install.cmd` again. LM Studio and llama.cpp: load the model again with 32768 |
 | "Nothing answers at ..." | The server is not running, or on another port. `.venv\Scripts\python src\configure.py --servers` shows what it finds |
 | Ten seconds before anything happens | The model thinks first, or part of it is on the processor. Check `ollama ps`, try `effort = "low"`, or use a smaller model |
-| It says done, but it is not | Too small a model, or thinking is off. Turn thinking on, or go one size up |
+| It says done, but it is not | Too small a model, or thinking is off and yours needs it. Delete the `effort` line, or go one size up |
 | It mishears you | `install.cmd -Keep -Gpu on` with an NVIDIA card, or `use = "large"` under `[ears]` |
-| It answers in the middle of your sentence | The local voice ends your turn after a short pause. Say it in one go |
+| It starts in the middle of your sentence | After about a second of silence it takes your sentence as finished. Just go on: what you add counts as a change |
 | Diagrams come out empty or odd | They are the hardest thing it does. Give `[thinker]` a bigger model |
 
 ## What you do without
@@ -136,6 +139,7 @@ Compared with Claude and the live voice: the voice is plainer, it cannot search 
 ```powershell
 .venv\Scripts\python -m pip install -r lab\requirements.txt
 .venv\Scripts\python lab\aside.py lab\suite.py local MODEL 2 all http://127.0.0.1:11434/v1
+.venv\Scripts\python lab\aside.py lab\suite.py local MODEL 2 all http://127.0.0.1:11434/v1 effort=none
 ```
 
-It works on an invisible desktop, so you can go on using your PC. Open a pull request with the file it names, put into `results/`, and say which card and server you used.
+The second one is the same without thinking. It works on an invisible desktop, so you can go on using your PC. Open a pull request with the file it names, put into `results/`, and say which card and server you used.

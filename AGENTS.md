@@ -7,13 +7,14 @@ TerpPilot is a voice assistant for Windows that works in the user's own apps. Py
 1. **Check the PC.** It has to be Windows, in the user's normal session: not WSL, not a container, not over SSH.
 2. **Ask two things**, unless they already said:
    - *What should do the thinking?* `claude` (their Claude plan, best tested), `chatgpt` (their ChatGPT plan), `local` (a model on their PC) or `api` (a key).
-   - *How do they want to talk to it?* `chatgpt` (live voice, needs a ChatGPT plan), `local` (Whisper and Windows' own voice, nothing leaves the PC) or `none` (typing).
+   - *How do they want to talk to it?* `chatgpt` (live voice, sounds best, needs a ChatGPT plan), `local` (Whisper and Windows' own voice: their speech stays on the PC, and it was the quickest one measured) or `none` (typing).
 3. **For `local`, look first:** `nvidia-smi` for the card, and which server runs (Ollama 11434, LM Studio 1234, llama.cpp 8080, vLLM 8000). Read [docs/LOCAL.md](docs/LOCAL.md) for models by card size. Ask before you download a model: they are many gigabytes.
 4. **Say what will be installed and get a yes**, because `-Yes` accepts it all: Python packages in `.venv`, Electron, [Cua Driver](https://cua.ai/docs/cua-driver), speech models, and Python, Node.js, Claude Code or Codex if they are missing.
 5. **Run it** from the repository's folder. It asks nothing with `-Yes`, can be repeated, and takes a few minutes:
 
    ```powershell
    .\install.cmd -Brain claude -Voice chatgpt -Yes
+   .\install.cmd -Brain claude -Voice local -Yes
    .\install.cmd -Brain local -Voice local -Model MODEL -Yes
    .\install.cmd -Brain local -Voice local -Address http://127.0.0.1:8080/v1 -Model MODEL -Yes
    .\install.cmd -Brain api -Address https://openrouter.ai/api/v1 -Key OPENROUTER_API_KEY -Model MODEL -Voice local -Yes
@@ -21,8 +22,10 @@ TerpPilot is a voice assistant for Windows that works in the user's own apps. Py
 
    `-Gpu on|off` decides where speech is recognised, `-Shortcut` puts it on the desktop, `-Keep` leaves the settings alone.
 6. **Check it:** `.venv\Scripts\python src\doctor.py --json` gives `{"ok": true, "checks": [...]}`. Each failed check has a `fix`. Do it and check again, until `ok` is true. A check with `"needed": false` is only advice.
-7. **Leave these to the user:** `claude` and `codex login` open their own sign-in. Setting a key: they set the environment variable themselves and open a new window.
-8. **Start it:** `.\start.cmd`. Tell them: press **Ctrl+Alt+L** and talk, press it again to hang up, say "stop" to stop. Try "scroll down" first, then "draw me a diagram of how you work".
+7. **Leave these to the user:** signing in, and setting a key. If only `Signed in to ...` fails, start the app: it shows a **Sign in** button that opens Claude Code's or Codex's own sign-in, and goes on by itself afterwards. For a key, they set the environment variable themselves and open a new window.
+8. **Start it:** `.\start.cmd`. Tell them: press **Ctrl+Alt+L** and talk, press it again to hang up, say "stop" to stop. The first time, the bar itself gives them three things to try.
+
+**To update it later:** close TerpPilot, then run `.\update.cmd`. Settings and history stay.
 
 ### Never
 
@@ -45,18 +48,19 @@ Do not edit `src/` for a new ability. Make an add-on: `python kit/kit.py new NAM
 |---|---|
 | `src/app.py` | the program: calls, window, timers |
 | `src/pilot.py` | runs a request: plan, act, check. The approval rules are here |
+| `src/accounts.py`, `src/chatgpt.py` | whether Claude Code and Codex are signed in, and starting their own sign-in |
 | `src/brain.py`, `src/parts.py` | the models, and which part is used |
 | `src/voice.py`, `src/speech.py`, `src/ears.py` | live voice, local voice, speech recognition |
 | `src/reflex.py`, `src/words.py` | short commands that need no model |
 | `src/desktop.py`, `src/page.py`, `src/hands.py` | windows, web pages, clicks and typing |
 | `src/host.py`, `src/extras.py` | built-in abilities, and add-ons from others |
-| `src/configure.py`, `src/doctor.py`, `src/install.ps1` | setup and health check |
+| `src/configure.py`, `src/doctor.py`, `src/install.ps1`, `get.ps1` | setup, update and health check |
 | `src/ui/`, `src/shell/` | what is on the screen |
 | `lab/`, `kit/`, `docs/`, `results/` | tests, add-on kit, guides, scores |
 
 ## Change the code
 
-- `.venv\Scripts\python -m pip install -r lab\requirements.txt` once. Then the tests that need no model and touch nothing on the screen: `lab/parts_test.py`, `lab/kit_test.py`, `lab/voice/rules.py`.
+- `.venv\Scripts\python -m pip install -r lab\requirements.txt` once. Then the tests that need no model and touch nothing on the screen: `lab/parts_test.py`, `lab/first_test.py`, `lab/head_test.py`, `lab/commands_test.py`, `lab/kit_test.py`, `lab/voice/rules.py`.
 - Anything that opens windows runs through `lab/aside.py`, on an invisible desktop: `python lab/aside.py lab/quick.py`.
 - Never open the microphone in a test, and never test on the user's real windows or accounts.
 - A change to what needs a yes needs a test in `lab/voice/rules.py`.

@@ -1,0 +1,83 @@
+"""The first minutes on a new PC: signed out at first, then the three things to try. With stand-ins: nothing real is asked, opened or signed in to.
+
+    python lab/first_test.py
+"""
+import sys
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace as Fake
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
+import accounts, app, parts
+good = bad = 0
+
+
+def check(name, ok, seen=""):
+    global good, bad
+    good, bad = good + bool(ok), bad + (not ok)
+    print("PASS" if ok else "FAIL", name, "" if ok else f"| {seen!r}"[:400], flush=True)
+
+
+def says():
+    """What the two programs answer, word for word, and what is made of it."""
+    real, had = accounts.subprocess.run, accounts.program
+    accounts.program = lambda who: "x"
+    for who, code, text, want in [("claude", 0, '{"loggedIn": true}', "in"), ("claude", 1, '{"loggedIn": false}', "out"), ("chatgpt", 0, "Logged in using ChatGPT", "in"),
+                                  ("chatgpt", 1, "Not logged in", "out"), ("chatgpt", 0, "Logged in using an API key - sk-***", "key"), ("chatgpt", 1, "error: unknown config", "unknown")]:
+        accounts.subprocess.run = lambda *a, code=code, said=text, **k: Fake(returncode=code, stdout=said, stderr="")
+        check(f"{who} says {text[:28]!r}: {want}", accounts.state(who) == want, accounts.state(who))
+
+    def slow(*a, **k):
+        raise accounts.subprocess.TimeoutExpired("x", 20)
+    accounts.subprocess.run = slow
+    check("a program that hangs keeps nobody out", accounts.state("claude") == "unknown")
+    accounts.subprocess.run, accounts.program = real, lambda who: None
+    check("not installed is not the same as signed out", accounts.state("claude") == "missing" and not accounts.words("claude", "missing")[2], accounts.words("claude", "missing"))
+    accounts.program = had
+    local = dict(brain=dict(use="local"), thinker=dict(use="local"), voice=dict(use="local"))
+    check("all local: no sign-in is asked for", accounts.used(local) == [], accounts.used(local))
+    check("a local brain with the live voice: only ChatGPT", accounts.used(dict(local, voice=dict(use="chatgpt"))) == ["chatgpt"])
+
+
+def until(ok, wait=12):
+    end = time.time() + wait
+    while time.time() < end and not ok():
+        time.sleep(.02)
+    return ok()
+
+
+def server():
+    home, now, opened = Path(tempfile.mkdtemp()), dict(claude="out", chatgpt="out"), []
+    accounts.state, accounts.start = lambda who: now[who], lambda who: opened.append(who) or True
+    accounts.used = lambda s=None: ["chatgpt", "claude"]
+    app.missing, app.Session = lambda *_: [], lambda *a: Fake(own=set(), host=Fake(addons={}))
+    s, seen = app.Server(port=47799, logs=home / "data/calls"), []
+    pushed = app.Server.push
+    s.push = lambda **m: (seen.append(m), pushed(s, **m))
+    import threading
+    threading.Thread(target=s.prepare, daemon=True).start()
+    last = lambda kind: next((m for m in reversed(seen) if m["t"] == kind), {})
+    check("signed out: it says so and offers a click", until(lambda: last("broken").get("fix") == "chatgpt") and last("broken")["head"] == "Sign in to ChatGPT", last("broken"))
+    s.sign_in("chatgpt"); s.sign_in("chatgpt"); s.sign_in("rm -rf"); time.sleep(.3)
+    check("two clicks open one window, and nothing else can be opened", opened == ["chatgpt"], opened)
+    now["chatgpt"] = "in"
+    check("then the next one", until(lambda: last("broken").get("fix") == "claude"), last("broken"))
+    now["claude"] = "in"
+    check("signed in: it starts by itself", until(lambda: bool(last("ready"))), seen[-3:])
+    check("a new PC gets the three things to try", last("ready").get("learned") == 0, last("ready"))
+    s.push(t="result", status="error", ms=1, text="no"); check("a failure teaches nothing", s.learned == 0)
+    for n in (1, 2, 3):
+        s.push(t="result", status="done", ms=1, text="Done")
+        check(f"after {n}", s.learned == n and last("learned")["n"] == n, last("learned"))
+    n = len(seen); s.push(t="result", status="done", ms=1, text="Done"); check("and then never again", len(seen) == n + 1, seen[n:])
+    check("also after a restart", app.Server(port=47799, logs=home / "data/calls").learned == 3)
+    old = Path(tempfile.mkdtemp()); (old / "calls").mkdir(); (old / "calls/2026.jsonl").write_text("{}", "utf-8")
+    check("somebody who made calls before is not taught", app.Server(port=47799, logs=old / "calls").learned == 3)
+    now["chatgpt"] = "out"; opened.clear(); time.sleep(5.2); s.sign_in("chatgpt"); time.sleep(.2); now["chatgpt"] = "in"
+    check("signed out later on: a click, and it notices when it is done", until(lambda: last("signed in").get("who") == "ChatGPT") and opened == ["chatgpt"], (opened, last("signed in")))
+
+
+says()
+server()
+print(f"{good}/{good + bad}", flush=True)
+import os; os._exit(bool(bad))

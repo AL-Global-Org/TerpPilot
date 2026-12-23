@@ -83,6 +83,19 @@ def can(root, model):
         return []
 
 
+def quick(address, model):
+    """Should this model plan without thinking first? Only where that was measured to be better: Qwen 3.x of about 27B did all 22 test tasks that way,
+    in half the time. Gemma 12B changed the wrong thing in 7 of 22. And only if this server really does it."""
+    if not re.search(r"(?i)qwen[-_ .]?3[\W_]?\d?.*?(?<!\d)(?:2[7-9]|3[0-2])b(?!-a\d)", model):
+        return False
+    try:
+        got = get(address + "/chat/completions", dict(model=model, messages=[dict(role="user", content="Reply with the one word: ready")], max_tokens=30, reasoning_effort="none"), wait=180)
+        said = got["choices"][0]["message"]
+        return "ready" in (said.get("content") or "").lower() and "<think" not in said["content"] and not (said.get("reasoning_content") or said.get("reasoning"))
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return False
+
+
 def choose(question, choices, yes, at=0):
     """One of [(value, what to show)]."""
     if yes or len(choices) == 1:
@@ -130,7 +143,11 @@ def local(a):
                 print(f"    Ollama now also has {model}: the same files, with room for {ROOM:,} tokens")
         except (OSError, ValueError) as e:
             print(f"    Ollama could not make room by itself ({str(e)[:80]}). Set its context length to {ROOM} in its settings.")
-    return dict(use="local", address=address, model=model, context=ROOM, sees="vision" in look)
+    out = dict(use="local", address=address, model=model, context=ROOM, sees="vision" in look)
+    if quick(address, model):
+        out["effort"] = "none"
+        print("    It plans without thinking first: with this model that is quicker and was more accurate too. Hard questions still get thought about")
+    return out
 
 
 def api(a):

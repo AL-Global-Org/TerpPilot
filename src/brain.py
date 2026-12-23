@@ -20,6 +20,7 @@ from pathlib import Path
 
 import chatgpt
 import parts
+import accounts
 
 NOWINDOW = 0x08000000
 DEFAULT, THINKER = parts.MODELS["claude"]      # the user's choice, 2026-12-21. Use full names: the alias "sonnet" gives an older model here.
@@ -70,10 +71,16 @@ class Timed:
 
 
 class Warm:
+    slow = False                                # does it take seconds to read a window? Then it gets one ahead of time, and after that only what changed
+
     def warm(self, ask="Warm up. Reply with the word ok only."):
         """The first answer takes longest, so it is asked before he needs one."""
         self.ask(ask)
         return self
+
+    def drop(self):
+        """Nobody waits for this answer any more. Says whether the question is still in the conversation. Most can only finish it."""
+        return True
 
 
 class ClaudeBrain(Warm):
@@ -85,8 +92,7 @@ class ClaudeBrain(Warm):
         env["MAX_THINKING_TOKENS"] = "0"
         # Never go through claude.cmd: a batch file cuts an argument at its first line break,
         # which silently drops all but the first line of the system prompt.
-        exe = next((p for p in (Path(os.environ.get("APPDATA", "")) / "npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
-                                Path.home() / ".local/bin/claude.exe", Path(shutil.which("claude.exe") or "-")) if p.is_file()), None)
+        exe = accounts.program("claude")
         if exe is None:
             raise Down("Claude Code is not installed on this PC, and the setup says to use it.")
         self.name = model
@@ -230,7 +236,7 @@ class CodexBrain(Warm):
 
 class Web(Warm):
     """What the two brains that are reached over HTTP have in common. They start nothing and keep the conversation here."""
-    dead, stream, rules = False, None, ""
+    dead, stream, rules, asking, dropped = False, None, "", False, False
 
     def warm(self, ask="Warm up. Reply with the word ok only."):
         """There is nothing to start. Only a long set of rules is worth sending ahead, so that it is already read."""
@@ -249,6 +255,10 @@ class Web(Warm):
 
     close = kill
 
+    def drop(self):
+        self.dropped = self.asking
+        return self.keeps
+
     @staticmethod
     def key(name):
         value = os.environ.get(name, "")
@@ -259,7 +269,7 @@ class Web(Warm):
 
 class AnthropicBrain(Web):
     """Claude with an API key, through Anthropic's own library."""
-    long = LONG
+    long, keeps = LONG, False               # half an answer cannot stay in its conversation, so the question goes as well
 
     def __init__(self, model, system, key="ANTHROPIC_API_KEY", effort="low", web=False, client=None):
         import anthropic
@@ -274,12 +284,15 @@ class AnthropicBrain(Web):
         if picture:
             content.insert(0, dict(type="image", source=dict(type="base64", media_type="image/png", data=picture)))
         before, a = len(self.talk), self.lib
+        self.asking, self.dropped = True, False
         self.talk.append(dict(role="user", content=content))
         try:
             while True:
                 with self.client.messages.stream(model=self.name, max_tokens=32000, system=self.system, messages=self.talk, cache_control=dict(type="ephemeral"),
                                                  output_config=dict(effort=self.effort), **self.tools) as self.stream:
                     for piece in self.stream.text_stream:
+                        if self.dropped:
+                            raise RuntimeError("dropped")
                         t.add(piece)
                     m = self.stream.get_final_message()
                 if m.stop_reason == "refusal":
@@ -290,31 +303,42 @@ class AnthropicBrain(Web):
             at = max((i for i, b in enumerate(m.content) if b.type.endswith("tool_result")), default=-1)      # what it says after its last search
             before = None
             return t.done("".join(b.text for b in m.content[at + 1:] if b.type == "text"))
-        except a.AuthenticationError:
-            raise Down("Anthropic did not accept the key.")
-        except a.NotFoundError:
-            raise Down(f"Anthropic has no model called {self.name}.")
-        except a.RateLimitError:
-            raise Down("Anthropic says that is too much for this key right now.")
-        except a.APIStatusError as e:
-            raise Down("The key's account has no credit left." if "credit balance" in str(e) else f"Anthropic had a problem ({e.status_code}).") from e
-        except a.APIConnectionError as e:
-            raise Down("Anthropic cannot be reached.") from e
+        except Exception as e:
+            known = self.trouble(e)
+            raise known from (e if known is not e else None)
         finally:
-            self.stream = None
+            self.stream, self.asking = None, False
             if before is not None:              # a question without an answer does not stay in the conversation
                 del self.talk[before:]
+
+    def trouble(self, e):
+        a = self.lib
+        try:
+            raise e
+        except a.AuthenticationError:
+            return Down("Anthropic did not accept the key.")
+        except a.NotFoundError:
+            return Down(f"Anthropic has no model called {self.name}.")
+        except a.RateLimitError:
+            return Down("Anthropic says that is too much for this key right now.")
+        except a.APIStatusError:
+            return Down("The key's account has no credit left." if "credit balance" in str(e) else f"Anthropic had a problem ({e.status_code}).")
+        except a.APIConnectionError:
+            return Down("Anthropic cannot be reached.")
+        except Exception:
+            return e
 
 
 class OpenBrain(Web):
     """Anything that speaks OpenAI's chat protocol: OpenAI and OpenRouter with a key, or Ollama, LM Studio, llama.cpp and vLLM without one."""
+    keeps = True
 
     def __init__(self, model, system, address=None, key=None, effort="", context=None, sees=True, extra=None, client=None):
         import openai
         self.lib, self.name, self.sees, self.where = openai, model, sees, re.sub(r"^https?://|/v1/?$", "", address or "api.openai.com")
         self.client = client or openai.OpenAI(base_url=address, api_key=self.key(key) if key else "none", max_retries=1, timeout=openai.Timeout(180, connect=5))
         self.more = dict(**(dict(reasoning_effort=effort) if effort else {}), **(dict(extra_body=extra) if extra else {}))
-        self.talk, self.rules = [dict(role="system", content=system)], system
+        self.talk, self.rules, self.slow, self.cut = [dict(role="system", content=system)], system, not key, 0
         self.room = 3 * context if context else 4 * LONG        # characters; a little under what fits, so an answer still does
         self.long = min(LONG, self.room // 2)
 
@@ -328,13 +352,17 @@ class OpenBrain(Web):
         self.talk.append(dict(role="user", content=[dict(type="image_url", image_url=dict(url="data:image/png;base64," + picture)), dict(type="text", text=text)] if picture else text))
         while len(self.talk) > 2 and sum(map(self.size, self.talk)) > self.room:
             del self.talk[1:3]                  # the oldest question and its answer
+            self.cut += 1
         t = Timed(on_text)
+        self.asking, self.dropped = True, False
         try:
             self.read(t)
         except BaseException:
             self.talk.pop()                     # a question without an answer does not stay in the conversation
             raise
-        self.talk.append(dict(role="assistant", content="".join(t.out)))
+        finally:
+            self.asking = False
+        self.talk.append(dict(role="assistant", content="".join(t.out) or "..."))        # cut short, the question stays: what was read once is not read again
         return t.done()
 
     def read(self, t):
@@ -342,6 +370,9 @@ class OpenBrain(Web):
         try:
             self.stream = self.client.chat.completions.create(model=self.name, messages=self.talk, stream=True, stream_options=dict(include_usage=True), **self.more)
             for chunk in self.stream:
+                if self.dropped:                # only now: a server that is cut off while it reads has to read all of it again
+                    self.stream.close()
+                    return
                 used = chunk.usage or used
                 for c in chunk.choices:
                     if getattr(c.delta, "refusal", None):

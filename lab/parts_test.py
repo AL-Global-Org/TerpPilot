@@ -47,6 +47,10 @@ def rules():
         check(f"a mistake is told plainly: {says}", says in got and "sk-abc" not in got, got)
     s = setup('[brain]\nuse="local"\nmodel="qwen"\naddress="http://127.0.0.1:1234/v1"')
     check("a local model thinks as well, unless told otherwise", s["thinker"]["use"] == "local" and s["thinker"]["model"] == "qwen" and s["thinker"]["address"].endswith("1234/v1"), s["thinker"])
+    s = setup('[brain]\nuse="local"\nmodel="qwen"\neffort="none"'); t = setup('[brain]\nuse="local"\nmodel="qwen"\nextra={temperature=0.7, top_k=20}\n[thinker]\neffort="none"')
+    check("a brain that plans without thinking still thinks about hard questions", (s["brain"]["effort"], s["thinker"]["effort"], t["thinker"]["effort"]) == ("none", "", "none"), (s, t))
+    check("a local brain is asked for steps, not stories, unless he says otherwise", (s["brain"]["extra"], t["brain"]["extra"]) == (dict(temperature=.3), dict(temperature=.7, top_k=20)), (s, t))
+    s = setup('[brain]\nuse="local"\nmodel="qwen"\naddress="http://127.0.0.1:1234/v1"')
     check("it only waits for what it needs", parts.reaches(s) == [("127.0.0.1:1234", "127.0.0.1", 1234), ("ChatGPT", "chatgpt.com", 443)], parts.reaches(s))
     s = setup('[brain]\nuse="local"\nmodel="qwen"\n[thinker]\nuse="claude"\n[voice]\nuse="none"')
     check("a small model plans, Claude thinks", s["thinker"]["model"] == "claude-opus-5-6" and parts.reaches(s)[1:] == [("Claude", "api.anthropic.com", 443)], s)
@@ -131,6 +135,9 @@ def pretend():
     check("a small memory drops the oldest, never the rules", b.talk[0]["content"] == "Rules." and sum(map(b.size, P.got[-1][2]["messages"])) <= 3000 and P.got[-1][2]["messages"][1]["role"] == "user", [m["role"] for m in b.talk])
     P.plan.update(say=["a "] * 200, slow=.05); b = local(); t = threading.Timer(.4, b.kill); t.start(); start = time.time()
     why = raises(Exception, lambda: b.ask("Long")); check("stop ends an answer at once", time.time() - start < 3 and b.gone() and why, (why, time.time() - start)); P.plan.clear()
+    P.plan.update(say=["a "] * 200, slow=.05); b = local(); threading.Timer(.4, b.drop).start(); start = time.time(); r = b.ask("Long"); P.plan.clear()
+    check("an answer nobody waits for is cut short, and the question stays", time.time() - start < 1.5 and 0 < len(r["text"]) < 60 and not b.gone() and [m["role"] for m in b.talk] == ["system", "user", "assistant"], (time.time() - start, r, b.talk))
+    b.drop(); check("and the next answer is whole", b.ask("Next")["text"] == "Hello." and len(P.got[-1][2]["messages"]) == 4, b.talk)
     client = anthropic.Anthropic(api_key="x" * 9, base_url=at, max_retries=0)
     a = brain.AnthropicBrain("claude-sonnet-5-6", "Rules.", client=client); heard = []
     r = a.ask("Hi", heard.append); a.ask("Again", picture="AAAA"); sent = P.got[-1][2]
@@ -141,6 +148,44 @@ def pretend():
     P.plan.clear(); P.plan.update(status=401, kind="authentication_error"); check("a wrong Claude key", "did not accept the key" in raises(brain.Down, lambda: a.ask("Hi")))
     P.plan.update(status=400, kind="invalid_request_error", why="Your credit balance is too low"); check("no credit left", "no credit left" in raises(brain.Down, lambda: a.ask("Hi"))); P.plan.clear()
     os.environ.pop("TERP_NO_KEY", None); check("no key set", "There is no key in TERP_NO_KEY" in raises(brain.Down, lambda: brain.AnthropicBrain("m", "r", "TERP_NO_KEY")))
+
+
+def slips():
+    """Local models write almost-JSON. What is meant is clear, and asking again takes them seconds."""
+    from pilot import mend
+    for wrong, right in [
+        ('{"do":"done","expect":["shows":"Mat x5 [Urgent]"],"say":"Priya\'s order is in"}', dict(do="done", expect=[dict(shows="Mat x5 [Urgent]")], say="Priya's order is in")),
+        ('{"do":"done","expect":["shows":"A, b","id":14],"say":"ok"}', dict(do="done", expect=[dict(shows="A, b", id=14)], say="ok")),
+        ('{"do":"done","expect":["shows":"A", "shows":"B"],"say":"ok"}', dict(do="done", expect=[dict(shows="A"), dict(shows="B")], say="ok")),
+        ('{"do":"done","expect":[{"gone":"A"},"shows":"B"],"say":"ok"}', dict(do="done", expect=[dict(gone="A"), dict(shows="B")], say="ok")),
+        ('{"do":"set","id":3,"value":"He said \\"hi: there\\""', dict(do="set", id=3, value='He said "hi: there"')),
+        ('{"do":"click","id":3}}', dict(do="click", id=3)), ('{"do":"menu","path":["File","New"]}', dict(do="menu", path=["File", "New"]))]:
+        try:
+            got = json.loads(mend(wrong))
+        except ValueError as e:
+            got = f"{e}: {mend(wrong)}"
+        check(f"a slip in the JSON is put right: {wrong[:44]}", got == right, got)
+    from pilot import Steps
+    a, b, c = dict(do="click", id=3), dict(do="click", id=7), dict(do="done", say="ok")
+    line = lambda *s: "\n".join(json.dumps(x) for x in s)
+    for name, wrote, want in [
+        ("one step a line", line(a, b, c), [a, b, c]),
+        ("words right in front of the first step", "Deleting it: selecting the row, then removing it." + line(a, b, c), [a, b, c]),          # issue 1: click 3 was left out, click 7 deleted
+        ("words on lines of their own, and a code block", "Sure, two clicks {like this}.\n```json\n" + line(a, b) + "\n```\n" + line(c) + "\nDone.", [a, b, c]),
+        ("two on a line", json.dumps(a) + " " + json.dumps(b) + ", then " + json.dumps(c), [a, b, c]),
+        ("one over several lines", json.dumps(a, indent=2) + "\n" + json.dumps(c, indent=2), [a, c]),
+        ("a list of them", json.dumps([a, b, c], indent=1), [a, b, c]), ("a list under a name", json.dumps(dict(steps=[a, c])), [a, c]),
+        ("a line break inside a value", '{"do":"set","id":3,"value":"two\nlines"}\n' + line(c), [dict(do="set", id=3, value="two\nlines"), c]),
+        ("a slip in the middle", line(a) + '\n{"do":"done","expect":["shows":"x"],"say":"ok"}', [a, dict(do="done", expect=[dict(shows="x")], say="ok")]),
+        ("a missing bracket at the end", '{"do":"click","id":3\n' + line(c), [a, c]),
+        ("no steps at all", "I would rather talk about {it}.", [])]:
+        for size in (1, 7, 1000):
+            s = Steps(); got = [x for i in range(0, len(wrote), size) for x in s.add(wrote[i:i + size])] + s.end()
+            if got != want: break
+        check(f"steps are found whole: {name}", got == want, got)
+    s = Steps(); got = s.add('Click it {"do": click the row}\n{"do": "click", id: 3}\n' + line(b) + "\n") + s.end()
+    check("a step that cannot be read is never left out in silence", got[0]["do"].startswith("unreadable") and got[-1] == b, got)
+    check("and nonsense stays nonsense", raises(ValueError, lambda: json.loads(mend('{"do": click the button'))))
 
 
 def recover():
@@ -159,7 +204,7 @@ def recover():
     class Hands:
         def call(self, *a, **k): return dict(ok=True, data={}, image=None)
     l = pilot.TerpPilot(Hands(), Broken(""), lambda *a: False)
-    window = Fake(at=dict(window_id=1), read=lambda: None, rows=[], text="", describe=lambda: "A window.", title="")
+    window = Fake(at=dict(window_id=1), read=lambda: None, rows={}, text="", describe=lambda: "A window.", title="")
     r = l.run("do something odd", window)
     check("nothing was done, so it may start over", r["status"] == "error" and r["untouched"] and "signed out" in r["say"], r)
     l.brain = Broken('{"do":"nonsense"}\n'); r = l.run("do something odd", window)
@@ -193,6 +238,6 @@ def live(what):
 if "live" in sys.argv:
     live(sys.argv[2].split(","))
 else:
-    rules(); pretend(); recover()
+    rules(); pretend(); slips(); recover()
 print(f"{good}/{good + bad}")
 sys.exit(bad > 0)

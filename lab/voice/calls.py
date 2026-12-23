@@ -70,6 +70,16 @@ def edit(c):
     c.silence(); time.sleep(1.5); c.play("again"); c.result(); c.silence()
     return ok and mat(c.orders())[2] == 6, dict(voice_ms=c.first_sound(a), done_ms=round(1000 * (b - a)) if b else None)
 
+def breath(c):
+    """He stops for a moment in the middle. One request or two: nothing of it may get lost, however early it began to think."""
+    a = c.play("breath"); there = lambda: mat(c.orders())[2:4] == (5, "Urgent")
+    b = c.result(); b = b if there() else c.result(12); return there(), dict(done_ms=round(1000 * (b - a)) if b else None, jobs_seen=sum(m["t"] == "job" for _, m in c.log))
+
+def mind(c):
+    """And here he changes his mind in the middle."""
+    a = c.play("mind"); there = lambda: any(o[1] == "Monitor arm" and o[2] == 4 for o in c.orders())
+    b = c.result(); b = b if there() else c.result(12); return there(), dict(done_ms=round(1000 * (b - a)) if b else None, jobs_seen=sum(m["t"] == "job" for _, m in c.log))
+
 def add(c):
     a = c.play("add"); b = c.result(); c.silence()
     return any(o[0] == "Ada Lovelace" and o[1].casefold() in ("brass gear", "brass gears") and o[2:5] == (2, "High", True) for o in c.orders()), dict(answer_heard_ms=c.spoken(a, "Lovelace"), voice_ms=c.first_sound(a), done_ms=round(1000 * (b - a)) if b else None)
@@ -89,6 +99,21 @@ def no(c):
 def stop(c):
     c.play("many"); c.until(lambda m: m["t"] == "working", 25); a = c.play("stop"); b = c.result(12); after = c.orders(); time.sleep(3)
     return c.last("result").get("status") == "stopped" and c.orders() == after, dict(stopped_ms=round(1000 * (b - a)) if b else None)
+
+def both(c):
+    """Two things in one breath. The first was once taken for chatter, and only the second was done."""
+    a = c.play("both"); there = lambda: any(o[1] == "Monitor arm" and o[2] == 3 for o in c.orders()) and mat(c.orders())[3] == "Urgent"
+    b = c.result(); b = b if there() else c.result(12); return there(), dict(done_ms=round(1000 * (b - a)) if b else None)
+
+def sketch(c):
+    """It has to look and think first, and then draw. The one that thinks cannot draw, and used to say so."""
+    a = c.play("sketch"); b = c.result(90); drew = [m["text"] for _, m in c.log if m["t"] == "step"]
+    return c.last("result").get("status") == "done" and any("Drew a diagram" in x or x.startswith("Drawing ") for x in drew), dict(done_ms=round(1000 * (b - a)) if b else None, thought=bool(c.last("thinking")))
+
+def itself(c):
+    """A question about TerpPilot. It once could not confirm that it works with local models."""
+    a = c.play("itself"); b = c.until(lambda m: m["t"] == "said" and m["final"] and len(m["text"]) > 20, 20); c.silence(); said = " ".join(m["text"] for _, m in c.log if m["t"] == "said" and m["final"])
+    return "local" in said.casefold() and not any(x in said.casefold() for x in ("can't confirm", "not sure", "don't know", "doesn't", "no,")), dict(voice_ms=c.first_sound(a), said=said[:200])
 
 def read(c):
     a = c.play("read"); b = c.result(); c.silence()
@@ -341,9 +366,9 @@ class Station(Browser):
 
 CALLS = dict(chat=chat, edit=edit, add=add, yes=yes, no=no, stop=stop, read=read, hard=hard, web=web, interrupt=interrupt,
              tube=tube, post=post, pic=pic, timer=timer, memory=memory, quiet=quiet, note=note, back=back, home=home, teach=teach, aloud=aloud, ring=ring)
-ANY = {"interrupt", "about"}         # it does not matter who answered
+ANY = {"interrupt", "about", "breath", "mind", "both", "itself", "sketch"}         # it does not matter who answered
 JOBS = dict(about=1, board=1, terppilot=5, skydive=10, home=2, chat=0, edit=2, calculator=2, tube=2, ring=2)
-EXTRA = dict(about=about, board=board, calculator=calculator, skydive=skydive, terppilot=terppilot)
+EXTRA = dict(breath=breath, mind=mind, both=both, sketch=sketch, itself=itself, about=about, board=board, calculator=calculator, skydive=skydive, terppilot=terppilot)
 
 
 def main():

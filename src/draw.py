@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import textwrap
 import threading
 import time
 from ctypes import wintypes as w
@@ -782,7 +783,7 @@ class Draw:
         if step.get("explain"):
             return "Drawing " + str(step.get("title") or step["explain"])[:80]
         if step.get("diagram") or step.get("change"):
-            return "Changed the diagram" if step.get("change") else "Drew a diagram of " + str(step["diagram"])[:70]
+            return "Changed the diagram" if step.get("change") else "Drew a diagram of " + textwrap.shorten(re.split(r"[.\n]\s", str(step["diagram"]))[0], 80, placeholder="...")
         if step.get("picture"):
             return "Drawing " + str(step["picture"])[:80]
         if step.get("clear"):
@@ -1059,6 +1060,8 @@ class Lesson:
         if self.over.is_set():
             return
         self.over.set()
+        if not self.ended:                  # it may be thinking for a long time before the first word, and a model on his own PC answers one question at a time
+            getattr(self.host.brain("art" if self.free else "deep"), "drop", int)()
 
 
 def plain_words(text):

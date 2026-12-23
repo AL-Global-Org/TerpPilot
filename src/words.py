@@ -13,7 +13,7 @@ AGAINST = {"no", "nope", "nah", "not", "don't", "dont", "stop", "cancel", "never
 NAMES = [(re.compile(p, re.I), n) for p, n in (
     (r"\b(?:(?:ex|x)[ -]?)?(?:c|k|sc|sk|g)ali?(?:e|i)?[ -]?draw\b|\b(?:a )?scal[ae] ?draw\b|\bexcal(?:i|a|e)?[ -]?(?:draw|dra|drawl)\b|\bex(?:tra)? cali ?draw\b", "Excalidraw"),
     (r"\bgr(?:o|ou|aw)(?:k|ck|g|c)[ -]?(?:bot|bott|but|bought)\b", "Grokbot"), (r"\banti[ -]gravity\b", "Antigravity"),
-    (r"\bco(?:dex|decs|decks|dacks|-dex)\b|\bcode ?x\b", "Codex"), (r"\b(?:terp|turp|turb|terb) ?pilot\b", "TerpPilot"), (r"\bhey,? (?:turp|tarp|derp|turf|terb)\b", "Hey Terp"),
+    (r"\bco(?:dex|decs|decks|dacks|-dex)\b|\bcode ?x\b", "Codex"), (r"\b(?:terp|turp|turb|terb|tirp|tirb|tarp) ?pilot\b", "TerpPilot"), (r"\bhey,? (?:turp|tarp|derp|turf|terb)\b", "Hey Terp"),
     (r"(?<=play )(?:some )?(?:x+ ?x+ ?|x )(?:extension|tentacion|tentation)\b|\bx+ ?tentac?t?ion\b", "XXXTentacion"), (r"\bskydrive\b(?= (?:can|does|is|did|has))", "Skydive"), (r"\bo ?b ?s\b", "OBS"))]
 
 
@@ -81,8 +81,9 @@ def heard_better(first, second):
 
 # Things only the hands can do. If the voice answers one of these itself, nothing has happened, whatever it says.
 ORDER = re.compile(r"^(?:(?:hey|hi|ok|okay|alright|terp ?pilot|terp|terp|please|and|then|also|now|so|yo|just|quickly|actually|um|uh|uhm|er|hmm|like|well|oh|yeah|yep|yes|no|nice|cool|perfect|great|gotcha|thanks|thank you|sorry|here|can you|could you|would you|will you|"
-                   r"i want you to|i need you to|i'd like you to|go ahead and|let's|for me|do me a favor and) )*"
-                   r"(?:open(?: up)? \w+|close|launch|play (?!devil|along|it cool)|pause|resume|skip|next (?:song|track|one)|mute|unmute|volume|minimize|maximize|"
+                   r"i want you to|i need you to|i'd like you to|go ahead and|let's|for me|do me a favor and|(?:two|three|a (?:couple|few)(?: of)?) things|first(?: of all| off| up)?|second|secondly|third|finally|"
+                   r"(?:number )?(?:one|two|three)(?= (?:open|close|go|pause|play|press|turn|find|switch|scroll|tell|read|start|stop|can you)\b)|go(?: and)?(?= (?:open|close|pause|play|press|click|turn|mute|scroll|search|read|type|write|delete|send)\b)) )*"
+                   r"(?:press (?!release|conference|coverage|is|was)|tap (?!water|dance)|hit (?:the|that|on) (?!gym|road|sack|hay|wall|jackpot)|exit|open(?: up)? \w+|close|launch|play (?!devil|along|it cool)|pause|resume|skip|next (?:song|track|one)|mute|unmute|volume|minimize|maximize|"
                    r"turn (?:it|that|this|the|my|up|down|on|off)|set (?:a|an|the|my|it|volume)|(?:start|cancel|stop) (?:a|an|the|my) (?:timer|alarm|reminder)|"
                    r"wake me|remind me|remember (?!when|the time|how|what)|don't forget|forget (?:that|about|what) \w+|note (?:that|down)|(?:make|take) a note|"
                    r"write (?:that|this|it) down|search|google|look up|pull up|bring up|go (?:back )?to (?!sleep|bed|hell)|switch (?:to|back|over)|scroll|click|"
@@ -98,6 +99,25 @@ ORDER = re.compile(r"^(?:(?:hey|hi|ok|okay|alright|terp ?pilot|terp|terp|please|
                    r"bookmark|block|unfollow|follow (?!your|the money)\w+|repost|schedule|react|invite|hop in|join|cancel|unsubscribe|change (?:my|the|this|that|it)|fix (?:my (?!life)|this|that|it|the)|"
                    r"lock|clean|move|select|copy|throw|what(?:'d| did) (?:he|she|they|i miss)|what's (?:\w+ ){1,2}(?:working on|doing)|where(?:'d| did) (?:that|the|my)|give me (?!a (?:sec|second|minute|break))|"
                    r"go (?:find|do|through|get|check))\b")
+
+
+# "Priya actually wants five of those", "the lamps should be four": said like news, meant as a change. Only with a number in it, because without one it may be just talk.
+COUNT = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|fifty|a dozen|half a dozen|another|an extra)"
+CHANGE = re.compile(r"\b(?!(?:i|you|we|who|they|everyone|everybody|nobody|somebody|someone|people|one)\b)[\w']+ (?:(?:actually|really|now|just|also|only) )*(?:wants?|needs?|asked for|would like) (?:only |just )?" + COUNT + r"\b(?! (?:to|hours?|minutes?|days?|weeks?|months?|years?|sec)\b)"
+                    r"|\b(?:should|is supposed to|are supposed to|was supposed to) (?:(?:actually|really|only|just) )*(?:be|say) (?:only |just )?" + COUNT + r"\b(?! (?:to|of (?:us|them|you)|hours?|minutes?|days?|weeks?|months?|years?)\b)")
+
+
+def has_change(text):
+    return any(CHANGE.search(" ".join(clean(part))) for part in re.split(r"[.!?;\u2014]+\s*", text))
+
+
+def caught_up(said, got):
+    """This PC's ears have the whole request, the other listener is still writing. Its words without the end of the request before this one,
+    and whether they go as far as the request does. "three no wait make that" is not another way to hear "no wait make that 4"."""
+    skip = next((k for k in range(1, 4) if len(said) > 1 and got[k:k + 2] == said[:2] and got[:2] != said[:2]), 0)
+    got = got[skip:]
+    behind = len(got) < len(said) and said[:len(got)] == got or len(got) > 1 and got[-2:] != said[-2:] and any(said[i:i + 2] == got[-2:] for i in range(len(said) - 2))
+    return got, not behind
 
 
 GOODBYE = re.compile(r"^(?:(?:okay|ok|alright|all right|cool|great|perfect|thank you|thanks|thank|you|terp ?pilot|terp|well|now|so|that's (?:it|all)(?: for (?:now|today))?|we're done|i'm done|please|just|and|you can|"
@@ -143,6 +163,21 @@ def dictated(text):
 def is_goodbye(text):
     """He is done and wants the microphone closed. "Turn it off" is about something else."""
     return bool(GOODBYE.match(" ".join(clean(text))))
+
+
+TRAILS = re.compile(r"(?:\.\.+|\u2026)\W*$|\b(?:for|some|a|an|the|to|and|or|like|uh|um|uhm)\W*$", re.I)
+
+
+def trails(text):
+    """"Can you search for some...": the rest is still to come."""
+    return bool(TRAILS.search(text.strip()))
+
+
+DRAWING = re.compile(r"(?<!do you )(?<!did you )(?<!\bi )(?<!the )(?<!a )\b(?:draw|sketch)\b(?! (?:a )?(?:conclusions?|attention|the line|the curtains?))|\b(?:make|create|give|do|show|build|put)\b(?: \w+){0,6} (?:diagram|flow ?chart|mind ?map|drawing|sketch)\b", re.I)
+
+
+def wants_drawing(text):
+    return bool(DRAWING.search(text))
 
 
 def has_order(text):

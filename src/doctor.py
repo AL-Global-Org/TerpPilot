@@ -54,17 +54,12 @@ def hands():
 
 
 def signed_in(use):
-    if use == "claude":
-        exe = next((p for p in (Path(os.environ.get("APPDATA", "")) / "npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
-                                Path.home() / ".local/bin/claude.exe", Path(shutil.which("claude.exe") or "-")) if p.is_file()), None)
-        if row("Claude Code", exe, "", "In PowerShell: irm https://claude.ai/install.ps1 | iex"):
-            r = subprocess.run([str(exe), "auth", "status"], timeout=40, **QUIET)
-            row("Signed in to Claude", r.returncode == 0, "", "Run claude once and sign in with your own account")
-    else:
-        exe = shutil.which("codex.exe") or shutil.which("codex")
-        if row("Codex CLI", exe, "", "npm install -g @openai/codex"):
-            r = subprocess.run([exe, "login", "status"], timeout=40, **QUIET)
-            row("Signed in to ChatGPT", "chatgpt" in (r.stdout + r.stderr).lower(), "", "Run: codex login, and choose Sign in with ChatGPT")
+    import accounts
+    name, app = accounts.NAMES[use], accounts.PROGRAMS[use]
+    how = accounts.state(use)
+    if row(app, how != "missing", "", "Run install.cmd again. It offers to install it"):
+        row(f"Signed in to {name}", how in ("in", "unknown"), "it does not say, so the first call will tell" if how == "unknown" else "",
+            f"Run start.cmd and click Sign in{'. Codex uses an API key now, which costs per use' if how == 'key' else ''}")
 
 
 def mind(role, m, ask):

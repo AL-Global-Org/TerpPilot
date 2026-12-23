@@ -25,7 +25,8 @@
 #   model = "..."
 #   context = 32768             # set the same in Ollama or LM Studio, or the model never sees half its rules
 #   sees = false                # true if the model can look at pictures
-#   extra = { }                 # anything more your server wants to be sent
+#   effort = "none"             # plan without thinking first. Better with Qwen 3.8 27B, much worse with small models: docs/LOCAL.md
+#   extra = { temperature = 0.3 }        # anything more your server wants to be sent. This one is already there
 
 
 [thinker]                       # hard questions, diagrams, drawings, lessons. Without this part it is the same source as the brain.

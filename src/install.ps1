@@ -33,8 +33,9 @@ function Ask-Yes($text) {
     if ($Yes) { return $true }
     return (Read-Host "    $text [Y/n]") -notmatch '^\s*n'
 }
-function Update-Path {      # a program that was installed a moment ago is not on this window's path yet
-    $env:Path = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), $env:Path) -join ';')
+function Update-Path {      # a program that was installed a moment ago is not on this window's path yet. Each folder once: cmd ignores a path that is too long
+    $all = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), $env:Path) -join ';') -split ';'
+    $env:Path = ($all | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') } | Select-Object -Unique) -join ';'
 }
 function Get-Program($id, $name) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $false }
@@ -77,13 +78,21 @@ $driver = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver\bin\cua-driver.ex
 if (-not (Test-Path $driver)) {
     Say 'Cua Driver: it does the clicking and typing (open source, by Cua)'
     if (Ask-Yes 'Run its official installer from https://cua.ai/driver/install.ps1?') {
-        powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://cua.ai/driver/install.ps1 | iex' | Out-Host
+        $told = Join-Path ([IO.Path]::GetTempPath()) 'terppilot-cua.txt'
+        powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://cua.ai/driver/install.ps1 | iex' *> $told
+        if (Test-Path $driver) {
+            Note 'done. By its own defaults it starts with Windows and sends Cua anonymous usage counts, never what is on your screen. To stop that:'
+            Note 'cua-driver telemetry disable    and    cua-driver autostart disable'
+        }
+        else { Get-Content $told -Tail 25 | Out-Host; Note "It is not there yet. All it said is in $told" }
     }
 }
 
 # ---- its window ----
 $shell = Join-Path $Root 'src\shell'
-if (-not (Test-Path (Join-Path $shell 'node_modules\electron\dist\electron.exe'))) {
+$have = Join-Path $shell 'node_modules\electron\dist\version'         # an update may ask for a newer one, for its security fixes
+$want = (Get-Content (Join-Path $shell 'package.json') -Raw | ConvertFrom-Json).devDependencies.electron
+if (-not (Test-Path (Join-Path $shell 'node_modules\electron\dist\electron.exe')) -or "$(Get-Content $have -ErrorAction SilentlyContinue)".Trim().TrimStart('v') -ne "$want".TrimStart('^', '~')) {
     Say 'The window (Electron)'
     if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { $null = Get-Program 'OpenJS.NodeJS.LTS' 'Node.js' }
     if (Get-Command npm -ErrorAction SilentlyContinue) {
@@ -122,6 +131,17 @@ if ($uses -contains 'chatgpt' -and -not (Get-Command codex -ErrorAction Silently
     elseif (Ask-Yes 'Install it with npm install -g @openai/codex?') { cmd /c 'npm install -g @openai/codex' | Out-Host; Update-Path }
 }
 
+# ---- signing in ----
+if (-not $Yes) {        # with -Yes nobody is there to do it. The app itself asks then, with a button
+    foreach ($who in 'claude', 'chatgpt') {
+        if ($uses -notcontains $who) { continue }
+        $name = @{ claude = 'Claude'; chatgpt = 'ChatGPT' }[$who]
+        if ("$(& $Py (Join-Path $Root 'src\accounts.py') $who)" -notin 'out', 'key') { continue }
+        Say "Your $name account"
+        if (Ask-Yes "Sign in to $name now? It opens your browser, and only $(@{ claude = 'Claude Code'; chatgpt = 'Codex' }[$who]) sees the sign-in") { & $Py (Join-Path $Root 'src\accounts.py') $who --sign-in }
+    }
+}
+
 # ---- its ears ----
 if ($uses -contains 'ears') {
     $card = $Gpu -eq 'on'
@@ -153,6 +173,6 @@ Say 'Health check'
 $ok = $LASTEXITCODE -eq 0
 Write-Host ''
 if ($ok) { Write-Host '  Ready. Run start.cmd, then press Ctrl+Alt+L and talk.' -ForegroundColor Green }
-else { Write-Host '  Almost. Do what stands behind FIX above, then: .venv\Scripts\python src\doctor.py' -ForegroundColor Yellow }
+else { Write-Host '  Almost. Do what stands behind FIX above. A missing sign-in can wait: run start.cmd and click Sign in.' -ForegroundColor Yellow }
 Write-Host ''
 if (-not $ok) { exit 1 }

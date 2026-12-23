@@ -57,7 +57,7 @@ def read(path=None):
 def thinks(own, brain, path):
     """Without a [thinker] of its own, the same source as the brain does the hard thinking too, with its stronger model where one is known."""
     source = brain.get("maker") if brain["use"] == "api" else brain["use"]
-    same = {k: v for k, v in brain.items() if k != "model" or source not in MODELS}
+    same = {k: v for k, v in brain.items() if (k != "model" or source not in MODELS) and (k, v) != ("effort", "none")}       # planning without thinking first is one thing, a hard question another
     return mind({**same, **own}, 1, path)
 
 
@@ -71,6 +71,7 @@ def mind(m, at, path):
         m.setdefault("address", "http://127.0.0.1:11434/v1")            # Ollama; LM Studio has 1234
         m.setdefault("context", 32768)
         m.setdefault("sees", False)
+        m["extra"] = {"temperature": .3, **m.get("extra", {})}          # steps, not stories
     known = MODELS.get(m.get("maker") if use == "api" else use)
     if known:
         m.setdefault("model", known[at])
@@ -119,6 +120,15 @@ def told(setup=None, whose="your"):
     return dict(brain=one(s["brain"]), thinker=one(s["thinker"]),
                 voice=dict(chatgpt=f"ChatGPT live voice, on {whose} plan", local=f"speech on {whose} own PC", none="off, typing only")[s["voice"]["use"]],
                 ears=dict(auto="the best this PC can run", large="the large model", small="the small model", tiny="the smallest model", off="off")[s["ears"]["use"]])
+
+
+def about(setup=None):
+    """For questions about TerpPilot itself. Without it, the planner said it could not confirm that TerpPilot works with local models."""
+    t = told(setup, "their")
+    return ("\n\nAbout yourself, only for when somebody asks: TerpPilot, called Terp, is a free voice assistant for Windows by OnlyTerp, open source under Apache 2.0, at github.com/OnlyTerp/TerpPilot. "
+            "Its brain can be a Claude plan, a ChatGPT plan, any model with an API key, or a local model through Ollama, LM Studio, llama.cpp or vLLM. Its voice can be ChatGPT's or one on the PC itself. With both local, nothing leaves the PC. "
+            "It works in apps and browsers in the background, draws on the screen, messages other AI agents and runs its own, and other agents can use it through MCP. It asks before it sends, posts, buys or deletes. "
+            f"This copy runs on: planning {t['brain']}; hard thinking {t['thinker']}; voice {t['voice']}.")
 
 
 def reaches(setup=None):

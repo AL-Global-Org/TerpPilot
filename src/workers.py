@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 import win32job
 
 import pc
+import accounts
 from brain import DEFAULT, THINKER
 
 NOWINDOW = 0x08000000
@@ -264,9 +265,9 @@ class Claude:
     def __init__(self, box):
         self.box, self.job, self.worker, self.lock = box, bundle(), None, threading.Lock()
         self.ready, self.session, self.unread = threading.Event(), "", set()
-        exe = Path(os.environ["APPDATA"]) / "npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe"        # never claude.cmd, see brain.py
-        if not exe.is_file():
-            raise RuntimeError(f"claude.exe not found at {exe}")
+        exe = accounts.program("claude")
+        if not exe:
+            raise RuntimeError("my background agents run on Claude Code, and that is not installed on this PC")
         env = dict({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT")}, MCP_TOOL_TIMEOUT=str(LONGEST * 1000), DISABLE_AUTOUPDATER="1")
         WORK.mkdir(parents=True, exist_ok=True)
         self.p = subprocess.Popen(

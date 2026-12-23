@@ -1,4 +1,10 @@
-"""Goals in plain words, scored from the practice app's own state file. The agent never sees that file."""
+"""Goals in plain words, scored from the practice app's own state file. The agent never sees that file.
+
+    python lab/aside.py lab/suite.py claude claude-sonnet-5-6 2
+    python lab/aside.py lab/suite.py local MODEL 2 all http://127.0.0.1:11434/v1 effort=none extra=temperature:0.3
+
+aside.py keeps the practice windows on an invisible desktop. Without it they open on yours.
+"""
 from here import LAB, ROOT, SCRATCH
 import copy, ctypes, json, sys, threading, time, statistics as st
 sys.path[:0] = [ROOT, LAB]
@@ -58,11 +64,14 @@ class Watch(threading.Thread):
     def stop(self): self.on = False; self.join(1); return round(self.ms)
 
 def main():
+    if any(a.startswith("-") for a in sys.argv[1:]):
+        sys.exit(__doc__)
     kind, model = sys.argv[1:3] if len(sys.argv) > 2 else ("claude", DEFAULT); reps = int(sys.argv[3]) if len(sys.argv) > 3 else 1
     only = sys.argv[4].split(",") if len(sys.argv) > 4 and sys.argv[4] != "all" else list(BOARD) if "board" in sys.argv else list(TASKS)
     memory = SCRATCH / f"memory-{time.time_ns()}" if "memory" in sys.argv else None
     where = next((a for a in sys.argv if a.startswith("http")), None)       # a model that runs at home
-    setup = dict(brain=parts.mind(dict(use=dict(codex="chatgpt").get(kind, kind), model=model, **(dict(address=where) if where else {}), **{"effort": a[7:] for a in sys.argv if a.startswith("effort=")}), 0, parts.FILE))
+    extra = {k: json.loads(v) for k, _, v in (a[6:].partition(":") for a in sys.argv if a.startswith("extra="))}       # extra=temperature:0.3
+    setup = dict(brain=parts.mind(dict(use=dict(codex="chatgpt").get(kind, kind), model=model, **(dict(address=where) if where else {}), **{"effort": a[7:] for a in sys.argv if a.startswith("effort=")}, **({"extra": extra} if extra else {})), 0, parts.FILE))
     make = lambda: brain_of("brain", SYSTEM, setup=setup)
     hands = Hands("suite"); hands.call("set_agent_cursor_enabled", enabled=False)
     user32 = ctypes.windll.user32; results = []

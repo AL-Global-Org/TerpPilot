@@ -130,6 +130,43 @@ def number(text):
     return n if 0 <= n <= 100 else None
 
 
+SPAN = r"(?:[\w.]+(?: [\w.]+)? and a half (?:hours?|minutes?|mins?)|(?:half an|an?|[\d.]+|\w+(?: \w+)?) (?:hours?|minutes?|mins?|seconds?|secs?)(?: and a half)?)"
+SPANS = rf"({SPAN}(?:(?: and)? {SPAN}){{0,2}})"
+CLOCK = [re.compile(x) for x in (
+    rf"(?:(?:set|start|make|put on|give me|add|create) )?(?:me )?(?:(?:an?|another|the|my) )?(?:(?P<b>[a-z]+(?: [a-z]+)?) )?timer (?:for|of|to) {SPANS}(?: (?:for|called|named|labeled) (?:the |my |an? )?(?P<a>.+))?",
+    rf"(?:(?:set|start|make|put on|give me|add|create) )?(?:me )?(?:(?:an?|another) )?{SPANS} timer(?: (?:for|called|named|labeled) (?:the |my |an? )?(?P<a>.+))?",
+    rf"remind me in {SPANS} (?:to |about |that )(?P<a>.+)", rf"remind me (?:to |about )(?P<a>.+) in {SPANS}")]
+
+
+def clock(said):
+    """"Set a ten minute timer for the pasta": how many seconds, and what for. Nothing unless every word of it is understood."""
+    said = re.sub(r"(?<=\w)-(?=(?:hour|minute|min|second|sec))", " ", said)
+    m = next((m for m in (rule.fullmatch(said) for rule in CLOCK) if m), None)
+    if not m:
+        return None
+    total, span = 0.0, next(g for g in m.groups() if g and re.fullmatch(SPANS, g))
+    for x in re.finditer(SPAN, span):
+        words_, more = x[0].replace(" and a half", ""), .5 if " and a half" in x[0] else 0
+        amount, unit = words_.rsplit(" ", 1)
+        amount = re.sub(r"^and ", "", amount)
+        n = .5 if amount == "half an" else 1 if amount in ("a", "an") else float(amount) if re.fullmatch(r"\d+(?:\.\d+)?", amount) else number(amount)
+        if n is None:
+            return None
+        total += (n + more) * dict(h=3600, m=60, s=1)[unit[0]]
+    label = (m.groupdict().get("a") or m.groupdict().get("b") or "").strip()
+    if not 1 <= total <= 86400 or JOINED.search(label) or re.search(rf"\b(?:timer|{SPAN})\b", label):
+        return None                             # two of them, or something else as well: that is for the brain
+    if label and said.startswith("remind me") and " to " + label in said:
+        label = "to " + label                   # it rings with "Time to call mom"
+    return round(total), label
+
+
+def lasting(seconds):
+    """90 is "1 minute 30 seconds"."""
+    out = [f"{n} {one}{'s' * (n != 1)}" for n, one in ((seconds // 3600, "hour"), (seconds % 3600 // 60, "minute"), (seconds % 60, "second")) if n]
+    return " ".join(out)
+
+
 def plain(text):
     """The command without the politeness around it, and without a false start."""
     text = re.sub(r"\bvolume (?:but|too|two) (?=\w)", "volume to ", " ".join(words.clean(text)))        # how "volume to 30" is often misheard
@@ -329,11 +366,13 @@ def far_from(site, page, desktop):
 
 def hunt(text, page, look, tabs, recent, desktop):
     """Search where he is, in the page's own box, or on the site he named."""
-    m = HUNT.fullmatch(plain(text))
+    said = re.sub(r"^search (?:bar|box|field)(?= for )", "search", plain(text))                 # "search in the search bar for ...", of which plain() leaves this
+    said = re.sub(r"(?<=\w) (?:in|on|into) (?:the |that |this )?search (?:bar|box|field)$", "", said)
+    m = HUNT.fullmatch(said)
     if not m or ODD.search(text) or len(parts(text)) > 1:
         return None
     what, site = next(g for g in (m[2], m[4], m[6], m[9]) if g), next((g for g in (m[1], m[3], m[5], m[7], m[8]) if g), None)
-    if words.QUESTION.match(what) or len(what.split()) > 12 or what in IT:
+    if words.QUESTION.match(what) or len(what.split()) > 12 or what in IT or words.trails(what) or words.trails(text):
         return None                                 # he wants an answer, not a page of results
     showing = next((t for t in tabs if t["selected"]), None)
     here = showing and next((s for s in ENGINES if s in SITES and re.search(SITES[s], showing["label"])), None)
@@ -360,6 +399,10 @@ def find(text, page, look=None, desktop=None):
     if web and rolls(said):
         way = "up" if re.search(r"\bup\b", said) else "down"
         return Reflex("roll", (way, "slower" if "slow" in said else "faster" if re.search(r"\b(?:fast|quick)", said) else None), "until you say stop")
+    timer = clock(said)
+    if timer:
+        label = timer[1] and (re.search(r"\W+".join(map(re.escape, timer[1].split())), text, re.I) or [timer[1]])[0]        # "call Sam", as he wrote it
+        return Reflex("timer", {"seconds": timer[0], **({"for": label} if label else {})}, lasting(timer[0]) + (f", {'' if label.startswith('to ') else 'for '}{label}" if label else ""))
     if not said or len(said.split()) > 9 or JOINED.search(said):
         return None
     m = PACE.fullmatch(said)

@@ -1,0 +1,62 @@
+name: clean install
+# install.cmd on a Windows that has never seen TerpPilot, then the real app: it opens, sees a window and types into it.
+on:
+  push:
+    branches: ['try-*']
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        setup: [plans, local]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Take away Python and Node, as on most PCs
+        if: matrix.setup == 'local'
+        shell: powershell
+        run: |
+          foreach ($d in "$env:ProgramFiles\nodejs", "$env:RUNNER_TOOL_CACHE\Python", "$env:RUNNER_TOOL_CACHE\node") { if (Test-Path $d) { Rename-Item $d ((Split-Path $d -Leaf) + '-away') } }
+          foreach ($f in "$env:SystemRoot\py.exe", "$env:SystemRoot\pyw.exe") { if (Test-Path $f) { Rename-Item $f ((Split-Path $f -Leaf) + '.away') } }
+          Get-Command py, python, node, npm, winget -ErrorAction SilentlyContinue | Format-Table Name, Source -AutoSize | Out-String -Width 200
+      - name: A local model
+        if: matrix.setup == 'local'
+        shell: powershell
+        run: |
+          winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements --disable-interactivity | Select-Object -Last 4
+          $o = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"; Test-Path $o
+          if (-not (Get-Process ollama -ErrorAction SilentlyContinue)) { Start-Process $o serve -WindowStyle Hidden; Start-Sleep 5 }
+          cmd /c "`"$o`" pull qwen3:0.6b >nul 2>&1"
+          & $o list
+      - name: install.cmd
+        shell: cmd
+        continue-on-error: true
+        run: |
+          if "${{ matrix.setup }}"=="local" (call install.cmd -Brain local -Voice local -Yes) else (call install.cmd -Brain claude -Voice chatgpt -Yes)
+      - name: Health check, where only the sign-ins may be missing
+        shell: powershell
+        run: |
+          $r = (.venv\Scripts\python src\doctor.py --json | Out-String | ConvertFrom-Json)
+          $r.checks | Where-Object { -not $_.ok } | Format-List
+          if ($r.checks | Where-Object { $_.needed -and -not $_.ok -and $_.name -notlike 'Signed in to *' }) { exit 1 }
+          exit 0
+      - name: Use it
+        shell: powershell
+        run: .venv\Scripts\python lab\first_run.py ${{ matrix.setup == 'plans' && '--signed-out' || '' }}
+      - name: Update it
+        shell: cmd
+        run: call update.cmd < nul
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: seen-${{ matrix.setup }}
+          path: |
+            seen/
+            data/calls/
+          if-no-files-found: ignore

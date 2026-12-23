@@ -1,5 +1,5 @@
 # Computer-made speech for the tests, written to files. Nothing is played.
-param([string]$Out)
+param([string]$Out, [string]$Only)          # a | in a line is a pause of 0.7 s, for a breath in the middle
 Add-Type -AssemblyName System.Speech
 $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000,[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[System.Speech.AudioFormat.AudioChannel]::Mono)
 $lines = [ordered]@{
@@ -17,6 +17,8 @@ $lines = [ordered]@{
  aloud='Read this page out loud to me.'; teach='Explain how a candlestick chart works. Draw it.'; ring='Circle the subscribe button.'; undo='Undo that.'; agents='What are my agents doing?'
  greet='Hey, what is going on?'; ears='Are you able to hear the sound that my PC is playing?'; reach='Can you message my other agents directly, like the research bot in Grok Bot?'
  hang='Give me one second.'; aside='No, I told you, it is on the kitchen table.'; imback='I am back.'; board='Draw me a diagram of how a rocket gets to orbit.'
+ breath='Change the quantity of the standing mat to five,|and make it urgent.'; mind='Set the monitor arm to three.|No wait, make that four.'
+ both='Two things. One, set the monitor arm to three.|And then make the standing mat urgent.'; sketch='Work out what this window is for, and sketch me a diagram of how it works.'; itself='Does Terp Pilot work with local models?'
  web='Who won the most recent Formula One race?'; other='Open the calculator.'; sum='What is forty seven times twelve, plus eight? Do it in the calculator.'
 }
-foreach ($k in $lines.Keys) { $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile("$Out\$k.wav",$f); $s.Speak($lines[$k]); $s.Dispose() }
+foreach ($k in $lines.Keys | Where-Object { -not $Only -or $_ -in $Only.Split(',') }) { $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile("$Out\$k.wav",$f); $p = New-Object System.Speech.Synthesis.PromptBuilder; $n = 0; foreach ($part in $lines[$k].Split('|')) { if ($n++) { $p.AppendBreak([TimeSpan]::FromMilliseconds(700)) }; $p.AppendText($part) }; $s.Speak($p); $s.Dispose() }

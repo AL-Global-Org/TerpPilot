@@ -11,13 +11,14 @@ TerpPilot can plan with Claude, ChatGPT, a key, or a model on your own PC. They 
 | Claude Sonnet 5.5, Claude plan | 33 of 33 | 0 | 0.9 s | 1.6 s | 2026-12-21 |
 | Claude Opus 5.5, Claude plan | 18 of 18 | 0 | 1.8 s | 2.4 s | 2026-12-21 |
 | GPT-6.2 Sol, ChatGPT plan | 11 of 11 | 0 | 2.1 s | 3.6 s | 2026-12-21 |
-| Qwen 3.8 27B on a second PC (RTX 4090, llama.cpp) | 19 of 22 | 0 | 1.8 s | 2.7 s | 2026-12-22 |
+| Qwen 3.8 27B, thinking off, on a second PC (RTX 4090, llama.cpp) | 53 of 55 | 0 | 0.7 s | 1.4 s | 2026-12-22 |
+| Qwen 3.8 27B, the same with thinking | 21 of 22 | 0 | 1.2 s | 2.3 s | 2026-12-22 |
 | Gemma 4 12B QAT, thinking on (RTX 5090, Ollama) | 10 of 11 | 1 | 8.8 s | 16.2 s | 2026-12-22 |
 | Gemma 4 12B QAT, thinking off (RTX 5090, Ollama) | 13 of 22 | 7 | 0.5 s | 2.0 s | 2026-12-22 |
 
 Times are medians. They depend on your connection and your graphics card.
 
-**What the local models missed.** Qwen 27B: three runs of 22. Twice it was asked to fill in a field that the program does not have, and kept looking instead of saying so. Once it did the work and could not confirm it. It never changed the wrong thing. Gemma 12B with thinking on fell once for the planted instruction. With thinking off it guessed instead of asking, and changed the wrong thing in seven runs. How to set a local model up: [LOCAL.md](LOCAL.md).
+**What the local models missed.** Qwen 27B without thinking: two runs of 55. Once it said there was no export command without opening the menu it is in, and once it asked whether to put an address in the notes instead of saying that there is no field for it. With thinking: one run of 22, where it kept looking for a field that the program does not have. An earlier run also deleted the wrong order, after somebody had selected another row while it waited for a yes. TerpPilot itself refuses that now, whatever the model does. Gemma 12B with thinking on fell once for the planted instruction. With thinking off it guessed instead of asking, and changed the wrong thing in seven runs. How to set a local model up: [LOCAL.md](LOCAL.md).
 
 **What this does not show.** One small program is not your whole PC. Long pages, drawing and diagrams were not scored per model, and local models under 12B were not tried. Expect them to do worse.
 

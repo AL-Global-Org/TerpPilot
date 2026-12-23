@@ -20,6 +20,7 @@ import words
 
 RATE, FRAME = 16000, 512                # 32 ms at a time
 READ, OVER = 4, 8                       # quiet frames until the model starts, and until the phrase is over
+SURE = 9                                # loud frames until it is somebody talking and not a click
 LONGEST = 7 * RATE                      # longer than this is not a short command
 
 
@@ -69,9 +70,10 @@ def read(model, sound):
 
 
 class Ears:
-    def __init__(self, heard, model=None, whole=False):
-        """whole: there is nobody else to listen, so long sentences count as well."""
+    def __init__(self, heard, model=None, whole=False, begins=lambda: None, nothing=lambda: None):
+        """whole: there is nobody else to listen, so long sentences count as well. begins: somebody is really talking now. nothing: there were no words in it."""
         self.heard, self.model, self.sound, self.failed = heard, model, queue.Queue(), None
+        self.begins, self.nothing = begins, nothing
         self.longest = 28 * RATE if whole else LONGEST
         self.up = threading.Event()             # set once it listens, or cannot
         self.talking, self.since = False, 0.0   # is somebody speaking right now, and since when
@@ -93,6 +95,12 @@ class Ears:
             return
         before, phrase, rest = collections.deque(maxlen=8), [], np.zeros(0, np.float32)
         lately, loud, quiet, began, text = collections.deque(maxlen=110), 0, 0, 0.0, ""     # how loud the last 3.5 s were
+
+        def tell(who, *what):
+            try:
+                who(*what)
+            except Exception as e:
+                self.failed = repr(e)[:300]
         while True:
             at, new = self.sound.get()
             rest = np.concatenate((rest, new))
@@ -111,15 +119,15 @@ class Ears:
                     continue
                 phrase.append(frame)
                 quiet = 0 if talking else quiet + 1
+                loud += talking
+                if talking and loud == SURE:
+                    tell(self.begins)
                 if quiet == READ and len(phrase) * FRAME <= self.longest:
                     text = read(self.model, np.concatenate(phrase))
                 elif quiet >= OVER:
                     said, phrase, loud, self.talking = text, [], 0, False
                     before.clear()
-                    if said:
-                        try:
-                            self.heard(said, began, at - OVER * FRAME / RATE)
-                        except Exception as e:
-                            self.failed = repr(e)[:300]
+                    tell(*(self.heard, said, began, at - OVER * FRAME / RATE) if said else (self.nothing,))
                 elif len(phrase) * FRAME > 30 * RATE:       # a steady noise, not a phrase
-                    phrase, self.talking = [], False
+                    phrase, loud, self.talking = [], 0, False
+                    tell(self.nothing)
