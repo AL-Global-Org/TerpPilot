@@ -34,6 +34,13 @@ jobs:
           if (-not (Get-Process ollama -ErrorAction SilentlyContinue)) { Start-Process $o serve -WindowStyle Hidden; Start-Sleep 5 }
           cmd /c "`"$o`" pull qwen3:0.6b >nul 2>&1"
           & $o list
+      - name: Programs may use the microphone, as on most PCs
+        shell: powershell
+        run: |
+          foreach ($r in 'HKLM:', 'HKCU:') { foreach ($s in '', '\NonPackaged') {
+              $k = "$r\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$s"
+              $null = New-Item -Force $k -ErrorAction SilentlyContinue; Set-ItemProperty $k Value Allow -ErrorAction SilentlyContinue } }
+          exit 0
       - name: Defender on, as on people's PCs
         shell: powershell
         continue-on-error: true         # then the install is still tried, and the last step says that Defender was not watching
@@ -77,6 +84,13 @@ jobs:
       TERPPILOT_INSTALL: -Brain claude -Voice local -Yes
     steps:
       - uses: actions/checkout@v5         # only for lab\defender.ps1. What is tested comes from the line itself
+      - name: Programs may use the microphone, as on most PCs
+        shell: powershell
+        run: |
+          foreach ($r in 'HKLM:', 'HKCU:') { foreach ($s in '', '\NonPackaged') {
+              $k = "$r\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$s"
+              $null = New-Item -Force $k -ErrorAction SilentlyContinue; Set-ItemProperty $k Value Allow -ErrorAction SilentlyContinue } }
+          exit 0
       - name: Defender on, as on people's PCs
         shell: powershell
         continue-on-error: true         # then the install is still tried, and the last step says that Defender was not watching

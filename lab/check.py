@@ -195,6 +195,7 @@ def main(words):
                 if CI: print(f"::error file={at},line={max(line, 1)}::{what}")
             for n in sorted({p.name[:-8] for p in LAB.glob("*_test.py")} - set(map(name, TESTS)) - set(ELSEWHERE)): print(f"LOOK  nothing runs lab/{n}_test.py. Put it on one of the two lists in lab/check.py")
         if not quick:
+            subprocess.run([sys.executable, "-c", "import comtypes.client as c; c.GetModule('UIAutomationCore.dll')"], capture_output=True, creationflags=HIDE)      # written once per PC; two tests that write it at once spoil it
             picked = [t for t in TESTS if not words or name(t) in words]
             if not CHROME and "sheet_test.py startup" in picked: picked.remove("sheet_test.py startup"); print("LOOK  no Chrome here, so lab/sheet_test.py was left out")
             if CI and "bell_test.py" in picked: picked.remove("bell_test.py"); print("LOOK  nobody has tried yet whether Windows keeps timers for programs on GitHub's machines, so lab/bell_test.py was left out")

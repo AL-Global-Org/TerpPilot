@@ -43,21 +43,24 @@ class Away(Down):
         return found.is_set() and not enough()
 
 
-def reaches(host, port, wait=4):
+def reaches(host, port, wait=4, asking=False):
     """Looking up a name in vain can take far longer than `wait`, and nothing ends that early, so it happens beside."""
-    found = []
+    found, refused = [], []
 
     def look():
         for way in dict.fromkeys((parts.door(host, port), (host, port))):       # a proxy that is gone may still stand in Windows' settings
             try:
                 socket.create_connection(way, wait).close()
                 return found.append(True)
+            except ConnectionRefusedError:
+                refused.append(True)
             except OSError:
                 pass
     t = threading.Thread(target=look, daemon=True)
     t.start()
-    t.join(wait)
-    return bool(found)
+    here = asking and host in HOME
+    t.join(wait + 2 * here)             # localhost is two addresses, and each takes two seconds to refuse
+    return bool(found) or here and not refused          # asking: it has a question of ours. An empty port here refuses, so no word at all means that the model keeps the whole PC busy
 
 
 class Question:
@@ -81,7 +84,7 @@ def watch():
             if t - q.heard < QUIET:
                 q.missed = 0
             elif t >= q.look:
-                q.missed = 0 if reaches(*q.where[1:]) else q.missed + 1
+                q.missed = 0 if reaches(*q.where[1:], asking=True) else q.missed + 1
                 q.look = time.monotonic() + (1 if q.missed else AGAIN)
                 if q.missed > 1 and q in OPEN:          # twice, so that a hiccup costs nothing
                     end(q)
@@ -118,7 +121,7 @@ def guard(brain, where):
         try:
             return ask(text, heard, picture)
         except Exception as e:
-            if q.missed > 1 or not getattr(e, "who", None) and (BROKEN.search(str(e)) or not reaches(*where[1:])):       # a refusal is an answer
+            if q.missed > 1 or not getattr(e, "who", None) and (BROKEN.search(str(e)) or not reaches(*where[1:], asking=True)):       # a refusal is an answer
                 raise Away(where) from e
             raise
         finally:

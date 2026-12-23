@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import threading
+import winreg
 from pathlib import Path
 
 import parts
@@ -14,12 +15,27 @@ NAMES = dict(claude="Claude", chatgpt="ChatGPT")
 PROGRAMS = dict(claude="Claude Code", chatgpt="Codex")
 
 
+def find(name):
+    """Also when it was installed a minute ago: an open terminal still has the old list of folders, and what starts from it too."""
+    found = shutil.which(name)
+    if found or os.name != "nt":
+        return found
+    folders = []
+    for root, key in ((winreg.HKEY_CURRENT_USER, "Environment"), (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+        try:
+            with winreg.OpenKey(root, key) as k:
+                folders.append(os.path.expandvars(str(winreg.QueryValueEx(k, "Path")[0])))
+        except OSError:
+            pass
+    return shutil.which(name, path=os.pathsep.join(folders)) if folders else None
+
+
 def program(who):
     """The program itself, or None. Claude Code: never claude.cmd, which starts it through a shell and loses the pipes."""
     if who == "claude":
         npm = Path(os.environ.get("APPDATA", "")) / "npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
-        return next((str(p) for p in (npm, Path.home() / ".local/bin/claude.exe", Path(shutil.which("claude.exe") or "-")) if p.is_file()), None)
-    return shutil.which("codex.exe") or shutil.which("codex")
+        return next((str(p) for p in (npm, Path.home() / ".local/bin/claude.exe", Path(find("claude.exe") or "-")) if p.is_file()), None)
+    return find("codex.exe") or find("codex")
 
 
 def state(who):

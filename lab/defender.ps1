@@ -2,13 +2,17 @@
 #   lab\defender.ps1 on        before: switches on what GitHub has switched off, and fails if it does not come on. It never switches anything off
 #   lab\defender.ps1 found     after: looks through the installed folder as well, and fails if anything was found or if Defender went off meanwhile
 param([Parameter(Mandatory)][ValidateSet('on', 'found')][string]$What, [string]$Folder)
-$ErrorActionPreference = 'Continue'             # GitHub's own is Stop, and one setting that this Windows does not have is no reason to give up
+$ErrorActionPreference = $global:ErrorActionPreference = 'Continue'             # GitHub's own is Stop, and one setting that this Windows does not have is no reason to give up
 if (-not $Folder) { $Folder = Split-Path $PSScriptRoot }
 if (-not $env:GITHUB_ACTIONS) { Write-Host 'This changes how Windows Defender is set, so it runs only on GitHub''s throwaway PCs.'; exit 2 }
 $since = Join-Path $env:RUNNER_TEMP 'defender-since.txt'
 
+function Get-Status {                           # while it takes in new signatures it does not answer for a moment
+    foreach ($n in 1..30) { try { $s = Get-MpComputerStatus -ErrorAction Stop; if ($s) { return $s } } catch { }; Start-Sleep 3 }
+}
+
 function Test-Watching {
-    $s = Get-MpComputerStatus; $left = @((Get-MpPreference).ExclusionPath | Where-Object { $_ })
+    $s = Get-Status; $left = @((Get-MpPreference).ExclusionPath | Where-Object { $_ })
     $s | Format-List AMRunningMode, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IoavProtectionEnabled, AntivirusSignatureLastUpdated | Out-Host
     if ($left) { Write-Host "Folders it does not look at: $($left -join ', ')" }
     $s.AMRunningMode -eq 'Normal' -and $s.RealTimeProtectionEnabled -and $s.BehaviorMonitorEnabled -and $s.IoavProtectionEnabled -and -not $left
@@ -18,8 +22,8 @@ if ($What -eq 'on') {
     foreach ($n in 'DisableRealtimeMonitoring', 'DisableBehaviorMonitoring', 'DisableIOAVProtection', 'DisableScriptScanning', 'DisableBlockAtFirstSeen') { $one = @{ $n = $false }; Set-MpPreference @one }
     Set-MpPreference -MAPSReporting Advanced            # its cloud too, as on a new PC: the alarm of 2026-12-22 was one of its guesses, not a known virus
     foreach ($p in (Get-MpPreference).ExclusionPath) { if ($p) { Remove-MpPreference -ExclusionPath $p } }
-    Update-MpSignature -ErrorAction Continue
-    foreach ($n in 1..30) { if ((Get-MpComputerStatus).RealTimeProtectionEnabled) { break }; Start-Sleep 2 }
+    foreach ($n in 1..3) { try { Update-MpSignature -ErrorAction Stop; break } catch { Write-Host "$($_.Exception.Message)"; Start-Sleep 10 } }
+    foreach ($n in 1..30) { if ((Get-Status).RealTimeProtectionEnabled) { break }; Start-Sleep 2 }
     (Get-Date).ToString('o') | Set-Content $since
     if (Test-Watching) { Write-Host 'Defender is on.'; exit 0 }
     Write-Host '::error::Windows Defender did not come on, so this run says nothing about it.'; exit 1

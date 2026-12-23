@@ -138,7 +138,7 @@ Set-Location -LiteralPath $Root
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
 if (([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {            # with somebody else's password? Then all of it would land in their account
     $desk = Get-CimInstance Win32_Process -Filter "Name='explorer.exe' and SessionId=$((Get-Process -Id $PID).SessionId)" -ErrorAction SilentlyContinue | Select-Object -First 1
-    $whose = if ($desk) { (Invoke-CimMethod $desk GetOwner -ErrorAction SilentlyContinue).User }
+    $whose = if ($desk) { (Invoke-CimMethod -InputObject $desk -MethodName GetOwner -ErrorAction SilentlyContinue).User }
     if ($whose -and $whose -ne $me.Name.Split('\')[-1]) { Stop-Here "This window runs as $($me.Name), but $whose is signed in to Windows and would not find it. Run install.cmd without 'as administrator': it does not need that." }
 }
 $busy = @(Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object { "$($_.Path)".StartsWith("$Venv\", 'OrdinalIgnoreCase') })

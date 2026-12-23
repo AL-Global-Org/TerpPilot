@@ -2,6 +2,7 @@
 
     python lab/first_test.py
 """
+import os
 import sys
 import tempfile
 import time
@@ -31,6 +32,8 @@ def says():
         raise accounts.subprocess.TimeoutExpired("x", 20)
     accounts.subprocess.run = slow
     check("a program that hangs keeps nobody out", accounts.state("claude") == "unknown")
+    path, os.environ["PATH"] = os.environ["PATH"], ""; new = accounts.find("powershell.exe"), accounts.find("no such program.exe"); os.environ["PATH"] = path
+    check("a program installed after this terminal was opened is found", new[0] and not new[1], new)
     accounts.subprocess.run, accounts.program = real, lambda who: None
     check("not installed is not the same as signed out", accounts.state("claude") == "missing" and not accounts.words("claude", "missing")[2], accounts.words("claude", "missing"))
     accounts.program = had
@@ -80,4 +83,4 @@ def server():
 says()
 server()
 print(f"{good}/{good + bad}", flush=True)
-import os; os._exit(bool(bad))
+os._exit(bool(bad))

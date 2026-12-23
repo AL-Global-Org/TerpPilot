@@ -172,7 +172,7 @@ def session(turns):
         def gone(s): return False
         def kill(s): pass
         close = kill
-    host.make = app.brains.make = Brain; pc.playing, pc.volume = lambda: {}, lambda: None
+    host.make = app.brains.make = Brain; app.Hands = lambda *_: type("NoHands", (), dict(__getattr__=lambda s, n: lambda *a, **k: {}))(); pc.playing, pc.volume = lambda: {}, lambda: None
     parts.NOW = dict(parts.read("none"), servers=dict(notes=conf("notes"))); parts.NOW["voice"]["use"], parts.NOW["ears"]["use"], parts.NOW["addons"]["use"] = "none", "off", ["servers"]
     LOG.write_text(""); s = app.Session(lambda **m: pushed.append(m), set(), HOME / "data/calls"); s.desktop.current = lambda: None        # nothing of this PC's own windows
     s.desktop.describe = lambda w: s.around(); return s, heard, pushed
