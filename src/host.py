@@ -18,7 +18,8 @@ import tongue
 import words
 from brain import make
 
-ADDONS = dict(teach="Teach", pins="Pins", handover="Handover", lists="Lists", draw="Draw", strokes="Strokes", agents="Agents", workers="Workers", styles="Styles", fixit="Fixit", space="Space", system="System", habits="Habits", follow="Follow", guide="Guide", media="Media", obs="Obs", listen="Listen", pickers="Pickers", office="Office", bulk="Bulk", across="Across", gdocs="Gdocs", surf="Surf", servers="Servers", reader="Reader", redpen="Redpen", papers="Papers", weather="Weather", hello="Hello", privacy="Privacy", memory="Memory", agenda="Agenda", tweaks="Tweaks", programs="Programs", skills="Skills", gaming="Gaming")
+ADDONS = dict(rest="Rest", teach="Teach", pins="Pins", handover="Handover", lists="Lists", draw="Draw", strokes="Strokes", agents="Agents", workers="Workers", meetings="Meetings", styles="Styles", fixit="Fixit", space="Space", chores="Chores", system="System", habits="Habits", follow="Follow", guide="Guide", media="Media", obs="Obs", listen="Listen", pickers="Pickers", office="Office", bulk="Bulk", count="Count", across="Across", gdocs="Gdocs", surf="Surf", servers="Servers", reader="Reader", redpen="Redpen", papers="Papers", weather="Weather", hello="Hello", narrate="Narrate", privacy="Privacy", memory="Memory", agenda="Agenda", tweaks="Tweaks", programs="Programs", skills="Skills", gaming="Gaming")
+ADDONS = dict(lesson="Lessons") | ADDONS        # before teach: "make a lesson out of that" is not a name for the routine
 # Where two add-ons could both do it. Every line is here because the planner got it wrong without it.
 FITS = [
     ("draw", '"Explain this", "show me what", "what is wrong here": draw, not answer, whenever something is on the screen to point at. draw says it out loud as well.'),
@@ -32,16 +33,28 @@ FITS = [
     ("system", 'A file step\'s "to" can be just a folder\'s name. Never look for that folder with find: that replaces the files found before.'),
     ("agents", "A job for an AI app about what is on the screen: his words, then the facts it needs from the window (folder, file, the error word for word). It cannot see his screen."),
 ]
+ADDONS["meter"] = "Meter"          # not in the list above: every lane writes there
 KEEPS = {"workers", "agents", "programs"}      # "stop" ends what is going on in front of him, not what works on in the background
+ADDONS["mailweb"] = "Mailweb"
 ADDONS["tunes"] = "Tunes"                       # late, so that the parts above have had their look at his words first
+ADDONS["react"] = "React"
 
+ADDONS["java"] = "Java"
+ADDONS["pdfform"] = "Pdfform"
 ADDONS["inbox"] = "Inbox"           # after the others: what they understand comes first
+ADDONS["hearsay"] = "Hearsay"
+
+
+ADDONS["gamefeed"] = "Gamefeed"
 
 
 def craft():
     """How great diagrams are made, and what this app is, for when he wants one about it."""
     here = Path(__file__).parent / "craft"
     return (here / "guide.md").read_text("utf-8") + "\n" + (here / "self.md").read_text("utf-8")
+
+
+ADDONS["onair"] = "Onair"
 
 
 def screens():
@@ -109,6 +122,9 @@ class Mind:
             self.real.kill()
 
 
+ADDONS = dict(digits="Digits", **ADDONS)         # before the others: while its numbers are up, "open 3" means the number
+
+
 def hears(addon, name):
     """Has it a function of this name that takes his words? An add-on may keep something else under it: a time, or a function of its own."""
     f = getattr(addon, name, None)
@@ -142,11 +158,14 @@ class Host:
         """What this program itself wrote during the last job, so that nobody takes it for somebody else's words."""
         return [str(s.get("value") or s.get("text") or "") for s in list(getattr(self.s.terppilot, "steps", None) or [])]
 
-    def say(self, text, exact=False):
-        """exact: word for word, for lines that something on the screen moves along with."""
+    def say(self, text, exact=False, of=None):
+        """exact: word for word, for lines that something on the screen moves along with. of: the answer of an agent this tells; its "heard" becomes true once the voice really said it."""
         text = text if exact else text.replace("[read]", "").strip()       # only we decide what is read out word for word, not an agent's answer
         self.push(t="saying", text=text)        # so it is on screen too, and when no call is open
-        self.s.speak("[read] " + text if exact else gaming.brief(self.s, text))
+        said = "[read] " + text if exact else gaming.brief(self.s, text)
+        self.s.speak(said)
+        if of:
+            self.s.heed(said, of)
 
     def again(self, job):
         """He clicked Answer on a job that waits for his yes."""

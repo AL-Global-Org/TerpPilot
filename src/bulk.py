@@ -826,7 +826,7 @@ class Bulk:
         for n, label in enumerate(then):
             before, hits, end = self.seen(), [], time.perf_counter() + 2
             while len(hits) != 1:           # a button can light up only when everything is filled in
-                hits = [r for r in self.whole() if r["role"] in PRESS and flat(r["label"]) == flat(label) and r.get("enabled") is not False]
+                hits = self.buttons(label)
                 if len(hits) != 1 and time.perf_counter() > end:
                     return f"there is {'no' if not hits else 'more than one'} {label!r} to press"
                 L.check()
@@ -844,6 +844,10 @@ class Bulk:
                 end = time.perf_counter() + .6
                 while self.seen().keys() == before.keys() and time.perf_counter() < end:
                     time.sleep(.03)
+
+    def buttons(self, label):
+        """What can be pressed under that name."""
+        return [r for r in self.whole() if r["role"] in PRESS and flat(r["label"]) == flat(label) and r.get("enabled") is not False]
 
     def now(self, row, rows=None):
         """The same control in a fresh look. A program numbers its controls anew every time, a page only when it is built anew."""

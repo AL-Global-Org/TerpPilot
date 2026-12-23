@@ -266,6 +266,7 @@ class One:
 
 class Watch:
     """While he shows it. One thread sees what he presses, one reads the window he is in, one makes steps of both."""
+    rows = False                                # rest.py watches him do one row of a list, which does not become a routine
 
     def __init__(self, host, keys, name=""):
         self.host, self.keys, self.name, self.hwnd = host, keys, name, None
@@ -535,6 +536,14 @@ class Watch:
         if now != b["now"]:
             b["now"], self.last = now, time.time()
 
+    @staticmethod
+    def picks(row):
+        """A drop-down that takes no typing: what it says is one of the app's own words, not his."""
+        try:
+            return row["role"] == "ComboBox" and not row["el"].GetCurrentPattern(10014) and (row["web"] or row["el"].GetCurrentPropertyValue(page.READONLY) is not False)
+        except page.comtypes.COMError:
+            return False
+
     def leave(self):
         """He is done with a box. What it says is the step, unless nothing changed."""
         b, self.box, self.last_box = self.box, None, self.box
@@ -555,7 +564,7 @@ class Watch:
             return self.show(told(self.steps[old]))
         if len(was) > 200 and not more:
             return self.out(f"what you changed inside a longer text in {short(about['name'], 40) or 'a box'}")
-        self.add("set", about, text=now[len(was):].strip() if more else now, add=more, empty=not was)
+        self.add("set", about, text=now[len(was):].strip() if more else now, add=more, empty=not was, pick=self.picks(b["row"]))
 
     def end(self):
         """No more watching, at once. Gives the steps."""
@@ -590,6 +599,8 @@ class Teach:
             for rule, act in ((DONE, "done"), (UNDO, "undo"), (DROP, "drop")):
                 if rule.fullmatch(said):
                     return dict(do="teach", act=act)
+            if self.watch.rows:
+                return None
         elif (m := WATCH.fullmatch(said)) and (m[1] or m[2] or "").split()[-1:] not in [[x] for x in DANGLES]:
             return dict(do="teach", act="watch", name=m[1] or m[2] or "")
         if self.watch or self.draft or self.fresh and self.shown():
@@ -618,6 +629,8 @@ class Teach:
         return None
 
     def around(self):
+        if self.watch and self.watch.rows:
+            return ""
         if self.watch:
             return f'He is showing you something by hand, {len(self.watch.steps)} steps so far. When he is finished: {{"do":"teach","act":"done"}}. To forget it: "act":"drop"'
         if self.draft:
@@ -634,7 +647,7 @@ class Teach:
 
     def noted(self, request, result):
         """What he asked for in words while he showed the rest by hand is a step as well."""
-        if self.watch and (result or {}).get("status") == "done" and not any(s.get("do") == "teach" for s in result.get("steps") or []):
+        if self.watch and not self.watch.rows and (result or {}).get("status") == "done" and not any(s.get("do") in ("teach", "lesson") for s in result.get("steps") or []):
             self.watch.steps.append(dict(do="ask", text=one(request, 300), name="", role="", when=time.time(), asks=False, hwnd=None))
             self.watch.show(cap(request))
 
@@ -661,7 +674,7 @@ class Teach:
     # ---- showing -------------------------------------------------------------
     def begin(self, step):
         said = re.split(r" (?:user|assistant): ", self.host.said or "")[0]
-        if not re.search(r"\b(?:watch|show|teach|learn|record)\b", key(said)):
+        if not re.search(r"\b(?:watch|show|teach|learn|record)\b|\b(?:make|create|want|need) (?:me )?(?:a |the )?(?:new )?lesson\b", key(said)):
             raise Trouble("he did not ask for this himself")
         if self.watch:
             raise Trouble("I am watching already")
@@ -695,6 +708,8 @@ class Teach:
         watch, steps = self.end()
         if not watch:
             return
+        if watch.rows:
+            return self.say(self.host.rest.over(watch, steps))
         out = f" I left out {' and '.join(watch.left_out[:3])}: I cannot repeat that yet." if watch.left_out else ""
         self.host.log("teach", steps=len(steps), left_out=len(watch.left_out))
         if not steps:

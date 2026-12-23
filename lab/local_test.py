@@ -151,6 +151,15 @@ big = pilot.Window(None, 1, 1); big.rows = dict(enumerate(cell(60 * x, 22 * y, f
 t = time.perf_counter(); there = big.holds(dict(shows="Yes, S1499")), big.holds(dict(shows="Yes, S1500")); t = time.perf_counter() - t; check("1,500 rows", there == (True, False) and t < 3, (there, t))
 check("cells of two rows are not one", not grid.holds(dict(shows="Rice, A3, 31")) and not grid.holds(dict(shows="Rice, D1, 3")) and grid.holds(dict(gone="Salt, D1")))
 
+# ---- a layer over a page, with the boxes a browser gave for such pages
+import page
+P, MAIN, BAR = (101, 221, 2180, 1580), (101, 250, 2157, 1610), [((101, 220, 2180, 1580), False), ((90, 90, 2190, 1590), False)]; doc, veil, wrap = (P, True), (P, False), (P, False)
+for name, got, holds, over in (("nothing but the page itself", [(MAIN, False), doc], [(MAIN, False), doc], None), ("a dark layer as large as the page", [veil, doc], [(MAIN, False), doc], P),
+                               ("the same around a part that fills the page", [wrap, doc], [wrap, doc], None), ("a page in a frame", [wrap, doc, doc, doc], [wrap, doc, doc, doc], None),
+                               ("a layer inside the frame", [veil, doc, doc, doc], [(MAIN, False), doc, doc, doc], P), ("a layer over the frame", [veil, doc], [wrap[:1] + (True,), doc, doc], P),
+                               ("a small notice", [((900, 300, 1200, 400), False), doc], [(MAIN, False), doc], (900, 300, 1200, 400))):
+    check(f"what lies over it: {name}", page.layer(got + BAR, holds + BAR) == over, page.layer(got + BAR, holds + BAR))
+
 # ---- an offer over a shop
 box = lambda n, role, label: dict(id=n, role=role, label=label, value="", at=(10, 10 * n, 90, 10 * n + 9), enabled=True); shut = lambda *names: [r["label"] for r in overlay.closer([box(n, "Button", x) for n, x in enumerate(names)], (0, 0, 100, 100))]
 check("a no with a remark is a no", shut("Subscribe", "No thanks, I like paying full price", "No thank you. I’ll pass") == ["No thanks, I like paying full price", "No thank you. I’ll pass"], shut("Subscribe", "No thanks, I like paying full price", "No thank you. I’ll pass"))

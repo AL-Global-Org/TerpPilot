@@ -9,16 +9,20 @@ Ends with 0 when nothing that is needed is missing, 2 when only a sign-in is, an
 """
 import argparse
 import ctypes
+import ctypes.wintypes
 import importlib
 import json
 import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -34,7 +38,7 @@ def row(name, ok, seen="", fix="", needed=True):
 
 def packages():
     missing = []
-    for name in "aiohttp anthropic comtypes cv2 faster_whisper mcp numpy openai PIL psutil pycaw pynvml win32api winrt.windows.media.ocr".split():
+    for name in "aiohttp anthropic comtypes cv2 faster_whisper mcp numpy openai PIL psutil pycaw pynvml pypdf win32api winrt.windows.media.ocr".split():
         try:
             importlib.import_module(name)
         except Exception as e:                  # a broken one counts as missing
@@ -63,6 +67,42 @@ def hands():
     finally:
         if one:
             one.close()
+
+
+def the_way(s):
+    """Out to the internet. Only said on a PC that goes through a proxy, or that is told to go through one."""
+    import winreg
+    import parts
+    if parts.stays(s):
+        return
+    his, uses = os.environ.get("HTTPS_PROXY"), "claude" in (s["brain"]["use"], s["thinker"]["use"])
+    way = his or urllib.request.getproxies_registry().get("https", "")
+    if way:
+        u = urllib.parse.urlsplit(way if "://" in way else "http://" + way)
+        try:
+            socket.create_connection((u.hostname, u.port or 80), 3).close()
+            row("The proxy on the way to the internet", True, "it answers")
+        except (OSError, ValueError):
+            row("The proxy on the way to the internet", False, f"nothing answers at {u.hostname}, port {u.port or 80}", "Start the program it belongs to, often a VPN or a filter. Is that gone? " +
+                ("Then delete the variable HTTPS_PROXY: search Windows for 'environment variables'" if his else "Then switch it off: Windows Settings, Network and internet, Proxy"), needed=bool(his) and uses)
+    elif uses:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
+                script = winreg.QueryValueEx(key, "AutoConfigURL")[0]
+        except OSError:
+            script = ""
+        try:
+            script and socket.create_connection(("api.anthropic.com", 443), 3).close()
+        except OSError:
+            row("The proxy on the way to the internet", False, "Windows gets it from a script", "Claude Code does not read that script. If it cannot connect, ask whoever manages this PC for the proxy's address and set the variable HTTPS_PROXY to it", needed=False)
+
+
+def rights():
+    """As administrator it works, and so does everything that it opens for you, with all rights."""
+    if ctypes.windll.shell32.IsUserAnAdmin():
+        off = registry(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA")[0] == 0
+        row("Runs without administrator rights", False, "", "User Account Control is off on this PC, so every program has all rights, also the ones TerpPilot opens. Search Windows for 'UAC' to switch it on" if off else
+            "This window has them. Start TerpPilot with its icon or start.cmd, not 'as administrator': what it opens would have all rights too", needed=False)
 
 
 def signed_in(use):
@@ -233,6 +273,20 @@ def registry(path, *names):
         return [""] * len(names)
 
 
+def screens():
+    """How many, how big and how much enlarged: what looks wrong on one PC only often comes from that."""
+    out, u, w = [], ctypes.windll.user32, ctypes.wintypes
+    u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))        # or Windows tells it the sizes of a screen that is not enlarged
+
+    def one(handle, _, rect, __):
+        x, y, r = w.UINT(), w.UINT(), rect.contents
+        ctypes.windll.shcore.GetDpiForMonitor(w.HMONITOR(handle), 0, ctypes.byref(x), ctypes.byref(y))
+        out.append(f"{r.right - r.left} x {r.bottom - r.top} at {round(x.value / .96)} percent")
+        return 1
+    u.EnumDisplayMonitors(None, None, ctypes.WINFUNCTYPE(ctypes.c_int, w.HMONITOR, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)(one), 0)
+    return ", ".join(out) + (", over Remote Desktop" if u.GetSystemMetrics(0x1000) else "") + (", mouse for the left hand" if u.GetSystemMetrics(23) else "")
+
+
 def this_pc():
     """What kind of PC it is. Python's own means only, because the packages may be what is missing."""
     import parts
@@ -251,7 +305,7 @@ def this_pc():
             cards += ["nvidia-smi does not answer"]
     return [f"TerpPilot {parts.version()}{f', git {git}' if git else ''}", f"Windows {11 if v.build >= 22000 else 10} {name}, build {v.build}.{small}",
             f"Processor: {chip}, {os.cpu_count()} threads, AVX2 {'yes' if has(40) else 'no'}, AVX-512 {'yes' if has(41) else 'no'}",
-            f"Memory: {ram[1] / 2 ** 30:.0f} GB", *(f"Graphics: {c}" for c in dict.fromkeys(cards)), f"Python {sys.version.split()[0]}"]
+            f"Memory: {ram[1] / 2 ** 30:.0f} GB", *(f"Graphics: {c}" for c in dict.fromkeys(cards)), f"Screens: {screens()}", f"Python {sys.version.split()[0]}"]
 
 
 def copied(text):
@@ -289,9 +343,11 @@ def main():
             row("Settings", False, e, "Correct data/setup.toml, or run .\\install.cmd and choose again")
             s = None
         hands()
+        rights()
         import stage
         row("Window", stage.ELECTRON.is_file(), "" if stage.ELECTRON.is_file() else "it will open in Edge, without drawing on the screen", AGAIN, needed=False)
         if s:
+            the_way(s)
             minds = {json.dumps(m, sort_keys=True, default=str): (r, m) for r, m in (("thinker", s["thinker"]), ("brain", s["brain"]))}
             for use in sorted({m["use"] for _, m in minds.values()} & {"claude", "chatgpt"} | ({"chatgpt"} if s["voice"]["use"] == "chatgpt" else set())):
                 signed_in(use)

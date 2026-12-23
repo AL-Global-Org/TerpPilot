@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 import native
+import tk
 from native import u, w
 
 LOOSE = str.maketrans("0|!ı", "olll")
@@ -86,11 +87,11 @@ middle = lambda b: ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
 holds = lambda b, p: b[0] <= p[0] < b[2] and b[1] <= p[1] < b[3]
 
 
-def things(image, words, s):
-    """What there is to press: [(role, label, value, box)], in reading order. words: pieces(). s: how large the display makes everything."""
+def things(image, words, s, sure=()):
+    """What there is to press: [(role, label, value, box)], in reading order. words: pieces(). s: how large the display makes everything. sure: boxes that are known."""
     high, wide = image.shape[:2]
     edge = strongest(cv2.morphologyEx(image, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)))
-    out, used, boxes = [], set(), []
+    out, used, boxes, filled = [], set(), [], []
     # Boxes are flat areas with an edge all around; what is written in them is a hole.
     for shape in cv2.findContours((edge <= 14).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
         x, y, bw, bh = cv2.boundingRect(shape)
@@ -98,6 +99,7 @@ def things(image, words, s):
             b = x - 1, y - 1, x + bw + 1, y + bh + 1
             if not any(cross(t, b) and not inside(t, roomy(b, s)) for _, t in words):      # not the outline of a word itself, or of a part of one
                 boxes.append(b)
+    boxes += [b for b in sure if 9 * s <= b[3] - b[1] <= 48 * s]            # with letters right at the edge, no outline is found
     boxes.sort(key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
     outer = []
     for b in boxes:                             # an outline has an inside and an outside: one box
@@ -119,21 +121,23 @@ def things(image, words, s):
     def beside(b, right=False):
         """The words that belong to a box without any: after a tick box, before or above a field."""
         x0, y0, x1, y1 = b
-        level = [t for t in words if t[1][1] < y1 and t[1][3] > y0]
+        free = [t for t in words if t not in filled]            # what he wrote in one box is not the name of the next
+        level = [t for t in free if t[1][1] < y1 and t[1][3] > y0]
         near = ([(t[1][0] - x1, t[0]) for t in level if 0 <= t[1][0] - x1 < 16 * s] if right else
                 [(x0 - t[1][2], t[0]) for t in level if 0 <= x0 - t[1][2] < 60 * s] or
-                [(y0 - t[1][3], t[0]) for t in words if 0 <= y0 - t[1][3] < 22 * s and t[1][0] < x0 + (x1 - x0) / 2 and t[1][2] > x0])
+                [(y0 - t[1][3], t[0]) for t in free if 0 <= y0 - t[1][3] < 22 * s and t[1][0] < x0 + (x1 - x0) / 2 and t[1][2] > x0])
         return min(near)[1] if near else ""
 
     for b in outer:
         bw, bh, had = b[2] - b[0], b[3] - b[1], [i for i, t in enumerate(words) if i not in used and inside(t[1], b, 2)]
         fill = np.median(image[b[1] + 3:b[3] - 3:3, b[0] + 3:b[2] - 3:3].reshape(-1, 3), axis=0)
         outlined = any(np.abs(fill - np.median(np.concatenate([image[max(0, b[1] - far), max(0, b[0]):b[2]], image[min(high - 1, b[3] + far - 1), max(0, b[0]):b[2]]]), axis=0)).max() < 12
-                       for far in (4, round(4 + 3 * s)))       # the line is thicker around the box with the cursor
+                       for far in (4, round(4 + 3 * s))) or fill.min() > 247 and any(inside(b, o, 4) and inside(o, b, 4) for o in sure)      # the line is thicker around the box with the cursor
         if had and len({round(words[i][1][1] / (12 * s)) for i in had}) < 3:
             text, left = " ".join(words[i][0] for i in had), min(words[i][1][0] for i in had) - b[0]
             right = b[2] - max(words[i][1][2] for i in had)
             if outlined and left < .2 * bw and right > 2.5 * left + 10 * s:
+                filled += [words[i] for i in had]
                 out.append(("Edit", beside(b), text, b))        # words at the left end of an outline: a box that has something in it
             elif len(had) == 1 or bw < 260 * s:
                 out.append(("Button", text, "", b))
@@ -210,7 +214,7 @@ class Sight:
             old, had = self.rows, self.read
             self.words = "\n".join(" ".join(t[0] for t in line) for line in lines)
             self.rows, left, near = {}, dict(old), 14 * self.size * self.k
-            for role, label, value, box in things(now, pieces(lines), self.size):
+            for role, label, value, box in things(now, pieces(lines), self.size, [tuple(round((v - self.corner[i % 2]) / self.k) for i, v in enumerate(b)) for b in tk.boxes(window.at["window_id"])]):
                 at = self.outer(box)
                 mid = middle(at)
                 same = [i for i, r in left.items() if r["role"] == role and r["label"] == label]

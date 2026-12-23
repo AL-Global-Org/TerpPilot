@@ -1,0 +1,39 @@
+<!doctype html><meta charset=utf-8><title>2048</title>
+<style>body{font:16px system-ui;margin:0;background:#faf8ef;color:#776e65}main{width:500px;margin:20px auto}.top{display:flex;gap:12px;align-items:center}h1{flex:1}
+.n{background:#bbada0;color:#fff;padding:8px 18px;text-align:center}#board{position:relative;width:500px;height:500px;background:#bbada0;border-radius:6px;margin-top:20px}
+.c,.t{position:absolute;width:106px;height:106px;border-radius:3px;background:#cdc1b4}.t{background:#eee4da;font:bold 40px/106px system-ui;text-align:center;transition:transform .1s ease-in-out}#end{font-weight:bold}</style>
+<main><div class=top><h1>2048</h1><div class=n>Score<div id=score>0</div></div><div class=n>Best<div id=best>0</div></div></div><p>Join the numbers and get to the 2048 tile!</p><button id=new>New game</button><div id=board></div><p id=end></p></main>
+<script>
+// a practice board of our own: the numbers glide, and two that join lie under the new one until the next push, as on the pages people play on. ?seed=5 always deals the same
+const how = new URLSearchParams(location.search), board = document.querySelector("#board"), q = s => document.querySelector(s)
+let seed = +how.get("seed") || Date.now() % 1e9, score = 0, g, did = [], keys = 0
+const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+const place = (y, x) => `translate(${14 + x * 122}px,${14 + y * 122}px)`
+for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { const c = document.createElement("div"); c.className = "c"; c.style.transform = place(y, x); board.append(c) }
+const add = (n, y, x) => { const e = document.createElement("div"); e.className = "t"; e.textContent = n; e.style.transform = place(y, x); board.append(e); return { n, e } }
+const deal = () => { const f = []; g.forEach((r, y) => r.forEach((c, x) => c || f.push([y, x]))); if (f.length) { const [y, x] = f[Math.floor(rnd() * f.length)]; g[y][x] = add(rnd() < .9 ? 2 : 4, y, x) } }
+const top_ = () => Math.max(...g.flat().map(c => c ? c.n : 0))
+let under = []
+function push(dy, dx) {
+  under.forEach(e => e.remove()); under = []
+  let moved = false; const joined = new Set(), order = [0, 1, 2, 3]
+  for (const a of dy > 0 ? [...order].reverse() : order) for (const b of dx > 0 ? [...order].reverse() : order) {
+    let y = a, x = b, c = g[y][x]; if (!c) continue
+    while (g[y + dy] && g[y + dy][x + dx] === null) { g[y][x] = null; y += dy; x += dx; g[y][x] = c; moved = true }
+    const o = g[y + dy] && g[y + dy][x + dx]
+    if (o && o.n === c.n && !joined.has(o)) { g[y][x] = null; y += dy; x += dx; c.e.style.transform = place(y, x); under.push(c.e, o.e); const n = add(2 * c.n, y, x); g[y][x] = n; joined.add(n); score += n.n; moved = true }
+    else c.e.style.transform = place(y, x)
+  }
+  if (!moved) return
+  deal(); q("#score").textContent = score; q("#best").textContent = score
+  const can = g.some((r, y) => r.some((c, x) => !c || (r[x + 1] && r[x + 1].n === c.n) || (g[y + 1] && g[y + 1][x] && g[y + 1][x].n === c.n)))
+  if (how.has("redraw")) { under.forEach(e => e.remove()); under = []; g.flat().forEach(c => { if (c) { const o = c.e; c.e = o.cloneNode(true); o.replaceWith(c.e) } }) }        // as pages do that keep nothing
+  if (!can) q("#end").textContent = "Game over!"
+}
+const WAY = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
+addEventListener("keydown", e => { if (WAY[e.key]) { e.preventDefault(); keys++; push(...WAY[e.key]) } })
+q("#new").addEventListener("click", () => did.push("new game"))
+g = order4(); function order4() { return [0, 1, 2, 3].map(() => [null, null, null, null]) }
+deal(); deal()
+if (how.has("others")) q("#end").textContent = "3 players online"
+</script>

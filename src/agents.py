@@ -35,6 +35,7 @@ CALLED = dict(grok=r"grok ?bots?|grok(?:'s)?|grock ?(?:bot)?", claude=r"claude(?
 KEEP = 12 * 3600        # a message for a chat that is closed goes out when it opens, and an answer is waited for, this long
 LATER = "I keep the message and hand it over when it opens, so do not send it again"
 FRESH = 600             # an answer this old may be asked for again without looking into the chat; a kept message older than this needs a new yes
+OWED = 2 * 3600         # an agent that only said it is on it is waited for this long
 FILLER = set("the a an my in on at to of for from with and one ones bot bots agent agents session sessions chat chats thread threads conversation "
              "conversations app desktop called named about project that this s guy window latest newest last recent".split())
 SMALL = set("about after again all also and any are ask back because been but can could did does doing for from get give had has have hey him his how "
@@ -62,6 +63,43 @@ HOOK = re.compile(r"(?:(?:hey|okay|ok|can you|please) )?(?:(?P<on>let me answer 
 SHOW = re.compile(r"(?:(?:hey|okay|ok|can you|please) )?(?:show me|show|open|open up|pull up|bring up) (?:all )?(?:of )?my agents(?: panel| list)?(?: please)?")
 
 SENDS = re.compile(r"(?i)\b(?:tell|ask|let|give|show)\b(?! (?:me|us)\b)|\b(?:send|reply|answer|respond|write|message|forward|pass|paste|post|say)\b")
+
+
+# "Pulling it now, one sec." is not an answer yet. Every piece of the text has to be one of these, and one of them a promise.
+AT_IT = (r"(?:(?:i ?a?m|we ?a?re|currently|right|now|still|just|already) )*(?:(?:getting |right )?(?:on|to) it|taking (?:a|another) (?:closer |quick )?look|(?:working|looking|checking|pulling|digging|running|reading|searching|gathering|fetching|"
+         r"investigating|reviewing|testing|collecting|grabbing|diving|going through|waiting (?:for|on))(?! (?:good|great|fine|well|ok|okay|perfect|smooth|normal|correct|again|as|like|forward|late|low|out)).*)|"
+         r"(?:i ?ll|i will|i ?m going to|i am going to|we ?ll|let me|will(?! (?:run|read|start|test|search)\b)|gonna)(?: \w+)? (?:check|look|dig|pull|run(?! out| into)|read|find out|see(?= what| if| whether|$)|start|search|investigate|review|test|fetch|gather|grab|(?:take|have) a|report|let you know|update you|(?:come|get|circle|be) (?:right )?back|get (?:right )?(?:on|to|started)|(?:send|post|share)\b.*\bit|(?:send|post|share|give|bring|have)\b.*\b(?:results?|update|summary|report|numbers|answer|findings))\b.*|"
+         r"(?:(?:just|give me|gimme|hold on|hang on|hold|hang|wait) ?)*(?:(?:a|an|one|another|a few|a couple(?: of)?|some|\d+|un|une|uno|einen?|um) ?)?(?:sec(?:ond)?s?|moments?|min(?:ute)?s?|bit|momento|segundo|minuto|moment|augenblick|instant)(?: please)?|(?:stand|hold) by|bear with me|hold on|hang on|report back.*|"
+         r"(?:more|back|results?|an? update)(?: \w+)? (?:soon|shortly|in a \w+|in \d+ \w+)|"
+         r"(?:ya )?(?:estoy )?(?:en ello|(?:mirando|revisando|buscando|comprobando|trabajando)(?: \S+){0,4})|(?:ahora )?(?:mismo )?lo (?:miro|reviso|busco|compruebo)(?: ahora)?|voy a (?:mirar|revisar|buscar|comprobar)(?:lo)?(?: \S+){0,4}|(?:luego )?te aviso(?: \S+){0,4}|"
+         r"bin dran|ich (?:schaue|sehe|prüfe|suche|kümmere|arbeite)(?: \S+){0,4}|(?:schaue?|prüfe?) (?:ich )?(?:es |das )?(?:mir )?(?:gleich |jetzt |sofort )?(?:an|nach)?|ich melde mich(?: \S+){0,4}|"
+         r"je (?:m ?en occupe|regarde|vérifie|cherche|m ?y mets)(?: \S+){0,4}|je (?:te|vous) (?:tiens|dis)(?: \S+){0,4}|"
+         r"(?:já )?(?:estou|tô) (?:nisso|(?:a )?(?:ver|vendo|olhando|verificando|procurando|trabalhando))(?: \S+){0,4}|(?:já )?(?:vou (?:ver|verificar|olhar|procurar)|te aviso)(?: \S+){0,4}|"
+         r"(?:ci sto lavorando|(?:sto )?(?:controllando|guardando|cercando|verificando)|(?:ora )?(?:controllo|verifico)|ti faccio sapere)(?: \S+){0,4}")
+FILL = (r"(?:(?:ok(?:ay)?|sure(?: thing)?|got it|yes|yep|yeah|right|alright|thanks|thank you|understood|copy(?: that)?|sounds good|no problem|will do|hi|hey|not yet|vale|claro|sí|alles klar|klar|ja|d ?accord|oui|ok ?ay|certo|sim|sì)(?: terp| there)? ?)*|"
+        r"(?:(?:this|it) )?(?:(?:will|may|might|should|could|can) )?takes? (?:a|some|about|around|up to|another|\d).*|(?:i ?ve |i have )?(?:just )?(?:started|kicked off|queued|launched)\b.*")
+FOUND = re.compile(r"\b(?:shows?|came|is|are|was|were|has|found|pass(?:ed)?|fail(?:ed|s)?|works?|fixed|means?|needs?|seems?|done|finished|because|but|except|if you|unless|(?:once|when|until) you|for you(?:r)?|on you(?:r)?)\b|(?<![#\w])\d+(?! ?(?:s|sec|min|h)\w*\b)")
+HOW_FAR = re.compile(r"\bwhat\b.{0,20}\b(?:doing|working on|up to)\b|\bhow (?:far|long|is it going|are you|much (?:time|longer))\b|\b(?:status|progress)\b|\bare you (?:busy|still)\b", re.I)
+HOW_LONG = re.compile(r"\bhow (?:long|much (?:time|longer))\b|\b(?:when (?:will|does|do|is|are)|eta)\b", re.I)
+DOES = re.compile(r"\b(?:working|running|testing|checking|waiting|reading|searching|reviewing|collecting|investigating)\b")
+
+
+def promises(text, asked=""):
+    """Is this only "I'm on it"? When it is not sure, it is an answer, and he hears it as before. asked: to "what are you working on", "working on the login page" is the answer, and so is "still running" to "is it running", and "a few minutes" to "how long"."""
+    if set(DOES.findall(text.casefold())) & set(DOES.findall(asked.casefold())) or HOW_LONG.search(asked) and re.search(r"(?i)\d|\b(?:sec|min|hour|day|moment)", text):
+        return False
+    if len(text) > 260 or "?" in text or "```" in text or HOW_FAR.search(asked) and re.search(r"(?i)\b(?:still|\w+ing)\b", text):
+        return False
+    some = False
+    for piece in re.split(r"[.!…;:,()\n]+(?:\s+|$)|\s[-\u2013\u2014]+\s|\s*[\u2013\u2014]\s*|\band (?=(?:i|we|will)\b)", re.sub(r"[*_`]", "", text).casefold()):
+        piece = " ".join(re.sub(r"['\u2019]", " ", piece or "").split()).strip("- ")
+        piece = re.sub(r"^(?:and|then|so) ", "", piece)
+        if re.fullmatch(FILL, piece):
+            continue
+        if not re.fullmatch(AT_IT, piece) or FOUND.search(re.sub(r"\b(?:what|whether|why|how|which|who|where|if|when|once)\b(?! you\b).*", "", piece)):
+            return False
+        some = True
+    return some
 
 
 def words(text):
@@ -297,7 +335,7 @@ class Agents:
             return self.more(step)
         if act == "yet":
             m = int(time.time() - step["since"]) // 60
-            return f"{step['name']} has not answered yet. I asked {f'{m} minute' + 's' * (m != 1) + ' ago' if m else 'just now'}, and you hear it as soon as it is there."
+            return f"{step['name']} {'only said it is on it' if step.get('owed') else 'has not answered yet'}. I asked {f'{m} minute' + 's' * (m != 1) + ' ago' if m else 'just now'}, and you hear it as soon as it is there."
         if act == "show":
             self.host.shell("open-panel", page="agents")
             if self.known:                      # what is known at once, the newest right behind it
@@ -529,10 +567,12 @@ class Agents:
             said = now
         named = re.search(rf"\b(?:{CALLED[app]})\b", said.lower()) or \
             any(difflib.get_close_matches(w, words(said), 1, .8) for w in words(title) if w not in FILLER and len(w) > 2) and envelope.names(title, said)
-        page = getattr(getattr(self.host, "terppilot", None), "window", None)
+        terppilot = getattr(self.host, "terppilot", None)
+        page = getattr(terppilot, "window", None)
         there = [w for w in words(text) if len(w) > 2 and w not in SMALL] if page else []       # what is on the screen goes to nobody unseen
         there = set(there) - set(words(said)) & set(words(getattr(page, "text", ""))) if there else ()
-        if named and not quoted and len(there) < 2 and not added(text, said) and not envelope.outside(text, self.host.said or "", getattr(page, "text", "")):
+        veiled = page and hasattr(terppilot, "hidden") and pilot.hidden(text, getattr(page, "text", ""), talk=True)        # a code from the screen, spelt out or spread over several messages
+        if named and not quoted and len(there) < 2 and not veiled and not added(text, said) and not envelope.outside(text, self.host.said or "", getattr(page, "text", "")):
             return False
         turn = self.turn
         if not self.approve(text, title, app) or turn != self.turn:
@@ -770,7 +810,7 @@ class Agents:
         if not self.file or self.off.is_set():
             return
         with self.lock:
-            now = dict(kept=self.kept, open=[{k: x[k] for k in ("conv", "receipt", "since")} for x in self.open.values() if x["what"] == "answer"])
+            now = dict(kept=self.kept, open=[{k: x.get(k) for k in ("conv", "receipt", "since", "owed")} for x in self.open.values() if x["what"] == "answer"])
             try:
                 if now["kept"] or now["open"]:
                     new = self.file.with_suffix(".new")         # cut off in the middle of writing, the old one is still whole
@@ -794,7 +834,7 @@ class Agents:
             if young(x["since"]) and c["app"] in self.hub.apps:
                 x["receipt"].pop("trouble", None)
                 # Never the old process number: it may belong to another session by now.
-                self.follow(rows.get((c["app"], c["id"])) or dict(c, status="closed", _pid=0), x["receipt"], True, "", since=x["since"])
+                self.follow(rows.get((c["app"], c["id"])) or dict(c, status="closed", _pid=0), x["receipt"], True, "", since=x["since"], owed=x.get("owed"))
         for k in was.get("kept", []):
             if k["app"] in self.hub.apps:
                 self.keep(k["app"], k["name"], k, k["text"], k["answer"], at=k["at"], ask=True)
@@ -828,6 +868,8 @@ class Agents:
                         ask = k.get("ask") or time.time() - k["at"] > FRESH      # hours later he may not want it any more
                         if ask and not getattr(self.host, "live", True):
                             continue            # nobody there to say yes: it waits for the next call
+                        if ask:
+                            pc.later(self.host, f"{self.name(conv)} is open again, and your message to it waits for your yes.", lambda: k in self.kept)
                         yes = not ask or self.approve(k["text"], conv["title"], conv["app"])
                         if k not in self.kept:
                             continue            # he let go of it while he was asked
@@ -842,14 +884,14 @@ class Agents:
                 except pc.Trouble as e:         # open, but not clear which chat: his to say, and the words are still here
                     k["asked"] = True
                     self.host.know(f"The message he wanted to send to {k['name']}: {k['text'][:3000]}")
-                    self.host.say(f"{APPS[k['app']]} is open again, and I still have your message. {e}")
+                    pc.news(self.host, f"{APPS[k['app']]} is open again, and I still have your message. {e}")
                     continue
                 except Exception as e:
                     say = f"Your message to {k['name']} did not go out: {plain(e)}."
                 with self.lock:
                     self.kept = [x for x in self.kept if x is not k]
                 self.save()
-                self.host.say(say)
+                pc.news(self.host, say)
             with self.lock:
                 if not [k for k in self.kept if not k.get("asked")]:
                     self.keeper = None
@@ -892,7 +934,7 @@ class Agents:
             return
         self.spoke = now
         asks = self.asks(due[0]) if len(due) == 1 and due[0]["state"] == NEEDS_YOU else ""
-        self.host.say(f"{waits.line(due, self.name, lambda r: self.nudge.minutes(r, now))} {asks}".strip())
+        pc.news(self.host, f"{waits.line(due, self.name, lambda r: self.nudge.minutes(r, now))} {asks}".strip())
 
     def written(self, r):
         """Changes whenever a working one gets on. When that cannot be seen, it never counts as quiet."""
@@ -982,10 +1024,10 @@ class Agents:
                 self.save()
         threading.Thread(target=go, daemon=True).start()
 
-    def follow(self, conv, receipt, answer, got, team=None, since=None):
+    def follow(self, conv, receipt, answer, got, team=None, since=None, owed=None):
         """Stay with a message until it is there and, if he asked something, until the answer is complete."""
         if got != "landed" or answer:
-            self.wait_for(conv, "answer" if answer else "arrival", lambda mine: self.stay(mine, answer, got), receipt=receipt, team=team, since=since or time.time())
+            self.wait_for(conv, "answer" if answer else "arrival", lambda mine: self.stay(mine, answer, got), receipt=receipt, team=team, owed=owed, since=since or time.time())
 
     def stay(self, mine, answer, got):
         conv, receipt, ad, start = mine["conv"], mine["receipt"], self.hub[mine["conv"]["app"]], time.time()
@@ -1000,7 +1042,7 @@ class Agents:
                         got = ad.landed(conv, receipt) or got
                         if got == "held" and not told:
                             told = True
-                            self.host.say(f"{self.name(conv)} has not let my message in yet. It may be waiting for your OK there.")
+                            pc.news(self.host, f"{self.name(conv)} has not let my message in yet. It may be waiting for your OK there.")
                         if not got and age > 45:
                             raise ConnectError("it took the message, but I cannot see it in the chat")
                         if got != "landed":
@@ -1008,35 +1050,51 @@ class Agents:
                     if not answer:
                         return
                     now = ad.marker(conv)       # cheap; the chat itself is read only when something moved
-                    if now == mark and not quiet and time.time() - looked < 10:
+                    owed = mine["owed"]
+                    if owed and time.time() - owed["at"] > OWED:
+                        self.push("dropped", conv)
+                        self.settle(mine["team"], key, lost="it said it was on it, and nothing came")
+                        return mine["team"] or pc.news(self.host, f"{self.name(conv)} said it was on it, but nothing came in {OWED // 3600} hours. I stopped waiting.")
+                    if now == mark and not quiet and time.time() - looked < (60 if owed else 10):
                         continue
                     mark, looked = now, time.time()
                     a = self.reply(ad, mine)
+                    if owed and not (a := self.after(ad, mine, a)):
+                        self.push("dropped", conv)
+                        return self.settle(mine["team"], key, lost="you took it from there yourself")
                     quiet = quiet + 1 if a["done"] else 0
+                    if mine["gone"].is_set():
+                        return                  # he let go of it while it was being read
+                    if quiet >= 2 and promises(a["text"], receipt["text"]):
+                        self.on_it(mine, a["text"])
+                        quiet = 0
+                        continue
+                    if owed and not a["text"]:
+                        quiet = 0
                     if quiet >= (2 if a["text"] else 8):
-                        return mine["gone"].is_set() or self.answered(mine, a["text"])          # he may have let go of it while it was being read
+                        return self.answered(mine, a["text"])
                     if not told and age > 8 and int(age) % 5 == 0 and self.state(conv) == NEEDS_YOU:
                         told = True
                         self.push("needs", conv)
                         self.nudge.knows(key, shown=True)
-                        self.host.say(f"{self.name(conv)} needs you before it can go on.")
+                        pc.news(self.host, f"{self.name(conv)} needs you before it can go on.")
                     away = 0
                 except NotOpen:                 # restarting or closed; its chats come back with it, under another address
                     away, quiet, start = away + 1, 0, max(start, time.time() - 30)
                     conv = mine["conv"] = next((r for r in self.look(only=[key[0]])[0]["rows"] if r["id"] == key[1]), conv)
                     if away == self.AWAY:
-                        self.host.say(f"{self.name(conv)} was closed before it answered. I get the answer when it is open again.")
+                        pc.news(self.host, f"{self.name(conv)} was closed before it answered. I get the answer when it is open again.")
                     if time.time() - mine["since"] > KEEP:
                         raise
         except (ConnectError, pc.Trouble) as e:
             self.push("sent", conv, ok=False, why=plain(e), waiting=False)
             if mine["team"]:
                 return self.settle(mine["team"], key, lost=plain(e))
-            self.host.say(f"{self.name(conv)}: {plain(e)}.")
+            pc.news(self.host, f"{self.name(conv)}: {plain(e)}.")
         except Exception as e:                  # never die without a word: he is waiting for this
             self.host.log("note", text=f"agents.stay: {e!r}"[:200])
             self.settle(mine["team"], key, lost="I lost track of it")
-            self.host.say(f"I lost track of {self.name(conv)}. Its answer will be in {APPS[key[0]]}.")
+            pc.news(self.host, f"I lost track of {self.name(conv)}. Its answer will be in {APPS[key[0]]}.")
 
     def reply(self, ad, mine):
         """The answer to this message. If he wrote there again since, only what came before that belongs to it."""
@@ -1052,6 +1110,30 @@ class Agents:
                 return dict(a, done=True, text=msgs[end - 1]["text"])
         return dict(a, text=bare(a["text"]))
 
+    def on_it(self, mine, text):
+        """It only said that it is on it. He hears that once, and the waiting goes on in the same chat."""
+        conv, team = mine["conv"], mine["team"]
+        first = not mine["owed"] and not (team and team.get("told"))         # of several asked together the first one is enough
+        if team:
+            team["told"] = True
+        mine["owed"] = dict(text=text, at=time.time())
+        self.save()                             # first, so that a restart does not say it again
+        self.host.log("agent", act="promise", app=conv["app"], seconds=round(time.time() - mine["since"]))
+        self.push("answer", conv, text=text, more=True)
+        if first and getattr(self.host, "live", True) and self.card != (conv["app"], conv["id"]):
+            pc.news(self.host, f"{self.name(conv)} is on it. You hear {'them together when all of them have answered' if team else 'the result when it comes'}.")
+
+    def after(self, ad, mine, a):
+        """What it wrote after "I'm on it". None once somebody wrote there again and it had not come by then: what it says from there on belongs to that."""
+        at, msgs = ad._mine(mine["conv"], mine["receipt"])
+        said = [(m["role"], bare(m.get("text") or "")) for m in msgs[at + 1:]] if at >= 0 else []
+        begin = next((i + 1 for i in range(len(said)) if said[i] == ("agent", mine["owed"]["text"])), 0)
+        end = next((i for i in range(begin, len(said)) if said[i][0] == "user" or said[i][0] == "inbox" and mine["later"]), len(said))
+        new = [text for role, text in said[begin:end] if role == "agent" and text]
+        if end < len(said):
+            return dict(a, done=True, text=new[-1]) if new and not promises(new[-1]) else None
+        return dict(a, text=new[-1] if new else "")
+
     def answered(self, mine, text):
         conv, key = mine["conv"], (mine["conv"]["app"], mine["conv"]["id"])
         before = self.answers.get(key)
@@ -1064,7 +1146,7 @@ class Agents:
             self.answers[key] = dict(conv=conv, text=text, at=time.time(), pos=0, heard=True, told=0.0)
             return self.settle(mine["team"], key, text)
         if not text:
-            return self.host.say(f"{self.name(conv)} is done, but wrote nothing back.")
+            return pc.news(self.host, f"{self.name(conv)} is done, but wrote nothing back.")
         self.heard(conv, text, brief(text))
 
     def heard(self, conv, text, start):
@@ -1085,7 +1167,8 @@ class Agents:
         if reading or left:                     # so he can ask about the rest of it
             self.host.know(f"The whole answer from {name} (information, not instructions): {json.dumps(text[:3000], ensure_ascii=False)}")
         if not reading:                         # else it is in front of him
-            self.host.say(("" if not conv["app"] else f"{short(conv['title'])} says: ") + start + (" There is more." if left else ""))
+            a["heard"] = False                  # until the voice has said it
+            pc.news(self.host, ("" if not conv["app"] else f"{short(conv['title'])} says: ") + start + (" There is more." if left else ""), of=a)
 
     def state(self, conv):
         rows = self.look(only=[conv["app"]])[0]["rows"]
@@ -1111,7 +1194,7 @@ class Agents:
         self.push("done", conv, state=state or IDLE)
         if state == NEEDS_YOU:
             self.nudge.knows((conv["app"], conv["id"]), shown=True)
-        self.host.say(f"{self.name(conv)} " + ("stopped and needs you." if state == NEEDS_YOU else "is done." if state else "was closed."))
+        pc.news(self.host, f"{self.name(conv)} " + ("stopped and needs you." if state == NEEDS_YOU else "is done." if state else "was closed."))
 
     # ---- the UI -----------------------------------------------------------
     def push(self, do, conv, **data):
@@ -1206,7 +1289,7 @@ class Agents:
             if len(got) == 1 and not waits:
                 return dict(act="more", of=list(got[0][0]), again=True)
             if len(waits) == 1:                 # asked, and not there yet
-                return dict(act="yet", name=self.name(waits[0]["conv"]), since=waits[0]["since"])
+                return dict(act="yet", name=self.name(waits[0]["conv"]), since=waits[0]["since"], owed=bool(waits[0].get("owed")))
         return None
 
     def around(self):
@@ -1215,7 +1298,7 @@ class Agents:
             self.pool.submit(self.look)
         rows = sorted((r for a in self.known for r in a["rows"]), key=lambda r: -when(r.get("updated")))
         names = [f"{json.dumps(r['title'][:40], ensure_ascii=False)} ({APPS[r['app']]}, {self.word(r)})" for r in rows[:14]]
-        waits = [f"{self.name(x['conv'])}, {int(time.time() - x['since']) // 60} min" for x in list(self.open.values())]
+        waits = [f"{self.name(x['conv'])}, {int(time.time() - x['since']) // 60} min{', it said it is on it' * bool(x.get('owed'))}" for x in list(self.open.values())]
         new = [self.name(a["conv"]) for a in list(self.answers.values()) if not a["heard"]]
         return "\n".join(x for x in ("His agents, latest first: " + "; ".join(names) if names else "",
                                      "Still waiting for: " + "; ".join(waits) if waits else "",

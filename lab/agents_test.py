@@ -11,8 +11,9 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, ROOT)
+import agents                                                                   # noqa: E402
 import pc                                                                       # noqa: E402
-from agents import APPS, ME, NOTE, Agents, brief, spoken, upto                                # noqa: E402
+from agents import APPS, ME, NOTE, Agents, brief, promises, spoken, upto                      # noqa: E402
 from agent_connect.core import DONE, IDLE, NEEDS_YOU, WORKING, Adapter, ConnectError, NotOpen, receipt_for      # noqa: E402
 from agent_connect.hub import Hub                                               # noqa: E402
 
@@ -25,7 +26,7 @@ class Host:
         self.logged = []
 
     def push(self, **d): self.pushed.append(d)
-    def say(self, x): self.spoken.append(x)
+    def say(self, x, of=None): self.spoken.append(x); (of or {}).update(heard=True)
     def know(self, x): self.known.append(x)
     def log(self, kind, **d): self.logged.append(dict(d, kind=kind))
     def shell(self, do, **d): self.pushed.append(dict(d, shell=do))
@@ -524,5 +525,77 @@ def live(names):
         print(" | ".join(map(str, r)))
 
 
+ON_IT = ("I'm on it.", "pulling it now, one sec", "I\u2019ll look into it and report back.", "Give me a minute.", "I'll send you the results.", "I'm going to run the full suite first, then report back.", "Working on it", "Sure, I'm checking the logs now. I'll let you know when I'm done.", "Still running.", "Got it, looking into why the build failed.",
+         "Started the build, I'll report back", "Looking at PR #31 now. Give me 5 minutes.", "Running the tests now \u2014 back in a minute.", "Checking whether the tests passed.", "Let me pull that up.", "Estoy revisando los logs, te aviso.", "Bin dran.", "Je m'en occupe.", "Estou verificando.", "Ci sto lavorando.")
+REAL = ("Yes, it passed.", "No.", "Done.", "Not yet.", "Looking good.", "Running fine.", "I'm seeing two failures.", "It takes about ten minutes.", "Let me know if you want more.", "I'll need your password first.", "I'll go with option B.", "Which one do you mean?", "Waiting on you.",
+        "Checking done: 3 errors.", "Looking at the logs shows the crash came from the cache.", "I'll do it if you give me access.", "It is on port 8080.", "I'm looking at three options: A, B and C.", "Started the server.", "Looking forward to it!", "I checked, it passed.", "I'll have it ready Friday.", "Ja, alles gr\u00fcn.", "42", "")
+
+
+def on_it():
+    """"Pulling it now" is not the answer. He hears once that the agent is on it, and the result when it comes, also over a restart."""
+    assert not (wrong := [t for t in ON_IT if not promises(t, "Did the tests pass?")] + [t for t in REAL if promises(t, "Did the tests pass?")]), wrong
+    assert not promises("Working on the login page.", "What are you working on?") and promises("Let me check.", "What's the status of the deploy?") and promises("Let me check.", "How much does it cost?")
+    assert not promises("Yes, still running.", "Is the server still running?") and not promises("A few minutes.", "How long does the build take?") and promises("A few minutes.", "Fix the build")
+    ask = dict(do="agent", act="ask", to="Codex", text="Did the tests pass?")
+    said, files = "ask Codex if the tests passed", iter(range(9))
+    def fresh(**more):
+        a, h, apps = desk(said, file=SCRATCH / f"promise{next(files)}.json", **more); a.serve(ask); return a, h, apps["codex"]
+    first, result = "Billing in Codex is on it. You hear the result when it comes.", "Billing says: All 212 passed."
+
+    # twenty seconds later, plainly and with a restart in between, at the same time
+    SCRATCH.mkdir(parents=True, exist_ok=True); [f.unlink() for f in SCRATCH.glob("promise*")]
+    a, h, x = fresh(); b, i, y = fresh(); t = time.time()
+    x.words("x1", "pulling it now"); y.words("x1", "pulling it now")
+    assert until(lambda: h.spoken and i.spoken) and h.spoken == i.spoken == [first], h.spoken + i.spoken
+    assert [d["do"] for d in h.pushed[-1:]] == ["answer"] and h.pushed[-1]["more"] and a.open and not a.unheard() and "it said it is on it" in a.around()
+    assert "only said it is on it" in a.serve(a.quick("what did codex say")), a.quick("what did codex say")
+    b.off.set(); [w["gone"].set() for w in b.open.values()]                                     # the program ends with the wait still open
+    assert json.loads(b.file.read_text("utf-8"))["open"][0]["owed"]["text"] == "pulling it now"
+    b, j, _ = desk(said, file=b.file, apps=b.hub.apps)
+    x.put("x1", "tools", "(Bash)"); time.sleep(max(0, 20 - (time.time() - t)))
+    assert len(h.spoken) == 1 and not j.spoken and a.open and b.open
+    x.words("x1", "All 212 passed."); y.words("x1", "All 212 passed.")
+    assert until(lambda: not a.open and not b.open, 12) and h.spoken == [first, result] and j.spoken == [result], (h.spoken, j.spoken)
+    assert not a.file.exists() and not b.file.exists()                                          # nothing left to wait for
+    a.close(); b.close()
+
+    # a second promise is not news; he writes there himself: what comes then is his own business, but a result from before that is still told
+    a, h, x = fresh(); b, i, y = fresh()
+    x.words("x1", "On it."); y.words("x1", "On it.")
+    assert until(lambda: h.spoken and i.spoken)
+    x.words("x1", "Still running."); x.put("x1", "user", "leave it, do the invoices"); x.words("x1", "Invoices are done.")
+    y.words("x1", "Two failed."); y.put("x1", "user", "fix them"); y.words("x1", "On it.")
+    assert until(lambda: not a.open and not b.open, 12) and h.spoken == [first] and h.pushed[-1]["do"] == "dropped" and i.spoken == [first, "Billing says: Two failed."], (h.spoken, i.spoken)
+    a.close(); b.close()
+
+    # nobody in a call: only on the bar. Two compared: the comparison waits for the real answer. Nothing comes: said, once
+    a, h, x = fresh(); h.live = False; x.words("x1", "On it.")
+    assert until(lambda: any(d.get("more") for d in h.pushed)) and not h.spoken; x.words("x1", "All 212 passed.")
+    assert until(lambda: not a.open, 12) and not h.spoken and "All 212 passed" in a.missed(); a.close()
+    a, h, apps = desk("ask Claude and Codex what we should charge and tell me where they disagree"); a.serve(dict(ask, act="compare", to=["Claude", "Codex"], text="What should we charge?"))
+    apps["claude"].words("c1", "Ten dollars."); apps["codex"].words("x1", "Let me check.")
+    assert until(lambda: h.spoken) and not h.model.asked; apps["codex"].words("x1", "Twelve dollars.")
+    assert until(lambda: len(h.spoken) == 2, 12) and "Twelve dollars" in h.model.asked[0] and "Let me check" not in h.model.asked[0]; a.close()
+    # both say so: he hears that once. He takes one of them over himself: the other one's answer is told all the same. He lets go: nothing more
+    a, h, apps = desk("ask Claude and Codex what we should charge and tell me where they disagree"); a.serve(dict(ask, act="compare", to=["Claude", "Codex"], text="What should we charge?"))
+    apps["claude"].words("c1", "Let me check."); apps["codex"].words("x1", "Let me check.")
+    assert until(lambda: sum(bool(d.get("more")) for d in h.pushed) == 2, 12) and len(h.spoken) == 1 and "together" in h.spoken[0], h.spoken
+    apps["codex"].put("x1", "user", "leave it"); apps["claude"].words("c1", "Ten dollars.")
+    assert until(lambda: len(h.spoken) == 2, 12) and "Ten dollars" in h.spoken[1] and "took it from there" in h.spoken[1], h.spoken; a.close()
+    a, h, x = fresh(); x.words("x1", "On it."); assert until(lambda: h.spoken)
+    a.serve(dict(do="agent", act="drop")); x.words("x1", "Still running."); assert until(lambda: not a.open, 6) and len(h.spoken) == 1, h.spoken; a.close()
+    was, agents.OWED = agents.OWED, 2
+    a, h, x = fresh(); x.words("x1", "On it.")
+    assert until(lambda: not a.open, 12) and len(h.spoken) == 2 and "nothing came" in h.spoken[1], h.spoken
+    agents.OWED = was; a.close()
+
+    # real answers, however short, are told as they are and at once
+    for text in REAL[:12]:
+        a, h, x = fresh() if text == REAL[0] else (a, h, x); h.spoken.clear() if text == REAL[0] else (h.spoken.clear(), x.log.clear(), a.serve(ask))
+        x.words("x1", text); assert until(lambda: not a.open) and len(h.spoken) == 1 and text.rstrip(".") in h.spoken[0], (text, h.spoken)
+    a.close()
+    print("on it: all good")
+
+
 if __name__ == "__main__":
-    live(sys.argv[2:]) if sys.argv[1:2] == ["live"] else (offline(), chief())
+    live(sys.argv[2:]) if sys.argv[1:2] == ["live"] else (offline(), chief(), on_it())

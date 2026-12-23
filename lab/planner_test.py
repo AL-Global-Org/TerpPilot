@@ -58,6 +58,23 @@ check("a yes counts while the window stays as it was", asked(lambda w: None) == 
 for name, change in (("another row is selected", lambda w: w.rows[0].update(selected=False)), ("a field changes", lambda w: w.rows[1].update(value="Theo")), ("the status text changes", lambda w: w.labels.__setitem__(0, "Busy")),
                      ("text changes that the brain is not told", lambda w: w.labels.__setitem__(1, "Priority")), ("the title bar changes", lambda w: w.rows[8].update(value="Other Desk"))):
     done, why = asked(change); check(f"it is dropped when {name}", not done and "approval was dropped" in why, (done, why))
+
+
+def halfway(first, second):
+    """He says stop in the middle of the second step. Is something there that no finished step tells of, and can it go again?"""
+    w, todo = window(), [dict(ok=True, ms=1, text="", data={}), None]
+    def call(tool, **k):
+        got = todo.pop(0) if tool in ("type_text", "set_value", "click") else dict(ok=True, ms=1, text="", data={})
+        if got is None: raise pilot.Halt("he said stop")
+        return got
+    l = pilot.TerpPilot(Fake(call=call), Fake(), lambda *a: True); l.steps, l.even, l.waited, l.typed, l.prior, l.meant, l.served = [], 0, 0.0, None, {}, None, 0; l.past.begin(); out = [l.midway()[0]]
+    for step in (first, second):
+        try: l.act(step, w)
+        except pilot.Halt: pass
+        out.append((len(l.steps), l.midway()[0]))
+        if len(out) == 2: l.past.add("went", "Went back to where you were.", lambda: None); out.append(l.midway()[0])
+    return out
+got = halfway(dict(do="click", id=5), dict(do="click", id=6)); check("stopped in the middle of a step: that is known, and after a finished one it is not", got == [False, (1, False), False, (1, True)], got)
 pilot.native.kind = kind
 
 

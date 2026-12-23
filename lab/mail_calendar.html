@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf-8><title>Calendar</title>
+<!-- The page that Google and Outlook open for a new entry whose details stand in the address, for lab/mailweb_test.py: /g/ and /o/. What was saved stays in localStorage. -->
+<body style="font:15px Arial;padding:20px"><div id=toast role=alert></div><main></main><script>
+const G=location.pathname.startsWith('/g/'),q=new URLSearchParams(location.search),el=(t,a={},...k)=>{const e=document.createElement(t);for(const[x,v]of Object.entries(a))x==='on'?e.onclick=v:e.setAttribute(x,v);e.append(...k);return e};
+const main=document.querySelector('main'),two=n=>String(n).padStart(2,'0'),how=JSON.parse(localStorage.how||'{}');       // how: {shift: hours it gets wrong, deaf: Save does nothing}
+const at=x=>{const m=/(\d{4})-?(\d\d)-?(\d\d)(?:T(\d\d):?(\d\d))?/.exec(x||'')||[];return new Date(m[1],m[2]-1,m[3],m[4]||0,m[5]||0)};
+const none=!q.get('dates')&&!q.get('startdt'),soon=n=>new Date(new Date().setHours(new Date().getHours()+n,0,0,0));      // opened without details: a week, and a button for a new one
+const [a,b]=none?[soon(1),soon(2)]:G?q.get('dates').split('/').map(at):[at(q.get('startdt')),at(q.get('enddt'))];[a,b].forEach(d=>d.setTime(+d+(how.shift||0)*36e5));
+const clock=d=>`${d.getHours()%12||12}:${two(d.getMinutes())}${G?(d.getHours()>11?'pm':'am'):(d.getHours()>11?' PM':' AM')}`,day=d=>G?d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):`${d.getMonth()+1}/${d.getDate()}/${d.getFullYear()}`;
+const box=(n,v)=>el('input',{'aria-label':n,value:v}),f={title:box(G?'Title':'Add a title',q.get(G?'text':'subject')||''),day:box('Start date',day(a)),from:box('Start time',clock(a)),to:box('End time',clock(b)),end:box('End date',day(b)),place:box(G?'Location':'Add a location',q.get('location')||''),guests:box(G?'Guests':'Invite attendees','')};
+const week=()=>{main.replaceChildren(el('h1',{},'January 2027'),el('button',{on:form},G?'Create':'New event'),el('button',{},'Today'),...Array.from({length:12},(_,i)=>el('button',{},'Day '+(i+1))));document.title=G?'Google Calendar - Week':'Calendar - You - Outlook'};
+const save=()=>{if(how.deaf)return;localStorage.saved=JSON.stringify([...JSON.parse(localStorage.saved||'[]'),Object.fromEntries(Object.entries(f).map(([k,v])=>[k,v.value]))]);week();document.querySelector('#toast').textContent='Event saved';history.replaceState(0,'',G?'/g/calendar/u/0/r/week':'/o/calendar/0/view/week')};
+function form(){document.title=G?'Event details - Google Calendar':'Calendar - You - Outlook';main.replaceChildren(...Object.values(f).map(x=>el('p',{},x)),el('button',{'aria-label':'Save',on:save},'Save'),el('button',{},G?'More actions':'Discard'))}
+none?week():setTimeout(form,how.slow||0);
+</script>

@@ -41,11 +41,11 @@ OFF = rule(rf"(?:take|cross|tick|check|scratch|strike|remove|delete|drop|erase)(
 OFF_IT = [rule(r"(?:take|cross|tick|check|scratch|strike) off (?P<items>.+)"), rule(r"(?:take|cross|tick|check|scratch|strike|remove|delete|drop) (?P<items>.+?)(?: off| from it)")]
 CLEAR = rule(rf"(?:clear|empty|wipe|erase|reset|delete|get rid of|throw away)(?: out)?(?: (?:all|everything)(?: (?:on|from|off|of))?)? {LIST}")
 _BACK = r"(?: (?:back|to me|out|out loud|aloud|again|so far))*"
-READ = [rule(rf"(?:what(?:'s| is| do (?:i|we) (?:still )?have| have (?:i|we) got)(?: still| left)?|read(?: me| us)?(?: out| back)?|tell me(?: what's| what is)?|show(?: me)?(?: what's| what is)?|go through|give me|let me hear|check|"
+READ = [rule(rf"(?:what(?:'?s| is| do (?:i|we) (?:still )?have| have (?:i|we) got)(?: still| left)?|read(?: me| us)?(?: out| back)?|tell me(?: what'?s| what is)?|show(?: me)?(?: what'?s| what is)?|go through|give me|let me hear|check|"
              rf"is there (?:still )?anything(?: left)?)(?: everything)?(?: on| in)? (?:{LIST}|{IT}){_BACK}"),
         rule(rf"what are {LIST}|what did i note(?: down)?"), rule(rf"(?P<count>how many) (?:things|items|tasks|notes) (?:are|do i have)(?: there)?(?: left)? (?:on|in) (?:{LIST}|{IT})"), rule(r"(?P<count>how many) notes do i have"),
         rule(r"(?P<buy>what do (?:i|we) (?:still )?(?:need|have) to (?:buy|get|pick up)(?: (?:at|from) the (?:store|shop|supermarket|grocery store))?)")]
-REST = rule(r"(?:read(?: me)?|tell me|what's|what is|and)? ?the rest(?: of (?:it|them|the list|my notes))?(?: to me)?")
+REST = rule(r"(?:read(?: me)?|tell me|what'?s|what is|and)? ?the rest(?: of (?:it|them|the list|my notes))?(?: to me)?")
 HAS = rule(rf"(?:is|are|do (?:i|we) have|did (?:i|we) (?:put|add)|have (?:i|we) got) (?P<items>.+?) (?:already )?(?:on|to|in) {LIST}(?: already)?")
 WHICH = rule(r"(?:what|which) lists (?:do i have|are there|have i got)|what are my lists|show me (?:all )?my lists|how many lists do i have")
 COPY, OPEN = rule(rf"copy(?: everything on)? (?:{LIST}|{IT})(?: to (?:the|my) clipboard)?"), rule(rf"(?:open|edit|pull up|bring up)(?: up)? {LIST}")

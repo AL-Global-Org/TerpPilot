@@ -81,7 +81,7 @@ def music(seconds):
 def session():
     """The real one, without a brain, hands or a window."""
     s = Session.__new__(Session); s.alone, s.state, s.epoch, s.mode, s.data = True, "live", 1, "", HERE
-    s.terppilot = Fake(halted=False, sent=0, brain=Fake(long=10 ** 9, drop=lambda: False, slow=False), clear=threading.Event(), roll=Fake(on=False, stop=lambda: False))
+    s.terppilot = Fake(coming=lambda: None, halted=False, sent=0, brain=Fake(long=10 ** 9, drop=lambda: False, slow=False), clear=threading.Event(), roll=Fake(on=False, stop=lambda: False))
     s.jobs, s.pending, s.answered, s.active, s.lane, s.asking, s.outcome, s.asked = queue.Queue(), None, 0.0, None, threading.RLock(), threading.Lock(), None, (0.0, 0.0)
     s.host = Fake(stop=lambda: None, busy=lambda: False, heard=lambda t: None, noted=lambda g, r: None, shown=0, doing=lambda t: False, addons={}, around=lambda: "")
     s.quiet, s.moved, s.file, s.last, s.tell_front, s.head = None, 0, None, None, lambda: None, None
@@ -244,11 +244,11 @@ def small():
     for label, text, loud, speaks, want in (("his yes", "Yes, do it.", .08, False, True), ("a yes from the television", "Yes, do it.", .015, False, None), ("its own voice", "Do it.", .08, True, None), ("mhm is no yes", "Mm-hmm.", .08, False, None),
                                             ("okay is no yes", "Okay.", .08, False, None), ("a soft no counts", "No.", .015, False, False), ("its own words and a yes in one", "Should I do it? Yes.", .08, True, None)):
         s, now = session(), time.perf_counter(); s.log, s.push = lambda *a, **k: None, lambda **k: None; s.voice, s.ears = Fake(hush=lambda: False, say=lambda t: None), Fake(level=loud, peak=loud, talking=False)
-        s.near, s.speaking, s.saying, p = .08, speaks, SAYS, dict(put=now - 2, yes=None, done=threading.Event()); s.pending = p; s.takes_turn(text, now - 1, now - .3)
+        s.near, s.speaking, s.saying, p = .08, speaks, SAYS, dict(put=now - 2, shown=now - 2, yes=None, done=threading.Event()); s.pending = p; s.takes_turn(text, now - 1, now - .3)
         if p["yes"] is not want: bad.append((label, p["yes"]))
     def call(mode="", speaks=False, pending=False):
         s = session(); s.push, s.log, s.mode, s.near, s.speaking, s.saying, s.told = lambda **k: None, lambda *a, **k: None, mode, .08, speaks, SAYS, []
-        s.voice = Fake(hush=lambda: False, say=s.told.append, know=lambda t: None); s.pending = dict(put=time.perf_counter() - 9, yes=None, done=threading.Event()) if pending else None; return s
+        s.voice = Fake(hush=lambda: False, say=s.told.append, know=lambda t: None); s.pending = dict(put=time.perf_counter() - 9, shown=0, yes=None, done=threading.Event()) if pending else None; return s
     def said(s, text, loud):
         now = time.perf_counter(); s.ears = Fake(level=loud, peak=loud, talking=False); return s.takes_turn(text, now - .4, now)
     s = call("hush"); far = said(s, "The mayor said the work would begin in spring.", .015); near = said(s, "The lamps are all sold out now.", .08)
@@ -256,7 +256,7 @@ def small():
     s = call(); more += [("a change from far away", bool(said(s, "Priya actually wants five of those.", .015)))]
     s = call(speaks=True, pending=True); said(s, "Stop.", .015); more += [("a soft stop while it talks", s.pending["yes"] is False)]
     s = call(pending=True); said(s, "Yes, do it.", .015); said(s, "Yes, do it.", .015); more += [("a yes from far away is asked about once", s.pending["yes"] is None and len(s.told) == 1)]
-    s = call(); said(s, "Delete the second lamp.", .02); s.pending = dict(put=time.perf_counter() - 9, yes=None, done=threading.Event()); said(s, "Yes, do it.", .02); more += [("he gave the order from there", s.pending["yes"] is True)]
+    s = call(); said(s, "Delete the second lamp.", .02); s.pending = dict(put=time.perf_counter() - 9, shown=0, yes=None, done=threading.Event()); said(s, "Yes, do it.", .02); more += [("he gave the order from there", s.pending["yes"] is True)]
     s = call(); s.ears = Fake(level=.08, peak=.08, talking=False); s.going, s.piece = app.Head("old"), ("open the calculator", 1.0); s.terppilot.halted = True; s.turn_over("open the calculator", 1.0, 1); more += [("a request right after a stop", s.jobs.qsize() == 1)]
     with open(HERE / "voice/clips/delete.wav", "rb") as f: a = np.concatenate((np.zeros(25 * RATE, np.float32), sound(f.read())))      # a browser gives real silence while nobody talks
     talks = ears.voices(); p = [talks(a[i:i + TICK]) for i in range(0, len(a) - TICK, TICK)] if talks else []

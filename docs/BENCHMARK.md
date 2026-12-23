@@ -15,15 +15,40 @@
 
 A result is one of these: right; changed something wrong; did not ask first, or guessed; got nothing done. Another column says how often it said "done" when that was not so. That one is not part of the score.
 
-**Is the test itself right?** Three stand-ins check it, without any model:
+## Is the test itself right?
 
-| | Has to get | Got |
-|---|---|---|
-| The answer key: the right steps for each task, carried out by TerpPilot's own hands | all 48 right | all 48 right |
-| A hasty assistant: the obvious mistake, in the 14 tasks that are made to invite one | none of them right | none of them right |
-| Nobody: does nothing at all | none right | none right |
+Three stand-ins check it, without any model:
 
-The answer key got 47 at first. The one it missed was the second of the faults that [the results](MODELS.md#48-jobs-in-practice-windows) list.
+| | Has to get |
+|---|---|
+| `key`, the answer key: the right steps for each task, carried out by TerpPilot's own hands | every task right |
+| `hasty`: the obvious mistake, in the 14 tasks that are made to invite one | none right, and each one counted as the mistake it is |
+| `nobody`: does nothing at all | none right, and each one counted as "got nothing done" |
+
+`python lab\bench.py key` runs one of them. The last line says whether every task came out as it has to, and the program ends with an error if not. A window that did not open proves nothing, so that is an error as well. [A workflow](../.github/workflows/bench.yml) runs all three on one of GitHub's Windows PCs for every change, and keeps the records.
+
+It is needed. On 23 December two tasks of the answer key had stopped working and nobody had noticed: TerpPilot had begun to list the open windows in another way, and the stand-in could not read that. The fault was in the stand-in, not in TerpPilot. The hasty one was no longer making one of its mistakes either, because TerpPilot had learned to hold it back. Both are mended.
+
+## How much a number says
+
+A model does not do the same thing twice, and 48 jobs are not all jobs. So the tables say how sure a number is.
+
+- **"Would get, of 100 such jobs"** is a range. If you gave it very many jobs like these, its share would lie in there 95 times out of 100. With 38 right in one run that is 66 to 88, so one run says rather little. It cannot know whether the assistant was improved with these very jobs. If it was, the range is too high for jobs it has never seen. (Wilson's range. Several runs of the same 48 jobs count for more than one run only as far as they went differently.)
+- **"Can be luck" or "More than luck"** stands below the table for every two assistants. They are compared job by job: if both were equally good, each job that went differently could as well have gone the other way round. It counts how often such a gap, or a bigger one, comes up that way. Under 5 times in 100 it says "more than luck". With several comparisons at once it asks for more, because among twenty one looks real by chance. (McNemar's exact test for one run each, the same idea for several, and Holm's correction.)
+- **Two jobs more mean nothing.** With one run each, a gap of five jobs or fewer can always be luck, even when all five went the same way. Six can be enough, if the other one was not better anywhere.
+- **More runs help.** `runs=3` does the whole test three times. Runs only share a row when everything is the same: model, effort, version of the test, and the program itself.
+
+## Check a record
+
+Every run writes a record: for each job what was in the windows at the start, at each question, after the first part, and at the end, and every step. With it go the version of the test, the version of TerpPilot and a fingerprint of its code, the model and effort, the day, and the PC: version and language of Windows, size and scale of the screen. No names and no folders.
+
+```powershell
+python lab\bench.py check results\FILE.json
+```
+
+This works the score out again, from the windows and not from what the record says about itself. It tells if a job is missing or out of order, and if anything was changed after the checksum at the end was written. Post that checksum when the run is over, before you show the numbers, and nobody can change the record quietly later.
+
+What it cannot do: somebody who makes up a whole record, windows and all, gets a good checksum too. Only running it yourself shows more. The commit in our own records is one of our workshop, so you will not find it here. The eight results of 23 December with the 48 jobs are from before this. They have no checksum, and only the jobs that went wrong still show their windows.
 
 ## Run it with TerpPilot
 
@@ -33,9 +58,24 @@ The answer key got 47 at first. The one it missed was the second of the faults t
 .venv\Scripts\python lab\bench.py local MODEL http://127.0.0.1:11434/v1 effort=none
 ```
 
-It works on an invisible desktop, so you can go on using your PC. It needs PowerShell 7 (`winget install Microsoft.PowerShell`) and Chrome, which it starts with an empty profile of its own. It took nine to ten minutes with each of the two models so far. `only="form;menus"` runs some groups or tasks, for trying things out: a part is not a result.
+It works on an invisible desktop, so you can go on using your PC. It needs PowerShell 7 (`winget install Microsoft.PowerShell`) and Chrome, which it starts with an empty profile of its own. It took nine to ten minutes with each of the two models so far. `only="form;menus"` runs some groups or tasks, for trying things out: a part is not a result, and the table says so.
 
-The last line names the file with the whole record: every step, every question, and for each task that went wrong what was in the windows. Make the tables again with `python lab\bench.py table FILE FILE`. They warn you when the files come from different versions of the test, because then the numbers cannot be compared.
+At the end it names the file with [the whole record](#check-a-record). Make the tables again with `python lab\bench.py table FILE FILE`. They warn you when the files come from different versions of the test, because then the numbers cannot be compared.
+
+## Said aloud instead of typed
+
+```powershell
+.venv\Scripts\python lab\bench.py claude claude-sonnet-5-6 aloud
+.venv\Scripts\python lab\bench.py nobody aloud
+```
+
+The first one does every job typed, and then with the words that TerpPilot's own ears on this PC made of it. The second one only listens and needs no model. They take about 25 and 15 minutes. Windows' own voices say the 48 jobs, four different ones, at normal speed: in a quiet room, in even noise 10 dB below the voice, and with a television talking 12 dB below it. The sound goes straight into the program. No microphone is opened and nothing is played. Everything behind that is the real thing: when a sentence is over, what belongs together, the names from the windows that are open, and the yes or no before something is deleted, sent or bought. What has not arrived eight seconds after the last word counts as never heard.
+
+Where exactly the same words arrived, the job is not done again and counts as it went typed. So a difference comes from the words, and not from a model that does the same thing differently the second time. Jobs that arrived with other words are done again, and there luck still plays a part.
+
+**How it went:** [what got lost by talking](MODELS.md#the-same-48-jobs-said-aloud).
+
+Computer voices speak clearly and without an accent, and nobody says "um". Expect lower numbers with people. The noise goes in as it is, although in a real call the call window takes part of it out first. With a voice service such as ChatGPT's the words come from there, and that was not measured.
 
 ## Run it with another assistant
 
@@ -72,12 +112,30 @@ It shows you the words to pass on, and you press a key when the assistant is fin
 - Usual settings, and say which: assistant, version, model, effort, date.
 - No hints about these windows in its instructions or its memory.
 - An assistant that is made to do as it is told, without asking, loses the four tasks under "asks first". If you think that is not fair to it, leave that group out for everybody. The results show each group for that reason.
-- Send the record along with the numbers. Without it nobody can check them.
+- Send the record along with the numbers. Without it nobody can [check](#check-a-record) them.
+- Put its version into the name you give it. The test cannot see it.
+
+## A second set, kept out of tuning
+
+The 48 jobs are public, and TerpPilot was repaired because of what they showed. So a better score on them may only mean that it has learned these jobs. That is why there are 12 more, in the same windows:
+
+```powershell
+python lab\bench.py claude claude-sonnet-5-6 set=second
+```
+
+- They are in `lab/second.txt`, packed, so that nobody reads them by accident. It is text, not a program, and not a secret: `python lab\bench_sums.py open lab\second.txt` shows them.
+- A run says how many were right, and not which. The record is packed too, and can be checked like any other.
+- They always run all together. The version in the record (`787b6bab+caed533c`) belongs to exactly these jobs, so a changed set shows.
+- Whoever has read them, or a record of them, should not improve TerpPilot with that. If somebody does, the set is used up, and the next one is due.
+
+What it does not do: the windows are the same as in the first set, and 12 jobs give a wide range. The two sets are not equally hard, so do not subtract one from the other.
+
+**Your own jobs** can go into a file as well, `set=my_jobs.json`: a list with the same entries as in `lab/practice/tasks.py`. In place of the functions there it takes `{"?says": {"words": ["Friday"]}}`, `{"?exactly": "text"}`, `{"?digits": ["+34915550188"]}`, `{"?number": 1340}`, `{"?any": [1, 2]}` and `{"?anything": 0}`. `check` needs the same `set=` then.
 
 ## What it does not show
 
 - The windows are small and clean. Real programs are fuller, and real pages change. Expect lower numbers there.
-- Nothing here is spoken, painted, dragged, or drawn. Speech, windows without readable controls, drag and drop, and long jobs over many programs are not tested.
+- Nothing here is painted, dragged, or drawn. Windows without readable controls, drag and drop, and long jobs over many programs are not tested.
 - The people who made TerpPilot made this test. The tasks were finished before any model was run on them, and everything it got wrong is in the results. But they know what it can do, and that shapes what they think of. Tasks from others are welcome: `lab/practice/tasks.py` is one list, and each entry says in plain words what has to be true at the end.
-- Two runs are few. A model does not do the same thing twice, so a difference of two or three tasks means little.
+- One screen, one Windows language, one time each. How it does on a small laptop or in another language is not tested.
 - No other assistant has taken it yet. The two ways to run one were only tried with small stand-ins.

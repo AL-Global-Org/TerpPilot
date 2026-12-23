@@ -1,0 +1,55 @@
+<!doctype html><meta charset=utf-8><title>Practice stream</title>
+<style>body{font:14px sans-serif;margin:12px}.box{border:1px solid #999;padding:4px;min-height:20px;width:420px}textarea,input{width:420px;display:block}ul{list-style:none;padding:0;border:1px solid #999;width:420px}
+#chat{height:420px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;width:340px}.chat-line__message,.yt,.k{padding:4px 0}button{margin:2px}.n{border:0;background:none;font-weight:bold;padding:0}</style>
+<body><script>
+// Practice copies of the pages a streamer has, made after what Windows is told about the real ones. Nothing here goes further than the test's own server.
+// The forms: Twitch has one by itself, the other two lie behind an Edit button. ?site, and what goes wrong, come from the server.
+const at=location.pathname, $=(t,a={},...c)=>{const e=document.createElement(t);for(const k in a)k.startsWith('on')?e[k]=a[k]:e.setAttribute(k,a[k]);e.append(...c);return e}
+const say=(what,d={})=>fetch('/'+what,{method:'POST',body:JSON.stringify(d)}).then(r=>r.json())
+const site=at.split('/')[1]
+let S
+function form(into,save){                       // title, the notice to followers, category, tags
+  let picked=S.category, dirty=0, title
+  const n=$('span',{},S.title.length+'/140'), done=$('button',{onclick:async()=>{const t=title.value??title.innerText;if(S.broken==='deaf')return;done.disabled=true;await say('save',{title:t,category:picked});dirty=0}},save)
+  const touch=()=>{dirty=1;n.textContent=(title.value??title.innerText).length+'/140';done.disabled=site==='dash'&&(title.value??'').length>140}
+  if(site==='yt'){title=$('div',{contenteditable:'true',role:'textbox','aria-label':'Add a title that describes your video (type @ to mention a channel)',class:'box',oninput:touch},S.title);into.append(title,$('div',{contenteditable:'true',role:'textbox','aria-label':'Tell viewers about your video',class:'box'},'About me'))}
+  else{title=$('textarea',{'aria-label':site==='kick'?'Stream title':'Title',oninput:touch});title.value=S.title;into.append($('label',{},'Title'),title,n)}
+  if(site==='dash')into.append($('textarea',{'aria-label':'Go Live Notification'},'I am live!'))
+  const down=()=>S.tall&&into.append($('p',{style:'height:2000px'},'More about your stream'))
+  down()
+  if(site!=='yt'){
+    const list=$('ul',{role:'listbox',hidden:''}), card=$('p',{},S.card?S.category:'')
+    const q=$('input',{type:'search',role:'combobox','aria-expanded':'false','aria-label':site==='kick'?'Search for a category':'Category',autocomplete:'off'}); q.value=S.card?'':S.category
+    let wait; q.oninput=()=>{dirty=1;clearTimeout(wait);wait=setTimeout(()=>{list.replaceChildren(...S.games.filter(g=>g.toLowerCase().includes(q.value.toLowerCase())).map(g=>$('li',{role:'option','aria-selected':'false',tabindex:'-1',onclick:()=>{picked=g;q.value=S.card?'':g;card.textContent=S.card?g:'';list.hidden=true;touch()}},g)));list.hidden=!list.children.length},250)}
+    into.append($('label',{},'Category'),card,q,list,$('input',{'aria-label':'Tags','value':'English'}))
+  }
+  down(); into.append(done); addEventListener('beforeunload',e=>{if(dirty)e.preventDefault()})
+}
+function chat(){
+  const box=$('div',{id:'chat',class:site==='talk'?'chat-scrollable-area__message-container':'',role:'log'})
+  window.add=(who,text)=>{
+    if(site==='yt')box.append($('div',{class:'yt'},$('span',{id:'author-photo'},$('img',{alt:'',width:12,height:12})),' ',$('span',{id:'timestamp'},'10:41'),' ',$('b',{},$('span',{id:'author-name'},'@'+who)),'  ',$('span',{id:'message'},text)))
+    else if(site==='kick')box.append($('div',{class:'k'},$('img',{alt:'Level 24',width:12,height:12}),$('button',{class:'n inline font-bold truncate'},who),': ',$('span',{},text)))
+    else box.append($('div',{class:'chat-line__message'},$('button',{'aria-label':'Subscriber badge',class:'n'},'*'),$('button',{class:'n chat-line__username'},$('span',{class:'chat-author__display-name'},who)),$('span',{},': '),$('span',{class:'text-fragment'},text),$('button',{'aria-label':'Click to reply to @'+who,class:'n'},'')))
+    while(box.children.length>150)box.firstChild.remove()
+  }
+  window.S_=S; document.body.append($('h3',{},'Stream chat'),box); S.lines.forEach(x=>add(...x))
+  if(S.out)return
+  const text=$('div',{contenteditable:'true',role:'textbox',class:'box '+(site==='kick'?'editor-input':site==='yt'?'yt-live-chat-text-input-field-renderer':'chat-wysiwyg-input__editor'),'aria-label':site==='kick'?'':'Send a message'})
+  const go=async()=>{const t=text.innerText.trim();if(!t||S.broken==='slow')return;text.textContent='';await say('chat',{text:t});if(S.broken!=='held')add('terptest',t)}
+  text.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go()}}
+  document.body.append(text,...(site==='yt'?[]:[$('button',{'aria-label':site==='kick'?'':'Send Chat',onclick:go},'Chat')]))
+}
+fetch('/state').then(r=>r.json()).then(s=>{S=s;setTimeout(()=>{
+  const at_=at.replace(/\/$/,'')
+  if(at_.endsWith('/login'))return document.body.append($('h1',{},'Log in'),$('input',{'aria-label':'Username'}),$('input',{type:'password','aria-label':'Password'}),$('button',{},'Log In'))
+  if(/dashboard$|stream-manager$/.test(at_)&&S.out)return location.replace('/login')
+  if(at_==='/dash/stream-manager')return location.replace('/dash/u/terptest/stream-manager')
+  if(at_==='/yt/live_dashboard')return location.replace('/yt/studio/livestreaming')
+  if(at_.endsWith('edit-stream-info')&&at_.includes('/old_name/'))return document.body.append($('p',{},'You do not have access to this page.'))
+  if(at_.endsWith('edit-stream-info')){document.title='Edit Stream Info';document.body.append($('h2',{},'Edit Stream Info'));return form(document.body,'Done')}
+  if(at_.endsWith('/livestreaming')||at_==='/kick/stream'){const d=$('div',{role:'dialog'});document.body.append($('h2',{},S.title),$('button',{onclick:()=>{if(!d.children.length)setTimeout(()=>form(d,'Save'),200)}},site==='yt'?'Edit':'Edit stream info'),d);return}
+  if(/chat$/.test(at_))return chat()
+  document.body.append($('h1',{},'My own page'),$('textarea',{'aria-label':'Notes'}))
+},S.delay)})
+</script>

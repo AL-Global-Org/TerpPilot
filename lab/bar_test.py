@@ -171,6 +171,7 @@ def main():
         # an agent: box, answer, dot, card, a line back
         js("say('','','quiet');1"); push(t="agent", do="sent", app="Grok Bot", id="g1", name="Research", ok=True, why="", waiting=True, text="Hi, this is a test")
         check("asked: a box says so", js("$('chips').textContent") == "Researchanswering", js("$('chips').textContent")); shot("agent-waiting")
+        push(t="agent", do="answer", app="Grok Bot", id="g1", name="Research", text="Pulling it now", more=True); time.sleep(.2); check("an agent that is on it has not answered yet, and its words can be read", js("JSON.stringify([crew.get('Grok Bot/g1').state,crew.get('Grok Bot/g1').step,crew.get('Grok Bot/g1').log.at(-1).text])") == '["waiting","on it","Pulling it now"]', js("JSON.stringify(crew.get('Grok Bot/g1'))"))
         push(t="agent", do="answer", app="Grok Bot", id="g1", name="Research", text="**Hi Rob**, <img src=x onerror=alert(1)> it came through.")
         check("answered: the box says so", js("$('chips').textContent") == "Researchreplied" and js("$('dot').hidden"))
         time.sleep(5.6); check("then only a dot is left", js("$('chips').childElementCount===0&&!$('dot').hidden") and js("$('cap').offsetWidth") == 58); shot("agent-dot")
@@ -207,6 +208,9 @@ def main():
         check("a long list fades out where it goes on", js("$('item').classList.contains('more')") and js("$('item').scrollTop=1e6;1") and (time.sleep(.2) or not js("$('item').classList.contains('more')")) and js("$('item').textContent").endswith("last.xlsx"))
         check("a click the moment the card opens is not a yes", len(went(t="answer")) == before); time.sleep(.7); js("$('yes').click();1"); time.sleep(.2); check("a click after that is", [m["yes"] for m in went(t="answer")[before:]] == [True], went(t="answer")[before:])
         push(t="held", yes=True); check("after a yes it works on, and asks for nothing any more", js("$('sub').textContent") == "" and "?" not in js("$('line').textContent") and js("$('main').textContent") == "Stop")
+        push(t="hold", what="Delete the old reports", does="Something is deleted or lost", item="", who=""); time.sleep(.8); push(t="hold", what="Delete the old reports", does="Something is deleted or lost", item="", who="", quick=True); js("$('yes').click();1"); time.sleep(.2)
+        check("a yes too soon: the same question again, it says why, and the double click after it is none", "That was quick. Read it first" in js("$('sub').textContent") and js("$('line').textContent") == "Delete the old reports?" and len(went(t="answer")) == before + 1, js("$('sub').textContent")); shot("asked-once-more")
+        time.sleep(.7); js("$('yes').click();1"); time.sleep(.2); check("then the yes goes out", len(went(t="answer")) == before + 2); push(t="held", yes=True)
         push(t="result", status="done", text="Done: Deleted it.", ms=2000); push(t="hold", what="Start the report agent", item="", who=""); push(t="held", yes=True)
         check("a yes for work in the background leaves no Stop behind", js("busy") == "" and js("$('main').hidden"), js("busy"))
         # everything else that can happen while it asks: the words over Yes stay the question
@@ -227,6 +231,9 @@ def main():
         # a screen reader
         js("$('aloud').textContent='';1"); push(t="heard", text="and this is me talking", final=False); time.sleep(.6); quiet = js("$('aloud').textContent"); js("pc=null;1"); push(t="saying", text="It is four."); time.sleep(.6)
         check("a screen reader gets the answers, not his own words", quiet == "" and js("$('aloud').textContent") == "It is four." and js("$('cap').ariaLabel") == "TerpPilot, no call", (quiet, js("$('aloud').textContent"), js("$('cap').ariaLabel")))
+        # he is in a video call, so what comes in is written, without the bell (lab/meetings_test.py)
+        js("pc={};mood='listening';window.rang=0;chime=()=>{rang++};say('','','quiet');1"); push(t="saying", text="Said aloud anyway."); time.sleep(.3); spoken = js("$('line').textContent"); push(t="saying", text="You are in a call in Zoom, so I write it. Tea is ready", quiet=True); time.sleep(.4)
+        check("in his video call it is written, and nothing rings", "Said aloud" not in spoken and "so I write it" in js("$('line').textContent+$('sub').textContent") and js("rang") == 0, (spoken, js("$('line').textContent"), js("rang"))); shot("written"); push(t="ring", text="Tea is ready"); time.sleep(.3); check("outside one it rings", js("rang") == 1); js("rang=0;1"); push(t="ring", on=True, text="Call Ben", alarm=False, loud=0, quiet=True); time.sleep(.6); check("a reminder stands there without a sound", js("rang") == 0 and "Call Ben" in js("$('bell').textContent"), js("rang")); push(t="rung", text=""); js("pc=null;1")
         moves(server, js, push); clearing(server, js, push); stuck(js, push, server)
         # a film over the whole screen
         js("rest();1"); here = server.windows["overlays"][0]; box = dict(x=here["x"], y=here["y"], w=here["w"], h=here["h"]); push(t="shell", do="full", box=box); time.sleep(.3); st = ask(server, state=True)

@@ -34,7 +34,8 @@ HELD = dict(ctrl=(17, 0xA2), shift=(16, 0xA0), alt=(18, 0xA4))                # 
 MODS = (16, 17, 18, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)
 WINDOWS = {("alt", "tab"), ("alt", "escape"), ("alt", "space"), ("ctrl", "escape"), ("ctrl", "shift", "escape"), ("alt", "ctrl", "delete"), ("alt", "shift", "tab"), ("alt", "ctrl", "tab")}
 EDITS = dict(z=("undo", 0x304), y=("redo", 0x454), a=("all", 0xB1), c=("copy", 0x301), x=("cut", 0x300), v=("paste", 0x302))
-SHY = re.compile(r"HwndWrapper|TkTopLevel", re.I)                             # these look at no key at all unless a part of them has the cursor
+MOVED = "what this shortcut does here has just changed, so it was not pressed"
+SHY = re.compile(r"HwndWrapper|TkTopLevel|SunAwt", re.I)                             # these look at no key at all unless a part of them has the cursor
 FRONT = "that program takes shortcuts only when the cursor is in it"          # then pilot.py brings it to the front for a moment, as menus need it, too
 LONG = {50004, 50007, 50008, 50014, 50024, 50023, 50028, 50029, 50030, 50036}         # texts, lists, trees and tables: no letters in there, and with 5,000 entries every look took two seconds
 UNKNOWN = "was sent, but nothing that can be seen changed, so this program may not know it. Look whether it worked; if it did not, use the menu or a button"
@@ -99,6 +100,8 @@ def meant(hwnd, keys):
 def says(hwnd, keys):
     """What the window itself says that this shortcut does: the path of a menu entry, or the button with that letter underlined.
     Programs bring a menu up to date when it is about to open, so it is told that first."""
+    if j := knobs.java(hwnd):
+        return j.says(hwnd, keys)
     hit, it = meant(hwnd, keys), read(keys)
     if it and ("win" in it[0] or (*sorted(it[0]), it[1]) in WINDOWS):
         raise ValueError(f"{keys} belongs to Windows, not to this window. Use a step that does what it is for")
@@ -280,13 +283,22 @@ def press(window, keys, box=None, agreed=lambda: True):
         raise ValueError("a dialog of this program is open and has to be answered first")
     if not awake(hwnd):
         raise ValueError(BUSY)
+    if j := knobs.java(hwnd):
+        path = j.says(hwnd, keys, True)
+        if not agreed():
+            raise ValueError(MOVED)
+        if path:
+            j.menu(hwnd, path)
+            return None
+        if knobs.flat(plain(keys)) in j.KEYS:
+            return j.program(hwnd).ask("key", knobs.flat(plain(keys)), press=keys)
     at = focus(hwnd) or box or only(hwnd)
     if held == {"ctrl"} and last in EDITS and at and ("RICHEDIT" if last == "y" else "EDIT") in native.kind(at).upper():       # a plain box knows no redo; the program itself may
         return edit(at, *EDITS[last])
     path = says(hwnd, keys)
     hit, button = meant(hwnd, keys), path and held == {"alt"} and len(last) == 1 and underlined(hwnd, last)
     if not agreed() or path != (hit[0] if hit else [button[0]] if button else None):
-        raise ValueError("what this shortcut does here has just changed, so it was not pressed")
+        raise ValueError(MOVED)
     if hit:
         if u.GetMenuState(hit[3], hit[4], 0x400) & 3:
             raise ValueError(f"{' > '.join(path)} is greyed out right now")

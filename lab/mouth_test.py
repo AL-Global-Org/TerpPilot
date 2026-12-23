@@ -87,6 +87,7 @@ def main():
         print("  quiet after he begins to talk, ms:", [round(c) if c else c for c in cuts])
         check("quiet within a tenth of a second", None not in cuts and sorted(cuts)[1] <= 100 and max(cuts) < 200, cuts)
         check("and only what it had begun to say counts as said", all("nobody" not in m["text"] for m in came("said", final=True)), came("said", final=True))
+        check("and what he did not hear of it is kept, for \"go on\"", s.rest and s.rest["text"] == BREATHLESS, s.rest)
         talks(LONG); _, ms = play("cough")
         check("a cough: it pauses", ms is not None and ms < 100, ms); check("and goes on by itself", speaking() or until(speaking, 20), (s.voice.saying, kept[-4:]))
         check("nothing of the answer is lost", s.voice.saying and until(lambda: not s.voice.saying, 60) and came("said", final=True)[-1]["text"].count("honest") == 4, came("said")[-1:])

@@ -104,7 +104,7 @@ The scores of the 48 jobs are the last of four runs: what went wrong in the firs
 
 ### What it cannot do yet
 
-- Programs made with Tk can be read but not pressed. Real Excel and Word and remote desktops have not been tried. In games it never presses anything.
+- In programs made with Tk it cannot choose from menus and drop-down lists. Real Excel and Word and remote desktops have not been tried. In game programs it never presses anything; on a web page it can play 2048.
 - Google Sheets and Docs were tried on practice pages that are built like them, and only read on real ones.
 - Whole lists, copying between windows and drag and drop were tried on practice pages only.
 - Opening a menu can take the keyboard away for up to a second.

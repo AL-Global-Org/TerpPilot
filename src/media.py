@@ -343,8 +343,9 @@ def hear(o):
     sound = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
     piece = lambda k: sound[int((k[0] - a) * rate):int((k[1] - a) * rate)]
     if o.get("silence"):
-        from faster_whisper.vad import VadOptions, get_speech_timestamps
-        talk = [(s["start"] / rate, s["end"] / rate) for s in get_speech_timestamps(sound, VadOptions(min_silence_duration_ms=200, speech_pad_ms=60))]
+        import light
+        vad = light.whisper(".vad")
+        talk = [(s["start"] / rate, s["end"] / rate) for s in vad.get_speech_timestamps(sound, vad.VadOptions(min_silence_duration_ms=200, speech_pad_ms=60))]
         left = []
         for x, y in keep:
             at = x
@@ -359,7 +360,8 @@ def hear(o):
         import ears                         # the same model as the live ears, but one of its own: it is gone from the graphics card when this ends
         import tongue
         import words as mend
-        from faster_whisper import BatchedInferencePipeline
+        import light
+        BatchedInferencePipeline = light.whisper().BatchedInferencePipeline
         cut = sound if o.get("words") else np.concatenate([piece(k) for k in keep])
         said, total, other = [], len(cut) / rate, tongue.pick != "en" and bool(ears.many())
         for s in BatchedInferencePipeline(ears.load(other=other)).transcribe(cut, language=None if other else "en", beam_size=2, batch_size=4, word_timestamps=True)[0]:
@@ -679,7 +681,8 @@ class Media:
                 s.found, s.fresh = new + [p for p in s.found if p not in new][:max(0, 8 - len(new))], time.time()
                 s.files.dirty.add(str(Path(j.files[0]).parent))
         if j.state in ("done", "failed") and j.result:
-            self.host.say(j.result if j.state == "done" else f"{j.name} did not work out: {j.result}")
+            import pc
+            pc.news(self.host, j.result if j.state == "done" else f"{j.name} did not work out: {j.result}")
 
     def do_stop(self, step, window):
         going = [j for j in self.jobs if j.state in OPEN]

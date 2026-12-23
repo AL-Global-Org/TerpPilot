@@ -96,6 +96,10 @@ v.say("On it."); check("but the next answer is", [s[1] for s in v.saying] == ["O
 v.hush(); add = v.flow(); v.hush(); v.say("He spoke before it had begun."); check("nothing was said yet: he gets the answer", len(v.saying) == 1, v.saying); v.hush()
 v, sent, told = voice(Stub(), plays=False); v.say("Hello there."); until(lambda: sent); v.go_on(); check("a cough: it goes on", sent[-1] == dict(t="speak", go=True), sent)
 v.hush(); n = len(sent); v.go_on(); check("words: it does not", len(sent) == n and sent[-1] == dict(t="speak", stop=True), sent)
+v, sent, told = voice(Stub(), plays=False); v.say("One is here. Two is here. Three is here. Four is here."); until(lambda: len(sent) == 4); a, b, c, d = [m["n"] for m in sent]; v.spoke(a, False); v.spoke(b, False); v.spoke(b, True); v.hush()
+check("cut off after the second of four: which were heard, and which not", told[-1] == ("said", dict(text="One is here. Two is here.", final=True, cut=dict(heard="One is here. Two is here.", rest=["Three is here.", "Four is here."]))), told[-1])
+v.say("Five is here. Six is here."); until(lambda: len(sent) == 7); v.spoke(v.saying[0][0], False); v.paused(v.saying[0][0], .4); v.hush(); check("in the middle of a sentence: that one counts as not heard", told[-1][1]["cut"] == dict(heard="", rest=["Five is here.", "Six is here."]), told[-1])
+v.say("Seven is here."); v.spoke(v.saying[0][0], False); v.spoke(v.saying[0][0], True); check("heard to its end: nothing is left", told[-1] == ("said", dict(text="Seven is here.", final=True)), told[-1])
 slow = Stub(); slow.slow = .3; v, sent, told = voice(slow, plays=False); time.sleep(.3); v.say("This takes a while to make."); time.sleep(.1); v.hush(); time.sleep(.5)
 check("what was still being made when he spoke never arrives", [m for m in sent if m.get("wav")] == [], sent)
 

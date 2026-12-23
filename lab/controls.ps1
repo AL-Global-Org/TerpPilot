@@ -13,6 +13,7 @@ public class QuietForm : System.Windows.Forms.Form {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool AppendMenuW(IntPtr menu, uint flags, IntPtr id, string text);
     [DllImport("user32.dll")] public static extern bool SetMenu(IntPtr window, IntPtr menu);
     [DllImport("user32.dll")] public static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int zero, IntPtr window, IntPtr none);
+    [DllImport("user32.dll")] public static extern int CheckMenuItem(IntPtr menu, int id, int flags);
     protected override void WndProc(ref System.Windows.Forms.Message m) {
         if (m.Msg == 0x111 && m.LParam == IntPtr.Zero && Command != null) Command((int)m.WParam & 0xFFFF);
         base.WndProc(ref m);
@@ -31,15 +32,16 @@ function Add-Items($to, $items, $path) { foreach ($i in $items) {
     if ($i -is [hashtable]) { foreach ($k in $i.Keys) { $m = [Windows.Forms.ToolStripMenuItem]::new($k); [void]$to.Add($m); Add-Items $m.DropDownItems $i[$k] "$path$k > " } }
     else { $m = [Windows.Forms.ToolStripMenuItem]::new($i); $m.Tag = "$path$i"; [void]$to.Add($m); $m.add_Click({ param($s) Note $s.Tag }) } } }
 $menu = [Windows.Forms.MenuStrip]::new(); $form.MainMenuStrip = $menu
-Add-Items $menu.Items @(@{'File' = @('New', @{'Export' = @('As PDF', 'As CSV', @{'More formats' = @('As XML', 'As text')})}, 'Close all')}, @{'View' = @('Compact', 'Wide')}) ''
+Add-Items $menu.Items @(@{'File' = @('New', @{'Export' = @('As PDF', 'As CSV', @{'More formats' = @('As XML', 'As text')})}, 'Close all')}, @{'View' = @('Compact', 'Wide', 'Ruler')}) ''
+$menu.Items[1].DropDownItems[2].add_Click({ param($s) $s.Checked = !$s.Checked })
 $bar = [Windows.Forms.ToolStrip]::new(); $split = [Windows.Forms.ToolStripSplitButton]::new('Save'); [void]$bar.Items.Add($split)
 $split.add_ButtonClick({ Note 'Save' }); Add-Items $split.DropDownItems @('Save as draft', 'Save and close') 'Save > '
 $form.Controls.Add($bar); if (!$Old) { $form.Controls.Add($menu) }
-else { $top = [QuietForm]::CreateMenu(); $sub = [QuietForm]::CreatePopupMenu(); $deep = [QuietForm]::CreatePopupMenu()       # every number is a command
+else { $script:ruler = 8; $top = [QuietForm]::CreateMenu(); $sub = [QuietForm]::CreatePopupMenu(); $deep = [QuietForm]::CreatePopupMenu()       # every number is a command
     [void][QuietForm]::AppendMenuW($deep, 0, 103, "As &PDF`tCtrl+P"); [void][QuietForm]::AppendMenuW($deep, 1, 104, 'As CSV')
-    [void][QuietForm]::AppendMenuW($sub, 0, 101, '&New'); [void][QuietForm]::AppendMenuW($sub, 0x10, $deep, '&Export'); [void][QuietForm]::AppendMenuW($sub, 0x800, 0, $null); [void][QuietForm]::AppendMenuW($sub, 0, 102, 'Close all...')
+    [void][QuietForm]::AppendMenuW($sub, 0, 101, '&New'); [void][QuietForm]::AppendMenuW($sub, 0x10, $deep, '&Export'); [void][QuietForm]::AppendMenuW($sub, 0x800, 0, $null); [void][QuietForm]::AppendMenuW($sub, 0, 102, 'Close all...'); [void][QuietForm]::AppendMenuW($sub, 8, 105, '&Ruler')
     [void][QuietForm]::AppendMenuW($top, 0x10, $sub, '&File'); [void][QuietForm]::SetMenu($form.Handle, $top)
-    $form.add_Command({ param($id) Note @{101 = 'File > New'; 102 = 'File > Close all'; 103 = 'File > Export > As PDF'; 104 = 'should not happen: it is greyed'}[$id] }) }
+    $form.add_Command({ param($id) Note @{101 = 'File > New'; 102 = 'File > Close all'; 103 = 'File > Export > As PDF'; 104 = 'should not happen: it is greyed'; 105 = 'File > Ruler'}[$id]; if ($id -eq 105) { $script:ruler = $script:ruler -bxor 8; [void][QuietForm]::CheckMenuItem($sub, 105, $script:ruler) } }) }
 
 Write-Label 'Files' 16 56
 $files = Add-Control ListBox 'Files' 16 76 200 130; $files.Items.AddRange(@('budget.xlsx', 'notes.txt', 'photo.png', 'plan.docx'))

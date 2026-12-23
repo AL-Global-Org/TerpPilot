@@ -119,8 +119,9 @@ def rules():
     write = lambda text: open(log, "a", encoding="utf-8").write(text)
     write("OBS 31\nmentions Streaming Start in passing\n"); notes.clear(); O = gaming.Obs(logs); G = begin(quiet=Bell, obs=O); G.off.set(); G.wake.set(); G.thread.join(3); tick = lambda: (setattr(G, "next", 0), G.turn())
     tick(); check("OBS is open but not live: nothing", Bell.puts == [] and not notes, notes)
+    went = []; G.host.onair = Fake(began=lambda: went.append(1))
     write(START[:22]); tick(); write(START[22:]); tick(); check("live: pop-ups off, said once, and what is open is named by kind", Bell.now == Bell.ON and len(notes) == 1 and "mail" in notes[0], notes)
-    tick(); tick(); check("only once", len(notes) == 1 and len(Bell.puts) == 1)
+    tick(); tick(); check("only once", len(notes) == 1 and len(Bell.puts) == 1); check("and the add-on for his stream is told, once", went == [1], went)
     write("more\n" + STOP); tick(); check("the stream ends: back on", Bell.now == Bell.OFF and "back on" in notes[-1] and not G.old, (Bell.now, notes))
     Bell.now = Bell.ON; Bell.puts.clear(); write(START); tick(); write(STOP); tick(); check("quiet before already: that is his, and it stays", Bell.now == Bell.ON and not Bell.puts); Bell.now = Bell.OFF
     write(START); tick(); Bell.now = Bell.OFF; tick(); tick(); check("he turns it off himself while live: not turned on again", Bell.now == Bell.OFF); write(STOP); tick()

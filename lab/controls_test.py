@@ -28,7 +28,7 @@ class Bench:
     def __init__(self, hands, window, state):
         self.hands, self.w, self.state, self.asked, self.yes = hands, window, state, [], True
         self.L = TerpPilot(hands, type("Brain", (), dict(short=True))(), lambda what, chosen: (self.asked.append(what), self.yes)[1])
-        self.L.steps, self.L.waited, self.L.first, self.L.focus_ms, self.L.began, self.L.served = [], 0.0, None, 0.0, time.perf_counter(), 0
+        self.L.steps, self.L.waited, self.L.first, self.L.focus_ms, self.L.began, self.L.served, self.L.told = [], 0.0, None, 0.0, time.perf_counter(), 0, []
 
     def id(self, role, name):
         rows = self.w.body if hasattr(self.w, "body") and self.w.body else [dict(r, id=i) for i, r in self.w.rows.items()]
@@ -99,6 +99,8 @@ def windows(hands, old=False):
             b.do("menu bar, submenu", "menu File > Export > As PDF", last("File > Export > As PDF"))
             b.do("an entry with three dots", "menu File > Close all", last("File > Close all"))
             b.do("a grey entry is not chosen", "menu File > Export > As CSV", last("File > Close all"), refuses="greyed out")
+            b.do("an entry with a check mark", "menu File > Ruler", last("File > Ruler"))
+            b.do("the menu alone tells which are on", "menu File", lambda s: b.L.told[-1:] == ["In that menu: New, Export, Close all, Ruler"]); b.do("the other way round", "menu File > Ruler", last("File > Ruler"))
             b.do("an entry that is not there: says what is", "menu File > Print", refuses="Close all")
             b.do("right-click menu", "menu {ListItem:photo}: Open", lambda s: s["did"][-1:] == ["Open"] and s["file"] == "photo.png")
             b.do("right-click menu, submenu", "menu {ListItem:notes}: Move to > Archive", lambda s: s["did"][-1:] == ["Move to > Archive"] and s["file"] == "notes.txt")
@@ -112,6 +114,8 @@ def windows(hands, old=False):
         b.tells("what comes after a long table is told", lambda w: any(r["role"] == "TabItem" and r["label"] == "Shipping" for r in w.rows.values()))
         b.do("menu, submenu", "menu File > Export > As PDF", last("File > Export > As PDF"))
         b.do("menu, three deep", "menu File > Export > More formats > As XML", last("File > Export > More formats > As XML"))
+        b.do("an entry with a check mark", "menu View > Ruler", last("View > Ruler"))
+        b.do("the menu alone tells which are on", "menu View", lambda s: b.L.told[-1:] == ["In that menu: Compact, Wide, Ruler (on)"]); b.do("the other way round", "menu View > Ruler", last("View > Ruler"))
         b.do("menu title alone", "menu File"); b.tells("and what is in it is told from then on", lambda w: '["File", "Close all"]' in w.describe() and not [r for r in w.rows.values() if r["label"] == "Close all"])
         b.do("right-click menu", "menu {ListItem:photo}: Rename", lambda s: s["did"][-1:] == ["Rename"] and s["file"] == "photo.png")
         b.do("right-click menu, submenu", "menu {ListItem:notes}: Move to > Archive", lambda s: s["did"][-1:] == ["Move to > Archive"] and s["file"] == "notes.txt")
