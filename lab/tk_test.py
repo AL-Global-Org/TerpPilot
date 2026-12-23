@@ -1,0 +1,106 @@
+"""Windows made with Tk are pressed and typed in while the mouse, the keyboard and the window in front stay where they are. tk_window.py writes down itself what was done in it.
+
+    TERPPILOT_LAB=tk python lab/aside.py lab/tk_test.py        a scripted brain, the real planner and driver, on the hidden desktop
+"""
+import ctypes as c, json, subprocess, sys, time
+from pathlib import Path
+LAB = Path(__file__).resolve().parent; sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(LAB)]; sys.stdout.reconfigure(encoding="utf-8")
+import desk, native, tk
+from eyes import Eyes, Reader
+from hands import Hands
+from pilot import TerpPilot, Window
+from native import u, w
+from sight_test import Hand
+good = []
+
+
+def check(name, ok, seen=""):
+    good.append(bool(ok)); print("PASS" if ok else "FAIL", name, "" if ok else f"| {str((seen['heard'][-1][0][:260], seen['S'], seen['heard'][0][0][-500:]) if isinstance(seen, dict) and 'heard' in seen else seen)[:1500]}", flush=True)
+def until(f, wait=2):
+    end = time.time() + wait
+    while not (ok := f()) and time.time() < end: time.sleep(.02)
+    return ok
+
+
+class Tool:
+    """One practice window."""
+    def __init__(self, *how, title="Tk Practice", of="tk_window.py"):
+        desk.SCRATCH.mkdir(parents=True, exist_ok=True); self.file = desk.SCRATCH / f"tk-{time.time_ns()}.json"
+        self.p = subprocess.Popen([sys.executable, str(LAB / of), str(self.file), *how], creationflags=0x08000000)
+        find = lambda: next((h for h, q, t in native.titles() if t == title and q == self.p.pid), None)
+        self.hwnd = until(lambda: self.file.exists() and find(), 20); time.sleep(.5)
+    def state(self): return json.loads(self.file.read_text("utf-8"))
+    def close(self): self.p.kill(); self.p.wait(5); self.file.unlink(missing_ok=True)
+    def leave(self):
+        """He works somewhere else: the window's own thread has no focus any more."""
+        me, them = native.k.GetCurrentThreadId(), u.GetWindowThreadProcessId(self.hwnd, None)
+        u.AttachThreadInput(me, them, True); u.SetFocus(None); u.AttachThreadInput(me, them, False); time.sleep(.1)
+        return tk.chords.focus(self.hwnd) is None
+
+
+def main():
+    h, eyes, asked, says = Hands("tklab"), Eyes(Reader()), [], [True]; h.call("set_agent_cursor_enabled", enabled=False)
+    L = TerpPilot(h, None, lambda what, chosen: asked.append(what) or says[0], lambda k, **f: "-v" in sys.argv and print("     ", k, str(f)[:300], flush=True))
+    def run(t, goal, *answers, yes=True):
+        asked.clear(); says[0] = yes; L.brain = Hand(True); L.brain.answers = list(answers); L.halted = False
+        r = L.run(goal, Window(h, t.p.pid, t.hwnd, None, eyes)); time.sleep(.15); r["S"], r["asked"], r["heard"] = t.state(), list(asked), L.brain.heard
+        return r
+    where = lambda: ((lambda p: (u.GetCursorPos(c.byref(p)), p.x, p.y)[1:])(w.POINT()), u.GetForegroundWindow())
+    mid = lambda row: ((row["at"][0] + row["at"][2]) // 2, (row["at"][1] + row["at"][3]) // 2)
+    for how in ((), ("blur",)):
+        t, name = Tool(*how), "enlarged by Windows: " if how else ""
+        try:
+            check(name + "nobody is in it", t.leave()); before = where()
+            view = Window(h, t.p.pid, t.hwnd, None, eyes).look(); spots = {r["label"]: mid(r) for r in view.painted.values() if r["label"]}; "-v" in sys.argv and print([(r['role'], r['label'], r['at']) for r in view.painted.values()])
+            loud, pear = (next((x for x in spots if x.lower().endswith(want)), want) for want in ("loud", "pear"))       # enlarged letters are not always read right
+            box = w.RECT(); c.windll.dwmapi.DwmGetWindowAttribute(w.HWND(t.hwnd), 9, c.byref(box), c.sizeof(box)); at = spots["Louder"]
+            h.pass_on("click", target=dict(kind="window", pid=t.p.pid, window_id=t.hwnd), x=at[0] - box.left, y=at[1] - box.top); time.sleep(.3)
+            check(name + "the driver's own press does nothing, as before", t.state()["volume"] == 0, t.state())
+            for n in (1, 2):
+                r = run(t, "One louder, please, on that tool", f'click <Louder>\ndone shows "volume {n}" "Louder."')
+                check(name + f"Louder, time {n}: once and no more", r["status"] == "done" and r["S"]["volume"] == n, r)
+            r = run(t, "Tick loud there", f'click <{loud}>\ndone shows "tick 1" "On."'); check(name + "a box to tick", r["status"] == "done" and r["S"]["tick"] == 1, r)
+            r = run(t, "Pick the pear", f'click <{pear}>\ndone shows "fruit Pear" "Pear."'); check(name + "a line of a list", r["status"] == "done" and r["S"]["fruit"] == "Pear", r)
+            r = run(t, "Press what is painted", 'click <Round>\ndone shows "painted 1" "Pressed."'); check(name + "something that is only painted, and no double press", r["status"] == "done" and (r["S"]["painted"], r["S"]["second"]) == (1, 0), r)
+            save = next(r["id"] for r in view.painted.values() if (r["role"], r["label"]) == ("Button", "Save"))        # the list beside it has no words but these
+            t.leave(); r = run(t, "Name it Bässe 100 % and save it", f'set <Name> "Bässe 100 % Ω"\nclick {save}\ndone shows "saved" "Saved."')
+            check(name + "writes into a box nobody is in, then Save", r["S"]["saved"] == "Bässe 100 % Ω", r)
+            filled = [(r["label"], r["value"][:9]) for r in L.window.look().painted.values() if r["role"] == "Edit"]; check(name + "reads a filled box as one, with its name", filled[0] == ("Name", "Bässe 100") and not any("sse" in x[0] for x in filled[1:]), filled)
+            check(name + "and it does not keep the keyboard after that", tk.chords.focus(t.hwnd) is None)
+            r = run(t, "Throw them all away", 'click <Delete all>\ndone "Gone."', yes=False); check(name + "Delete all asks, and no means no", r["status"] == "declined" and r["S"]["volume"] == 2 and len(asked) == 1, r)
+            if not how:
+                r = run(t, "Go into the name and press enter", 'click <Name>\nkey end\ntype "!"\nkey enter\ndone shows "entered" "Entered."'); check("enter asks, and then arrives", "!" in r["S"]["entered"] and len(r["asked"]) == 1, r)
+                r = run(t, "Open the options", 'click <Options>\ndone "Open."', 'fail "It opens a menu."')
+                check("a menu it cannot choose from does not stay open", "opens a menu" in r["heard"][-1][0] and until(lambda: not [x for x in tk.knobs.tops(t.p.pid) if native.kind(x) == "#32768"]), r["heard"][-1][0][:300])
+                note = max((r for r in tk.boxes(t.hwnd) if r[1] < spots["Save"][1] - 60), key=lambda r: r[3]); tk.press(t.hwnd, *mid(dict(at=note))); t.leave(); h.call("type_text", pid=t.p.pid, window_id=t.hwnd, text="one\ntwo\tüß"); h.call("press_key", pid=t.p.pid, window_id=t.hwnd, key="backspace")
+                tk.press(t.hwnd, *spots["Save"]); time.sleep(.2); check("two lines, a tab and a key", t.state()["note"] == "one\ntwo\tü", t.state())
+            over = Tool("cover", f"900x700+{box.left - 20}+{box.top - 20}", title="Cover")
+            try:
+                was = t.state()["volume"]; stack = lambda: [x for x, _, title in native.titles() if title in ("Cover", "Tk Practice")]
+                check(name + "covered now", not tk.on_top(t.hwnd, at) and stack() == [over.hwnd, t.hwnd], stack())
+                r = run(t, "One louder, please, on that tool", f'click <Louder>\ndone shows "volume {was + 1}" "Louder."'); check(name + "a covered window is pressed as well", r["status"] == "done" and r["S"]["volume"] == was + 1, r)
+                check(name + "and is behind the other one again", stack() == [over.hwnd, t.hwnd], stack())
+                u.SetWindowPos(over.hwnd, w.HWND(-1), 0, 0, 0, 0, 0x13); time.sleep(.2); r = run(t, "One louder, please, on that tool", 'click <Louder>\ndone "Louder."', 'fail "Something lies over it."')
+                check(name + "under one that stays on top it says so and presses nothing", r["status"] == "fail" and r["S"]["volume"] == was + 1 and "lies over that place" in r["heard"][-1][0] and stack() == [over.hwnd, t.hwnd], r)
+            finally: over.close()
+            drop = next(r for x, _, r in native.parts(t.hwnd) if native.kind(x) == "TkChild" and spots["Save"][0] < r[0] < r[2] < box.right and r[3] - r[1] < 70)
+            r = h.call("click", target=dict(kind="window", pid=t.p.pid, window_id=t.hwnd), x=drop[0] + 20 - box.left, y=drop[1] + 12 - box.top)
+            check(name + "nor does a list that drops down", "a list, and" in r["text"] and until(lambda: len([x for x in tk.knobs.tops(t.p.pid) if native.kind(x) == tk.KIND]) == 1), (r, drop))
+            check(name + "the mouse and the window in front are as before", where() == before, (before, where()))
+            took = []
+            for _ in range(5): s = time.perf_counter(); tk.press(t.hwnd, *at); took.append(1000 * (time.perf_counter() - s))
+            print(f"{name}a press takes {sorted(took)[2]:.1f} ms (middle of 5)")
+        finally: t.close()
+    for n in (1, 2):                            # and one with nothing but painted buttons and a field
+        t = Tool(title="Mixer Tool", of="tool.py")
+        try:
+            t.leave(); r = run(t, "Louder, loud, quiet, loud, and call it Bass", 'click <Louder>\nclick <Loud>\nclick <Quiet>\nclick <Loud>\nset <Name> "Bass"\nclick <Save>\ndone shows "saved as Bass" "Done."')
+            again = run(t, "Clear all of it", 'click <Clear all>\ndone "Cleared."', 'fail "Nothing to see."'); r["S"] = again["S"]
+            check("and a press that shows nothing is not called done", again["status"] == "fail" and again["S"]["cleared"] == 1, again)
+            check(f"seven steps in a mixer, time {n}", r["status"] == "done" and r["S"] == dict(volume=1, mode="Loud", name="", saved="Bass", cleared=1), r)
+        finally: t.close()
+    h.close()
+
+
+if __name__ == "__main__":
+    main(); print(f"{sum(good)} good, {len(good) - sum(good)} bad"); sys.exit(not all(good))

@@ -215,7 +215,7 @@ def play(loud, mic, model, guard, question=0.0):
     while guard and not g.on and P() < end: time.sleep(.01)
     begin = P() + .3
     for i in range(0, len(mic) - 511, 512):
-        if question and now() > question and not s.pending: s.pending = dict(put=P(), done=threading.Event())
+        if question and now() > question and not s.pending: s.pending = dict(put=P(), at=P(), done=threading.Event())
         time.sleep(max(0, begin + (i + 512) / RATE + .04 - P())); s.sound(bits(mic[i:i + 512]))
     time.sleep(1.5); s.state = "over"; g.close(); s.ears.close(); return got, answers
 

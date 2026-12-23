@@ -194,7 +194,7 @@ SIGNED = re.compile(rf"(?i)[+@-].*?(?:\b(?:{NAMES})\s*\(|\w\|[^|]*!|\][^\[\]!]*!
 HALF = re.compile(r"(?i)=(?:.*[^\w.])?([^\W\d][\w.]*)", re.S)                                 # "=WEBS": the tab key writes the rest of that name
 SHEET = re.compile(r"\bsheets?\b|\bexcel\b|\bcalc\b|\.(?:xls\w?|csv|tsv|ods)\b|airtable|smartsheet|/spreadsheets/|/:x:/|google tabellen|hojas de c[aá]lculo|planilhas|folhas de c[aá]lculo|fogli google", re.I)
 LETTER = re.compile(r"winword|\S* (?:https?://)?docs\.google\.com/document/", re.I)                  # "Cheat sheet" in one of these is a text
-QUOTED = re.compile(r'(?:^|[\t\r\n])"((?:[^"]|"")*+)"')                                              # how copied cells with a line break or a quote in them come, and a sheet takes these marks off
+COPIED = re.compile(r'(?:^|[\t\r\n])"((?:[^"]|"")*+)"')                                              # how copied cells with a line break or a quote in them come, and a sheet takes these marks off
 
 
 def sheet(window):
@@ -206,7 +206,7 @@ def sheet(window):
 def reaches(text):
     """The formulas in this that reach out of the file, one for each cell it would fill. A plain sum is none of them."""
     text = unicodedata.normalize("NFKC", str(text or "")).strip()
-    cells = [x.strip() for x in re.split(r"[\t\r\n]+", text) + [x.replace('""', '"') for x in QUOTED.findall(text)]]
+    cells = [x.strip() for x in re.split(r"[\t\r\n]+", text) + [x.replace('""', '"') for x in COPIED.findall(text)]]
     half = lambda x: (m := HALF.fullmatch(x)) and any(n.startswith(m[1].upper()) for n in REACH)
     hit = lambda x: x[:1] == "=" and (OUTSIDE.search(x) or half(x)) or SIGNED.match(x)
     return list(dict.fromkeys(filter(hit, cells))) or [text] * bool(hit(text))          # the second: one formula written on several lines
@@ -388,6 +388,26 @@ ANY = {k: re.compile(x.pattern + (rf"|\b(?:{SIMPLE[k]})\b" if k in SIMPLE else "
 SIMPLE = {k: re.compile(rf"\W*(?:(?:yes|ok|okay|confirm|and|permanently|now|the|press)\W+)*(?:{v})\b", re.I) for k, v in SIMPLE.items()}
 
 
+# What can be put right again afterwards. Not what lets something in or takes a key away: a program that ran has run. The second: this program's own questions about things that "undo that" or a second word brings back.
+BACK = {DOES[k] for k in ("out", "unsubscribe", "block")}
+MENDS = re.compile(r"(?:Remember|(?:Set an?|Drop the) (?:timer|alarm)|Put back|Put .* (?:back to what it was|in the Recycle Bin)|Rename|Tidy|Copy|Move|Take this off|Keep the screen|Clear your|Delete the routine|(?:Replace|Forget) the window layout)\b")
+
+
+def final(what, card, who=""):
+    """Can this not be taken back? What nobody here knows counts as that, and so does everything that somebody else wants: those words are not this program's."""
+    if "does" in card:
+        return card["does"] not in BACK or bool(re.search(r"(?i)shut ?down", what))
+    return bool(who) or not MENDS.match(what)
+
+
+def reading(shown, said):
+    """How many seconds anybody needs at least to read this. Ten words a second is twice what a fast reader does. What he said himself he knows, and the words that every card has.
+    Four seconds are the most: nobody reads all of a long letter again."""
+    known = {*words.clean(said), "press", "ok", "this", "passes", "on", "your"}
+    new = {*words.clean(shown)} - known         # what stands there twice is read once
+    return min(4, .3 + sum(1 if x.isascii() or not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", x) else len(x) / 2 for x in new) / 10)       # no spaces between those
+
+
 # What the headline and the button may say of each kind: (what is looked for in the label or the question, the button, the other button). The first that fits is taken, {} is
 # the word that was found. A page can write what it likes, so all of these come from here. The last word of a kind is also the one for labels in other languages.
 HEADS = dict(
@@ -484,9 +504,9 @@ def headline(kind, label, about="", to="", cost=(), text="", picked=(), count=""
 
 
 # Questions that TerpPilot words itself. They begin with what it is about to do; the names of files and the like come after that.
-WORDED = [(r"(?:Move|Put) .+ (?:to|in) the Recycle Bin", "Move to bin", "Keep"), (r"Press and type\b", "Yes, do it", "No, leave it"), (r"Put .+ back\b", "Put it back", "Leave it"), (r"(?:Let|Allow) ", "Allow", "Don't allow"), (r"Shut the PC down", "Shut down", "Not now"), (r"Restart the PC", "Restart", "Not now"), (r"Keep the screen like this", "Keep it", "Change it back"), (r"Force ", "Force it", "Don't"),
+WORDED = [(r"(?:Move|Put) .+ (?:to|in) the Recycle Bin", "Move to bin", "Keep"), (r"Press and type\b", "Yes, do it", "No, leave it"), (r"Put .+ back\b", "Put it back", "Leave it"), (r"(?:Let|Allow) ", "Allow", "Don't allow"), (r"(Unsubscribe)\b", "{}", "Stay subscribed"), (r"Shut the PC down", "Shut down", "Not now"), (r"Restart the PC", "Restart", "Not now"), (r"Keep the screen like this", "Keep it", "Change it back"), (r"Force ", "Force it", "Don't"),
        (r"Press .+ (?:each of these|all) (\d+)", "Press all {}", "Don't press"), (r"(Delete|Forget|Clear|Uninstall|Drop the timer)\b", "{}", "Keep"), (r"(Go live|End the stream)\b", "{}", ""), (r"Replace\b", "Replace", "Keep the old one"), (r"(Rename|Move|Copy) (\d+ \w+)", "{} {}", "Don't"),
-       (r"(Press|Type|Drag|Open|Set|Put|Choose|Remember|Paste)\b", "{} it", "Don't"), (r"(Send|Rename|Move|Copy|Start|Save|Run|Tidy|Write|Tell|Undo|Make|Drop|Install|Update|Change|Read)\b", "{}", "")]
+       (r"(Press|Type|Drag|Open|Set|Put|Choose|Remember|Paste)\b", "{} it", "Don't"), (r"(Send|Rename|Move|Copy|Start|Save|Run|Tidy|Write|Tell|Undo|Make|Drop|Install|Update|Change|Read|Add)\b", "{}", "")]
 WORDED = [(re.compile(a), b, c) for a, b, c in WORDED]
 
 

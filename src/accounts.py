@@ -85,7 +85,7 @@ def login(who):
 def start(who):
     """Its own sign-in, in a window he can see. It opens his browser."""
     if program(who):
-        subprocess.Popen(login(who), cwd=Path.home(), creationflags=0x10)
+        subprocess.Popen(login(who), cwd=Path.home(), env=os.environ | parts.way_out(), creationflags=0x10)
     return bool(program(who))
 
 

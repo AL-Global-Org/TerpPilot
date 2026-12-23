@@ -209,7 +209,7 @@ def station():
         fills = {said[q["id"]]: q["backgroundColor"] for q in e if q["type"] == "rectangle"}
         check("six boxes and six arrows, by hand, tied and labelled", r is None and links == {(names[a], names[b], t) for a, b, t in FLOW["edges"]} and len(e) == 24 and not S.host.notes, f"{ms} ms, first move after {began}, {len(e)} things | {r}")
         check("in under five seconds", ms < 5000, f"{ms} ms"); check("in the right colours", fills == dict(Browser="#b2f2bb", Server="transparent", Database="#a5d8ff", Cache="#ffec99", Queue="transparent", Worker="#d0bfff"), str(fills))
-        check("the clipboard is his again", on_it() == before); first = {q["id"]: (q["x"], q["y"], q["version"]) for q in e}
+        check("the clipboard is his again", on_it() == before, repr(held.text()[:90])); first = {q["id"]: (q["x"], q["y"], q["version"]) for q in e}
         r, ms, _ = run(S, {"do": "sketch", "scene": [WAVE]}, g); e = truth(tab); part(e); line = next((q for q in e if q["type"] == "freedraw"), None); check("a freehand line", r is None and line and len(line["points"]) > 40, f"{len(line['points']) if line else 0} points, {ms} ms | {r}"); shot(tab, BEST / "2-freehand.png")
         r, ms, _ = run(S, {"do": "sketch", "scene": DECIDE}, g); e = truth(tab); part(e); shot(tab, BEST / "3-decision.png"); check("a decision, with a diamond, an ellipse and a title", r is None and {q["type"] for q in e} >= {"diamond", "ellipse", "text"}, f"{ms} ms | {r}")
         r, ms, _ = run(S, {"do": "sketch", "scene": [FLOW], "way": "paste"}, g); e = truth(tab); part(e); check("the six boxes in one go", r is None and sum(q["type"] == "arrow" for q in e) == 14, f"{ms} ms | {r}")
@@ -221,12 +221,12 @@ def station():
         over = [(n, m) for n, p in enumerate(parts) for m, q in enumerate(parts[:n]) if p[0] < q[2] and q[0] < p[2] and p[1] < q[3] and q[1] < p[3]]
         check("and no drawing lies on top of another", len(parts) == 6 and not over, str(over))
         run(S, {"do": "drag", "act": "zoom", "way": "fit"}, g); time.sleep(.8); shot(tab, BEST / "4-whole-board.png")
-        check("the clipboard is still his", on_it() == before)
+        check("the clipboard is still his", on_it() == before, repr(held.text()[:90]))
         for what, view in (("the last drawing goes, all of it, although the board was moved", None), ("and the one before it", None)):
             was = {q["id"]: (q["x"], q["y"]) for q in truth(tab)}; gone = S.mine[-1][1]; r, ms, _ = run(S, {"do": "drag", "act": "undo", "mine": True}, g); here = {q["id"]: (q["x"], q["y"]) for q in truth(tab)}
             check(what, r is None and here == {i: v for i, v in was.items() if i not in gone} and gone, f"{len(was)} to {len(here)}, {ms} ms | {r}")
-        r, ms, _ = run(S, {"do": "sketch", "scene": [FLOW]}, g); was = truth(tab); r, ms, _ = run(S, {"do": "drag", "act": "undo", "mine": True}, g); check("straight after drawing", r is None and len(was) - len(truth(tab)) == 24, f"{ms} ms | {r}"); check("and the clipboard is his, still", on_it() == before)
-        S.halt = False; threading.Timer(.9, S.stop).start(); r, ms, _ = run(S, {"do": "sketch", "scene": [FLOW]}, g); check("stop stops it", "stop" in str(r) and ms < 1500, f"{ms} ms | {r}"); check("and the clipboard is his", on_it() == before)
+        r, ms, _ = run(S, {"do": "sketch", "scene": [FLOW]}, g); was = truth(tab); r, ms, _ = run(S, {"do": "drag", "act": "undo", "mine": True}, g); check("straight after drawing", r is None and len(was) - len(truth(tab)) == 24, f"{ms} ms | {r}"); check("and the clipboard is his, still", on_it() == before, repr(held.text()[:90]))
+        S.halt = False; threading.Timer(.9, S.stop).start(); r, ms, _ = run(S, {"do": "sketch", "scene": [FLOW]}, g); check("stop stops it", "stop" in str(r) and ms < 1500, f"{ms} ms | {r}"); check("and the clipboard is his", on_it() == before, repr(held.text()[:90]))
     finally:
         lc.stop()
 
@@ -271,7 +271,7 @@ def rules():
         check(f"no arrow runs through a box: {name}", not through and len({i['points'][0] + i['points'][-1] for i in items if i['k'] == 'link'}) == sum(i['k'] == 'link' for i in items))
 
 
-def apart(*more, file=None):
+def apart(*more, file=None, most=180):
     """Start the second half on a window station of its own, with a clipboard of its own."""
     import aside
     k, u, s, p = aside.k, aside.u, aside.Startup(), aside.Made()
@@ -280,10 +280,12 @@ def apart(*more, file=None):
     aside.alone(); old, new, name = u.GetProcessWindowStation(), u.CreateWindowStationW(None, 0, 0x2037F, None), c.create_unicode_buffer(200)
     u.GetUserObjectInformationW(new, 2, name, 400, None); u.SetProcessWindowStation(new); u.CreateDesktopW("Desk", None, None, 0, 0x10000000, None); u.SetProcessWindowStation(old)
     s.cb, s.desktop, log = c.sizeof(s), name.value + "\\Desk", OUT / "station.log"
-    os.environ["TERPPILOT_LAB"] = "strokest"
+    os.environ["TERPPILOT_LAB"] = os.environ.get("TERPPILOT_LAB", "") + "strokest"       # a browser and a port of its own also when two copies are tested at once
     subprocess.run([sys.executable, "-c", "import sys, time; sys.path[:0] = " + repr([str(Path(__file__).resolve().parent)]) + "; import aside; aside.sweep(); time.sleep(1.5)"])       # a test Chrome that is still on its way out
     if not k.CreateProcessW(None, c.create_unicode_buffer(subprocess.list2cmdline([sys.executable, "-u", file or __file__, "station", str(log), *more])), None, None, False, 0x08000000, None, None, c.byref(s), c.byref(p)): sys.exit(f"no station: {c.get_last_error()}")
-    k.WaitForSingleObject(p.process, 180000); code = w.DWORD(); k.GetExitCodeProcess(p.process, c.byref(code)); print(log.read_text("utf-8")); return code.value
+    if k.WaitForSingleObject(p.process, most * 1000):                       # else it goes on drawing beside the next run
+        k.TerminateProcess(p.process, 1); k.WaitForSingleObject(p.process, 5000); print(f"stopped after {most} s")
+    code = w.DWORD(); k.GetExitCodeProcess(p.process, c.byref(code)); print(log.read_text("utf-8")); return code.value
 
 
 if __name__ == "__main__":

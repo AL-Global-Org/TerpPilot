@@ -15,6 +15,7 @@ import time
 from _ctypes import COMError                        # the window or the control went away meanwhile
 
 import native
+import words
 from native import u, w
 
 UP, DOWN, RIGHT, ENTER, ESCAPE = 38, 40, 39, 13, 27
@@ -52,10 +53,10 @@ def flat(text):
 
 
 def one(want, names, what="here", loose=False):
-    """Which of these names is meant. Loose also takes the only one that begins with the words or holds them: right for a list of countries, never for a menu,
+    """Which of these names is meant. Loose also takes the only one that begins with the words, holds them or is one of what they are many of: right for a list of countries, never for a menu,
     where he is asked about the words that were given and not about the entry they happen to fit."""
     want, have = flat(want), [flat(n) for n in names]
-    for fits in (lambda n: n == want, lambda n: n.startswith(want), lambda n: want in n)[:3 if loose else 1]:
+    for fits in (lambda n: n == want, lambda n: n.startswith(want), lambda n: want in n, lambda n: words.stem(n) == words.stem(want) != [])[:4 if loose else 1]:
         hits = [i for i, n in enumerate(have) if want and n and fits(n)]
         if len(hits) == 1:
             return hits[0]
@@ -81,6 +82,12 @@ def named(window, said, long=25):
             if 0 < len(hits) < 9:
                 out.append(f"\n{i} also offers " + ", ".join(json.dumps(n, ensure_ascii=False) for n in hits))
     return "".join(out)
+
+
+def java(hwnd):
+    """The part that knows Java programs, if this is one of them that can be read."""
+    import java
+    return java if java.ready(hwnd) else None
 
 
 # ---- which window a control is ------------------------------------------------
@@ -226,6 +233,8 @@ def number(value):
 
 def put(window, row, value):
     """Set one of the controls that need more than being told. Says whether it was one."""
+    if java(window.at["window_id"]):
+        return False                                # set_value knows how, see java.py
     if row["role"] == "TreeItem":
         want = OPEN.get(value.strip().casefold())
         if want is None:
@@ -394,6 +403,9 @@ def entries(menu):
 def commands(hwnd, most=60):
     """All commands of a window's own menu bar, read without opening anything. A big one is told only as far as its first level."""
     bar, out = u.GetMenu(hwnd), []
+    if j := java(hwnd):
+        all_ = [e[0] for e in j.entries(hwnd)]
+        return all_ if len(all_) <= most else [[x] for x in dict.fromkeys(p[0] for p in all_)][:most]
 
     def walk(menu, path, depth):
         for name, _, deep, _ in entries(menu):
@@ -427,7 +439,18 @@ def ticks(hwnd, path):
     return {} if menu else out
 
 
-def bar(hwnd, path):
+def ticked(menu, i):
+    """Does this entry of an open menu have a check mark, or the dot of one that was chosen from several?"""
+    if isinstance(menu, int):                       # one of Windows' own
+        return (state := u.GetMenuState(menu, i, 0x400)) not in (-1, 0xFFFFFFFF) and state & 8 > 0
+    try:
+        p = pattern(menu, 10018, uia()[1].IUIAutomationLegacyIAccessiblePattern)
+        return bool(p and p.CurrentState & 0x10)
+    except COMError:
+        return False
+
+
+def bar(hwnd, path, window=None):
     """A command of the window's own menu bar, given to it directly: the menu never opens. Gives nothing if this bar does not work that way."""
     menu, info = u.GetMenu(hwnd), (w.DWORD * 10)(40, 0x10)
     if not menu or u.GetMenuItemCount(menu) < 1 or u.GetMenuInfo(w.HMENU(menu), info) and info[2] & 0x08000000:
@@ -448,6 +471,8 @@ def bar(hwnd, path):
             return []
         menu = deep
         send(hwnd, 0x117, menu, i)
+    if window:
+        window.ticks = {re.sub(r"(?:\.{3}|\u2026)$", "", x[0].replace("&", "")) for k, x in enumerate(entries(menu)) if ticked(menu, k)}
     return [path + [re.sub(r"(?:\.{3}|\u2026)$", "", x[0].replace("&", ""))] for x in entries(menu) if x[0]]
 
 
@@ -466,13 +491,19 @@ def tops(pid):
 
 def menu(window, path, row=None, check=lambda: None):
     """Choose from the menu bar, or from the menu that belongs to a control. Gives [] when it is done, the names when the path only led to another menu,
-    and nothing when this has to be done the old way, with the window in front."""
+    and nothing when this has to be done the old way, with the window in front.
+    In window.ticks: which entries of the menu that was opened have a check mark."""
+    window.ticks = set()
     top = window.at["window_id"]
     if row and "element_index" not in row:
         raise ValueError("this window tells nothing about its controls, so there is no menu of one")
     if not u.IsWindowEnabled(top) and u.IsWindow(top):      # a command given to it directly would still be carried out, behind the dialog
         raise ValueError("a dialog of this program is open and has to be answered first")
-    if row is None and (done := bar(top, path)) is not None:
+    if j := java(top):
+        if row:
+            raise ValueError("the right-click menus of a Java program cannot be opened from the background")
+        return j.menu(top, path)
+    if row is None and (done := bar(top, path, window)) is not None:
         return done
     before, shown = tops(window.at["pid"]), []
 
@@ -528,6 +559,8 @@ def menu(window, path, row=None, check=lambda: None):
                     return None
                 raise ValueError(f"no menu came up for {(row or {}).get('label') or said[-1]!r}")
             if not left:
+                own = send(h, 0x1E1) if native.kind(h) == POPUP else 0
+                window.ticks = {x[0] for k, x in enumerate(got) if ticked(own or x[2], k)}
                 leave()
                 return [said + [x[0]] for x in got if x[0]]
             name = left.pop(0)
@@ -618,6 +651,35 @@ def seek(window, words, check=lambda: None, wait=25):
         window.hands.call("scroll", **window.at, direction="down", amount=1, by="page", **(dict(element_token=f"{window.snapshot}:{spots[0]}") if spots else {}))
         time.sleep(.05)
     raise ValueError(f"I went down {'to the end' if time.perf_counter() < end else 'for a while'} and did not see {words!r}")
+
+
+def scroller(window, id=None):
+    """The part of the window that scrolls and can be asked to: the smallest one around this control, or else the largest. Nothing where the window does not tell,
+    and nothing if the largest is only a small list at the side: some tables do not say that they scroll, and he may mean one of those."""
+    f, found, size = frame(window.rows.get(id) or {}), [], lambda b: (b[2] - b[0]) * (b[3] - b[1])
+    for r in window.rows.values():
+        b = frame(r)
+        if not b or "scroll" not in (r.get("actions") or []) or f and not (b[0] <= f[0] and b[1] <= f[1] and b[2] >= f[2] and b[3] >= f[3]):
+            continue
+        try:
+            el = element(window, r)
+            p = el and pattern(el, 10004, uia()[1].IUIAutomationScrollPattern)
+            if p and p.CurrentVerticallyScrollable:
+                found.append((size(b), len(found), p))
+        except COMError:
+            continue
+    if not found or not f and max(found)[0] < size(rect(window.at["window_id"])) / 3:
+        return None
+    return (min if f else max)(found)[2]
+
+
+def scroll(part, way):
+    """Most of one screen, or all the way, and it is seen to move."""
+    was, seen = part.CurrentVerticalScrollPercent, part.CurrentVerticalViewSize
+    page = 85 * seen / max(.5, 100 - seen)
+    part.SetScrollPercent(-1, dict(top=0, bottom=100, up=max(0, was - page)).get(way, min(100, was + page)))
+    if not until(lambda: part.CurrentVerticalScrollPercent != was, .6):
+        raise ValueError("it does not scroll any further that way")
 
 
 # ---- pages ------------------------------------------------------------------------------
@@ -713,6 +775,15 @@ def turn(page, r, value):
     return True
 
 
+def inside(el, box):
+    a = uia()[0]
+    for _ in range(5):
+        if not el or a.CompareElements(el, box):
+            break
+        el = a.RawViewWalker.GetParentElement(el)
+    return bool(el) and bool(a.CompareElements(el, box))
+
+
 def choose(page, r, value):
     """A drop-down: the browser's own, or one the page has made, with or without typing."""
     a, U = uia()
@@ -769,6 +840,8 @@ def choose(page, r, value):
             shut()                                  # not every page listens to Escape
             raise
     name, hit = got[i]
+    if isinstance(hit, dict) and inside(hit["el"], r["el"]):        # the browser's own list, which was a moment late. It lies in a window of its own: a press there would go through it to what is under it, "Save" for one
+        hit = hit["el"]
     if isinstance(hit, dict):
         if hit["id"] not in page.steady().rows:     # the page has drawn its list anew
             hit = next((x for x in page.body if x["id"] not in had and x["label"] == name), hit)

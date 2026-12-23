@@ -339,6 +339,8 @@ class Gaming:
     def stream(self):
         live = self.obs.live()
         began, self.on_air = live and not self.on_air, live
+        if began and (viewers := getattr(self.host, "onair", None)):
+            viewers.began()                     # which title they see
         if began and wants["quiet"]:
             more = bare()
             seen, hush = f" Open on your screen: {' and '.join(more)}." if more else "", ""

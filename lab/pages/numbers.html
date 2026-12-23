@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Parts store</title>
+<style>
+body{margin:0;font:13px/1.3 "Segoe UI",sans-serif;background:#fff;color:#1b1d1a}header{display:flex;gap:14px;align-items:center;padding:8px 14px;background:#14161a;color:#eee}header a{color:#cfe}
+main{display:grid;grid-template-columns:repeat(5,1fr);gap:4px 14px;padding:8px 14px}.r{display:flex;align-items:center;gap:7px;height:24px}.r span{flex:1;white-space:nowrap;overflow:hidden}
+button{font:12px "Segoe UI";padding:1px 7px;border:1px solid #bbb;border-radius:4px;background:#f4f4f2}.i{width:22px;height:20px;padding:0}input[type=text]{width:120px}
+</style><body><header><b>Parts store</b><a href="#new">New</a><a href="#sale">Sale</a><input type="text" id="part" aria-label="Find a part"><input type="text" id="note" aria-label="Note" value="a"><select id="sort" aria-label="Sort by"><option>Name<option>Price<option>Stock</select><button id="play">Play</button></header><main id="m"></main>
+<script>
+// Rows of a part, its link, a tick box, an Edit and a button that has only a picture. They all say the same, so a name does not help.
+var did = [];
+const names = "Bolt,Nut,Washer,Spring,Hinge,Bracket,Lamp,Plug,Fuse,Cable".split(",");
+m.innerHTML = Array.from({ length: +new URLSearchParams(location.search).get("n") || 50 }, (_, i) => `<div class=r id=r${i}><input type=checkbox aria-label="Pick" id=c${i}><a href="#p${i}" id=l${i}>${names[i % 10]}</a><span></span><button id=e${i}>Edit</button><button class=i id=i${i}><svg width=12 height=12><circle cx=6 cy=6 r=4 fill="#789"/></svg></button></div>`).join("");
+addEventListener("click", e => { const t = e.target.closest("button,a,input,select"); did.push(t ? t.id || t.textContent : "nothing"); if (t && t.tagName === "A") e.preventDefault(); }, true);
+play.onclick = () => play.textContent = play.textContent === "Play" ? "Pause" : "Play";
+</script></body></html>

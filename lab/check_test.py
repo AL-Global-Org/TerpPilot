@@ -27,7 +27,7 @@ def found(name, text, public=True):
 NODE = c.shutil.which("node")
 for what, name, text, line, says in filter(None, [
         ("a name that does not exist", "a.py", "def f():\n    return nobody\n", 2, "undefined name 'nobody'"), ("an import nobody uses", "a.py", "import os\nimport sys\nprint(sys)\n", 1, "'os' imported but unused"),
-        ("two functions of one name", "a.py", "class Two:\n    def f(self): return 1\n    def f(self): return 2\n", 3, "redefinition"), ("Python that does not compile", "a.py", "x = 1\nif x\n", 2, "does not compile"),
+        ("two functions of one name", "a.py", "class Two:\n    def f(self): return 1\n    def f(self): return 2\n", 3, "redefinition"), ("a name that a second one took the place of", "a.py", "OWN = [1]\n\n\ndef f(): return OWN\n\n\nOWN = dict(a=2)\n", 7, "already something else"), ("Python that does not compile", "a.py", "x = 1\nif x\n", 2, "does not compile"),
         ("a check that is always true", "a.py", "assert (1 == 2, 'no')\n", 1, "assertion is always true"), ("broken JSON", "a.json", "{'a': 1}", 0, "cannot be read"), ("broken settings", "a.toml", "a = \n", 0, "cannot be read"),
         ("a page whose script does not compile", "a.html", "<p>x</p>\n<script>\nlet a = 1;\nlet b = ;\n</script>", 4, "does not compile") if NODE else (),
         ("a window's script that does not compile", "main.cjs", "const a = {\n", 0, "does not compile") if NODE else (), ("PowerShell that does not compile", "a.ps1", "$a = 1\nif ($a { 'x' }\n", 2, "does not compile"),
@@ -35,7 +35,7 @@ for what, name, text, line, says in filter(None, [
         ("a key", "a.toml", 'key = "sk-' + 'a1B2' * 6 + '"\n', 1, "a key"), ("somebody's address", "a.md", "Ask bob" + "@mail.com\n", 1, "e-mail")]):
     got = found(name, text); check(f"found: {what}", any(says in x and (n == line or not line) for n, x in got), got)
     if says in ("a path on", "a key", "e-mail"): check("  and it is not written into the log", not any("bob" in x or "a1B2" in x or "things" in x for _, x in got), got)
-for what, name, text in [("an import with its reason beside it", "a.py", "import os       # for its effect\n"), ("a name that is only sometimes there", "a.py", "try:\n    import json\nexcept ImportError:\n    json = None\nprint(json)\n"),
+for what, name, text in [("an import with its reason beside it", "a.py", "import os       # for its effect\n"), ("a list that grows", "a.py", "WORDS = [1]\nWORDS = [*WORDS, 2]\nWORDS += [3]\n"), ("a name that is only sometimes there", "a.py", "try:\n    import json\nexcept ImportError:\n    json = None\nprint(json)\n"),
                          ("a script of another kind, and one from a file", "a.html", '<script type="application/json">{x</script>\n<script src="x.js"></script>\n<script type="module">import a from "./a.js"; await a;</script>'),
                          ("paths that are nobody's", "a.md", "C:/path/to/TerpPilot, C:\\Windows, https://x.com/home, me@example.com\n"), ("PowerShell 5 as it is", "a.ps1", "param([string]$Name = 'x')\nforeach ($n in 1..3) { \"$Name $n\" }\n")]:
     got = found(name, text); check(f"left alone: {what}", not got, got)

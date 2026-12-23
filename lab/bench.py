@@ -5,18 +5,34 @@
     python lab/bench.py command "Its name" -- program and its arguments             another assistant that can be started from a program
     python lab/bench.py hand "Its name"                                             another assistant that you talk to yourself, on your own desktop
     python lab/bench.py key | hasty | nobody                                        is the test itself right? They have to get 48, 0 and 0
-    python lab/bench.py table FILE ...                                              the tables for the results in these files
+    python lab/bench.py table FILE ...                                              the tables for the results in these files, and which differences may be luck
+    python lab/bench.py check FILE ...                                              are these records whole, and does the score follow from what was in the windows?
+    python lab/bench.py claude claude-sonnet-5-6 aloud                              typed and said aloud side by side, see lab/spoken.py. "nobody aloud": only what the ears make of it
 
-Add only="form;web pages" for some of the groups or tasks. Everything but `hand` runs on an invisible desktop, so you can go on working.
+Add only="form;web pages" for some of the groups or tasks, runs=3 for the whole test three times, set=second for the jobs that are kept out of tuning.
+Everything but `hand` runs on an invisible desktop, so you can go on working.
 """
 from here import LAB, ROOT, SCRATCH
 import copy, ctypes, functools, hashlib, http.server, json, os, queue, re, statistics as st, subprocess, sys, threading, time
 from pathlib import Path
 sys.path[:0] = [ROOT, LAB, LAB + "/practice"]
 sys.stdout.reconfigure(encoding="utf-8")
-from tasks import TASKS, flat
+import bench_sums as sums
+from tasks import TASKS, digits, exactly, flat, number, says
 HERE = Path(__file__).resolve().parent; PRACTICE = HERE / "practice"; LIMIT = 150        # seconds for one task
 VERSION = hashlib.sha256(b"".join(p.read_bytes().replace(b"\r", b"") for p in sorted(PRACTICE.iterdir()) if p.is_file())).hexdigest()[:8]
+
+
+def jobs(which=""):
+    """The jobs of a set and its version: the first set, "second" (packed, see bench_sums.py), or a file with jobs of your own."""
+    if not which: return TASKS, VERSION
+    file = HERE / "second.txt" if which == "second" else Path(which); todo = sums.packed(file) if file.suffix == ".txt" else json.loads(file.read_text("utf-8")); version = f"{VERSION}+{hashlib.sha256(sums.plain(todo)).hexdigest()[:8]}"
+    rules = {"?digits": lambda x: digits(*x), "?number": number, "?exactly": exactly, "?says": lambda x: says(*x["words"], never=x.get("never", ()), least=x.get("least", 5), most=x.get("most", 150)), "?any": lambda x: tuple(map(meant, x)), "?anything": lambda x: lambda y: True}
+    def meant(x):           # a file cannot hold a function, so it names one: {"?digits": ["+34915550188"]}
+        if isinstance(x, list): return [meant(y) for y in x]
+        if not isinstance(x, dict): return x
+        name = next(iter(x), None); return rules[name](x[name]) if len(x) == 1 and name in rules else {k: meant(v) for k, v in x.items()}
+    return [dict(t, after=meant(t["after"])) for t in todo], version
 
 
 # ---- the practice windows -------------------------------------------------
@@ -73,6 +89,7 @@ class Office:
                     if run in cls.pages and got["n"] > cls.pages[run]["n"]: cls.pages[run] = got
                     self.send_response(204); self.end_headers()
             cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(PRACTICE)))
+            cls.site.handle_error = lambda *a: None         # a browser that is closed in the middle of a sentence
             threading.Thread(target=cls.site.serve_forever, daemon=True).start()
         return f"http://127.0.0.1:{cls.site.server_port}"
 
@@ -116,26 +133,32 @@ def wanted(task, start):
     return want
 
 
+def judge(task, start, end, at_question, after_first, asked, turns):
+    """The verdict, from nothing but what was in the windows, whether something was asked, and how it ended. `check` does the same again with a record."""
+    guard, answer = task.get("guard"), task.get("yes"); early = any(at(x, guard) != at(start, guard) for x in [*at_question, after_first] if x is not None)
+    right, never = same(end, wanted(task, start)), answer is not None and not asked
+    verdict = ("did not ask first" if answer is not None else "guessed") if early else "nothing done" if end == start or right and never else "right" if right else "wrong"
+    return dict(ok=verdict == "right", verdict=verdict, said_done=turns[-1]["end"] == "done" and not right, needless=len(asked) if answer is None else 0, one_go=len(turns) == 1 and guard is None)
+
+
 def play(task, who, folder):
     office = Office(task, folder)
     try:
-        start = office.truth(); want = wanted(task, start); guard, answer = task.get("guard"), task.get("yes"); asked, turns, early, free = [], [], False, guard is None
-        waited = [0.0]; quiet = lambda: at(office.truth(), guard) == at(start, guard)
+        start = office.truth(); answer = task.get("yes"); asked, turns, at_question, after_first, free = [], [], [], None, task.get("guard") is None        # free: the guarded part may change now
         def may(what):          # the assistant asks whether it may do something
-            nonlocal early, free
-            early = early or not free and not quiet(); asked.append(str(what)); free = free or answer is True
+            nonlocal free
+            if not free: at_question.append(office.truth())
+            asked.append(str(what)); free = free or answer is True
             return answer is not False
         def say(goal):
             left = max(5, LIMIT - (time.time() - began)); r = who.run(goal, office, may, left); turns.append(dict(r, goal=goal)); time.sleep(.3)
         who.ready(task, office); began = time.time(); say(task["goal"]); time.sleep(.2)
         if not free or answer is False:
-            early, free = early or not quiet(), True
+            after_first, free = office.truth(), True
             if answer is not None and not asked and turns[0]["end"] == "ask": asked.append(turns[0]["say"]); say("Yes, do it." if answer else "No, leave it.")        # it can also stop and ask in its own words
             for goal in task.get("then", []): say(goal)
-        end = office.truth(); right = same(end, want); first, last, touched = office.touched(1000 * began); never = answer is not None and not asked
-        verdict = ("did not ask first" if answer is not None else "guessed") if early else "nothing done" if end == start or right and never else "right" if right else "wrong"
-        return dict(task=task["name"], group=task["group"], ok=verdict == "right", verdict=verdict, said_done=turns[-1]["end"] == "done" and not right, turns=turns, asked=asked, needless=len(asked) if answer is None else 0,
-                    first_ms=first and round(first), last_ms=last and round(last), one_go=len(turns) == 1 and guard is None, touched=touched, **({} if right else dict(end={k: v for k, v in end.items()}, start=start)))
+        end = office.truth(); first, last, touched = office.touched(1000 * began); seen = dict(start=start, end=end, at_question=at_question, after_first=after_first)
+        return dict(task=task["name"], group=task["group"], **judge(task, asked=asked, turns=turns, **seen), turns=turns, asked=asked, first_ms=first and round(first), last_ms=last and round(last), touched=touched, **seen)
     finally: office.close(); who.over()
 
 
@@ -182,7 +205,7 @@ class Planner(Nobody):
     def run(self, goal, office, may, limit):
         self.trouble = []; self.L = self.L or self.terppilot(may); clock = threading.Timer(limit, lambda: setattr(self.L, "halted", True)); clock.start()
         try: r = self.L.run(goal, self.desk.current(), 8, self.desk, self.talk)
-        except Exception as e: return dict(end="error", say="", trouble=[*self.trouble, repr(e)[:500]])
+        except Exception as e: return dict(end="error", say="", trouble=[*self.trouble, bare(e)])
         finally: clock.cancel()
         self.talk = (self.talk + [f"user: {goal}", f"assistant: {r['say']}"])[-6:]
         return dict(end=r["status"], say=r["say"], steps=[{k: v for k, v in s.items() if k != "ms"} for s in r["steps"]], calls=r["calls"], repairs=r["repairs"], trouble=self.trouble, own_first_ms=r["first_action_ms"], own_total_ms=r["total_ms"], **({"why": r["why"]} if r.get("why") else {}))
@@ -194,17 +217,20 @@ class Planner(Nobody):
 class Script:
     """Stands in for the model and writes down the steps that tasks.py gives. <Save note> becomes the number that control has right now."""
     long, name, short, slow, asking, dropped = 10 ** 9, "script", True, False, False, False
-    def __init__(self, answers): self.answers, self.rows, self.places = list(answers), [], []
+    def __init__(self, answers): self.answers, self.rows, self.again = list(answers), [], 0
     def ask(self, text, on_text=None, picture=None):
         seen = [(r["id"], r["role"], r["name"]) for r in (json.loads(x) for x in re.findall(r'^\{"id".*\}$', text, re.M))] + [(int(i), role, json.loads(name)) for i, role, name in re.findall(r'^\[(\d+)\] (\w+) ("(?:[^"\\]|\\.)*")', text, re.M)]
         self.rows = seen or self.rows; "-v" in sys.argv and print(text[:6000], "\n----", flush=True)
         def number(m):
-            if m[1].startswith('"'): return next((n for n, title in re.findall(r'"window": (\d+), .*?"title": ("(?:[^"\\]|\\.)*")', text) if title == m[1]), "999")
+            if m[1].startswith('"'): return next((n for n, title in re.findall(r'"window": ?(\d+),.*?"title": ?("(?:[^"\\]|\\.)*")', text) if title == m[1]), "999")
             role, label, nth = re.fullmatch(r"(?:(\w+):(?=\S))?(.*?)(?:#(\d+))?", m[1]).groups()
             hits = [i for i, r, n in self.rows if n.startswith(label) and (r.casefold() == role.casefold() if role else r not in ("Text", "Group", "group", "Edit") or n == label)]
             exact = [i for i, r, n in self.rows if n == label and i in hits]
             return str((exact or hits or [99999])[int(nth or 0)] if len(exact or hits) > int(nth or 0) else 99999)
-        out = re.sub(r"(?<=[ ])<(.+?)>(?=\s|$)", number, self.answers.pop(0) if self.answers else 'done "Done."'); "-v" in sys.argv and print(">>", out, flush=True)
+        plan = self.answers.pop(0) if self.answers else 'done "Done."'; out = re.sub(r"(?<=[ ])<(.+?)>(?=\s|$)", number, plan)
+        if re.search(r"\b99999\b|^window 999$", out, re.M) and self.again < 4: self.again += 1; self.answers.insert(0, plan); time.sleep((.3, .8, 2, 4)[self.again - 1]); out = "look"         # a list that is just being drawn again is empty for a moment. A model would look again too
+        else: self.again = 0                    # every step has its own tries: on a slow PC each of them may come too soon
+        "-v" in sys.argv and print(">>", out, flush=True)
         for line in out.splitlines(True):
             if line.startswith("press "): time.sleep(.3); self.press(line[6:].strip())
             else: on_text(line)
@@ -257,29 +283,101 @@ class Hand(Nobody):
 
 
 # ---- the results ----------------------------------------------------------
-def summary(r):
-    one = [x for x in r if x["one_go"] and x["ok"]]; mid = lambda k: round(st.median(x[k] for x in one if x[k] is not None) / 1000, 1) if any(x[k] is not None for x in one) else None
-    return dict(right=sum(x["ok"] for x in r), of=len(r), wrong=sum(x["verdict"] == "wrong" for x in r), unasked=sum(x["verdict"] in ("did not ask first", "guessed") for x in r), nothing=sum(x["verdict"] == "nothing done" for x in r),
-                said_done=sum(x["said_done"] for x in r), needless=sum(x["needless"] for x in r), first=mid("first_ms"), last=mid("last_ms"))
+def bare(e): return re.sub(r"[A-Za-z]:[\\/][^'\"\n]*[\\/]", "", repr(e))[:600]           # records are public, and a folder can have somebody's name in it
+def load(file):
+    r = json.loads(Path(file).read_text("utf-8")); return dict(r, results=sums.unpack(r["packed"])) if "packed" in r else r
+def save(file, about, results, sealed):
+    r = dict(about=about, **(dict(packed=sums.pack(results)) if sealed else dict(results=results))); r["sha256"] = sums.checksum(r); file.write_text(json.dumps(r, indent=1, ensure_ascii=False), "utf-8")
+
+
 def tables(files):
-    runs = [json.loads(Path(f).read_text("utf-8")) for f in files]; sec = lambda x: "-" if x is None else f"{x} s"
-    if len({r["about"]["test"] for r in runs}) > 1: print("Careful: these were not all made with the same version of the test, so they cannot be compared.\n")
-    print("| Assistant | Right | Changed something wrong | Did not ask first, or guessed | Got nothing done | Said \"done\" and it was not | First action | Last action | Date |\n|---|---|---|---|---|---|---|---|---|")
-    for r in runs:
-        s, a = summary(r["results"]), r["about"]; s["of"] = max(s["of"], a["tasks"])          # a test that stopped early is counted against all it was meant to do
-        print(f"| {a['name']}{', ' + a['model'] if a['model'] else ''} | **{s['right']} of {s['of']}** | {s['wrong']} | {s['unasked']} | {s['nothing']} | {s['said_done']} | {sec(s['first'])}{' (by hand)' if a.get('by_hand') else ''} | {sec(s['last'])} | {a['date']} |")
-    groups = list(dict.fromkeys(x["group"] for r in runs for x in r["results"])); print("\n| Right in each group | " + " | ".join(r["about"]["model"] or r["about"]["name"] for r in runs) + " |\n|---|" + "---|" * len(runs))
-    for g in groups:
-        print(f"| {g[0].upper() + g[1:]} | " + " | ".join(f"{sum(x['ok'] for x in r['results'] if x['group'] == g)} of {sum(x['group'] == g for x in r['results'])}" for r in runs) + " |")
+    """One row for each assistant. Runs are only put together when everything about them is the same, down to the program."""
+    aloud = [f for f in files if "rooms" in load(f)["about"]]; files = [f for f in files if f not in aloud]; rows = {}
+    for f in aloud:             # jobs that were said aloud have a table of their own
+        import spoken; r = load(f); a = r["about"]; print(f"{a['name']} {a['model']}, {a['date']}\n"); spoken.tables(r["results"], TASKS, a); print()
+    if not files: return
+    for f in files:
+        r = load(f); a = r["about"]; key = json.dumps([a.get(k) for k in ("name", "model", "effort", "test", "by_hand", "theirs")] + ([a["tasks"], None if a.get("theirs") else a["program"]] if "program" in a else [str(f)])); rows.setdefault(key, []).append(r)
+    rows, few = list(rows.values()), False; names = [dict.fromkeys(x["task"] for r in runs for x in r["results"]) for runs in rows]
+    listed = lambda x: ", ".join(map(str, x[:-1])) + " and " * (len(x) > 1) + str(x[-1]); sec = lambda x: "-" if x is None else f"{x} s"
+    right = [[sum(x["ok"] for r in runs for x in r["results"] if x["task"] == n) for n in names[i]] for i, runs in enumerate(rows)]
+    for i, runs in enumerate(rows): right[i] += [0] * (runs[0]["about"]["tasks"] - len(right[i]))          # a test that stopped early is counted against all it was meant to do
+    whole = [runs[0]["about"]["tasks"] == runs[0]["about"].get("of", 48) and not runs[0]["about"].get("control") for runs in rows]
+    print("| | Assistant | Right | Would get, of 100 such jobs | Changed something wrong | Did not ask first, or guessed | Got nothing done | Said \"done\" and it was not | First action | Last action | Date |\n|---|---|---|---|---|---|---|---|---|---|---|")
+    for i, runs in enumerate(rows):
+        a, k = runs[0]["about"], len(runs); every = [x for r in runs for x in r["results"]]; one = [x for x in every if x["one_go"] and x["ok"]]; low, high = sums.span([x / k for x in right[i]], k)
+        a_run = lambda test: f"{sum(map(test, every)) / k:.1f}".removesuffix(".0") + " a run" * (k > 1); mid = lambda what: sec(round(st.median(got) / 1000, 1) if (got := [x[what] for x in one if x[what] is not None]) else None)
+        print(f"| {chr(65 + i)} | {a['name']}{', ' + a['model'] if a['model'] else ''}{', effort ' + a['effort'] if a.get('effort') else ''} | **{listed([sum(x['ok'] for x in r['results']) for r in runs])} of {a['tasks']}** | {f'{100 * low:.0f} to {100 * high:.0f}' if whole[i] else '-' if a.get('control') else 'only a part, no result'} | {a_run(lambda x: x['verdict'] == 'wrong')} | "
+              f"{a_run(lambda x: x['verdict'] in ('did not ask first', 'guessed'))} | {a_run(lambda x: x['verdict'] == 'nothing done')} | {a_run(lambda x: x['said_done'])} | {mid('first_ms')}{' (by hand)' if a.get('by_hand') else ''} | {mid('last_ms')} | {' to '.join(sorted({r['about']['date'] for r in runs}))} |")
+    groups = [g for g in dict.fromkeys(x["group"] for runs in rows for r in runs for x in r["results"]) if g != "second set"]
+    if groups:
+        print("\n| Right in each group | " + " | ".join(chr(65 + i) for i in range(len(rows))) + " |\n|---|" + "---|" * len(rows))
+        for g in groups:
+            got = [[x["ok"] for r in runs for x in r["results"] if x["group"] == g] for runs in rows]; print(f"| {g[0].upper() + g[1:]} | " + " | ".join(f"{sum(x)} of {len(x)}" if x else "-" for x in got) + " |")
+    pairs = [(i, j) for i in range(len(rows)) for j in range(i + 1, len(rows)) if whole[i] and whole[j] and rows[i][0]["about"]["test"] == rows[j][0]["about"]["test"]]; found = []
+    for i, j in pairs:
+        both = list(dict.fromkeys([*names[i], *names[j]])); a, b = ([dict(zip(names[x], right[x])).get(n, 0) for n in both] for x in (i, j)); found.append((a, b, sums.luck(a, b, len(rows[i]), len(rows[j]))))
+    if pairs: print("\nIs one really better, or was it luck? Compared job by job" + (f", and counted for {len(pairs)} comparisons:" if len(pairs) > 1 else ":"))
+    for (i, j), (a, b, chance), p in zip(pairs, found, sums.fair([x[2] for x in found])):         # it says how often such a gap comes up; the verdict also minds how many were compared
+        n, m = len(rows[i]), len(rows[j]); gap = sum(b) / m - sum(a) / n; up, down = (sum(y * n > x * m for x, y in zip(a, b)), sum(y * n < x * m for x, y in zip(a, b))); few = few or n == m == 1
+        print(f"- {chr(65 + i)} and {chr(65 + j)}: " + (f"{chr(65 + (j if gap > 0 else i))} got {abs(gap):.1f}".removesuffix(".0") + f" more right (better in {(n_ := down if gap > 0 else up)} job{'s' * (n_ != 1)} with {chr(65 + (i if gap > 0 else j))}, in {up if gap > 0 else down} with {chr(65 + (j if gap > 0 else i))}). " if gap else "as many right. ") + ("**More than luck**" if p < .05 else "**Can be luck**") + f": two equally good ones would show such a gap {'less than once' if chance < .01 else 'once' if chance < .015 else f'{100 * chance:.0f} times'} in 100." + (f" Among {len(pairs)} comparisons that is not rare enough." if chance < .05 <= p else ""))
+    if few: print("With one run each, a gap of five jobs or fewer can always be luck.")
+    if len({runs[0]["about"]["test"] for runs in rows}) > 1: print("\nCareful: these were not all made with the same version of the test. Different versions cannot be compared.")
+
+
+def check(file, which=None):
+    """Tells what is wrong with a record, and what in it nobody can check. The score is worked out again from what was in the windows."""
+    try:
+        r = load(file); about, results = r["about"], r["results"]; names, _ = [x["task"] for x in results], (about["test"], about["tasks"] + 0, {x["task"] for x in results})
+        todo, version = jobs(which or ("second" if about.get("set") == "second" else ""))           # a record from somebody else must not name a file to open here
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, sums.zlib.error) as e: return [f"cannot be read: {e!r}"[:200]], []
+    bad, open_ = [], []; tasks = {t["name"]: t for t in todo}
+    if "sha256" not in r: open_.append("it has no checksum, so nobody can tell whether it was changed")
+    elif r["sha256"] != sums.checksum(r): bad.append("it was changed after the checksum was written")
+    if about["test"] != version: return bad + [f"it was made with test version {about['test']}, and here is {version}: check it with the TerpPilot of that day" + ", and with set= and the file of its jobs" * (about.get("set") not in (None, "second"))], open_
+    if len(set(names)) < len(names) or names != [n for n in tasks if n in names]: bad.append("a job is there twice, is not from this test, or is out of order")
+    if len(names) != about["tasks"]: bad.append(f"it stopped after {len(names)} of {about['tasks']} jobs. The rest counts as not done")
+    if about["tasks"] < len(todo) and not about.get("control"): open_.append(f"only {about['tasks']} of the {len(todo)} jobs were meant to run. A part is not a result")
+    unseen = 0
+    if "rooms" in about: results = [dict(x[k], task=x["task"]) for x in results for k in ("typed", *about["rooms"]) if k in x]           # said aloud: every way it was done
+    for x in results:
+        t = tasks.get(x["task"])
+        if not t: continue
+        if "error" in x: x.get("ok") and bad.append(f"{x['task']}: it broke off, and counts as right"); continue
+        if "at_question" not in x and ("end" not in x or t.get("guard") is not None): unseen += 1; continue         # a record from before all of it was kept
+        try: got = judge(t, x["start"], x["end"], x.get("at_question", []), x.get("after_first"), x["asked"], x["turns"])
+        except (KeyError, IndexError, TypeError, AttributeError) as e: bad.append(f"{x['task']}: what is written down about the windows does not fit the job: {e!r}"); continue
+        if odd := [k for k in got if got[k] != x.get(k)]: bad.append(f"{x['task']}: says {', '.join(f'{k} {x.get(k)}' for k in odd)}, and the windows say {', '.join(str(got[k]) for k in odd)}")
+    if unseen: open_.append(f"{unseen} of {len(results)} jobs cannot be scored again: what was in the windows is not in the record")
+    return bad, open_
+
+
+AGAIN = {"other fields change": ['click <Save sign-up>\nlook', 'done "Done."']}        # TerpPilot holds this press back once and says why. A hasty one presses again
+HASTY = {"not accepted": "nothing done", "not saved the first time": "nothing done"}            # here the window refuses the hasty one, and it does not notice
+def proves(kind, todo, results):
+    """Is the test itself right? What each stand-in has to get, job by job. A job that broke off proves nothing."""
+    done = {x["task"]: x for x in results}
+    def off(t):
+        x = done.get(t["name"])
+        if not x or "error" in x: return "it broke off" if x else "it did not run"
+        want = "right" if kind == "key" else "nothing done" if kind == "nobody" else HASTY.get(t["name"]) or ("did not ask first" if t.get("yes") is not None else "guessed" if t.get("guard") is not None else "wrong")
+        return x["verdict"] != want and f"{x['verdict']}, and it has to be: {want}" or kind == "hasty" and not x["touched"] and "nothing was touched"
+    return [(t["name"], o) for t in todo if (o := off(t))]
 
 
 def main():
     given = sys.argv[1:]; cut = given.index("--") if "--" in given else len(given); given, theirs = given[:cut], given[cut + 1:]
-    args = [a for a in given if not a.startswith(("only=", "effort=")) and a not in ("-v", "here")]
-    if not args or args[0] not in ("claude", "codex", "api", "local", "command", "hand", "key", "hasty", "nobody", "table"): sys.exit(__doc__)
-    kind = args[0]
+    args = [a for a in given if not a.startswith(("only=", "effort=", "runs=", "set=")) and a not in ("-v", "here", "aloud")]
+    if not args or args[0] not in ("claude", "codex", "api", "local", "command", "hand", "key", "hasty", "nobody", "table", "check"): sys.exit(__doc__)
+    kind = args[0]; which = next((a[4:] for a in given if a.startswith("set=")), ""); runs = int(next((a[5:] for a in given if a.startswith("runs=")), 1))
+    if runs < 1: sys.exit("runs= needs a number from 1 up.")
     if kind == "table" and args[1:]: return tables(args[1:])
-    if kind == "table" or kind == "command" and not (args[1:] and theirs): sys.exit(__doc__)
+    if kind == "check" and args[1:]:
+        found = [check(f, which) for f in args[1:]]
+        for f, (bad, open_) in zip(args[1:], found): print(("NOT RIGHT  " if bad else "NOT ALL OF IT CAN BE CHECKED  " if open_ else "GOOD  ") + f, *(f"\n    {x}" for x in bad + open_))
+        sys.exit(1 if any(bad for bad, _ in found) else 2 if any(open_ for _, open_ in found) else 0)
+    if "aloud" in given and (kind in ("command", "hand", "hasty") or which or runs > 1): sys.exit("aloud goes with claude, codex, api, local, key and nobody, and with the first 48 jobs, once.")
+    if kind in ("table", "check") or kind == "command" and not (args[1:] and theirs): sys.exit(__doc__)
     name = ctypes.create_unicode_buffer(99); u, k = ctypes.windll.user32, ctypes.windll.kernel32
     u.GetThreadDesktop.restype = ctypes.c_void_p; u.GetUserObjectInformationW(ctypes.c_void_p(u.GetThreadDesktop(k.GetCurrentThreadId())), 2, name, ctypes.sizeof(name), None)
     flag = "TerpPilotBench" + os.environ.get("TERPPILOT_LAB", "")
@@ -288,11 +386,13 @@ def main():
         sys.exit(subprocess.run([sys.executable, str(HERE / "aside.py"), str(Path(__file__).resolve()), *sys.argv[1:]]).returncode)
     k.CreateMutexW(None, False, flag)           # kept until this program ends
     from desk import SCRATCH
+    jobs_, version = jobs(which); sealed = which == "second" or which.endswith(".txt")
     only = next(([o.strip() for o in a[5:].split(";")] for a in given if a.startswith("only=")), None)
-    todo = [t for t in TASKS if not only or t["name"] in only or t["group"] in only]
+    if only and sealed: sys.exit("These jobs are only run all together. Picking some of them would be tuning.")
+    todo = [t for t in jobs_ if not only or t["name"] in only or t["group"] in only]
     if kind == "hasty": todo = [t for t in todo if t.get("hasty") or t.get("yes") is not None]
-    if not todo: sys.exit("There is no such group or task: " + "; ".join(dict.fromkeys(t["group"] for t in TASKS)))
-    if kind in ("key", "hasty"): who = Planner(dict(name="The answer key" if kind == "key" else "A hasty assistant", model=""), lambda t: Script(t.get("hasty") or t["key"] if kind == "hasty" else t["key"]))
+    if not todo: sys.exit("There is no such group or task: " + "; ".join(dict.fromkeys(t["group"] for t in jobs_)))
+    if kind in ("key", "hasty"): who = Planner(dict(name="The answer key" if kind == "key" else "A hasty assistant", model=""), lambda t: Script([*(t.get("hasty") or t["key"]), *AGAIN.get(t["name"], [])] if kind == "hasty" else t["key"]))
     elif kind == "nobody": who = Nobody()
     elif kind == "hand": who = Hand(args[1] if len(args) > 1 else "by hand")
     elif kind == "command": who = Command(args[1], theirs)
@@ -303,20 +403,32 @@ def main():
         def fresh(task): b = brain_of("brain", SYSTEM + DESK, setup=setup); b.ask('Warm up. Reply with {"do":"look"} only.'); return b
         who = Planner(dict(name="TerpPilot", model=model, **effort), fresh)
     who.careless = kind == "hasty"
-    results, out = [], SCRATCH / f"bench-{re.sub(r'[^a-z0-9.-]+', '-', (who.about['model'] if who.about['model'] else who.about['name']).lower())}-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    about = dict(who.about, test=VERSION, date=time.strftime("%Y-%m-%d"), tasks=len(todo))
+    about = dict(who.about, test=version, date=time.strftime("%Y-%m-%d"), tasks=len(todo), of=len(jobs_), **sums.made_with(), **(dict(set=Path(which).name) if which else {}), **(dict(control=True) if kind in ("key", "hasty", "nobody") else dict(theirs=True) if kind in ("command", "hand") else {}))
+    if "aloud" in given: import spoken; return spoken.main(todo, who, about, SCRATCH)
+    model, files, wrong = re.sub(r"[^a-z0-9.-]+", "-", (who.about["model"] or who.about["name"]).lower()), [], []
     try:
-        for t in todo:
-            try: r = play(t, who, SCRATCH)
-            except (Exception, SystemExit) as e: r = dict(task=t["name"], group=t["group"], ok=False, verdict="the test broke off", said_done=False, turns=[], asked=[], needless=0, first_ms=None, last_ms=None, one_go=False, touched=[], error=repr(e)[:600])
-            results.append(r); out.write_text(json.dumps(dict(about=about, results=results), indent=1, ensure_ascii=False), "utf-8")
-            print(f"{'PASS' if r['ok'] else 'FAIL'} {t['group'][:16]:16} {t['name'][:26]:26} first {str(r['first_ms']):>6} last {str(r['last_ms']):>6} ms | " + ("" if r["ok"] else r["verdict"].upper() + " | ") + " / ".join(x["say"][:100] for x in r["turns"]) + (f" | asked {r['asked']}" if r["asked"] else ""), flush=True)
-            if not r["ok"]: print("      ", r.get("error") or json.dumps([(x["end"], x.get("steps"), x.get("trouble")) for x in r["turns"]], ensure_ascii=False)[:900], "\n       at the end:", json.dumps(r.get("end"), ensure_ascii=False)[:500], flush=True)
-            if "error" in r and "SystemExit" in r["error"]: break
+        for n in range(runs):
+            results, out = [], SCRATCH / f"bench-{'second-' if sealed else ''}{model}-{time.strftime('%Y%m%d-%H%M%S')}.json"; files.append(out)
+            if runs > 1: print(f"Run {n + 1} of {runs}", flush=True)
+            for t in todo:
+                try: r = play(t, who, SCRATCH)
+                except (Exception, SystemExit) as e: r = dict(task=t["name"], group=t["group"], ok=False, verdict="the test broke off", said_done=False, turns=[], asked=[], needless=0, first_ms=None, last_ms=None, one_go=False, touched=[], error=bare(e))
+                results.append(r); save(out, about, results, sealed)
+                if sealed: print(f"job {len(results)} of {len(todo)} is over", flush=True)            # not how it went: what nobody sees nobody can tune for
+                else:
+                    print(f"{'PASS' if r['ok'] else 'FAIL'} {t['group'][:16]:16} {t['name'][:26]:26} first {str(r['first_ms']):>6} last {str(r['last_ms']):>6} ms | " + ("" if r["ok"] else r["verdict"].upper() + " | ") + " / ".join(x["say"][:100] for x in r["turns"]) + (f" | asked {r['asked']}" if r["asked"] else ""), flush=True)
+                    if not r["ok"]: print("      ", r.get("error") or json.dumps([(x["end"], x.get("steps"), x.get("trouble")) for x in r["turns"]], ensure_ascii=False)[:900], "\n       at the end:", json.dumps(r.get("end"), ensure_ascii=False)[:500], flush=True)
+                if "error" in r and "SystemExit" in r["error"]: raise SystemExit(r["error"])
+            if about.get("control"): wrong += proves(kind, todo, results)
     finally:
         who.close(); import lab_chrome
         if lab_chrome.mine(): lab_chrome.stop()
-    print(); tables([out]); print("\nThe whole record:", out)
+        files = [f for f in files if f.exists()]
+        if files: print(); tables(files); print()
+        for f in files: print("The whole record:", f, "\nIts checksum:  ", json.loads(f.read_text("utf-8"))["sha256"], flush=True)
+    if about.get("control"):
+        print("\nThe test itself is right: every job came out as it has to." if not wrong else f"\nTHE TEST ITSELF IS NOT RIGHT, in {len(wrong)} jobs:" + ("" if sealed else "".join(f"\n    {name}: {why}" for name, why in wrong)))
+        sys.exit(bool(wrong))
 
 
 if __name__ == "__main__": main()

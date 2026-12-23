@@ -137,6 +137,7 @@ def gate():
     if still:                                   # run often, so nothing of it stays in the Recycle Bin
         from win32com.shell import shell
         shell.SHFileOperation = lambda what: shutil.rmtree(what[2])
+    given = json.loads(json.dumps(W.Claude.mcp(None, dict(id=1, method="tools/list"))))["result"]["tools"]; check("a job is given its own tools, the one that ends it too", [t["name"] for t in given] == ["run", "move", "delete", "finish", "split"], given)
     named = SCRATCH / "named"
     (named / ".git").mkdir(parents=True, exist_ok=True)
     (named / "sub").mkdir(exist_ok=True)

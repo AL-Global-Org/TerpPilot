@@ -10,15 +10,18 @@ import time
 from ctypes import wintypes as w
 from urllib.parse import unquote, urlsplit
 
+import java
 import native
 import overlay
+import pc
 import tongue
 
 STOPPED = "Stopped. I do not wait for it any more."
 MOST, ROUNDS = 600, 6           # seconds it waits, and how often one request may need him
 WORDS = {kind: f"Your turn: {what}." for kind, what in dict(       # each of them stands in languages.toml as well
     password="type your password", code="type in the code", human="show that you are human", phone="confirm it on your phone", signin="sign in", other="do your part here, then say done",
-    windows="Windows asks whether to allow this, and only you can say yes or no", admin="this window runs as administrator, so only you can press anything in it. Say done when I should go on").items()}
+    windows="Windows asks whether to allow this, and only you can say yes or no", admin="this window runs as administrator, so only you can press anything in it. Say done when I should go on",
+    java="this program asks something, and only you can answer it there").items()}
 YOURS = re.compile(r"(?i)\W*your turn\b\W*")
 NEEDS = re.compile(r"(?i)\b(?:password|pass(?:code|phrase)|(?:verification|security|one-time|login|sms|\d-digit|your) code|(?:sign|log)(?:ged|ed)?[ -]?in|(?:are|you're) (?:a )?human|not a robot|captcha|verify (?:that )?(?:you|it's you))\b")
 DONE = re.compile(r"(?:(?:okay|ok|alright|all|i|i'm|i am|it's|it is|that's|i've|i have|and|now|you can|please) )*(?:done(?: with (?:it|that))?|finished|ready|go on|go ahead|carry on|continue|keep going|(?:signed|logged) in|did (?:it|that)|got in|(?:typed|entered|put) (?:it|the code)(?: in)?|(?:approved|confirmed) it)(?: (?:now|then|please))*|(?:i'm|i am) in(?: now)?")
@@ -187,6 +190,8 @@ class Turn:
             return "lost" if self.tab else "clear"          # a small window for signing in closes by itself
         if self.kind == "admin":
             return "there"
+        if self.kind == "java":
+            return "there" if java.waits(self.window.at["window_id"]) else "clear"
         self.window.recent(.7)          # a page does not announce every change
         if self.tab:
             showing = next((t["id"] for t in self.window.tabs if t["selected"]), None)
@@ -251,7 +256,7 @@ class Handover:
                 kind, turn.say = turn.kind, turn.words()
                 self.host.push(t="turn", text=turn.say)
                 if self.host.live:
-                    self.host.say(turn.say)
+                    pc.news(self.host, turn.say)
 
     def take(self, turn=None):
         """Only one gets it: the request that goes on, or whoever ends it."""
@@ -278,7 +283,7 @@ class Handover:
             self.host.push(t="result", status="stopped", text=why, ms=0)
             self.host.log("note", text=f"his turn, let go: {why}")
             if late and self.host.live:
-                self.host.say(why)
+                pc.news(self.host, why)
 
     # ---- what the host asks for ------------------------------------------------
     def quick(self, text, window):

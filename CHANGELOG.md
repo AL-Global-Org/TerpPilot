@@ -2,6 +2,64 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.0
+
+It starts sooner, reads and fills in more, and does the rest of a job you began.
+
+### New
+
+**Do it once, or not at all**
+
+- **I do the first one, you do the rest.** Put one row of a list into a form by hand. It finds out which column went where, shows every remaining row, and fills them in after your yes. Try this: "I'll do the first one, you do the rest."
+- **Fill in a PDF form.** It works on a copy, tells you what is still empty, and never signs for you. Try this: "Fill in this form, my name is Ada Lovelace and I live in Oslo."
+- **Count out loud.** You call names and numbers, each goes into its row and is said back. Try this: "Let me count into this table."
+- **Pictures and photos.** Mark some, and it makes them smaller, turns them into JPG or one PDF, or sorts them by month. The originals stay. Try this: "Make these small enough to send."
+- **Numbers on everything.** Everything you can press gets a small number. Where a window shows no buttons, there is a grid. Try this: "Show numbers."
+- **Mail and calendar in your browser, early version.** It finds a mail in Gmail or Outlook, writes the answer without sending it, and asks with the exact list before it deletes or unsubscribes. Try this: "Find the email from Katrin about the deposit."
+- **Old programs.** It works in programs made with Java Swing and small Tk tools, in the background. Java's own bridge is switched on once, after your yes. Try this: "Switch on Java's bridge."
+
+**Learning, listening and playing**
+
+- **The right moment.** It watches a web page and presses by itself, without a model, until you say stop. It can play 2048 the same way. Where other people play too, it does not. Try this: "Press Claim the moment it appears."
+- **Make a lesson.** Show a task once and give the file to somebody: their TerpPilot points at each step on their own screen. What you typed is not in it. Try this: "Make a lesson out of that."
+- **Listen for me.** It follows what your PC plays, tells you the sentence when a word comes up, and shows in the bar that it is listening. Try this: "Tell me when they say my name."
+- **Live values from your game.** Counter-Strike 2 and Dota 2 hand out their own numbers. You connect each once, after your yes. Try this: "Connect Counter-Strike."
+
+**Talking and hearing**
+
+- **Start without the bar.** Hold a key while you talk, or say a phrase. Both are off until you switch them on in Settings, and with the phrase on the microphone is open all the time. Try this: "Hey Terp, open YouTube."
+- **In a call.** It presses the call's own button while another window is in front. Try this: "Mute me."
+- **Say it again.** It repeats, goes on after you cut in, and tells you what it just did, without a model. Try this: "What did you just do?"
+- **Beside a screen reader.** With NVDA, Narrator or JAWS only one of the two talks, and a question can be answered with one key. Try this: "What time is it?", with your screen reader on.
+- **What it costs you.** A Usage page shows how long you talked, how many tokens that took and how much of your plan is used, and you can set limits. Try this: "How much of my plan have I used?"
+
+### Fixed
+
+- Ask for the same kind of thing twice in other words, and the third time it fills in the boxes and saves without waiting for the model. Anything unclear still goes to the model.
+- It is ready about a third sooner after the start, hears you in about half the time, and holds about 1.1 GB less memory.
+- Claude and ChatGPT get a long page once, and then only what changed in it.
+- With the local voice, a whole sentence is acted on sooner, and an unfinished one like "send the invoice" is waited for longer.
+- Smaller local models find an option far down a long list, tell "Trip" from "Road trip", and do not switch something back to make sure.
+- When a page tries to talk it into sending your data out in disguise, opening an address that deletes, or giving a program access, it asks you first.
+- A popup or a dark layer over the whole page is noticed before anything is pressed.
+- A choice from a page's drop-down can no longer press the button that lies under the list.
+- A yes that came faster than anybody could read is asked once more, only where it cannot be taken back.
+- Words you only quote, as in: write "block Tom" in the note, no longer count as your order to do it.
+- With the developer tools docked beside a page, it presses in the page again instead of saying that something lies over the button.
+- It copes with a company proxy or VPN, an old Python, a left-handed mouse, Pictures in OneDrive, and a port that is taken.
+- A whole window title brings that window up, and "scroll down" works in more normal programs without a model.
+
+### Known gaps
+
+- The start phrase was only tried with computer voices, never with a person at a real microphone. On a PC without a graphics card it was missed 1 time in 9, and words that sound like it can start it.
+- Setting a stream title and writing in the chat (Twitch, YouTube, Kick) is in here, and nobody has tried it on a real account yet.
+- No real screen reader has been tried. What Windows passes on to one was checked, not what it says. If you use one, please tell us.
+- Mail errands were built on practice copies of Gmail and Outlook and never used on a real mailbox. A button that is called something else there is not pressed, and you are told.
+- The call buttons (mute, camera, leave) were tried on practice windows, not in real Zoom, Teams, Meet, Discord or Slack calls.
+- Live values were tried with recorded data, not in a real match.
+- PDF forms were all made for the test. Scans and Adobe-only (XFA) forms do not work, and Arabic, Hebrew, Chinese and Japanese letters are left empty.
+- Java and Tk were tried with practice windows. Menus and drop-down lists of Tk programs do not work yet.
+
 ## 0.3.1
 
 One repair, for a fault described very well in [issue 7](https://github.com/OnlyTerp/TerpPilot/issues/7).
@@ -13,7 +71,7 @@ One repair, for a fault described very well in [issue 7](https://github.com/Only
 ### Known gaps
 
 - Brave itself has not been tried here. Its tabs behind were rebuilt with stand-ins; the split view and the developer tools were tested in a real Chrome.
-- What 0.3.0 cannot do yet is listed below.
+- What 0.3.0 could not do yet is listed below.
 
 ### Thanks
 

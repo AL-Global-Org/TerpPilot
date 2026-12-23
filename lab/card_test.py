@@ -87,7 +87,7 @@ def real():
                 except (Stop, PermissionError) as e: why.append(str(e) or type(e).__name__)
             t = threading.Thread(target=work, daemon=True); t.start(); until(lambda: s.pending); until(lambda: bar.js("holding")); seen = bar.card()
             if soon: bar.js("$('yes').click();1"); time.sleep(.15); seen["early"] = bool(s.pending)
-            time.sleep(.75); bar.js(f"$('{press}').click();1"); t.join(10); time.sleep(.25); return seen, did(), why
+            time.sleep(.75); until(lambda: not s.pending or time.perf_counter() - s.pending["shown"] > s.pending["reads"]); bar.js(f"$('{press}').click();1"); t.join(10); time.sleep(.25); return seen, did(), why
 
         for name, label, effect, typed, want in [
                 ("a mail to two people", "Send", "mailed", ("Body", "Noon at the usual place?"), dict(head="Send to ada@practice.test and 1 other?", yes="Send", no="Don't send", box="To: ada@practice.test, ben@practice.test\nSubject: Lunch\nNoon at the usual place?")),

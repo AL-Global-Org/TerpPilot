@@ -27,6 +27,7 @@ import knobs
 import overlay
 import reflex
 import system
+import undo
 import words
 from brain import Refused
 from pilot import HIS, RIGHT, RISKY_KEYS, RISKY_LINK, Stop, called, in_view, risky, runs, secret, whole
@@ -242,10 +243,11 @@ class Real:
 
 
 class Layer:
-    """Real pointer input. Everything that touches it is in these four lines."""
+    """Real pointer input. Everything that touches it is in these lines."""
     where = staticmethod(lambda: (lambda p: (u.GetCursorPos(c.byref(p)), (p.x, p.y))[1])(w.POINT()))
     move = staticmethod(lambda x, y: u.SetCursorPos(x, y))
-    button = staticmethod(lambda name, down: u.mouse_event(dict(left=(4, 2), right=(16, 8), middle=(64, 32))[name][down], 0, 0, 0, 0))
+    side = staticmethod(lambda name: dict(left="right", right="left").get(name, name) if u.GetSystemMetrics(23) else name)        # with a mouse for the left hand Windows takes the other one
+    button = staticmethod(lambda name, down: u.mouse_event(dict(left=(4, 2), right=(16, 8), middle=(64, 32))[Layer.side(name)][down], 0, 0, 0, 0))
     wait = staticmethod(time.sleep)
 
 
@@ -560,7 +562,7 @@ class Excalidraw:
     """The tools of excalidraw.com, used the way a very quick hand uses them, and its own copies to see what came of it."""
 
     def __init__(self, page, pen):
-        self.page, self.pen, self.gap, self.tone = page, pen, .02, None
+        self.page, self.pen, self.gap, self.tone, self.some, self.due = page, pen, .02, None, False, 0      # some: there was something on the board. due: when something was put there that nobody has seen on it yet
         page.read()
         rows = {r["label"]: r for r in page.body if r["role"] in ("Button", "RadioButton")}
         tool = rows.get("Rectangle") or rows.get("Selection")
@@ -591,18 +593,27 @@ class Excalidraw:
         def press():
             self.pen.key("a", ("ctrl",))
             self.pen.key("c", ("ctrl",))
-        t = time.perf_counter()
+        t, late = time.perf_counter(), min(clip.owed, 2)
         for wait in (.5, 1.2, 3):
             text = clip.copied(press, wait)
-            if text is not None:
+            if (text or "").startswith('{"type":"excalidraw'):               # words alone: one of the texts was open for writing
+                for _ in range(late):           # the first answers can be to older questions, and what is missing in those would pass for gone
+                    text = clip.copied(press, 1.2) or text
+                clip.owed = min(clip.owed, 1)
                 break
-            x0, _, x1, y1 = self.area                                       # the page only listens once its canvas was touched
+            late = min(late + 1, 2)
             self.pen.key("escape")
-            self.pen.press(x1 - 4 * self.css, y1 - 4 * self.css)
+            if text is None:                                                # the page only listens once its canvas was touched; twice in a row would open a new text there
+                x0, _, x1, y1 = self.area
+                self.pen.press(x1 - 4 * self.css, y1 - 4 * self.css)
         try:
             found = json.loads(text)["elements"]
+            if not found and self.some:         # right after an "escape" it can answer before everything is marked: then the board only looks empty
+                self.rest(3)
+                found = json.loads(clip.copied(press) or text)["elements"]
         except (TypeError, ValueError, KeyError):
             raise Trouble("Excalidraw did not say what is on the board")
+        self.some = self.some or bool(found)
         self.gap = max(.016, min(.07, .6 * (time.perf_counter() - t)))      # a busy PC needs longer pauses
         return found
 
@@ -663,12 +674,15 @@ class Excalidraw:
                 self.rest(1.5)
 
     def paste(self, items, middle, clip, first=True, ready=False):
-        clip.put(json.dumps(dict(type="excalidraw/clipboard" if ready else "excalidraw-api/clipboard", elements=items if ready else real(items))))
+        clip.late(.3)                           # a copy still on its way would land on top of what is to be pasted
+        what = json.dumps(dict(type="excalidraw/clipboard" if ready else "excalidraw-api/clipboard", elements=items if ready else real(items)))
         if first:
             self.tool("r")                      # with a tool in hand the welcome text is not in the way
         self.pen.move(*middle)
         self.rest(.6)
+        clip.put(what)                          # as late as it can be: what he copies meanwhile would land on the board
         self.pen.key("v", ("ctrl",))
+        self.due = time.perf_counter()
 
     def tidy(self):
         self.pen.key("escape")
@@ -838,6 +852,11 @@ def around_all(elements):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def marked(e, mark):
+    """Is this a piece of that drawing? The board keeps what a program writes on its things."""
+    return (e.get("customData") or {}).get("by") == mark
+
+
 def wrong(elements, new):
     """What of a diagram is not on the board the way it was meant."""
     kinds = lambda es: {t: sum(e["type"] == t for e in es) for t in ("rectangle", "ellipse", "diamond", "line", "arrow", "text")}
@@ -867,8 +886,8 @@ Sketch only when Excalidraw is the current window or he names it; otherwise draw
 Add "real":true only if he says to use his mouse. After drag and sketch end with done and no expect: they are read back for you.'''
 
     def __init__(self, host):
-        self.host, self.halt, self.drew, self.did = host, False, "", ""
-        self.mine = []                          # the last drawings: which window, what they are called on the board, and where they were put
+        self.host, self.halt, self.drew, self.did = host, False, "", ""      # drew: what came of the last drawing, in his words
+        self.mine = []                          # the last drawings: which window, what they are called on the board, where they were put, the mark on them, and what "undo that" knows of them
         self.last = None                        # the last diagram: what was asked, its script and its title
         threading.Thread(target=self.warm, daemon=True).start()
 
@@ -912,7 +931,13 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if row is None:
             raise Trouble(f"there is no control {v!r} here")
         if row.get("el"):
-            return window.point(row), row
+            spot = window.point(row)
+            if row.get("web") and tuple(row["at"]) != pages.box_of(row["el"]):        # that has moved the page: what he is asked goes by where things are now
+                row = window.steady().rows.get(row["id"])
+                if not row:
+                    raise Trouble("the window changed while I was looking at it")
+                spot = window.point(row)
+            return spot, row
         f = row.get("frame")
         if not f:
             raise Trouble(f"I cannot tell where {row.get('label')!r} is")
@@ -1027,6 +1052,10 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 b = tuple(p + float(d) * s / 1000 for p, d, s in zip(a, step["by"], (lambda r: (r.right - r.left, r.bottom - r.top))(self.rect(window))))
             else:
                 b, target = self.find(window, step.get("to"))
+                if row and row.get("web") and (now := self.find(window, row["id"])[0]) != a:      # bringing the second into view can move the first
+                    a, (b, target) = now, self.find(window, step.get("to"))
+                    if self.find(window, row["id"])[0] != a:
+                        raise Trouble("these two are too far apart to be in sight together")
                 if step.get("edge") and target and target.get("at"):
                     x0, y0, x1, y1 = target["at"]
                     side = .12 if step["edge"] == "before" else .88
@@ -1310,6 +1339,10 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if page:
             if row and row.get("el"):
                 spot = window.reach(row)
+                if row.get("web") and tuple(row["at"]) != pages.box_of(row["el"]):        # from under a bar: the places the question goes by have moved as well
+                    row = window.steady().rows.get(row["id"])
+                    if not row:
+                        raise Trouble("that control is gone")
             return spot, row, (row or {}).get("win") or window.at["window_id"]
         if row and not in_view(row, {i: r.get("frame") for i, r in window.rows.items()}):
             el = knobs.element(window, row)
@@ -1613,8 +1646,35 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if not self.moved(window, before):
             raise Trouble(f"nothing changed when I pressed {way}")
 
+    def begun(self, window, name, place):
+        """From its first piece on this is his last drawing, also when it never gets finished: "undo that" has to find what is there, and nobody may speak of the one before it."""
+        self.drew = f"Started {name} in Excalidraw, but did not finish it"
+        note = undo.note(self.host, "drawing", "Took my drawing off the board.", lambda: self.host.terppilot.serve(dict(do="drag", act="undo", mine=True), window), do="sketch")
+        self.mine = self.mine[-9:] + [[window.at["window_id"], set(), list(place), f"{time.time():.3f}", note]]
+        return self.mine[-1]
+
+    def unbegun(self, mine):
+        """Nothing of it is on the board any more."""
+        self.mine = [m for m in self.mine if m is not mine]
+        undo.past(self.host) and undo.past(self.host).drop(mine[4])
+
+    def instead(self, window, name, left, draw):
+        """The board did not take it, and twice is enough: he gets the same drawing over the screen, and hears where it is."""
+        rest = ". Part of it is still on the board; say undo that and it goes" if left else ""
+        screen = getattr(self.host, "draw", None)
+        if not screen:
+            raise Trouble("the board did not take the drawing" + (rest or ", so I took away what was there of it"))
+        self.host.log("note", text="sketch: the board did not take it, so it goes over the screen")
+        self.drew = f"Did not get {name} onto the board"
+        draw(screen)
+        me = self.host.terppilot
+        undo.by_addon(me, dict(do="draw"), window, "draw", "")
+        self.drew = f"Drew {name} over the screen"
+        me.report = f"The board did not take the drawing, so it is on your screen instead{rest}."      # whatever the brain wrote before it could know that
+
     def sketch(self, step, window):
         """Draws in an empty part of the board, then has Excalidraw say what is there now."""
+        self.drew = "Did not draw that"
         if step.get("diagram") or step.get("change"):
             return self.diagram(step, window)
         shapes = step.get("scene") or step.get("shapes") or step.get("items")
@@ -1644,34 +1704,76 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             pens = sum(math.dist(a, b) for i in items if i["k"] == "pen" for a, b in zip(i["points"], i["points"][1:]))
             way = step.get("way") or ("paste" if len(items) > 26 or hand > 8 or pens > 2600 else "live")
             old, problem = {e["id"]: e for e in before}, None
-            new = lambda: [e for e in x.copy(clip) if e["id"] not in old]
-            if way == "live":
-                x.draw(items, at, clip)
-                time.sleep(x.gap)
-                got = new()
-                problem = missing(items, got)
-                if problem:                                         # a slow moment swallowed a key: put the whole thing there properly instead
-                    self.host.log("note", text=f"sketch: redone in one piece, {problem[:4]}")
-                    a, b, c_, d = edges(items)
-                    self.clean(x, clip, (at[0] + a * x.unit - 30, at[1] + b * x.unit - 30, at[0] + c_ * x.unit + 30, at[1] + d * x.unit + 30), set(old))
-            if way != "live" or problem:
-                x.paste(items, spot[:2], clip)
-                end = time.perf_counter() + 2.5
-                while True:
-                    time.sleep(.06)
+            name = f"{sum(i['k'] in SHAPED for i in items)} shapes and {sum(i['k'] == 'link' for i in items)} arrows" if any(i["k"] == "link" for i in items) else "the drawing"
+            mine = self.begun(window, name, [at[n % 2] + v * x.unit for n, v in enumerate((left, top, right, bottom))])
+            band = [v + (30 if n > 1 else -30) for n, v in enumerate(mine[2])]
+
+            def new():
+                got = [e for e in x.copy(clip) if e["id"] not in old]
+                mine[1] = {e["id"] for e in got}
+                return got
+            try:
+                if way == "live":
+                    x.draw(items, at, clip)
+                    time.sleep(x.gap)
                     problem = missing(items, new())
-                    if not problem or time.perf_counter() > end:
-                        break
-            now = {e["id"]: e for e in x.copy(clip)}
+                    if problem:                                     # a slow moment swallowed a key: put the whole thing there properly instead
+                        self.host.log("note", text=f"sketch: redone in one piece, {problem[:4]}")
+                        self.clean(x, clip, band, set(old))
+                if way != "live" or problem:
+                    x.paste(items, spot[:2], clip)
+                    end = time.perf_counter() + 2.5
+                    while True:
+                        time.sleep(.06)
+                        problem = missing(items, new())
+                        if not problem or time.perf_counter() > end:
+                            break
+            except Trouble as e:
+                if self.halt:                   # what is there stays, and "undo that" takes it away
+                    self.after_all(x, new, mine)
+                    raise
+                problem = [str(e)]
+            left = problem and self.away(x, clip, band, set(old), mine)
+            hurt = not left and self.hurt(x, clip, before)[0]
             x.tidy()
-        hurt = [e for i, e in old.items() if i not in now or any(now[i].get(f) != e.get(f) for f in ("x", "y", "width", "height", "text", "backgroundColor", "strokeColor"))]
         if hurt:
-            raise Trouble(f"{len(hurt)} of the things that were there have changed; say undo that")
+            raise Trouble(f"{len(hurt)} of the things that were there have changed; ctrl Z on the board brings them back")
         if problem:
-            raise Trouble("this did not come out right: " + ", ".join(problem[:4]))
-        self.mine = self.mine[-9:] + [(window.at["window_id"], {i for i in now if i not in old}, [at[n % 2] + v * x.unit for n, v in enumerate((left, top, right, bottom))])]
-        self.drew = f"{sum(i['k'] in SHAPED for i in items)} shapes and {sum(i['k'] == 'link' for i in items)} arrows" if any(i["k"] == "link" for i in items) else "the drawing"
+            self.host.log("note", text=f"sketch: {problem[:4]}")
+            return self.instead(window, name, left, lambda screen: screen.serve(dict(do="draw", shapes=shapes), window))
+        self.drew = f"Drew {name} in Excalidraw"
         return None
+
+    def hurt(self, x, clip, before):
+        """What of his is not as it was, and all that is there now. Looked at twice before anybody says so: one answer alone can be an older one, or a part of the board."""
+        for look in (0, 1):
+            x.rest(4 * look)
+            there = x.copy(clip)
+            now = {e["id"]: e for e in there}
+            hurt = [e for e in before if e["id"] not in now or any(now[e["id"]].get(f) != e.get(f) for f in ("x", "y", "width", "height", "text", "backgroundColor", "strokeColor"))]
+            if not hurt:
+                break
+        return hurt, there
+
+    def after_all(self, x, look, mine):
+        """It broke off. What of it is on the board is asked once more, also after "stop"."""
+        halt, self.halt = self.halt, False
+        try:
+            x.rest(3)
+            if not look():
+                self.unbegun(mine)
+        except (Trouble, comtypes.COMError):
+            pass                                # then it is as it was seen last
+        finally:
+            self.halt = halt
+
+    def away(self, x, clip, band, old, mine, mark=None):
+        """Takes what is there of it off the board. Gives whether something may be left."""
+        try:
+            self.gone(x, band, old, clip, mark)
+        except (Trouble, comtypes.COMError):
+            return True
+        self.unbegun(mine)
 
     def wait(self, event, draft):
         try:
@@ -1704,7 +1806,9 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if change:                              # the old one stays in sight until the new one is ready
             self.wait(draft.over, draft)
             if draft.picture and any(m[0] == window.at["window_id"] and m[1] & {e["id"] for e in before} for m in self.mine[-1:]):
+                was = self.mine[-1]
                 self.unsketch(window)
+                undo.past(self.host) and undo.past(self.host).drop(was[4])
                 with Clip() as clip:
                     before = x.copy(clip)
         x.pen.key("escape")                     # after asking for everything, everything is marked
@@ -1714,24 +1818,30 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             x.blank((.95 * (x1 - x0), .93 * (y1 - y0)))
         image, (left, top) = picture(window.at["window_id"])
         dark = paper(image[round(y0) - top:round(y1) - top, round(x0) - left:round(x1) - left]).mean() < 110
-        head = None                             # the headline as it stands there now: its elements and where their middle is
+        head = mine = None                      # the headline as it stands there now: its elements and where their middle is
         old = {e["id"] for e in before}
+        called = lambda: f"“{draft.title}”" if draft.title else "the diagram"
 
-        def drop():
+        def over(left=False):
+            self.last = dict(asked=what or self.last["asked"], script=draft.text.strip(), title=draft.title or "")
+            return self.instead(window, called(), left, lambda screen: screen.diagram(what or change, "", window, ready=draft))
+
+        def drop(band=None):
             """The headline goes again, also when it was only on its way."""
-            if head:
-                a, b, c_, d = around_all(head[0])
-                m = 16 * x.css
-                self.gone(x, (head[1][0] - (c_ - a) / 2 * x.unit - m, head[1][1] - (d - b) / 2 * x.unit - m, head[1][0] + (c_ - a) / 2 * x.unit + m, head[1][1] + (d - b) / 2 * x.unit + m), old)
+            if mine:
+                self.gone(x, band or mine[2], old, mark=mine[3])
+                self.unbegun(mine)
         self.wait(draft.titled, draft)
         try:
             if draft.title and not draft.over.is_set():
                 es = diagram.excalidraw(diagram.make("title " + draft.title), "h", dark)
                 a, b, c_, d = around_all(es)
-                head = es, (max(mid[0], side + (c_ - a) / 2 * x.unit), y0 + 34 * x.css + (d - b) / 2 * x.unit)
+                head, m = (es, (max(mid[0], side + (c_ - a) / 2 * x.unit), y0 + 34 * x.css + (d - b) / 2 * x.unit)), 16 * x.css
+                mine = self.begun(window, called(), (head[1][0] - (c_ - a) / 2 * x.unit - m, head[1][1] - (d - b) / 2 * x.unit - m, head[1][0] + (c_ - a) / 2 * x.unit + m, head[1][1] + (d - b) / 2 * x.unit + m))
                 with Clip() as clip:
-                    x.paste([dict(e, customData=dict(piece=0)) for e in es], head[1], clip, ready=True)
+                    x.paste([dict(e, customData=dict(piece=0, by=mine[3])) for e in es], head[1], clip, ready=True)
                     x.rest(2)
+                    x.due = 0 if x.held(clip, .35) else x.due
             self.wait(draft.over, draft)
         except (Trouble, Stop):
             draft.stop()
@@ -1748,46 +1858,64 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             x.pen.key("delete")
             x.rest()
             head = None
-        grown = x.zoom(min((x1 - side - 20 * x.css) / (box[2] - box[0]), (y1 - y0 - 24 * x.css) / (box[3] - box[1])) / x.css)
-        if head and grown != 1:
-            head = head[0], tuple(m + (p - m) * grown for p, m in zip(head[1], mid))
-            time.sleep(.08)
-        half = (box[2] - box[0]) / 2 * x.unit
-        at = [max(mid[0], min(side + half, x1 - half)) - (box[0] + box[2]) / 2 * x.unit, (y0 + y1) / 2 - (box[1] + box[3]) / 2 * x.unit]     # clear of the panel while it is drawn
-        where = lambda es: tuple(at[n] + (r[n] + r[n + 2]) / 2 * x.unit for r in (around_all(es),) for n in (0, 1))
-        if head:                                # the board glides until the headline is where it belongs
-            far = [round(q - p) for p, q in zip(head[1], where(parts[0]))]
-            if max(map(abs, far)) > 3:
-                self.glide(x, far)
-            else:
-                far = [0, 0]
-            at = [a + p + f - q for a, p, f, q in zip(at, head[1], far, where(parts[0]))]
+        try:
+            grown = x.zoom(min((x1 - side - 20 * x.css) / (box[2] - box[0]), (y1 - y0 - 24 * x.css) / (box[3] - box[1])) / x.css)
+            if head and grown != 1:
+                head = head[0], tuple(m + (p - m) * grown for p, m in zip(head[1], mid))
+                time.sleep(.08)
+            half = (box[2] - box[0]) / 2 * x.unit
+            at = [max(mid[0], min(side + half, x1 - half)) - (box[0] + box[2]) / 2 * x.unit, (y0 + y1) / 2 - (box[1] + box[3]) / 2 * x.unit]     # clear of the panel while it is drawn
+            where = lambda es: tuple(at[n] + (r[n] + r[n + 2]) / 2 * x.unit for r in (around_all(es),) for n in (0, 1))
+            if head:                                # the board glides until the headline is where it belongs
+                far = [round(q - p) for p, q in zip(head[1], where(parts[0]))]
+                if max(map(abs, far)) > 3:
+                    self.glide(x, far)
+                else:
+                    far = [0, 0]
+                at = [a + p + f - q for a, p, f, q in zip(at, head[1], far, where(parts[0]))]
+        except (Trouble, Stop):                 # "stop" while the board moves: where the headline is by now is anybody's guess
+            drop(x.area)
+            if self.halt:
+                raise
+            return over()
         band = lambda m=16 * x.css: (at[0] + box[0] * x.unit - m, at[1] + box[1] * x.unit - m, at[0] + box[2] * x.unit + m, at[1] + box[3] * x.unit + m)
+        mine = mine or self.begun(window, called(), band(0))
+        mine[2] = list(band(0))
+        elements = [dict(e, customData=dict(by=mine[3])) for e in elements]
         with Clip() as clip:
             try:
-                problem = self.pieces(x, clip, parts, elements, where, bool(head), old)
-            except (Trouble, Stop):             # half a diagram is of no use to him
-                self.gone(x, band(), old, clip)
-                raise
-            if problem:                         # a slow moment swallowed something: all of ours away, and the whole thing in one go
-                self.host.log("note", text=f"diagram: put there in one piece, {problem[:4]}")
-                self.clean(x, clip, band(), old)
-                x.paste(elements, where(elements), clip, ready=True)
-                time.sleep(.3)
-                problem = wrong(elements, [e for e in x.copy(clip) if e["id"] not in old])
-            now = {e["id"]: e for e in x.copy(clip)}
+                problem = self.pieces(x, clip, parts, elements, where, bool(head), old, mine[3])
+                if problem:                     # a slow moment swallowed something: all of ours away, and the whole thing in one go
+                    self.host.log("note", text=f"diagram: put there in one piece, {problem[:4]}")
+                    self.clean(x, clip, band(), old, mark=mine[3])
+                    x.paste(elements, where(elements), clip, ready=True)
+                    end = time.perf_counter() + 2.5
+                    while True:
+                        time.sleep(.3)
+                        problem = wrong(elements, [e for e in x.copy(clip) if marked(e, mine[3])])
+                        if not problem or time.perf_counter() > end:
+                            break
+            except Trouble as e:
+                if self.halt:                   # half a diagram is of no use to him
+                    self.gone(x, band(), old, clip, mine[3])
+                    self.unbegun(mine)
+                    raise
+                problem = [str(e)]
+            left = problem and self.away(x, clip, band(), old, mine, mine[3])
+            hurt, now = ([], before) if left else self.hurt(x, clip, before)
+            mine[1] = {e["id"] for e in now if marked(e, mine[3])}
             x.tidy()
         far = [round(mid[0] - at[0] - (box[0] + box[2]) / 2 * x.unit), 0]
-        if abs(far[0]) > 8:                     # the panel is gone: into the middle
+        if abs(far[0]) > 8 and not problem:     # the panel is gone: into the middle
             self.glide(x, far)
             at[0] += far[0]
-        old = {e["id"]: e for e in before}
-        if hurt := [e for i, e in old.items() if i not in now or any(now[i].get(f) != e.get(f) for f in ("x", "y", "width", "height", "text", "backgroundColor", "strokeColor"))]:
-            raise Trouble(f"{len(hurt)} of the things that were there have changed; say undo that")
+            mine[2] = list(band(0))
+        if hurt:
+            raise Trouble(f"{len(hurt)} of the things that were there have changed; ctrl Z on the board brings them back")
         if problem:
-            raise Trouble("this did not come out right: " + ", ".join(problem[:4]))
-        self.mine = self.mine[-9:] + [(window.at["window_id"], {i for i in now if i not in old}, [at[n % 2] + v * x.unit for n, v in enumerate(box)])]
-        self.drew = f"“{draft.title}”" if draft.title else "the diagram"
+            self.host.log("note", text=f"diagram: {problem[:4]}")
+            return over(left)
+        self.drew = f"Drew {called()} in Excalidraw"
         self.last = dict(asked=what or self.last["asked"], script=draft.text.strip(), title=draft.title or "")
 
     def glide(self, x, far):
@@ -1796,55 +1924,68 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         hold = ((a + c_) / 2 - far[0] / 2, (b + d) / 2 - far[1] / 2)
         x.pen.stroke([hold, (hold[0] + far[0], hold[1] + far[1])], 220, "middle")
 
-    def gone(self, x, band, old, clip=None):
+    def gone(self, x, band, old, clip=None, mark=None):
         """After "stop": nothing of it stays, although stop holds the hand still."""
         halt, self.halt = self.halt, False
         try:
             if clip:
-                return self.clean(x, clip, band, old, sure=True)
+                return self.clean(x, clip, band, old, True, mark)
             with Clip() as clip:
-                self.clean(x, clip, band, old, sure=True)
+                self.clean(x, clip, band, old, True, mark)
         finally:
             self.halt = halt
 
-    def clean(self, x, clip, band, old, sure=False):
-        """What was just put into this part of the window goes, and nothing else. It is gone when the board says so; `sure`: also when something was still on its way."""
+    def clean(self, x, clip, band, old, sure=False, mark=None):
+        """What was just put into this part of the window goes, and nothing else. It is gone when the board says so; `sure`: also when something was still on its way.
+        mark: how to know ours. Without one it is all that was not there before."""
         clear = 0
-        for look in range(8):
+        for look in range(12 if sure else 3):
             x.pen.key("escape")
             x.rest(2)
-            left = {e["id"] for e in x.copy(clip)} - old
+            there = x.copy(clip)
+            left = {e["id"] for e in there if e["id"] not in old and (not mark or marked(e, mark))}
+            rest = ({e["id"] for e in there} | old) - left
             x.pen.key("escape")                 # asking for everything marks everything
             if not left:
                 clear += 1
-                if clear > sure:
+                if clear > sure and (not sure or time.perf_counter() - x.due > 2):      # stopped with a piece still on its way: it would come after all
                     return
                 time.sleep(.3)
                 continue
             clear = 0
+            if rest and sure and look > 1:      # not where it was put: a slow moment swallowed the hand's way there
+                x = self.catch(x, clip, {e["id"]: e for e in there}, left, band, (1, 2))
+                x.pen.key("delete")
+                continue
             x.pen.key("v")
             x.rest(1 + look)
-            if old:                             # a band around it takes only what is wholly inside
+            if rest:                            # a band around it takes only what is wholly inside
                 x.pen.stroke([band[:2], band[2:]], 120)
                 x.rest(1 + look)
-                held = {e["id"] for e in x.held(clip, .35)}
-                if held & old:
-                    x.pen.key("escape")
-                    raise Trouble("this did not come out right, and I left it as it is")
+                held = {e["id"] for e in x.held(clip, 1)}
+                if held & rest:                 # something of his is in it, or that was an older answer: nothing is deleted then
+                    continue
             else:
                 x.pen.key("a", ("ctrl",))
-            if not old or held:
+            if not rest or held:
                 x.pen.key("delete")
         raise Trouble("some of it is still on the board; say undo that")
 
-    def pieces(self, x, clip, parts, elements, where, headed, old):
+    def pieces(self, x, clip, parts, elements, where, headed, old, mark):
         """One thing after the other, as if drawn. Arrows pasted by themselves would not hold on to their boxes, so at the end the
         whole diagram is slid in behind the pieces, and the pieces are taken away: nothing blinks."""
-        bare = lambda e, n: dict(e, groupIds=e["groupIds"] + [f"piece{n}"], customData=dict(piece=n), boundElements=[], **(dict(startBinding=None, endBinding=None) if e["type"] == "arrow" else {}))
-        due = time.perf_counter()
+        bare = lambda e, n: dict(e, groupIds=e["groupIds"] + [f"piece{n}"], customData=dict(piece=n, by=mark), boundElements=[], **(dict(startBinding=None, endBinding=None) if e["type"] == "arrow" else {}))
+        piece = lambda e: (e.get("customData") or {}).get("piece")
+        due = start = time.perf_counter()
         for n, es in enumerate(parts):
             if n or not headed:
                 x.paste([bare(e, n) for e in es], where(es), clip, first=not n, ready=True)
+                end = time.perf_counter() + 5   # a page that is busy reads the clipboard late: the next piece must not lie there by then
+                while not any(piece(e) == n for e in x.held(clip, .25)):
+                    if time.perf_counter() > end:
+                        return [f"piece {n} did not arrive"]
+                    x.rest(.5)
+                x.due = 0
                 due = max(due + .075, time.perf_counter() + x.gap)
                 time.sleep(max(0, due - time.perf_counter()))
         time.sleep(.12)
@@ -1854,12 +1995,12 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             x.rest(3)
             there = [e for e in x.held(clip, .35) if not (e.get("customData") or {}).get("piece", -1) >= 0]
             if len(there) >= len(elements):
+                x.due = 0
                 break
             if time.perf_counter() > end:
                 return ["the whole of it did not arrive"]
         x.pen.key("back", ("ctrl", "shift"))
         x.rest(2)
-        piece = lambda e: (e.get("customData") or {}).get("piece")
 
         def grips(es, put):
             """Where a press gets hold of a piece: on its words, on the middle of its lines, on the edge of its boxes."""
@@ -1894,16 +2035,43 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             went.append((sorted(left), sorted(taken, key=str)))
             single = None in taken or look > 1
             x.rest(2)
-            new = [e for e in x.copy(clip) if e["id"] not in old]
+            new = [e for e in x.copy(clip) if marked(e, mark)]
             x.pen.key("escape")
             left = {piece(e) for e in new} - {None}
             if not left:
                 return wrong(elements, new)
+            if time.perf_counter() - start > 9:
+                break                           # he is waiting
             if whole := [e for e in new if piece(e) is None]:           # where the rest of it really is: a piece can have lost its words
                 r, m = around_all(whole), where(elements)
                 there = lambda es: tuple(m[i] + ((q[i] + q[i + 2]) / 2 - (r[i] + r[i + 2]) / 2) * x.unit for q in (around_all(es),) for i in (0, 1))
                 handles = {n: grips([e for e in new if piece(e) == n], there) for n in left}
         return [f"{sorted(left)} of {len(handles)} pieces still there: {[(e['type'], e.get('text')) for e in new if piece(e) in left][:5]}, asked for and got: {went[-4:]}"]
+
+    def catch(self, x, clip, all_, ours, place, looks=(0, 1, 2)):
+        """Marks these things and nothing else, wherever on the board they are. Gives the board as it is seen then."""
+        for look in looks:
+            if look:                    # the board was moved since: all of it into view, then two small boxes, put down and taken away again, tell where everything is
+                x.pen.key("escape")
+                x.pen.key("1", ("shift",))
+                time.sleep(.45)
+                x = Excalidraw(x.page, x.pen)
+                ours_at, b = reach([all_[i] for i in ours]), x.page.doc.CurrentBoundingRectangle
+                place = x.places(ours_at, all_, clip)
+                x.pen.stroke([((place[0] + place[2]) / 2, (place[1] + place[3]) / 2), ((b.left + b.right) / 2, (b.top + b.bottom) / 2)], 120, "middle")
+                x.scale(min(1, .8 * (x.area[2] - x.area[0]) / x.css / (ours_at[2] - ours_at[0]), .8 * (x.area[3] - x.area[1]) / x.css / (ours_at[3] - ours_at[1])))      # around the middle, as large as fits: far out, a press beside it would count as a press on it
+                time.sleep(.1)
+                place = x.places(ours_at, all_, clip)
+            x.pen.key("escape")
+            x.pen.key("v")
+            x.rest()
+            m = 14 * x.unit
+            x.pen.stroke([(place[0] - m, place[1] - m), (place[2] + m, place[3] + m)], 120)
+            x.rest()
+            held = {e["id"] for e in x.held(clip, 1)}
+            if held == ours:
+                return x
+        raise Trouble("I could not take my drawing away without touching the rest, so I left it")
 
     def unsketch(self, window):
         """Takes his last drawing off the board, all of it, and leaves what others put there."""
@@ -1916,36 +2084,18 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         x = Excalidraw(window, self.pen(window))
         with Clip() as clip:
             all_ = {e["id"]: e for e in x.copy(clip)}
-            _, names, place = self.mine[n]
-            ours, rest = {i for i in all_ if i in names}, {i: e for i, e in all_.items() if i not in names}
+            _, names, place, mark, _ = self.mine[n]
+            ours = {i for i, e in all_.items() if i in names or marked(e, mark)}       # the mark also finds what came late
+            rest = {i: e for i, e in all_.items() if i not in ours}
             if not ours:
                 self.mine.pop(n)
                 raise Trouble("that drawing is already gone")
             if rest:
-                for look in (0, 1, 2):
-                    if look:                    # the board was moved since: all of it into view, then two small boxes, put down and taken away again, tell where everything is
-                        x.pen.key("escape")
-                        x.pen.key("1", ("shift",))
-                        time.sleep(.45)
-                        x = Excalidraw(window, x.pen)
-                        ours_at, b = reach([all_[i] for i in ours]), window.doc.CurrentBoundingRectangle
-                        place = x.places(ours_at, all_, clip)
-                        x.pen.stroke([((place[0] + place[2]) / 2, (place[1] + place[3]) / 2), ((b.left + b.right) / 2, (b.top + b.bottom) / 2)], 120, "middle")
-                        x.scale(min(1, .8 * (x.area[2] - x.area[0]) / x.css / (ours_at[2] - ours_at[0]), .8 * (x.area[3] - x.area[1]) / x.css / (ours_at[3] - ours_at[1])))      # around the middle, as large as fits: far out, a press beside it would count as a press on it
-                        time.sleep(.1)
-                        place = x.places(ours_at, all_, clip)
-                    x.pen.key("escape")
-                    x.pen.key("v")
-                    x.rest()
-                    m = 14 * x.unit
-                    x.pen.stroke([(place[0] - m, place[1] - m), (place[2] + m, place[3] + m)], 120)
-                    x.rest()
-                    held = {e["id"] for e in x.held(clip, .5)}
-                    if held == ours:
-                        break
-                else:
+                try:
+                    x = self.catch(x, clip, all_, ours, place)
+                except Trouble:
                     x.tidy()
-                    raise Trouble("I could not take my drawing away without touching the rest, so I left it")
+                    raise
             x.pen.key("delete")
             x.rest(3)
             left = {e["id"]: e for e in x.copy(clip)} if rest else {}
@@ -2006,7 +2156,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
 
     def told(self, step):
         if step["do"] == "sketch":
-            return f"Drew {self.drew or 'it'} in Excalidraw"
+            return self.drew or "Drew it in Excalidraw"
         act = step.get("act")
         if act in ("hold", "pick"):
             return self.did

@@ -3,7 +3,7 @@
 While a call with TerpPilot is open, Windows hands over what the other programs play, before it reaches the loudspeaker. Of that only the loudness
 in 24 bands is kept, for eight seconds and in memory: no sound, no words, nothing on the disk, nothing sent. The same loudness, a moment later and a
 little changed by the room, is found again in the microphone and taken out there before anything listens for words. TerpPilot's own voice is not
-part of it: Windows leaves out the program it comes from.
+part of it: Windows leaves out the program it comes from. What TerpPilot plays again of a video (hearsay.py) is put in here by hand.
 """
 import os
 import threading
@@ -164,9 +164,26 @@ class Speakers:
                         pass
 
     talks = None
+    own = None                                  # [sound, when it began, in a loop?, how much of it was put in]
+
+    def again(self, sound=None, loop=False):
+        """TerpPilot plays somebody else's talk again. None: not any more."""
+        self.own = None if sound is None or not len(sound) else [sound, time.perf_counter(), loop, 0]
+
+    def mixed(self, x, own, at):
+        sound, began, loop, given = own
+        due = int((at - began) * RATE) - given
+        if due > max(len(x), RATE // 10):       # where nothing else plays Windows may hand over nothing at all, so the clock says how much is due
+            x, given = np.concatenate((np.zeros(due - len(x), np.float32), x))[-KEEP * HOP:], given + due
+        else:
+            given += len(x)
+        own[3], i = given, np.arange(given - len(x), given)
+        return x + (sound[i % len(sound)] if loop else sound[np.minimum(i, len(sound) - 1)] * (i < len(sound))).astype(np.float32)
 
     def played(self, x, at):
         """The next bit of it."""
+        if own := self.own:
+            x = self.mixed(x, own, at)
         with self.lock:
             self.loud.put(x, at)
         self.piece = np.concatenate((self.piece, x))

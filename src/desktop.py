@@ -11,10 +11,13 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+import gaming
+import java
 import native
 import page
 import privacy
 import reflex
+import words
 from fresh import changes, owner
 from pilot import TABLE, Private, Stop, Window
 
@@ -95,6 +98,9 @@ class Desktop:
         name = native.c.create_unicode_buffer(300)
         native.u.GetWindowTextW(native.w.HWND(hwnd), name, 300)
         now = (hwnd, name.value)
+        if java.WINDOW.match(native.kind(hwnd)) and hwnd != (self.warmed or [0])[0] and not gaming.closed(hwnd):       # what asks a Java program is a program of its own, and that has to start
+            self.warmed = now
+            java.entries(hwnd)
         if now != self.warmed and native.u.IsWindow(native.w.HWND(hwnd)) and page.modern(hwnd):
             self.warmed = now
             try:
@@ -255,9 +261,10 @@ class Desktop:
             time.sleep(.1)
         raise Stop(f"the {name} folder did not open")
 
-    def installed(self):
+    def installed(self, hands=None):
+        """hands: a driver of its own for this, because it takes a second and the usual one does one thing at a time."""
         if self.apps is None:
-            r = self.hands.call("list_apps")
+            r = (hands or self.hands).call("list_apps")
             if not r["ok"]:
                 raise Stop("cannot list the apps: " + r["text"][:200])
             self.apps = {plain(a["name"]): a for a in r["data"].get("apps", []) if a.get("name") and a.get("launch_path")}
@@ -276,6 +283,15 @@ class Desktop:
                 (want in (plain(x["app_name"]), plain(x["title"])) or plain(x["title"]).endswith(" " + want))]
         return hits[0] if len(hits) == 1 else None
 
+    def titled(self, name):
+        """The one open window called just that, in any alphabet, unless he is in it. A browser's title is only the page in front, so those do not count."""
+        full = lambda x: " ".join(words.clean(x)).replace("'", "")
+        want = full(name)
+        if not want or not any(full(x) == want for *_, x in native.titles()):       # most words are no title, and Windows tells that at once
+            return None
+        hits = [x for x in self.windows() if full(x["title"]) == want and x["app_name"].casefold() not in BROWSERS]
+        return hits[0] if len(hits) == 1 and hits[0]["window_id"] != self.front else None
+
     def has(self, name):
         """Is there exactly one app this can mean, running or installed?"""
         want = plain(name)
@@ -285,11 +301,13 @@ class Desktop:
         return want in self.apps or sum(k.endswith(" " + want) for k in self.apps) == 1
 
     def open(self, name):
-        want = plain(name)
-        if not want or re.search(r"[\\/:]", name):
+        want, own = plain(name), self.titled(name)
+        if not (want or own) or re.search(r"[\\/:]", name):
             raise Stop("that is not the name of an app")
         if want.removeprefix("my ").removesuffix(" folder") in FOLDERS:
             return self.folder(want.removeprefix("my ").removesuffix(" folder"))
+        if own:
+            return self.front_of(own)
         running = [x for x in self.windows() if want in (plain(x["app_name"]), plain(x["title"])) or
                    plain(x["title"]).endswith(" " + want)]
         if running:
