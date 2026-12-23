@@ -73,10 +73,11 @@ def net_():
     n = {m["pid"] for m in got("claude")}; seen.clear(); how(claude="drops"); app.LATE, was = 8, app.LATE; r = ask(s, "hotel"); app.LATE = was; n = len({m["pid"] for m in got("claude")} - n)
     check("something answers there, but it is no use: told once, few tries, and an end", r[0] == "error" and "Ask me again" in r[1] and n <= 6 and sum("cannot be reached" in x for x in texts("step")) == 1, (r, n, texts("step"))); how(); check("and the next one works", ask(s)[1] == "Fine.")
     r = line.socket.getaddrinfo; line.socket.getaddrinfo = lambda *a, **k: time.sleep(6) or r(*a, **k); t = time.time(); up = line.reaches("nowhere.invalid", 443, 1); line.socket.getaddrinfo = r; check("a name that is looked up in vain holds nothing up", not up and time.time() - t < 2, round(time.time() - t, 1))
-    r = line.socket.create_connection; free = line.socket.create_server(("127.0.0.1", 0)); empty = free.getsockname()[1]; free.close(); gone = line.reaches("localhost", empty, asking=True)
+    real, on = line.socket.create_connection, []
     def busy(*a, **k): raise TimeoutError("the model has the whole PC")
-    line.socket.create_connection = busy; here, away, plain = line.reaches("127.0.0.1", empty, asking=True), line.reaches("192.0.2.1", 443, asking=True), line.reaches("127.0.0.1", empty); line.socket.create_connection = r
-    check("an empty port on this PC is a missing model, and a PC too busy to answer is not", not gone and here and not away and not plain, (gone, here, away, plain)); return s
+    def empty(*a, **k): raise ConnectionRefusedError("nobody listens there")
+    for way, host, asking in ((empty, "localhost", True), (busy, "127.0.0.1", True), (busy, "192.0.2.1", True), (busy, "127.0.0.1", False)): line.socket.create_connection = way; on.append(line.reaches(host, 443, asking=asking))
+    line.socket.create_connection = real; check("an empty port on this PC is a missing model, and a PC too busy to answer is not", on == [False, True, False, False], on); return s
 
 
 def brain():
