@@ -60,3 +60,27 @@ jobs:
             seen/
             data/calls/
           if-no-files-found: ignore
+  one-line:       # the command from the README, word for word, with the answers given beforehand
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      TERPPILOT_INSTALL: -Brain claude -Voice local -Yes
+    steps:
+      - name: Install
+        shell: powershell
+        continue-on-error: true
+        run: irm https://raw.githubusercontent.com/OnlyTerp/TerpPilot/main/get.ps1 | iex
+      - name: Health check, where only the sign-ins may be missing
+        shell: powershell
+        run: |
+          cd "$HOME\TerpPilot"
+          $r = (.venv\Scripts\python src\doctor.py --json | Out-String | ConvertFrom-Json)
+          $r.checks | Where-Object { -not $_.ok } | Format-List
+          if ($r.checks | Where-Object { $_.needed -and -not $_.ok -and $_.name -notlike 'Signed in to *' }) { exit 1 }
+          exit 0
+      - name: The same line again brings it up to date
+        shell: powershell
+        run: |
+          irm https://raw.githubusercontent.com/OnlyTerp/TerpPilot/main/get.ps1 | iex
+          if (-not (Test-Path "$HOME\TerpPilot\data\setup.toml")) { exit 1 }
+          exit 0
