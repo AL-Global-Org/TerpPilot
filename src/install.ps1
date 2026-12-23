@@ -128,7 +128,14 @@ if ($uses -contains 'claude' -and -not (Test-Path "$HOME\.local\bin\claude.exe")
 if ($uses -contains 'chatgpt' -and -not (Get-Command codex -ErrorAction SilentlyContinue)) {
     Say 'Codex CLI: your ChatGPT plan and the live voice are reached through it'
     if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Note 'It needs Node.js, or get it from https://learn.chatgpt.com/docs/codex/cli' }
-    elseif (Ask-Yes 'Install it with npm install -g @openai/codex?') { cmd /c 'npm install -g @openai/codex' | Out-Host; Update-Path }
+    elseif (Ask-Yes 'Install it with npm install -g @openai/codex?') {
+        foreach ($wait in 0, 15, 45) {          # a version that came out a minute ago can be listed before it can be downloaded
+            if ($wait) { Note "That did not work. Once more in $wait seconds"; Start-Sleep $wait }
+            cmd /c 'npm install -g @openai/codex' | Out-Host
+            Update-Path
+            if (Get-Command codex -ErrorAction SilentlyContinue) { break }
+        }
+    }
 }
 
 # ---- signing in ----
