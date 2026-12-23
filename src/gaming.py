@@ -71,7 +71,7 @@ class Games:
     def his(self):
         """What he said himself, one program per line. "not" in front: that one is no game."""
         try:
-            stamp = self.path.stat().st_mtime_ns if self.path else None
+            stamp = (lambda x: (x.st_mtime_ns, x.st_size))(self.path.stat()) if self.path else None
             if stamp != self.stamp:
                 self.lines, self.stamp = [x.strip() for x in privacy.Names(self.path).written().splitlines() if x.strip()] if stamp else [], stamp
                 self.seen.clear()

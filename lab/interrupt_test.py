@@ -169,6 +169,13 @@ check("steps of another program can be stopped too", r["status"] == "stopped" an
 
 # ---- through the app: he says stop, and then something else ---------------------------
 seen = []; parts.NOW = parts.read("none"); parts.NOW["voice"]["use"], parts.NOW["ears"]["use"], parts.NOW["addons"]["use"] = "none", "off", ["none"]
+import hands
+class Still:
+    """Hands that find no window and press nothing: what is measured here is only how fast an answer ends, and a new PC (GitHub's) has no driver yet."""
+    begun, closed = None, False
+    def call(self, name, **k): return dict(ok=True, data=dict(windows=[], apps=[]), text="", windows=[], apps=[])
+    def close(self): self.closed = True
+if not hands.DRIVER.is_file() or "still" in sys.argv: app.Hands = lambda name: Still()
 s = app.Session(lambda **m: seen.append(m), set(), OUT / "data/calls"); s.errand("hello", 30)
 
 
