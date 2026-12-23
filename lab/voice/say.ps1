@@ -1,8 +1,8 @@
 # Computer-made speech for the tests, written to files. Nothing is played.
-param([string]$Out, [string]$Only)          # a | in a line is a pause of 0.7 s, for a breath in the middle
+param([string]$Out, [string]$Only, [string]$Lines, [string]$Voice)          # a | in a line is a pause of 0.7 s, for a breath in the middle. -Lines: a file with name<tab>text in each row instead of the lines below. -Voice: part of the voice's name
 Add-Type -AssemblyName System.Speech
 $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000,[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[System.Speech.AudioFormat.AudioChannel]::Mono)
-$lines = [ordered]@{
+$own = [ordered]@{
  hello='Hey, how is it going?'; edit='Priya actually wants five of those mats, and it is urgent.'; again='Actually, make it six.'
  add='Add an order for Ada Lovelace, two brass gears, high priority, gift wrapped.'; delete='Delete the standing mat order.'
  yes='Yes, do it.'; no='No, leave it.'; stop='Stop.'; many='Set the monitor arm to three, put a note on the cable tray saying ship by Friday, and then add an order for Grace Hopper for one desk lamp.'
@@ -19,6 +19,8 @@ $lines = [ordered]@{
  hang='Give me one second.'; aside='No, I told you, it is on the kitchen table.'; imback='I am back.'; board='Draw me a diagram of how a rocket gets to orbit.'
  breath='Change the quantity of the standing mat to five,|and make it urgent.'; mind='Set the monitor arm to three.|No wait, make that four.'
  both='Two things. One, set the monitor arm to three.|And then make the standing mat urgent.'; sketch='Work out what this window is for, and sketch me a diagram of how it works.'; itself='Does Terp Pilot work with local models?'
- web='Who won the most recent Formula One race?'; other='Open the calculator.'; sum='What is forty seven times twelve, plus eight? Do it in the calculator.'
+ cando='What can you do?'; web='Who won the most recent Formula One race?'; other='Open the calculator.'; sum='What is forty seven times twelve, plus eight? Do it in the calculator.'
 }
-foreach ($k in $lines.Keys | Where-Object { -not $Only -or $_ -in $Only.Split(',') }) { $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile("$Out\$k.wav",$f); $p = New-Object System.Speech.Synthesis.PromptBuilder; $n = 0; foreach ($part in $lines[$k].Split('|')) { if ($n++) { $p.AppendBreak([TimeSpan]::FromMilliseconds(700)) }; $p.AppendText($part) }; $s.Speak($p); $s.Dispose() }
+$made = $own
+if ($Lines) { $made = [ordered]@{}; foreach ($row in Get-Content -LiteralPath $Lines -Encoding UTF8) { $name, $text = $row -split "`t", 2; if ($text) { $made[$name] = $text } } }
+foreach ($k in $made.Keys | Where-Object { -not $Only -or $_ -in $Only.Split(',') }) { $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; if ($Voice) { $s.SelectVoice(($s.GetInstalledVoices().VoiceInfo.Name -like "*$Voice*")[0]) }; $s.SetOutputToWaveFile("$Out\$k.wav",$f); $p = New-Object System.Speech.Synthesis.PromptBuilder; $n = 0; foreach ($part in $made[$k].Split('|')) { if ($n++) { $p.AppendBreak([TimeSpan]::FromMilliseconds(700)) }; $p.AppendText($part) }; $s.Speak($p); $s.Dispose() }

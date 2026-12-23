@@ -5,10 +5,12 @@ Each worker is a headless Claude Code on his subscription. What it may do is dec
 - It has no shell. Its commands run through `run`, in a Windows AppContainer: they can write only in the job's own folder,
   read nothing of his, and have no internet. A command that needs more runs only after he said yes to that exact command.
 - Everything a worker starts sits in a Windows job object, so it dies with the worker, and with this program even if it crashes.
+- What a job is and how far it got is written down beside the job folders, where no worker can write. After a crash it is shown as cut off, and goes on from there when he says so. It asks for everything again.
 """
 import ctypes as c
 import datetime
 import difflib
+import html
 import json
 import msvcrt
 import os
@@ -19,15 +21,20 @@ import subprocess
 import threading
 import time
 import uuid
+import zipfile
 from ctypes import wintypes as w
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
+import psutil
 import win32job
 
 import pc
 import accounts
+import undo
+import words
 from brain import DEFAULT, THINKER
+from pilot import whole
 
 NOWINDOW = 0x08000000
 WORK = Path.home() / "TerpPilot"
@@ -35,6 +42,7 @@ TOOLS = WORK / ".tools"
 HOME = Path.home()
 CAP, KEEP, LINGER = 6, 2, 600       # working at once; finished ones kept awake for a follow-up, and for how many seconds
 LONGEST = 3600                      # seconds before a job is given up
+SHOWN = 2 * 86400           # seconds: how long results stay known
 LIBRARIES = ("numpy numpy.libs pandas pandas.libs matplotlib mpl_toolkits contourpy cycler kiwisolver fontTools packaging PIL pillow.libs pyparsing "
              "dateutil six.py tzdata pytz pypdf bs4 soupsieve lxml openpyxl et_xmlfile docx typing_extensions.py").split()
 SYSTEM = f"""You are a background worker of Terp, a voice assistant on the owner's Windows PC. You get one job and finish it alone. He is doing something else: he sees one short status line and hears your last sentence, nothing else. Never ask him anything: take the sensible choice and mention it at the end.
@@ -232,7 +240,7 @@ def inside(path, folder):
 
 
 def private(path):
-    return any(inside(path, p) for p in PRIVATE) or any(SECRET.match(x) for x in path.parts[1:]) or ".git" in path.parts and path.name == "config"
+    return any(inside(path, p) for p in PRIVATE + [WORK / ".jobs"]) or any(SECRET.match(x) for x in path.parts[1:]) or ".git" in path.parts and path.name == "config"
 
 
 def place(text):
@@ -256,6 +264,101 @@ def place(text):
 def plain_env():
     """This PC's environment without anything that looks like a key: for commands an agent runs."""
     return {n: v for n, v in os.environ.items() if not re.search("^CLAUDE|^ANTHROPIC|KEY|TOKEN|SECRET|PASSW|CREDENTIAL", n, re.I)}
+
+
+# ---- what he hears, and whether it holds ------------------------------------------
+def aloud(text, most=300):
+    """Fit to be read out: no markup, links or paths, and cut at the end of a sentence."""
+    text = re.sub(r"```.*?(?:```|\Z)", " ", str(text), flags=re.S)
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"https?://\S*[^\s.,;:!?)]", "the link", text)
+    text = re.sub(r"\b[A-Za-z]:[\\/](?:[^\s\\/]+[\\/])*([^\s\\/]*)", r"\1", text)
+    text = re.sub(r"(?m)^\s*\d+[.)]\s+", "", text) if "\n" in text.strip() else text       # "42. That is all of them" is no list
+    text = " ".join(re.sub(r"(?m)^\s*(?:[-*+>]|#+)\s+|\*\*|`", "", text).split())
+    if len(text) <= most:
+        return text
+    whole = re.match(rf".{{40,{most - 1}}}[.!?](?=\s)", text)
+    return whole[0] if whole else text[:most].rsplit(" ", 1)[0] + "..."
+
+
+def links(text, only=r"https?://[^\s\"'<>\\)\]}|`]+"):
+    """{the address without what does not matter: the address}"""
+    return {re.sub(r"^https?://(www\.)?", "", re.split("[#)']", unquote(u))[0].rstrip("/.,;:!?*").lower()): u for u in re.findall(only, html.unescape(text), re.I)}
+
+
+def words_of(path):
+    try:
+        return path.read_text("utf-8", "replace") if path.is_file() and path.stat().st_size < 5_000_000 else ""
+    except OSError:
+        return ""
+
+
+def linked(path):
+    """The web addresses a finished file sends him to."""
+    kind = path.suffix.lower()
+    if kind not in (".md", ".txt", ".csv", ".html", ".htm", ".docx", ".xlsx", ".pptx") or not path.is_file():
+        return {}
+    if kind.endswith("x"):
+        try:
+            with zipfile.ZipFile(path) as z:
+                return links(" ".join(z.open(n).read(1_000_000).decode("utf-8", "replace") for n in z.namelist() if n.endswith(".rels")), r'Target="(https?://[^"]+)"')
+        except Exception:
+            return {}                                   # locked or odd: that must not keep a job from ending
+    text = words_of(path)
+    return links(text, r"""<a\b[^>]*?href\s*=\s*["']?(https?://[^"'\s>]+)""") if kind.startswith(".htm") else links(text)
+
+
+def broken(path):
+    """Why a finished file would not open, or "". The worker says it checked; this looks."""
+    kind = path.suffix.lower()
+    if not path.is_file() or path.stat().st_size > 50_000_000:
+        return ""
+    magic = {".pdf": b"%PDF", ".png": b"\x89PNG", ".jpg": b"\xff\xd8", ".jpeg": b"\xff\xd8", ".gif": b"GIF8", ".webp": b"RIFF"}.get(kind)
+    try:
+        if magic:
+            with open(path, "rb") as f:
+                return "" if f.read(8).startswith(magic) else f"it is not a real {kind[1:]} file"
+        if kind in (".docx", ".xlsx", ".pptx", ".zip"):
+            zipfile.ZipFile(path).close()
+        elif kind == ".json":
+            json.loads(path.read_text("utf-8-sig"))
+        elif kind == ".py":
+            compile(path.read_bytes(), path.name, "exec", dont_inherit=True)
+    except OSError:
+        return ""                                       # open in another program, perhaps
+    except Exception as e:
+        return str(e)[:150] or repr(e)
+    return ""
+
+
+AGAIN = "Say try again, and it goes on from there."
+WHY = ((r"/login|logged in|oauth|authentication_error|invalid api key", "Claude is signed out on this PC. Sign in to Claude Code, then say try again."),
+       (r"hit your|usage limit|limit reached|credit balance", "Your Claude plan is used up for now{}. Say try again then, and it goes on from there."),
+       (r"prompt is too long|context (?:length|window|limit)", "The job was too big for one agent. Give it to a team, or ask for a smaller part."),
+       (r"overloaded|rate.?limit|429|\b5\d\d\b|internal server", "Claude's servers are overloaded. Say try again in a few minutes, and it goes on from there."),
+       (r"connection|network|fetch failed|socket|enotfound|econn|time.?out|timed out", "The internet was gone for too long. " + AGAIN))
+
+
+def sorry(e):
+    """Why it broke off and what he can do, for him. The full text is in the log."""
+    say = next((say for pattern, say in WHY if re.search("(?i)" + pattern, str(e))), "It broke off in the middle. " + AGAIN)
+    back = re.search(r"(?i)\bresets? (?:at )?([\w: ]{2,20})", str(e))
+    return say.replace("{}", f", until {back[1].strip()}" if back else "")
+
+
+def doing(x):
+    if x.state == "needs_you":
+        return f"{x.name} needs a yes from you"
+    step = x.step[:1].lower() + x.step[1:]
+    return f"{x.name} is {step}" if step.partition(" ")[0].endswith("ing") else f"{x.name}: {step}"
+
+
+def progress(kids):
+    """How far a team is, and who it is still waiting for."""
+    left, lost = [x for x in kids if not x.over.is_set()], sum(x.over.is_set() and x.state != "done" for x in kids)
+    names = [x.name for x in left[:4 if len(left) == 4 else 3]] + [f"{len(left) - 3} more"] * (len(left) > 4)
+    who = left and (doing(left[0]) if len(left) == 1 else "still on it: " + ", ".join(names[:-1]) + " and " + names[-1])
+    return f"{len(kids) - len(left) - lost} of {len(kids)} done" + (f", {lost} dropped out" if lost else "") + (f", {who}" if who else "")
 
 
 # ---- one Claude Code process ----------------------------------------------------
@@ -315,7 +418,7 @@ class Claude:
                 worker.on(t, e)
         self.ready.set()
         if worker := self.worker:
-            worker.on("gone", {})
+            worker.on("gone", self)
 
     def answer(self, n, r):
         """A question from Claude Code. If anything here breaks, the answer is no."""
@@ -366,14 +469,22 @@ BUSY = ("working", "needs_you")
 SKIP = (".git", "node_modules", ".venv", "__pycache__")
 
 
+# In a job for an agent these come from him, or he is asked.
+TOUCHY = re.compile(r"\b(?:up ?load|send|publish|post|e-?mail|deletes?|erase|remove|wipe|passwords?|credentials?|tokens?|api keys?|private keys?|pay|buy|transfer|install|disable)\b|https?://[^\s/\"]+|[\w.+-]+@[\w-]+\.\w+", re.I)
+WANTS = re.compile(r"\b(?:agents?|background|team|swarm|research|look into|find out|work on|meanwhile|while i|make|write|build|create|sort|compare|check|summari[sz]e|again|continue|shorter|longer)\b", re.I)
+
+
 class Worker:
     def __init__(self, team, name, ask, light=False, folder=None, lead=False, boss=None, said=""):
         self.team, self.name, self.ask, self.light, self.lead, self.boss, self.said = team, name, ask, light, lead, boss, said
         self.id, self.state, self.step, self.result, self.details, self.files = uuid.uuid4().hex[:8], "queued", "Waiting for a free place", "", "", []
         self.named, self.begun, self.ended, self.first, self.resting, self.nudged, self.killed = folder, None, None, None, False, False, False
         self.claude, self.kids, self.jobs, self.kept, self.yes, self.changed = None, [], set(), {}, set(), []
+        self.order = boss.order if boss else getattr(undo.past(team.host), "job", None)
         self.hosts = set(re.findall(r"[\w-]+(?:\.[\w-]+)+", ask.lower()))
         self.over, self.lock, self.sent, self.later = threading.Event(), threading.RLock(), 0.0, None
+        self.seen, self.looked, self.checked = links(f"{ask} {said}"), {}, False       # web addresses that really turned up, the tool calls that count for that, and whether its result was sent back once
+        self.tries, self.half, self.did, self.had, self.saving = 0, False, [], [], threading.Lock()      # for going on after it was cut off
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "job"
         base = boss.own / "parts" / slug if boss else WORK / f"{datetime.date.today()}-{slug}"
         self.own, n = base, 2
@@ -404,6 +515,57 @@ class Worker:
     def seconds(self):
         return round((self.ended or time.time()) - self.begun) if self.begun else 0
 
+    def deed(self):
+        """For undo: what an agent does belongs to the request that started it, and waits until the agent is through."""
+        return dict(job=self.order, waits=lambda: self.state in BUSY)
+
+    # -- what is left of it after a crash --
+    def save(self):
+        if self.boss:
+            return self.boss.save()
+        file = WORK / ".jobs" / f"{self.id}.json"
+        try:
+            with self.saving:                           # looked up in here too, or an older state could be written over a newer one
+                d = {n: getattr(self, n) for n in "id name ask said light lead state result details begun ended tries".split()}
+                d.update(folder=str(self.named or ""), own=str(self.own), files=[str(f) for f in self.files], changed=[str(f) for f in self.changed], kept=[[str(a), str(b or "")] for a, b in list(self.kept.items())],
+                         had=self.had + [x.report() for x in self.kids if x.state == "done"], did=self.did + [x for kid in self.kids for x in kid.did], by=self.team.me, home=self.team.home,
+                         open=[[str(x.own), claude.box.text] for x in [self, *self.kids] if (claude := x.claude) and claude.box])
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.with_suffix(".new").write_text(json.dumps(d), "utf-8")
+                os.replace(file.with_suffix(".new"), file)
+        except OSError as e:
+            self.team.log(f"not written down: {e!r}")
+
+    @classmethod
+    def back(cls, team, d):
+        """The job from its note."""
+        try:
+            folder = place(d["folder"]) if d["folder"] else None
+        except pc.Trouble:                              # gone meanwhile
+            folder, d["tries"] = None, 1
+        x = cls(team, d["name"], d["ask"], light=d["light"], folder=folder, lead=d["lead"], said=d["said"])
+        for n in "id state result details begun ended tries had did".split():
+            setattr(x, n, d[n])
+        x.own, x.files, x.changed = Path(d["own"]), [Path(f) for f in d["files"]], [Path(f) for f in d["changed"]]
+        x.kept = {Path(a): Path(b) if b else None for a, b in d["kept"]}
+        x.seen.update(links(" ".join(d["had"])))
+        return x
+
+    def gather(self):
+        """A job that starts again keeps what the agents of its team have done. A command he allowed is asked again: it may have run already."""
+        self.yes = {x for x in self.yes if x[1] == str(self.named)}
+        self.had += [x.report() for x in self.kids if x.state == "done"]
+        self.did += [x for kid in self.kids for x in kid.did]
+        self.kids = []
+
+    def once(self, what):
+        """Something that must not happen a second time when the job is picked up."""
+        self.did.append(what)
+        self.save()
+
+    def report(self):
+        return f"{self.name}: {self.state}. {self.result}\n{self.details}\nFiles: {', '.join(map(str, self.files)) or 'none'}"
+
     def note(self, step):
         step = " ".join(str(step).split())[:90]
         if self.state in BUSY and step != self.step:
@@ -419,6 +581,7 @@ class Worker:
             self.step = dict(done="Done", failed="Did not work out", stopped="Stopped")[state]
         if state != "done":
             self.kill()
+        self.save()
         for kid in sorted(self.kids, key=lambda x: x.state != "queued"):
             kid.stop()
         for n in (".tmp", "in"):                        # scratch, and copies of his files
@@ -440,7 +603,8 @@ class Worker:
             if self.claude is not claude:               # stopped meanwhile
                 return self.team.let_go(claude)
             if not claude.ready.wait(30) or claude.p.poll() is not None:
-                return self.fail("Claude Code did not start")
+                return self.revive(claude) or self.fail("Claude Code did not start. Say try again.")
+            self.save()
             if self.light:
                 claude.ask("set_model", model=DEFAULT)
             order = f"Job: {self.ask}\nYour folder: {self.own}\n"
@@ -450,9 +614,38 @@ class Worker:
                 order += f"His own words: {json.dumps(self.said, ensure_ascii=False)}\n"
             if self.lead:
                 order += LEAD.format(n=CAP) + "\n"
+            if self.boss:
+                order += "Your result goes to the agent that puts all parts together, not to him: the facts, each with its link, in `details`, up to 300 words. A file only if the job asks for one.\n"
+            if self.half:
+                order += "This job was cut off before. What is in your folder was made then: look there first, keep what is good, do only what is missing.\n"
+                if self.did:
+                    order += "Already done, never a second time: " + "; ".join(self.did[-30:]) + "\n"
+                if self.had:
+                    order += "Parts that are finished; hand out only what is missing, if anything:\n" + "\n\n".join(self.had) + "\n"
             claude.tell(order + time.strftime("Today is %A, %B %d, %Y."))
         except Exception as e:
-            self.fail(str(e) or repr(e))
+            self.team.log(f"{self.name}: {e!r}")
+            self.fail(big(str(e)) + "." if type(e) is RuntimeError and str(e) else sorry(e))
+
+    def revive(self, claude):
+        """Claude Code ended in the middle of it. Once, the job goes on with a new one."""
+        with self.lock:
+            if claude is not self.claude:
+                return True                         # seen already
+            if self.tries or self.killed or self.state not in BUSY:
+                return False
+            self.claude = claude.worker = None
+            self.tries, self.half, self.state, self.nudged, self.resting, self.step = 1, True, "working", False, False, "Picking up where it left off"
+        self.team.log(f"{self.name}: Claude Code ended, once more")
+        for job in list(self.jobs):
+            end(job)
+        for kid in self.kids:
+            kid.stop()
+        self.gather()
+        self.team.let_go(claude)
+        self.card()
+        threading.Thread(target=self.begin, daemon=True).start()
+        return True
 
     def said_folder(self):
         """Did he name that folder himself? Else he is asked: the words may have come from a page."""
@@ -470,21 +663,29 @@ class Worker:
         elif kind == "assistant":
             for b in e["message"]["content"]:
                 if b["type"] == "tool_use":
+                    a = b["input"]
+                    if b["name"] in ("WebSearch", "WebFetch") or b["name"] in ("Read", "Grep") and not inside(a.get("file_path") or a.get("path") or self.own, self.own):
+                        self.looked[b["id"]] = str(a.get("url") or "")
                     self.note(self.words(b["name"], b["input"]) or self.step)
                 elif b["type"] == "text" and b["text"].strip() and self.state in BUSY:
                     self.result = b["text"].strip()[:600]
         elif kind == "user":
-            self.hosts.update(re.findall(r"https?://([\w.-]+)", json.dumps(e.get("message", {}).get("content", ""))[:400_000].lower()))
+            content = e.get("message", {}).get("content", "")
+            self.hosts.update(re.findall(r"https?://([\w.-]+)", json.dumps(content)[:400_000].lower()))
+            for b in content if isinstance(content, list) else ():
+                if b.get("tool_use_id") in self.looked and not b.get("is_error"):
+                    self.seen.update(links(self.looked[b["tool_use_id"]] + " " + json.dumps(b.get("content"), ensure_ascii=False)[:400_000]))
         elif kind == "result" and self.state in BUSY and not self.claude.unread:
             if e.get("is_error"):
-                self.fail(str(e.get("result") or "Claude Code gave up")[:200])
+                self.team.log(f"{self.name}: {e.get('result')}")
+                self.fail(sorry(e.get("result")))
             elif not self.nudged:
                 self.nudged = True
                 self.claude.tell("End the job with the finish tool.")
             else:
-                self.close_with("done", self.result or "It is done.")
+                self.close_with("done", aloud(self.result) or "It is done.")
         elif kind == "gone" and self.state in BUSY and not self.killed:
-            self.fail("it stopped by itself")
+            self.revive(e) or self.fail(sorry(""))
 
     def words(self, name, a):
         """What it is doing, the way a person would say it."""
@@ -505,8 +706,8 @@ class Worker:
         self.close_with("failed", why)
         self.drop()
 
-    def stop(self):
-        self.close_with("stopped", "Stopped by you.")
+    def stop(self, why="Stopped by you."):
+        self.close_with("stopped", why)
         self.drop()
 
     def drop(self):
@@ -515,21 +716,29 @@ class Worker:
         if claude:
             claude.worker = None
             self.team.let_go(claude)
+            self.save()
 
     def tell(self, text):
         for kid in self.kids:
             if kid.state in BUSY:
                 kid.tell(text)
+        self.seen.update(links(text))
         with self.lock:
             again, claude = self.state not in BUSY + ("queued",), self.claude
             if again:
-                if not claude:
+                self.gather()
+                self.checked, self.tries, self.half = False, 0, not claude and self.state != "done"
+                if self.half or claude:
+                    self.ask += f"\nHe says now: {text}"
+                else:
                     self.ask = f"You did this job for him before: {self.ask}\nIts result: {self.result} {self.details}\nIts files: {', '.join(map(str, self.files)) or 'none'}\nNow he says: {text}"
                 self.state, self.ended, self.begun, self.step, self.nudged = "working", None, time.time(), "Starting again", False
                 self.first, self.killed = None, False
                 self.over.clear()
-            elif not claude:
-                self.ask += f"\nHe added: {text}"       # still waiting for its place
+                self.team.watch(self)
+            else:
+                self.ask += f"\nHe added: {text}"       # it may still be waiting for its place, or have to start again
+        self.save()
         self.card()
         if claude:
             claude.tell(f"He says: {text}\nThen end with finish again.")
@@ -606,7 +815,7 @@ class Worker:
         with self.lock:
             if self.state != "working":
                 return False
-            self.state, before, self.step = "needs_you", self.step, f"{what}: {item}"[:160]
+            self.state, before, self.step, claude = "needs_you", self.step, f"{what}: {item}"[:160], self.claude
         self.card()
         yes = False
         try:
@@ -617,9 +826,10 @@ class Worker:
                 if self.state == "needs_you":
                     self.state, self.step = "working", before
             self.card()
+        yes = yes and self.state == "working" and self.claude is claude       # not for the one that took over meanwhile
         if yes:
             self.yes.add((what, item))
-        return yes and self.state == "working"
+        return yes
 
     def keep(self, path):
         """The original of a file of his, before the first change."""
@@ -628,9 +838,13 @@ class Worker:
         self.kept[path] = None
         self.changed.append(path)
         if path.is_file():
-            self.kept[path] = copy = self.own / "before" / f"{len(self.kept)}-{path.name}"
+            n = len(self.kept)
+            while (copy := self.own / "before" / f"{n}-{path.name}").exists():      # an original is never written over
+                n += 1
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, copy)
+            self.kept[path] = copy
+        self.save()
 
     # -- its own tools --
     def do_run(self, command, why="", use=(), outside=False, seconds=120):
@@ -667,6 +881,8 @@ class Worker:
         own = any(p.name.lower() in command.lower() for p in [*self.own.rglob("*.*"), *self.changed] if p.suffix.lower() in SPAWNERS)
         if not self.ask_him(f"Let {self.name} run {'a script it wrote itself' if own else 'this'} on your PC, with internet", command):
             raise pc.Trouble(NO)
+        n = len(self.did)
+        self.once(f"ran {command}")
         p = subprocess.Popen(f'{os.environ["ComSpec"]} /d /s /c "{command}"', cwd=str(self.named or self.own), env=plain_env(), stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NOWINDOW)
         win32job.AssignProcessToJobObject(job, int(p._handle))
@@ -675,6 +891,8 @@ class Worker:
         except subprocess.TimeoutExpired:
             end(job)
             out, code = p.communicate()[0], None
+        self.did[n] += " (not finished)" if code is None else f" (exit code {code})"
+        self.save()
         return code, out.decode("utf-8", "replace")
 
     def fetch(self, use):
@@ -728,6 +946,9 @@ class Worker:
             with open(self.own / "moved.jsonl", "a", encoding="utf-8") as f:
                 f.writelines(json.dumps({"from": str(a), "to": str(b)}, ensure_ascii=False) + "\n" for a, b in done)
             self.changed += [b for _, b in done]
+            if done:
+                undo.files(self.team.host, done, f"{len(done)} file{'s' * (len(done) != 1)} that {self.name} moved", f"Put back {len(done)} file{'s' * (len(done) != 1)} that {self.name} moved", **self.deed())
+            self.once(f"moved {len(done)} files, listed in {self.own / 'moved.jsonl'}")
         wrong = [b.name for a, b in plan if a.exists() or not b.exists()]
         return f"Not moved: {', '.join(wrong)}" if wrong else f"Moved {len(plan)}, checked."
 
@@ -745,7 +966,10 @@ class Worker:
                 raise pc.Trouble(NO)
         for p in paths:
             shell.SHFileOperation((0, con.FO_DELETE, str(p), None, con.FOF_ALLOWUNDO | con.FOF_NOCONFIRMATION | con.FOF_SILENT | con.FOF_NOERRORUI, None, None))
+        self.once("deleted " + ", ".join(p.name for p in paths[:20]))
         left = [p.name for p in paths if p.exists()]
+        if gone := [p for p in his if not p.exists()]:
+            undo.recycled(self.team.host, gone, **self.deed())
         return f"Still there: {', '.join(left)}" if left else f"{len(paths)} in the Recycle Bin, checked."
 
     def do_split(self, parts):
@@ -753,13 +977,36 @@ class Worker:
             raise pc.Trouble("You are not leading a team. Do it yourself.")
         if self.kids or not 1 <= len(parts) <= CAP:
             raise pc.Trouble(f"Once, with at most {CAP} parts.")
-        self.kids = [self.team.add(p["name"], p["job"], light=bool(p.get("light")), folder=self.named, boss=self) for p in parts]
+        self.kids = kids = [self.team.add(p["name"], p["job"], light=bool(p.get("light")), folder=self.named, boss=self) for p in parts]
         self.resting = True                             # it only waits now, so its place goes to one of its agents
         self.team.pump()
-        while not all(kid.over.wait(1) for kid in self.kids):
-            self.note(f"{sum(kid.over.is_set() for kid in self.kids)} of {len(self.kids)} agents are done")
+        while not all([kid.over.wait(1 / len(kids)) for kid in kids]):
+            self.note(progress(kids))
+        if self.kids is not kids:
+            raise pc.Trouble("Stopped.")
         self.resting = False
-        return "\n\n".join(f"{kid.name}: {kid.state}. {kid.result}\n{kid.details}\nFiles: {', '.join(map(str, kid.files)) or 'none'}" for kid in self.kids)
+        self.note("Putting the parts together")
+        for kid in kids:
+            self.seen.update(kid.seen)
+        return "\n\n".join(kid.report() for kid in kids)
+
+    def strange(self, paths, text=""):
+        """Links in its result that turned up nowhere: not in a search, on a page, in his files or in his words."""
+        there, known = links(text), dict(self.seen)
+        for p in paths:
+            there.update({} if broken(p) else linked(p))
+        for p in any(n not in known for n in there) and [*(self.own / "in").rglob("*"), *filter(None, self.kept.values())] or ():
+            known.update(links(words_of(p)))
+        return [u for n, u in there.items() if n not in known and not re.match(r"(?:[\w-]+\.)*(?:example\.\w+|localhost)\b", n)]
+
+    def doubts(self, say, paths, text):
+        """What is wrong with a result, before anybody hears it."""
+        out = [f"{p.name} does not open: {why}." for p in paths if (why := broken(p))]
+        if not self.boss and (len(say.split()) > 40 or aloud(say) != " ".join(say.split())):
+            out.append("`say` is read out loud: at most 25 plain words, no paths, links or markup.")
+        if strange := self.strange(paths, text):
+            out.append(f"These links never turned up in anything you searched or opened: {', '.join(strange[:8])}. Open each one to see that it is right, or take it out. Keep it if he gave it to you or it is only an example.")
+        return out
 
     def do_finish(self, say, files=(), details=""):
         paths = []
@@ -773,53 +1020,106 @@ class Worker:
         claude = self.claude
         if claude and claude.unread:
             return "Not over yet: he added something. It comes next."
-        self.files, self.details = paths, " ".join(details.split())[:900]
-        if self.close_with("done", " ".join(say.split())[:300]) and claude:
+        text = f"{say} {details}" if self.boss else ""
+        if not self.checked and (doubts := self.doubts(say, paths, text)):
+            self.checked = True                     # sent back once; after that he gets it, with a remark
+            return "Not over yet. " + " ".join(doubts) + " Then call finish again."
+        self.files, self.details = paths, " ".join(details.split())[:3000 if self.boss else 900]
+        if strange := self.strange(paths, text):
+            self.details += f" Not checked: {len(strange)} of the links."
+        say = " ".join(say.split())[:900] if self.boss else re.sub(r"(?i)^done[.,!:]+ *(\w)", lambda m: m[1].upper(), aloud(say))       # "has finished" is said in front of it, also when he had to go without something
+        if lost := [x.name for x in self.kids if x.state != "done" and x.name.lower() not in say.lower()]:
+            say += f" {' and '.join(lost)} {'is' if len(lost) == 1 else 'are'} not in it."
+        if self.close_with("done", say) and claude:
             claude.ask("interrupt")                     # nothing left to say
         return "Done."
 
 
 # ---- all of them ------------------------------------------------------------------
+def alive(pid, since):
+    try:
+        return abs(psutil.Process(pid).create_time() - since) < 1
+    except psutil.Error:
+        return False
+
+
 def spoken(seconds):
-    return f"{seconds} seconds" if seconds < 90 else f"{round(seconds / 60)} minutes"
+    return f"{seconds} second{'s' * (seconds != 1)}" if seconds < 90 else f"{round(seconds / 60)} minutes"
 
 
 def big(name):
     return name[0].upper() + name[1:]
 
 
+def every(name):
+    return bool(re.fullmatch(r"(?i)(?:the |my )?(?:all|them|both|everything|everyone|agents|workers)(?: of them| (?:the |my )?(?:agents|workers))?", str(name or "").strip()))
+
+
 class Workers:
     DO, PAGE = {"work"}, ("work",)
-    PROMPT = r"""{"do":"work","act":"start","name":"pricing","ask":"<the whole job>"}   a background agent of yours does it while he goes on, and reports by itself when it is done
-   For anything that takes more than about 30 seconds of thinking, or makes, changes or checks files: research with sources, a document, a spreadsheet, a web page, code, sorting a folder. Never for one quick question, or for clicking and typing in his windows: do those yourself.
-   name: one or two words he can say. ask: everything it must know, it hears nothing else: what he wants, the facts it needs from the window, what the result should be. Add no wishes he did not have.
-   "folder":"C:\\path"   only when he named a folder ("Downloads" is fine); it may change files there
-   "light":true   for small, simple jobs
-   "team":true   when he says a few agents, a swarm, a team: one start, it cuts the job into parts itself. Separate jobs: one start each
-{"do":"work","act":"tell","name":"pricing","ask":"..."}   more instructions, also when it is done ("make it shorter")
-{"do":"work","act":"stop","name":"pricing"}   "name":"all" for all
-{"do":"work","act":"open","name":"pricing"}   shows him the result
-{"do":"work","act":"status"}   says out loud what they are doing; add nothing
+    PROMPT = r"""{"do":"work","act":"start","name":"pricing","ask":"<the whole job>"}  a background agent does it while he goes on, and reports when it is done
+   For what takes over 30 seconds of thinking, or makes, changes or checks files: research with sources, a document, a spreadsheet, a web page, code, sorting a folder. Never for one quick question, or for clicking and typing in his windows.
+   name: one or two words he can say. ask: all it must know, it hears nothing else: what he wants, the facts it needs from the window, what the result should be. Add no wishes he did not have.
+   "folder":"C:\\path"  only when he named a folder ("Downloads" is fine); it may change files there
+   "light":true  for small, simple jobs
+   "team":true  when he says a few agents, a swarm, a team: one start, it splits the job itself. Separate jobs: one start each
+{"do":"work","act":"tell","name":"pricing","ask":"..."}  more instructions, also when it is done or broke off ("make it shorter", "try again")
+{"do":"work","act":"stop","name":"pricing"}  or "all". "open" shows him the result. "status" says out loud what they are doing; add nothing
 After a start say in a few words that an agent is on it, never that the job is done."""
 
     def __init__(self, host):
         self.host, self.all, self.lock, self.door = host, [], threading.RLock(), threading.Lock()
         self.warm, self.waking, self.closed, self.boxes, self.tools = [], threading.Lock(), False, set(), threading.Event()
-        self.show, self.todo = os.startfile, queue.SimpleQueue()
+        self.show, self.todo, self.me = os.startfile, queue.SimpleQueue(), [os.getpid(), psutil.Process().create_time()]
+        self.home = str(host.data)                      # a test beside his TerpPilot has another one, and leaves his jobs alone
         threading.Thread(target=self.hand_out, daemon=True).start()
         threading.Thread(target=self.ready, daemon=True).start()
 
     def hand_out(self):
         """Starts what is waiting. On its own thread, because on a busy PC even starting a thread can take a tenth of a second."""
         while not self.closed:
-            self.todo.get()
+            job = self.todo.get()
             try:
                 self.pump()
+                job and job.save()
             except Exception as e:
                 self.log(f"not started: {e!r}")
 
+    def recall(self):
+        """The jobs of the last days. One that a crash cut off waits for his word: nothing changes files because the program was started."""
+        old = []
+        for file in sorted((WORK / ".jobs").glob("*.json"), key=lambda f: f.stat().st_mtime):
+            try:
+                last, d = file.stat().st_mtime, json.loads(file.read_text("utf-8"))
+                if time.time() - last > SHOWN:
+                    file.unlink()                       # only the note; the files stay
+                    continue
+                if d["home"] != self.home or d["by"] == self.me or alive(*d["by"]):
+                    continue                            # it belongs to another TerpPilot, or to one that is running
+                x, cut = Worker.back(self, d), d["state"] in BUSY + ("queued",)
+                for folder, box in d["open"]:           # the sealed boxes of that time have no business there any more
+                    if os.path.isdir(folder):
+                        icacls(folder, "/remove:g", f"*{box}")
+                if cut:
+                    x.state, x.step, x.ended, x.result = "failed", "Did not work out", last, "It was cut off when this program ended. " + AGAIN
+                x.over.set()
+                old.append((x, cut))
+                if cut or d["open"]:
+                    x.save()
+            except Exception as e:
+                self.log(f"a job not found again: {e!r}")
+        with self.lock:
+            self.all[:0] = [x for x, _ in old]
+        for x, cut in old:
+            if cut:
+                x.card()
+
     def ready(self):
-        self.prepare()
+        self.prepare()                                  # first, so his next job does not wait for old ones
+        try:
+            self.recall()
+        except Exception as e:
+            self.log(f"no old jobs: {e!r}")
         try:
             toolbox()
         except Exception as e:
@@ -890,7 +1190,7 @@ After a start say in a few words that an agent is on it, never that the job is d
     def add(self, name, ask, **more):
         name = " ".join(re.sub(r"[^\w\s&+.-]", " ", str(name or "")).split())[:28] or " ".join(ask.split()[:2])
         with self.lock:
-            taken, base, n = {x.name.lower() for x in self.all}, name, 2
+            taken, base, n = {x.name.lower() for x in self.all if not x.ended or time.time() - x.ended < 7200}, name, 2
             while name.lower() in taken:
                 name, n = f"{base} {n}", n + 1
             job = Worker(self, name, ask, **more)
@@ -907,15 +1207,18 @@ After a start say in a few words that an agent is on it, never that the job is d
         for x in go:
             x.card()
             threading.Thread(target=x.begin, daemon=True).start()
-            t = threading.Timer(LONGEST, lambda x=x, begun=x.begun: x.begun == begun and x.state in BUSY and x.fail("it took longer than an hour"))
-            t.daemon = True
-            t.start()
+            self.watch(x)
+
+    def watch(self, x):
+        t = threading.Timer(LONGEST, lambda begun=x.begun: x.begun == begun and x.state in BUSY and x.fail("It took longer than an hour, so I ended it. " + AGAIN))
+        t.daemon = True
+        t.start()
 
     def finished(self, x):
         x.card()
         self.log(f"{x.name}: {x.state}", seconds=x.seconds(), first=round(1000 * (x.first - x.begun)) if x.first and x.begun else None)
         if not x.boss and not self.closed and x.state in ("done", "failed"):
-            say = f"{big(x.name)} is done. {x.result}" if x.state == "done" else f"{big(x.name)} did not work out: {x.result}"
+            say = f"{big(x.name)} has finished. {x.result}" if x.state == "done" else f"{big(x.name)} did not work out. {x.result}"
             for tell, text in ((self.host.say, say), (self.host.know, x.details and f"More about the agent {x.name}, only if he asks: {x.details}")):
                 try:
                     text and tell(text)
@@ -944,6 +1247,8 @@ After a start say in a few words that an agent is on it, never that the job is d
             return (busy or among)[-1]
         score = lambda x: max(difflib.SequenceMatcher(None, " ".join(said), x.name.lower()).ratio(), len(set(said) & set(x.name.lower().split())) / len(said))
         best = max(reversed(among), key=score)
+        if score(best) < 0.6:                           # then perhaps one agent of a team
+            best = max([best] + [x for x in self.going() if x.boss], key=score)
         if score(best) < 0.6:
             raise pc.Trouble(f"there is no agent called {name}. There is " + ", ".join(x.name for x in among[-6:]))
         return best
@@ -951,21 +1256,25 @@ After a start say in a few words that an agent is on it, never that the job is d
     def going(self):
         return [x for x in self.all if x.state in BUSY + ("queued",)]
 
-    def end_all(self, them):
+    def end_all(self, them, why="Stopped by you."):
         for x in them:                                  # first nothing runs any more, then the tidying
             x.kill()
         for x in sorted(them, key=lambda x: x.state != "queued"):
-            x.stop()
+            x.stop(why)
 
     def lately(self):
         return [x for x in self.all if x.ended and not x.boss and x.state not in BUSY and time.time() - x.ended < 7200]
 
-    def report(self):
-        busy, done = [x for x in self.going() if not x.boss], self.lately()
+    def report(self, one=None):
+        busy, done = [one] if one else [x for x in self.going() if not x.boss], self.lately()
+        if one and one.ended:
+            return f"{big(one.name)} {dict(done='is done', failed='did not work out', stopped='was stopped')[one.state]}. {one.result}"
         last = done and f"{big(done[-1].name)} {dict(done='is done', failed='did not work out', stopped='was stopped')[done[-1].state]}."
         if not busy:
             return "Nothing is running. " + (last or "")
         line = lambda x: f"{x.name} is waiting for a place" if x.state == "queued" else f"{x.name} needs a yes from you" if x.state == "needs_you" else f"{x.name}, {spoken(x.seconds())} in, {x.step[0].lower() + x.step[1:]}"
+        if one:
+            return big(line(one)) + "."
         return f"{len(busy)} agent{'s' * (len(busy) != 1)}: " + "; ".join(line(x) for x in busy[:4]) + ". " + (last or "")
 
     # -- what the host calls --
@@ -973,6 +1282,8 @@ After a start say in a few words that an agent is on it, never that the job is d
         act, name, ask = str(step.get("act") or "start"), step.get("name"), str(step.get("ask") or "").strip()
         if act in ("start", "tell") and not ask:
             raise pc.Trouble("I need to know what the agent should do")
+        if act in ("start", "tell"):
+            self.allow(ask, "Start an agent" if act == "start" else f"Tell {name or 'the agent'}")
         if act == "start":
             job = self.add(name, ask, light=bool(step.get("light")), lead=bool(step.get("team")), folder=place(step["folder"]) if step.get("folder") else None, said=str(self.host.said or ""))
             step["name"] = job.name
@@ -983,13 +1294,22 @@ After a start say in a few words that an agent is on it, never that the job is d
             going = self.going()
             if not going:
                 raise pc.Trouble("no agent is running")
-            self.end_all(going if str(name or "").lower() in ("all", "them", "agents") else [self.find(name, going)])
+            self.end_all(going if every(name) else [self.find(name, going)])
         elif act == "open":
             self.open(self.find(name))
         elif act == "status":
-            self.host.say(self.report().strip())
+            self.host.say(self.report(self.find(name) if name and not every(name) else None).strip())
         else:
             raise pc.Trouble(f"an agent cannot {act}")
+
+    def allow(self, ask, what):
+        """A page can want an agent, too. He is asked if he said nothing like it, or if it sends, deletes or fetches something that he did not mention."""
+        said = str(self.host.said or "")
+        now = getattr(self.host, "order", None) or said                 # "have an agent look into it" may have been a request before, and this one is "read me this page"
+        new, count = words.strange(ask, now)
+        touchy = set(x.lower() for x in TOUCHY.findall(ask)) - set(x.lower() for x in TOUCHY.findall(said))
+        if said and (touchy or count - len(new) < 2 and not WANTS.search(now)) and not self.host.approve(what, whole(ask, 500)):
+            raise pc.Trouble("he did not say yes, so no agent was told that")
 
     def open(self, x):
         if x.state in BUSY + ("queued",):
@@ -1016,25 +1336,31 @@ After a start say in a few words that an agent is on it, never that the job is d
     WHO = r"(?:(?:the|my|your|all|of|other) )*(?:agents?|workers?|swarm)"
     ASKS = re.compile(rf"(?:(?:what|how) (?:are|is|re|s)|whats|hows|are|is) {WHO} (?:working on|doing|up to|at|coming along|going|done|done yet|finished|still working|still running)(?: right now| now)?|(?:any news from|status of|check on|check in on) {WHO}|agent status")
     STOPS = re.compile(rf"(?:please )?(?:stop|cancel|kill|end|shut down) {WHO}(?: please| now)?")
+    END = r"(?:doing|up to|at|coming along|going|done|done yet|finished|ready|ready yet|still working|still running)(?: right now| now)?"
+    HOW = re.compile(rf"(?:how is|hows|how far is|status of|check on) (?:the |my )?(.+?)(?: (?:one|agent|worker))?(?: {END})?|(?:whats|what is|is) (?:the |my )?(.+?)(?: (?:one|agent|worker))? {END}")
     ONE = re.compile(r"(?:please )?(stop|cancel|open|open up|show me) (?:the |my )?(.+?) (?:one|agent|worker|result|results)(?: please)?")
 
     def quick(self, text, window=None):
-        t = re.sub(r"^(?:(?:hey|ok|okay|so|and|um|uh) )+", "", " ".join(text.lower().split()))
+        t = re.sub(r"^(?:(?:hey|ok|okay|so|and|um|uh) )+", "", " ".join(re.sub("['\u2019]", "", text.lower()).split()))         # "how's" as well
         if self.ASKS.fullmatch(t):
             return dict(do="work", act="status")
         if self.STOPS.fullmatch(t):
-            return dict(do="work", act="stop", name="all")
+            one = re.search(r"\b(?:agent|worker)\b", t) and "all" not in t.split() and sum(not x.boss for x in self.going()) > 1
+            return dict(do="work", act="stop", name="" if one else "all")            # "the agent", but there are several: he is asked which one
+        m = self.all and self.HOW.fullmatch(t)
+        if m and any(x.name.lower() == (m[1] or m[2]) and not x.boss for x in self.all):
+            return dict(do="work", act="status", name=m[1] or m[2])
         m = self.all and self.ONE.fullmatch(t)
         hit = [x for x in self.all if x.name.lower() == m[2] and not x.boss] if m else []
-        return dict(do="work", act="stop" if m[1] in ("stop", "cancel") else "open", name=hit[0].name) if len(hit) == 1 else None
+        return dict(do="work", act="stop" if m[1] in ("stop", "cancel") else "open", name=hit[0].name) if hit else None
 
     def around(self):
         now = [x for x in self.all if not x.boss and x in self.going() + self.lately()][-6:]
-        return "Your agents: " + "; ".join(f"{x.name} ({x.state.replace('_', ' ')}: {(x.result if x.ended else x.step)[:110]})" for x in now) if now else ""
+        return "Your agents: " + "; ".join(f"{x.name} ({x.state.replace('_', ' ')}: {json.dumps((x.result if x.ended else x.step)[:110], ensure_ascii=False)})" for x in now) if now else ""
 
     def told(self, step):
         name, act = step.get("name") or "the agent", step.get("act") or "start"
-        return dict(start=f"Started an agent: {name}", tell=f"Told {name}: {step.get('ask')}", stop="Stopped all agents" if name == "all" else f"Stopped {name}",
+        return dict(start=f"Started an agent: {name}", tell=f"Told {name}: {step.get('ask')}", stop="Stopped all agents" if every(name) else f"Stopped {name}",
                     open=f"Opened what {name} made", status="Checked on the agents").get(act, "Agents")
 
     def stop(self):
@@ -1042,7 +1368,7 @@ After a start say in a few words that an agent is on it, never that the job is d
 
     def close(self):
         self.closed = True
-        self.stop()
+        self.end_all(self.going(), "It was cut off when this program was closed. " + AGAIN)
         self.todo.put(None)
         self.cool(0)
         for x in self.all:

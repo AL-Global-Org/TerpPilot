@@ -1,0 +1,13 @@
+# they should see: the quiet corner top left is where the wins are
+title Do the important thing before the loud thing
+matrix: can wait > urgent | small > important | Plan it | Do it now | Drop it | Hand it off
+  dot 20 85 lime big: Edit the big video
+  dot 30 62 lime: Learn to write hooks
+  dot 82 88 red: Sponsor deadline today
+  dot 72 66 red: Stream setup broken
+  dot 85 30 amber: Most DMs
+  dot 62 22 amber: "Quick call?"
+  dot 18 22 grey: New overlay colours
+  dot 35 12 grey: Scrolling
+callout big: nobody reminds you of this
+key Loud is not the same as important

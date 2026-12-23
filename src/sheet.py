@@ -65,9 +65,10 @@ def strokes(e, x, y, k, t=0):
     if e["type"] == "text":
         face, high = FACE[e["fontFamily"]]
         size, rows, at = e["fontSize"], e["text"].split("\n"), dict(left="start", center="middle", right="end")[e["textAlign"]]
+        turn = dict(r=[round(math.degrees(e["angle"]), 2), *(round(v, 1) for v in put((e["x"] + e["width"] / 2, e["y"] + e["height"] / 2)))]) if e.get("angle") else {}
         a = e["x"] + dict(start=0, middle=.5, end=1)[at] * e["width"]
         return [dict(k="text", v=row, x=round(put((a, 0))[0], 1), y=round(put((0, e["y"] + (n * high + RISE[face]) * size))[1], 1), s=round(k * size, 2), col=turned(e["strokeColor"]), c="", at=at, b=400, f=face,
-                     w=round(k * diagram.wide(row, size, face), 1), t=round(t + 45 * n), ms=min(300, 90 + 7 * len(row))) for n, row in enumerate(rows) if row.strip()]
+                     w=round(k * diagram.wide(row, size, face), 1), **turn, t=round(t + 45 * n), ms=min(300, 90 + 7 * len(row))) for n, row in enumerate(rows) if row.strip()]
     line, seed = outline(e), sum(map(ord, e["id"])) % 63 / 10
     shut = e["type"] not in ("line", "arrow") or e.get("polygon")
     if e.get("angle"):
@@ -78,7 +79,7 @@ def strokes(e, x, y, k, t=0):
         return []                                                       # only there for arrows to hold on to
     lines, dash = [line], e["strokeStyle"] == "dashed"
     if colour and e["roughness"]:                                       # by hand: gone over twice, never quite the same
-        long = scene.even(line, 7)
+        long = scene.even(line, min(7, max(1.5, (e["width"] + e["height"]) / 18)))
         lines = [scene.hand(long, .75 * e["roughness"], seed)] + ([scene.hand(long, 1.1 * e["roughness"], seed + 2.4)] if not dash else [])
     for end, way in (("endArrowhead", 1), ("startArrowhead", -1)):
         if e["type"] == "arrow" and e.get(end):
@@ -113,3 +114,18 @@ def groups(elements, x, y, k, first=0):
         out.append(dict(id=f"step{n}", k="diagram", at=at, parts=parts))
         at += 230 if n == 0 else 120 + min(330, 110 * len(own))
     return out, at
+
+
+def things(elements, x, y, k, old, first=0):
+    """The things of a diagram that is still being thought up, each a drawing of its own. `old`: the ones that are there already, by their place in the order; they are only moved."""
+    out, all_ = [], {}
+    for e in elements:
+        if 1 <= e["stage"] < 90:
+            all_.setdefault(e["stage"], []).append(e)
+    late, n = min(330, 2600 / max(1, len(all_.keys() - old.keys()))), 0
+    for stage, es in all_.items():
+        parts = [p for i, e in enumerate(es) for p in strokes(e, x, y, k, min(400, 60 * i))]
+        if parts:
+            out.append(dict(id=f"thing{stage}", k="diagram", thing=stage, same=old.get(stage), at=first + late * n, parts=parts))
+            n += stage not in old
+    return out, first + late * n

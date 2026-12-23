@@ -1,0 +1,52 @@
+"""Two things that lab/bench.py found. A window that is only brought up on the way does not end the job, and a name that answers a question is not a row to press.
+
+    python lab/going_test.py        with a stand-in for the model. No window
+"""
+import sys
+from pathlib import Path
+from types import SimpleNamespace as Fake
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
+import pilot, native
+good = []
+
+
+def check(name, ok, seen=""): good.append(bool(ok)); print("PASS" if ok else "FAIL", name, "" if ok else str(seen)[:400])
+
+
+class Brain:
+    long, name, short, slow, asking, dropped = 10 ** 9, "b", False, False, False, False
+    def __init__(self, *answers): self.answers, self.asked = list(answers), []
+    def ask(self, text, on_text=None, picture=None): self.asked.append(text); on_text(self.answers.pop(0) + "\n"); return dict(final="", text="")
+    def drop(self): return True
+    def gone(self): return False
+
+
+pressed = []
+def window(n, *names):
+    rows = {i: dict(role="ListItem", label=x, selected=False) for i, x in enumerate(names)}
+    w = Fake(at=dict(window_id=n, pid=1), rows=rows, text=" ".join(names), title=f"w{n}", app="x.exe", options={}, blind=False, snapshot=1, describe=lambda: f"Window {n}" + "".join(f" {i} pressed" for i in pressed), holds=lambda c: False)
+    w.read = lambda: w; return w
+people, letter = window(1, "Kim Adler, Monday", "Kim Osei, Wednesday"), window(2, "A letter")
+desk = Fake(describe=lambda w: "", current=lambda: people, view=lambda n, show=False: shown.append(show) or letter, has=lambda name: False, running=lambda name: None, elsewhere=lambda *a: None, seen={})
+native.u = Fake(IsWindow=lambda h: True); shown = []
+
+
+def ready(*answers):
+    pressed.clear(); shown.clear(); l = pilot.TerpPilot(Fake(call=lambda *a, **k: dict(ok=True, data={}, image=None)), Brain(*answers), lambda *a: False)
+    l.act = lambda step, w: (pressed.append(step["id"]), l.steps.append(dict(step, ms=1))); return l
+
+
+look_it_up, finish = '{"do":"window","window":2,"say":"Opening the letter."}', '{"do":"done","expect":[],"say":"Filled in."}'
+l = ready(look_it_up, finish); r = l.run("Fill in this claim from the letter and save it.", people, 8, desk)
+check("a window on the way does not end the job", len(l.brain.asked) == 2 and r["say"] == "Filled in.", (r, shown))
+for goal in ("Zeig mir den Brief", "I need the letter up here"):         # other words for the same: one more turn, but it is on his screen at once, and saying it twice is enough
+    l = ready(look_it_up, look_it_up); r = l.run(goal, people, 8, desk); check(f"{goal!r} shows it at once and ends when it says so again", len(l.brain.asked) == 2 and r["say"] == "Opening the letter." and shown == [True, True], (r, shown))
+for goal in ("Show me the letter", "okay, can you go back to the letter", "Switch to the letter please", "Let me get back to the letter"):
+    l = ready(look_it_up); r = l.run(goal, people, 8, desk); check(f"{goal!r} ends there, at once", len(l.brain.asked) == 1 and r["say"] == "Opening the letter." and shown == [True], (r, shown))
+
+l = ready(); r = l.run("Kim Osei.", people, 8, desk); check("a name by itself is still pressed without the model", pressed == [1] and not l.brain.asked, (r, pressed))
+l = ready('{"do":"ask","say":"Which Kim?"}', '{"do":"answer","say":"Three seats for Kim Osei."}', '{"do":"answer","say":"no"}')
+r = l.run("Change Kim's seats to three.", people, 8, desk); r = l.run("Kim Osei.", people, 8, desk, ["user: Change Kim's seats to three.", "assistant: Which Kim?"])
+check("but not when it answers a question", not pressed and r["say"] == "Three seats for Kim Osei.", (r, pressed))
+r = l.run("Kim Osei.", people, 8, desk); check("and once that is settled it is pressed again", pressed == [1], (r, pressed))
+print(f"{sum(good)}/{len(good)}"); sys.exit(not all(good))

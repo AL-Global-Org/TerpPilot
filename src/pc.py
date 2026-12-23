@@ -2,6 +2,7 @@
 
 Everything here is done and then read back by this program, so "done" is a fact and not a guess.
 """
+import ctypes
 import json
 import os
 import queue
@@ -9,9 +10,11 @@ import re
 import subprocess
 import threading
 import time
+from datetime import date
 from pathlib import Path
 
 import native
+import words
 from native import u, w
 
 MEDIA = {"play", "pause", "next", "previous"}
@@ -21,6 +24,31 @@ FRAME = {"minimize": 6, "maximize": 3, "restore": 9}
 
 class Trouble(Exception):
     pass
+
+
+def keep(path, text):
+    """Writes a small file as a whole or not at all: the old one stays until the new one is complete."""
+    new = path.with_name(path.name + ".new")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new.write_bytes(text) if isinstance(text, bytes) else new.write_text(text, "utf-8")
+        for left in range(9, -1, -1):
+            try:
+                return new.replace(path)
+            except PermissionError:             # a virus scanner or an editor is looking at it
+                if not left:
+                    raise
+                time.sleep(.03)
+    except OSError as e:
+        raise Trouble("the disk is full" if e.errno == 28 or getattr(e, "winerror", 0) in (39, 112) else f"{path.name} cannot be written")
+
+
+def aside(path):
+    """A file that makes no sense is kept beside the new one, in case he wants to repair it."""
+    try:
+        path.replace(path.with_name(f"{path.stem}.unreadable{path.suffix}"))
+    except OSError:
+        pass
 
 
 class Player:
@@ -73,8 +101,14 @@ def media(act):
 def speaker():
     import page                                 # sets up COM for this thread the same way everywhere
     page.client()
+    from comtypes import COMError
     from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
-    d = AudioUtilities.GetSpeakers()
+    try:
+        d = AudioUtilities.GetSpeakers()
+    except COMError:
+        d = None
+    if d is None:                               # the headphones were the only one, and they are unplugged
+        raise Trouble("this PC has nothing to play sound on right now")
     if hasattr(d, "EndpointVolume"):
         return d.EndpointVolume
     return d.Activate(IAudioEndpointVolume._iid_, 23, None).QueryInterface(IAudioEndpointVolume)
@@ -140,6 +174,12 @@ def screens():
     return sorted(found, key=lambda s: s[1].left)
 
 
+def screen_at(box):
+    """The monitor that has the middle of this box."""
+    x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    return next((s for s in screens() if s[1].left <= x < s[1].right and s[1].top <= y < s[1].bottom), None)
+
+
 def screen_of(window_id):
     u.MonitorFromWindow.restype = w.HMONITOR
     return u.MonitorFromWindow(w.HWND(window_id), 2)
@@ -201,27 +241,47 @@ class Notes:
     """Short facts, one per line, in a plain file the user can read and edit."""
 
     def __init__(self, path):
-        self.path = Path(path)
+        self.path, self.new = Path(path), {}        # new: what was noted since the start, and when, for "forget the last ten minutes"
 
     def all(self):
         try:
-            return [x[2:].strip() for x in self.path.read_text("utf-8").splitlines() if x.startswith("- ")]
+            raw = self.path.read_bytes()
         except OSError:
             return []
+        try:                                    # he may write in it himself: with any editor, and without the dash
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", "replace")
+        return [x for x in (re.sub(r"^\s*[-*]\s+", "", line).strip() for line in text.splitlines() if not line.startswith("# ")) if x and x != "-"]
+
+    def fit(self, room=1500, text=""):
+        """As many as there is room for, in letters, so that a long memory never makes a request slower: first what the text is about, then the newest."""
+        notes, want, out = self.all(), words.about(text), []
+        for n, note in sorted(enumerate(notes), key=lambda x: (len(want & words.about(x[1])) if want else 0, x[0]), reverse=True):
+            room -= len(note) + 3
+            if room < 0:
+                break
+            out.append(n)
+        return [notes[n] for n in sorted(out)]
 
     def save(self, notes):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".new")
-        new.write_text("".join(f"- {n}\n" for n in notes), "utf-8")
-        new.replace(self.path)
+        import privacy                          # here, because it needs this file
+        old = self.all()
+        fresh = [n for n in notes if n not in old]
+        if any(map(privacy.secret, fresh)):
+            raise Trouble("that looks like a password, a key or a card number, and I never keep those")
+        keep(self.path, "".join(f"- {n}\n" for n in notes))
+        self.new = {**{n: at for n, at in self.new.items() if n in notes}, **dict.fromkeys(fresh, time.time())}
 
     def add(self, note):
         note = re.sub(r"\s+", " ", str(note)).strip()[:400]
         if not note:
             raise Trouble("there was nothing to remember")
         old = self.all()
-        if note.casefold() not in [n.casefold() for n in old]:
+        new = note.casefold() not in [n.casefold() for n in old]
+        if new:
             self.save(old + [note])
+        return note if new else None
 
     def drop(self, note):
         """Forget one note, given word for word."""
@@ -230,49 +290,142 @@ class Notes:
         if len(left) == len(old):
             raise Trouble(f"there is no note {str(note)[:80]!r}")
         self.save(left)
+        return next(n for n in old if n not in left)
+
+
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+for f, args, out in ((k.CreateWaitableTimerW, [ctypes.c_void_p, w.BOOL, w.LPCWSTR], w.HANDLE), (k.CreateEventW, [ctypes.c_void_p, w.BOOL, w.BOOL, w.LPCWSTR], w.HANDLE), (k.SetEvent, [w.HANDLE], w.BOOL),
+                     (k.SetWaitableTimer, [w.HANDLE, ctypes.POINTER(ctypes.c_int64), w.LONG, ctypes.c_void_p, ctypes.c_void_p, w.BOOL], w.BOOL), (k.CancelWaitableTimer, [w.HANDLE], w.BOOL),
+                     (k.WaitForMultipleObjects, [w.DWORD, ctypes.POINTER(w.HANDLE), w.BOOL, w.DWORD], w.DWORD), (k.CloseHandle, [w.HANDLE], w.BOOL)):
+    f.argtypes, f.restype = args, out
+
+
+class Alarm:
+    """A moment on the clock that Windows wakes us at. Waiting for it costs nothing, and it also holds when the PC slept meanwhile or its clock was set."""
+
+    def __init__(self):
+        self.handle = k.CreateWaitableTimerW(None, False, None)
+
+    def set(self, at=None):
+        k.SetWaitableTimer(self.handle, ctypes.byref(ctypes.c_int64(int((at + 11644473600) * 10 ** 7))), 0, None, None, False) if at else k.CancelWaitableTimer(self.handle)
+
+    def close(self):
+        k.CloseHandle(self.handle)
+
+
+def clock(at):
+    """"6:10 PM", with the day if that is not today."""
+    t, days = time.localtime(at), (date.fromtimestamp(at) - date.today()).days
+    return time.strftime("%I:%M %p", t).lstrip("0") + ("" if days == 0 else " tomorrow" if days == 1 else time.strftime(" on %A" if -7 < days < 7 else " on %B %d", t))
+
+
+def lasting(seconds):
+    """Roughly, as one says it: "50 seconds", "7 minutes", "1 hour 20 minutes"."""
+    m = round(seconds / 60)
+    some = lambda n, one: f"{n} {one}{'s' * (n != 1)}"
+    return some(max(1, round(seconds)), "second") if seconds < 90 else some(m, "minute") if m < 90 else some(round(m / 1440), "day") if m >= 2880 else some(m // 60, "hour") + (" " + some(m % 60, "minute") if m % 60 else "")
 
 
 class Timers:
-    """Timers and reminders. Kept in a file, so closing TerpPilot does not lose them; they ring while it is open."""
+    """Timers and reminders. Kept in a file, so closing this program does not lose them. While it is closed Windows rings instead, see bell.py."""
+    AFTER = 5       # seconds Windows waits longer than we do: it only rings if nobody took the timer off its list by then
 
-    def __init__(self, path, ring):
-        self.path, self.ring, self.lock = Path(path), ring, threading.Lock()
+    def __init__(self, path, ring, bell=None):
+        self.path, self.ring, self.bell, self.lock, self.up = Path(path), ring, bell, threading.RLock(), time.time()
+        self.list, self.closed, self.changed, self.trouble = [], False, lambda: None, None          # trouble: what he should know about the last change
         try:
-            self.list = json.loads(self.path.read_text("utf-8"))
-        except (OSError, ValueError):
-            self.list = []
-        threading.Thread(target=self.watch, daemon=True).start()
+            self.list = [dict(at=float(t["at"]), what=str(t["what"])) for t in json.loads(self.path.read_text("utf-8"))]
+        except OSError:
+            pass
+        except (ValueError, TypeError, KeyError):
+            aside(self.path)
+        self.poke, self.alarm = k.CreateEventW(None, False, False, None), Alarm()
+        self.thread = threading.Thread(target=self.watch, daemon=True, name="timers")
+        self.thread.start()
 
     def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.list, ensure_ascii=False), "utf-8")
+        """Gives what he should know, if anything: a timer runs and rings whether or not it can be written down."""
+        try:
+            keep(self.path, json.dumps(self.list, ensure_ascii=False))
+        except Trouble as e:
+            return f"The timer runs, but {e}, so it is lost if I am closed before it rings."
+
+    def put(self, new):
+        """The new list."""
+        with self.lock:
+            more, self.list = len(new) > len(self.list), new
+            said = self.save()
+            self.trouble = said if more else None
+        k.SetEvent(self.poke)
+        self.changed()
 
     def add(self, seconds, what):
         seconds = float(seconds)
         if not 1 <= seconds <= 30 * 86400:
             raise Trouble("that is not a time I can set")
+        return self.again(dict(at=time.time() + seconds, what=str(what or "Timer")[:120].encode("utf-8", "ignore").decode()))
+
+    def again(self, t):
+        """One more, or one that was taken off comes back."""
         with self.lock:
-            self.list.append(dict(at=time.time() + seconds, what=str(what or "Timer")[:120]))
-            self.save()
+            self.put(self.list + [t])
+        return t
+
+    def drop(self, t):
+        """This very one, whatever it is called. False if it has rung already."""
+        with self.lock:
+            had = t in self.list
+            if had:
+                self.put([x for x in self.list if x != t])
+        return had
 
     def cancel(self, what):
         with self.lock:
             hit = [t for t in self.list if str(what).casefold() in t["what"].casefold()] or (self.list if len(self.list) == 1 else [])
             if len(hit) != 1:
                 raise Trouble("I could not tell which timer you mean" if self.list else "no timer is running")
-            self.list.remove(hit[0])
-            self.save()
+            self.put([t for t in self.list if t is not hit[0]])
+        return hit[0]
 
     def describe(self):
-        return [f"{t['what']} at {time.strftime('%I:%M %p', time.localtime(t['at'])).lstrip('0')}" for t in sorted(self.list, key=lambda t: t["at"])]
+        return [f"{t['what']} at {clock(t['at'])}, in {lasting(t['at'] - time.time())}" for t in sorted(self.list, key=lambda t: t["at"])]
+
+    def said(self, some=None):
+        """How long is left, for the ear."""
+        rows = sorted(self.list if some is None else some, key=lambda t: t["at"])
+        name = lambda t: f"The reminder {t['what']}" if t["what"].startswith("to ") else "The timer" if t["what"] == "Timer" else t["what"][:1].upper() + t["what"][1:]
+        return ". ".join(f"{name(t)} rings in {lasting(t['at'] - time.time())}, at {clock(t['at'])}" for t in rows) + "." if rows else "No timer is running."
+
+    @staticmethod
+    def name(t):
+        """What it is called on Windows' list. 16 letters is the most an older Windows takes."""
+        return f"{round(1000 * t['at'])}"[-16:]
 
     def watch(self):
-        while True:
-            time.sleep(.25)
+        while not self.closed:
+            now = time.time()
             with self.lock:
-                due = [t for t in self.list if t["at"] <= time.time()]
+                due = [t for t in self.list if t["at"] <= now]
                 if due:
                     self.list = [t for t in self.list if t not in due]
-                    self.save()
+                    self.save()                 # first, so that a crash can never make it ring twice
+                left = list(self.list)
+            shown = self.bell.shown() if self.bell and any(now - t["at"] > self.AFTER for t in due) else ()
             for t in due:
-                self.ring(t["what"], time.time() - t["at"])
+                if self.name(t) not in shown:   # otherwise Windows rang, while this program was closed or the PC asleep
+                    try:
+                        self.ring(t["what"], now - t["at"])
+                    except Exception:           # the timers after this one still have to ring
+                        pass
+            if self.bell:
+                self.bell.keep({self.name(t): (t["at"] + self.AFTER, "Time " + t["what"] if t["what"].startswith("to ") else t["what"][:1].upper() + t["what"][1:],
+                                               f"Time's up. It was set for {clock(t['at'])}.", True) for t in left})
+            if due:
+                self.changed()
+            self.alarm.set(min([t["at"] for t in left], default=None))
+            k.WaitForMultipleObjects(2, (w.HANDLE * 2)(self.poke, self.alarm.handle), False, 0xFFFFFFFF)
+
+    def close(self):
+        self.closed = True
+        k.SetEvent(self.poke)
+        self.thread.join(2)

@@ -38,7 +38,7 @@
 const ask = new URLSearchParams(location.search), screenNo = Number(ask.get("screen") || 0), S = Number(ask.get("scale")) || devicePixelRatio || 1;
 const TONES = { lime: "#b6ff3b", white: "#f4f6ee", amber: "#ffb224", red: "#ff6153", blue: "#7db8ff", violet: "#bba4ff", grey: "#9ca292", ink: "#0b0c09" };
 const EDGE = { lime: "#31480a", white: "#20221d", amber: "#5a3a00", red: "#5e130d", blue: "#123256", violet: "#2f1f5c", grey: "#23251f", ink: "none" };      // the rim that keeps each ink readable on white
-const PLATE = "rgba(10,11,9,.976)", CASE = "rgba(9,10,8,.85)", NS = "http://www.w3.org/2000/svg";
+const PLATE = "rgba(10,11,9,.99)", CASE = "rgba(9,10,8,.85)", NS = "http://www.w3.org/2000/svg";
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const root = document.querySelector("#ink"), finger = document.querySelector("#touch"), groups = new Map(), jobs = new Set();
 let ticking = 0, socket = null;
@@ -153,6 +153,7 @@ const DRAW = {
     const e = make("text", { x: p.x, y: p.y, "font-size": p.s, "font-weight": p.b, "text-anchor": p.at, class: p.f === "ui" ? "" : p.f }, g);
     e.dataset.tone = p.c;
     e.style.fill = p.col || TONES[p.c] || TONES.white;
+    if (p.r) e.setAttribute("transform", `rotate(${p.r})`);
     if (p.s >= 24 * S && p.f === "ui") e.setAttribute("letter-spacing", -.012 * p.s);
     if (bare && p.c !== "ink" && !g.querySelector("[data-plate]")) for (const [k, v] of [["stroke", CASE], ["stroke-width", Math.min(.17 * p.s, 15 * S)], ["stroke-linejoin", "round"], ["paint-order", "stroke"]]) e.setAttribute(k, v);
     e.textContent = p.v;
@@ -169,7 +170,7 @@ const DRAW = {
   spot(p, g) {
     const W = innerWidth * S * 2, H = innerHeight * S * 2, { x, y, w, h, r } = p, all = make("g", {}, g);
     make("path", { "fill-rule": "evenodd", fill: "rgba(6,7,5,.66)", d: `M${-W} ${-H}H${W}V${H}H${-W}ZM${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}Z` }, all);
-    make("rect", { x, y, width: w, height: h, rx: r, fill: "none", stroke: TONES.lime, "stroke-width": 2 * S }, all);
+    if (!p.bare) make("rect", { x, y, width: w, height: h, rx: r, fill: "none", stroke: TONES.lime, "stroke-width": 2 * S }, all);        // one frame is enough: with a ring on the same thing it has none
     return t => all.setAttribute("opacity", ease(t));
   },
 };
@@ -197,6 +198,20 @@ function put(g, dx, dy, show) {
   g.setAttribute("transform", dx || dy ? `translate(${R(dx)} ${R(dy)})` : "");
   g.classList.toggle("away", show === false || show === 0);
 }
+/* a part of a diagram that makes room: where it lies, and the way from where it was */
+const lies = p => {
+  if (p.k === "text") return [p.x, p.y, p.s, p.s];
+  const q = p.p.length ? p.p[0] : p.area, x = q.filter((_, i) => !(i % 2)), y = q.filter((_, i) => i % 2), a = Math.min(...x), b = Math.min(...y);
+  return [a, b, Math.max(...x) - a, Math.max(...y) - b];
+};
+function glide(all, p, was) {
+  const [x, y, w, h] = lies(p);
+  p.now = was;
+  return t => {
+    const k = ease(t), [a, b, c, d] = p.now = [x, y, w, h].map((v, i) => was[i] + (v - was[i]) * k), sx = w > 1 ? c / w : 1, sy = h > 1 ? d / h : 1;
+    if (t < 1) all.setAttribute("transform", `matrix(${sx} 0 0 ${sy} ${a - x * sx} ${b - y * sy})`); else all.removeAttribute("transform");
+  };
+}
 function add(m) {
   const now = performance.now(), still = m.still || calm.matches;
   let n = 0;
@@ -204,13 +219,16 @@ function add(m) {
   for (const s of m.groups) {
     const old = groups.get(s.id), g = make("g", { class: "group" });
     put(g, s.dx || 0, s.dy || 0, s.show);
-    if (s.under) root.prepend(g); else if (old && m.still) old.after(g); else root.append(g);
+    if (s.under) root.prepend(g); else if (old && (m.still || m.glide)) old.after(g); else root.append(g);
     if (old) old.remove();
     groups.set(s.id, g);
-    for (const p of s.parts) {
-      const step = DRAW[p.k] && DRAW[p.k](p, g, s.bare);
+    g.parts = s.parts;
+    for (const [i, p] of s.parts.entries()) {
+      const q = m.glide && !still && old?.parts?.[i], same = q && q.k === p.k && q.v === p.v, all = same ? make("g", {}, g) : g, step = DRAW[p.k] && DRAW[p.k](p, all, s.bare);
       if (!step) continue;
-      if (still) step(1); else { step(0); run(now + (s.at || 0) + p.t, p.ms, step); }
+      p.from = same ? q.from : now + (m.glide && old ? 0 : (s.at || 0) + p.t);
+      if (still || p.from + p.ms < now) step(1); else { step(Math.max(0, (now - p.from) / p.ms)); run(p.from, p.ms, step); }     // a pen that is not done yet goes on where it was
+      if (same) { const go = glide(all, p, q.now || lies(q)); go(0); run(now, 280, go); }
       n++;
     }
   }

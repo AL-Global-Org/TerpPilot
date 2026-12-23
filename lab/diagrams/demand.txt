@@ -1,0 +1,16 @@
+# they should see: price gets pushed from both sides until buyers and sellers match
+title Why the price lands where it does
+sub Example: coffee in one town, made-up numbers
+row
+  graph 0 6: Coffee market | hundreds of cups a day | price in $
+    fn blue: 7 - x | demand
+    fn amber: 1 + x | supply
+    dot 3 4 lime: $4, 300 cups
+  col
+    card high trending-down red: Too high: $6 | 500 made, 100 wanted | sellers cut the price
+    card fair scale lime big: Balance: $4 | 300 made, 300 wanted
+    card low trending-up red: Too low: $2 | 100 made, 500 wanted | buyers bid it up
+high -> fair: unsold cups
+low -> fair: empty shelves
+callout fair lime: nobody has to decide this
+key Too high leaves leftovers, too low leaves queues.

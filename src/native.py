@@ -1,5 +1,7 @@
 """Small read-only Win32 helpers the driver does not cover."""
+import base64
 import ctypes as c
+import io
 import time
 from ctypes import wintypes as w
 
@@ -38,7 +40,7 @@ def options(hwnd, rows):
             u.GetWindowRect(child, c.byref(r))
             for i, f in boxes.items():
                 if abs(r.left - f["x"]) < 4 and abs(r.top - f["y"]) < 4 and abs(r.right - r.left - f["w"]) < 6:
-                    found[i] = [text(child, n) for n in range(min(max(send(child, CB_GETCOUNT), 0), 60))]
+                    found[i] = [text(child, n) for n in range(min(max(send(child, CB_GETCOUNT), 0), 300))]
         return True
 
     def text(child, n):
@@ -53,6 +55,20 @@ def options(hwnd, rows):
     return found
 
 
+def table(hwnd):
+    """How many rows the longest classic table in this window has."""
+    found = [0]
+
+    def visit(child, _):
+        name = c.create_unicode_buffer(128)
+        u.GetClassNameW(child, name, 128)
+        if "SYSLISTVIEW32" in name.value.upper() and u.IsWindowVisible(w.HWND(child)):
+            found.append(send(child, 0x1004))
+        return True
+    u.EnumChildWindows(hwnd, PROC(visit), 0)
+    return max(found)
+
+
 u.GetDpiForWindow.argtypes = [w.HWND]
 u.MonitorFromWindow.argtypes, u.MonitorFromWindow.restype = [w.HWND, w.DWORD], w.HMONITOR
 
@@ -61,8 +77,38 @@ def stretch(hwnd):
     """How much Windows enlarges an app that ignores display scaling. 1.0 for apps that handle it themselves."""
     x, y = w.UINT(), w.UINT()
     c.windll.shcore.GetDpiForMonitor(w.HMONITOR(u.MonitorFromWindow(hwnd, 2)), 0, c.byref(x), c.byref(y))
-    own = u.GetDpiForWindow(hwnd) or 96
+    own = u.GetDpiForWindow(hwnd)               # nothing for a window that is gone
     return max(1.0, x.value / own) if own == 96 else 1.0
+
+
+def photo(hands, at, most=1500):
+    """The whole window for a brain that sees, base64, or nothing. An app that ignores display scaling is captured small, in the corner of an
+    empty picture: that part is cut off, because the brain gives places as parts of the picture and would point far beside what it means."""
+    k = stretch(at["window_id"])
+    r = hands.call("get_window_state", **at, include_accessibility_tree=False, max_image_dimension=round(most * k))
+    if not r["ok"] or not r.get("image") or k < 1.01:
+        return r["ok"] and r.get("image") or None
+    from PIL import Image
+    image, out = Image.open(io.BytesIO(base64.b64decode(r["image"]))).convert("RGB"), io.BytesIO()
+    wide, high = round(image.width / k), round(image.height / k)
+    if image.width < wide + 8 or not image.crop((wide + 4, 0, image.width, image.height)).getcolors(1):
+        return r["image"]                       # the rest is not empty, so it did fill all of it
+    image.crop((0, 0, wide, high)).save(out, "PNG")
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def inside(hwnd):
+    """The inside of a window on the screen, without its title bar and frame: left, top, right, bottom."""
+    r, p = w.RECT(), w.POINT(0, 0)
+    u.GetClientRect(w.HWND(hwnd), c.byref(r))
+    u.ClientToScreen(w.HWND(hwnd), c.byref(p))
+    return p.x, p.y, p.x + r.right, p.y + r.bottom
+
+
+def untouched():
+    """Seconds since somebody last used the keyboard or the mouse."""
+    last = (c.c_uint * 2)(8, 0)
+    return ((c.windll.kernel32.GetTickCount() - last[1]) & 0xFFFFFFFF) / 1000 if u.GetLastInputInfo(last) else 99.0
 
 
 class keep_focus:
@@ -79,7 +125,8 @@ class keep_focus:
         end = time.perf_counter() + .08         # activation can arrive late
         while u.GetForegroundWindow() == self.before and time.perf_counter() < end:
             time.sleep(.005)
-        if self.before and u.GetForegroundWindow() != self.before and u.IsWindow(self.before):
+        # The bar he just typed in may still have been in front. It wants no keyboard any more (that mark), and nobody could type in anything if it got it back.
+        if self.before and u.GetForegroundWindow() != self.before and u.IsWindow(self.before) and not c.windll.user32.GetWindowLongW(w.HWND(self.before), -20) & 0x08000000:
             pid = w.DWORD()
             u.GetWindowThreadProcessId(self.before, c.byref(pid))
             for _ in range(3):                  # Windows may refuse this process, so the driver does it
@@ -117,6 +164,20 @@ def kind(window_id):
     return name.value
 
 
+def titles():
+    """Every window with a title that can be seen, in front first, as (window, process, title)."""
+    out = []
+
+    def visit(h, _):
+        name, pid = c.create_unicode_buffer(300), w.DWORD()
+        if u.IsWindowVisible(w.HWND(h)) and u.GetWindowTextW(w.HWND(h), name, 300):
+            u.GetWindowThreadProcessId(h, c.byref(pid))
+            out.append((h, pid.value, name.value))
+        return True
+    u.EnumWindows(PROC(visit), 0)
+    return out
+
+
 def under_mouse(window_id):
     """Where the mouse is, in screen pixels, when it is over this window. Otherwise nothing."""
     p = w.POINT()
@@ -127,7 +188,95 @@ def under_mouse(window_id):
     return (p.x, p.y) if top == window_id else None
 
 
+def locked():
+    """Is the lock screen up? What is on the desktop goes on behind it, but nobody sees it."""
+    t, p, n = c.WinDLL("wtsapi32"), c.c_void_p(), w.DWORD()
+    t.WTSQuerySessionInformationW.argtypes, t.WTSFreeMemory.argtypes = [w.HANDLE, w.DWORD, c.c_int, c.c_void_p, c.c_void_p], [c.c_void_p]
+    if not t.WTSQuerySessionInformationW(None, 0xFFFFFFFF, 25, c.byref(p), c.byref(n)):
+        return False
+    try:
+        return n.value >= 20 and c.cast(p, c.POINTER(c.c_int32))[4] == 0            # level, (nothing), session, state, flags: 0 locked, 1 not
+    finally:
+        t.WTSFreeMemory(p)
+
+
 def ahead():
     """This program goes before the heavy work in the background: "stop" has to get through on a PC where every core is busy. What it starts runs as usual."""
     k.GetCurrentProcess.restype, k.SetPriorityClass.argtypes = w.HANDLE, [w.HANDLE, w.DWORD]
     return bool(k.SetPriorityClass(k.GetCurrentProcess(), 0x8000))
+
+
+# ---- message boxes, and pressing a button without waiting for what it starts
+u.IsWindowEnabled.argtypes = u.IsWindowVisible.argtypes = u.GetParent.argtypes = u.GetDlgCtrlID.argtypes = [w.HWND]
+u.GetParent.restype = w.HWND
+u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+
+
+def title(hwnd):
+    name = c.create_unicode_buffer(300)
+    u.GetWindowTextW(w.HWND(hwnd), name, 300)
+    return name.value
+
+
+def popups(hwnd):
+    """The windows that wait for an answer in front of this one, which cannot be used until then."""
+    if u.IsWindowEnabled(hwnd):
+        return []
+    found, owner = [], c.WINFUNCTYPE(w.HWND, w.HWND, w.UINT)(("GetWindow", u))
+    u.EnumWindows(PROC(lambda h, _: (owner(h, 4) == hwnd and u.IsWindowVisible(h) and u.IsWindowEnabled(h) and found.append(h)) or True), 0)
+    return found
+
+
+def parts(hwnd):
+    """The controls of a window that are windows themselves, as (window, class, place)."""
+    kids, out = [], []
+    u.EnumChildWindows(hwnd, PROC(lambda h, _: (u.IsWindowVisible(h) and kids.append(h)) or True), 0)
+    for h in kids:
+        r = w.RECT()
+        u.GetWindowRect(h, c.byref(r))
+        out.append((h, kind(h).upper(), (r.left, r.top, r.right, r.bottom)))
+    return out
+
+
+def words(hwnd):
+    """What is written on a control."""
+    text = c.create_unicode_buffer(600)
+    u.SendMessageTimeoutW(hwnd, 0xD, 600, c.addressof(text), 2, 60, c.byref(c.c_size_t()))
+    return " ".join(text.value.split())
+
+
+def message(hwnd):
+    """What a message box says, and the names of its buttons."""
+    said, buttons = [], []
+    for h, k, _ in parts(hwnd)[:60]:
+        if "STATIC" in k or "BUTTON" in k:
+            (said if "STATIC" in k else buttons).append(words(h) if "STATIC" in k else words(h).replace("&", ""))
+    return " ".join(" ".join(said).split())[:400], [b for b in buttons if b]
+
+
+def says(hwnd):
+    """Is this a box that only says something, or a window he opened to fill something in?"""
+    fills = any(x in k for _, k, _ in parts(hwnd) for x in ("EDIT", "COMBO", "LIST", "TREE", "TAB"))
+    return not fills and bool(kind(hwnd) == "#32770" or message(hwnd)[0])
+
+
+def press(hwnd, row):
+    """Press a normal button by telling it so. Asked through accessibility instead, a button that opens a message box answers only once that is closed, and
+    until then (4 seconds) nothing in the program can be read. Says whether this was such a button and it took the message."""
+    f = row.get("frame")
+    if row.get("role") != "Button" or not f:
+        return False
+    hits = [(h, k) for top in [hwnd] + popups(hwnd) for h, k, r in parts(top) if "BUTTON" in k and
+            abs(r[0] - f["x"]) < 3 and abs(r[1] - f["y"]) < 3 and abs(r[2] - r[0] - f["w"]) < 4 and abs(r[3] - r[1] - f["h"]) < 4]
+    if len(hits) != 1 or not u.IsWindowEnabled(hits[0][0]):
+        return False
+    h, k = hits[0]
+    if words(h).replace("&", "") != " ".join((row.get("label") or "").split()):        # another button can stand there by now, and nobody said yes to that one
+        return False
+    # An old style button: what it would tell its window itself, which also works while that is not the active one.
+    if not (u.PostMessageW(u.GetParent(h), 0x111, u.GetDlgCtrlID(h) & 0xFFFF, h) if k == "BUTTON" else u.PostMessageW(h, 0xF5, 0, 0)):
+        return False
+    for _ in range(3):                          # until the program has dealt with it, or waits in a message box. Such a question overtakes a press that still lies in the queue, so not just once
+        time.sleep(.01)
+        u.SendMessageTimeoutW(hwnd, 0, 0, 0, 2, 2000, c.byref(c.c_size_t()))
+    return True

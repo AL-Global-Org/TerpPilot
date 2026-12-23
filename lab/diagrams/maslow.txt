@@ -1,0 +1,10 @@
+# they should see: nothing above holds when the bottom is missing
+title Nobody writes poems while they are drowning
+sub Maslow's pyramid of needs
+pyramid
+  level self: Growth | becoming who you could be
+  level esteem: Respect | being good at something
+  level love: Belonging | friends, family, a team
+  level safe: Safety | home, money, health
+  level body: Body | food, water, sleep
+key Fix the lowest broken layer first

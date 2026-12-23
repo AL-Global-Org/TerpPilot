@@ -1,0 +1,69 @@
+"""The check itself: does it find each kind of mistake, and does it leave good files alone? With made-up files and tests in a temp folder.
+
+    python lab/check_test.py
+"""
+import _thread, contextlib, io, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); sys.stdout.reconfigure(encoding="utf-8")
+import check as c
+TOP, JS = Path(tempfile.mkdtemp(prefix="check-")), Path(tempfile.mkdtemp(prefix="check-")); good = bad = 0
+
+
+def check(name, ok, seen=""):
+    global good, bad
+    good, bad = good + bool(ok), bad + (not ok)
+    print("PASS" if ok else "FAIL", name, "" if ok else f"| {seen!r}"[:600], flush=True)
+
+
+def put(name, text):
+    p = TOP / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, "utf-8"); return p
+
+
+def found(name, text, public=True):
+    p = put(name, text); out = c.read([p], JS, TOP, public); p.unlink(); return [(line, what) for _, line, what in out]
+
+
+# ---- reading. The private things are put together here, or this file would be one of the findings
+NODE = c.shutil.which("node")
+for what, name, text, line, says in filter(None, [
+        ("a name that does not exist", "a.py", "def f():\n    return nobody\n", 2, "undefined name 'nobody'"), ("an import nobody uses", "a.py", "import os\nimport sys\nprint(sys)\n", 1, "'os' imported but unused"),
+        ("two functions of one name", "a.py", "class Two:\n    def f(self): return 1\n    def f(self): return 2\n", 3, "redefinition"), ("Python that does not compile", "a.py", "x = 1\nif x\n", 2, "does not compile"),
+        ("a check that is always true", "a.py", "assert (1 == 2, 'no')\n", 1, "assertion is always true"), ("broken JSON", "a.json", "{'a': 1}", 0, "cannot be read"), ("broken settings", "a.toml", "a = \n", 0, "cannot be read"),
+        ("a page whose script does not compile", "a.html", "<p>x</p>\n<script>\nlet a = 1;\nlet b = ;\n</script>", 4, "does not compile") if NODE else (),
+        ("a window's script that does not compile", "main.cjs", "const a = {\n", 0, "does not compile") if NODE else (), ("PowerShell that does not compile", "a.ps1", "$a = 1\nif ($a { 'x' }\n", 2, "does not compile"),
+        ("a folder on somebody's PC", "a.md", "Look in T:" + "/work/things.\n", 1, "a path on"), ("somebody's own folder", "a.py", "x = 'C" + ":/Use" + "rs/bob/x'\n", 1, "a path on"),
+        ("a key", "a.toml", 'key = "sk-' + 'a1B2' * 6 + '"\n', 1, "a key"), ("somebody's address", "a.md", "Ask bob" + "@mail.com\n", 1, "e-mail")]):
+    got = found(name, text); check(f"found: {what}", any(says in x and (n == line or not line) for n, x in got), got)
+    if says in ("a path on", "a key", "e-mail"): check("  and it is not written into the log", not any("bob" in x or "a1B2" in x or "things" in x for _, x in got), got)
+for what, name, text in [("an import with its reason beside it", "a.py", "import os       # for its effect\n"), ("a name that is only sometimes there", "a.py", "try:\n    import json\nexcept ImportError:\n    json = None\nprint(json)\n"),
+                         ("a script of another kind, and one from a file", "a.html", '<script type="application/json">{x</script>\n<script src="x.js"></script>\n<script type="module">import a from "./a.js"; await a;</script>'),
+                         ("paths that are nobody's", "a.md", "C:/path/to/TerpPilot, C:\\Windows, https://x.com/home, me@example.com\n"), ("PowerShell 5 as it is", "a.ps1", "param([string]$Name = 'x')\nforeach ($n in 1..3) { \"$Name $n\" }\n")]:
+    got = found(name, text); check(f"left alone: {what}", not got, got)
+check("in the project itself paths may stand", not found("a.py", "x = 'T:" + "/work/things'\n", public=False))
+put("src/a.py", "x = 1\n"); put("data/calls/his.py", "nobody\n"); put(".venv/b.py", "nobody\n"); here = [p.relative_to(TOP).as_posix() for p in c.files(TOP)]
+check("nobody's data and no packages are looked at", here == ["src/a.py"], here)
+broken = put(".git", "gitdir: nowhere\n"); here = [p.relative_to(TOP).as_posix() for p in c.files(TOP) if p != broken]; broken.unlink()
+check("nor where Git refuses, and what is there is still read", here == ["src/a.py"], here)
+if c.shutil.which("git"):
+    put(".gitignore", "data/\n.venv/\n"); subprocess.run(["git", "init", "-q", str(TOP)], creationflags=c.HIDE); here = [p.relative_to(TOP).as_posix() for p in c.files(TOP)]
+    check("nor in a clone, and a new file is", here == [".gitignore", "src/a.py"], here)
+
+# ---- running
+c.LAB = c.TOP = TOP
+once = "import os, sys\nfrom pathlib import Path\np = Path(__file__).with_suffix('.ran'); n = p.read_text() if p.exists() else ''; p.write_text(n + 'x')\n"
+put("good_test.py", "print('1/1')\n"); put("wrong_test.py", "print('FAIL it adds up')\nraise SystemExit(1)\n"); put("busy_test.py", once + "print('' if n else 'FAIL in time')\nsys.exit(not n)\n"); put("rules.py", once + "print('FAIL a yes')\nsys.exit(1)\n")
+put("own_test.py", "import os, tempfile\nassert os.environ['TEMP'] in tempfile.mkdtemp() and 'none.toml' in os.environ['TERPPILOT_SETUP']\n")
+with contextlib.redirect_stdout(io.StringIO()) as told: out = c.tests(["good_test.py", "wrong_test.py", "busy_test.py", "rules.py", "own_test.py"], TOP)
+check("a real mistake fails, a busy moment does not", sorted(out) == ["rules.py", "wrong_test.py"], out)
+check("both are told, with what went wrong", all(x in told.getvalue() for x in ("exit 1, twice\n      FAIL it adds up", "at the second try. The first said:\n      FAIL in time")), told.getvalue())
+check("the rules about a yes get no second try, others get one", ((TOP / "rules.ran").read_text(), (TOP / "busy_test.ran").read_text()) == ("x", "xx"))
+put("stuck_test.py", "import subprocess, sys, time\nprint('begun', flush=True)\nsubprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])\n"); t = time.time(); code, _, text = c.run("stuck_test.py", TOP, 3)
+check("one that hangs is ended, with what it started", "not done" in str(code) and time.time() - t < 15 and "begun" in text, (code, text, time.time() - t))
+put("stuck_test.py", "import time\ntime.sleep(60)\n"); threading.Timer(2, _thread.interrupt_main).start(); t = time.time()
+with contextlib.redirect_stdout(io.StringIO()):
+    try: c.tests(["stuck_test.py"] * 6, TOP); seen = "ran on"
+    except KeyboardInterrupt: seen = "stopped"
+check("Ctrl+C ends all of it at once", seen == "stopped" and time.time() - t < 15 and not c.GOING, (seen, time.time() - t, c.GOING))
+unlisted = [x for x in c.TESTS if not (Path(__file__).parent / x.split()[0]).is_file()]; check("every test on the list is there", not unlisted, unlisted)
+[c.shutil.rmtree(x, ignore_errors=True) for x in (TOP, JS)]
+print(f"{good}/{good + bad}"); sys.exit(bool(bad))

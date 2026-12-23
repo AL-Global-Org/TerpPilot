@@ -1,0 +1,39 @@
+name = "player"
+about = "Tells you what is playing, and jumps, shuffles, repeats or pauses in the player you name: Spotify, a video in the browser, anything that shows up in Windows' media controls."
+author = "TerpPilot"
+version = "1.0"
+
+# programs: it runs media.ps1 beside this file, which talks to Windows' own media controls. No account, no key, no internet.
+may = ["programs"]
+
+[[try]]
+say = "What song is this?"
+do = "player"
+
+[[try]]
+say = "Pause Spotify but leave the video running."
+do = "player"
+
+[[try]]
+say = "Go back thirty seconds in this podcast."
+do = "player"
+
+[[try]]
+say = "Put this song on repeat."
+do = "player"
+
+[[try]]
+say = "Turn shuffle off in Spotify."
+do = "player"
+
+[[try]]
+say = "Pause the music."
+do = ""
+
+[[try]]
+say = "Turn it down a little."
+do = ""
+
+[[try]]
+say = "Search for lofi hip hop on YouTube."
+do = ""

@@ -1,6 +1,29 @@
 @echo off
 rem Sets TerpPilot up in this folder. Double-click it, or: install.cmd -Brain local -Voice local -Yes
+setlocal DisableDelayedExpansion
+rem started from PowerShell 7, the older PowerShell would look for its own parts in the wrong place
+set "PSModulePath="
+set code=1
+if not exist "%~dp0src\install.ps1" (
+  echo.
+  echo   The rest of TerpPilot is not next to this file. If you opened it inside the ZIP: right-click the ZIP,
+  echo   choose Extract All, and run install.cmd in the new folder.
+  echo.
+  goto end
+)
+powershell -NoProfile -Command "foreach ($s in 'MachinePolicy', 'UserPolicy') { if ((Get-ExecutionPolicy -Scope $s) -in 'Restricted', 'AllSigned') { exit 9 } }"
+if errorlevel 9 (
+  echo.
+  echo   Whoever manages this PC does not allow PowerShell scripts, and the installer is one, src\install.ps1.
+  echo   Ask them about it, or follow "Install by hand" in README.md.
+  echo.
+  goto end
+)
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0src\install.ps1" %*
 set code=%errorlevel%
-echo %cmdcmdline% | find /i "/c" >nul && if "%~1"=="" pause
+:end
+rem double-clicked: the window would close before anybody could read it
+setlocal EnableDelayedExpansion
+set "how=!cmdcmdline!"
+if "%~1"=="" if not "!how:/c=!"=="!how!" pause
 exit /b %code%

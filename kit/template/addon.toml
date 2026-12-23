@@ -8,6 +8,7 @@ version = "0.1"
 #   speak     say things out loud                            show      show things in the bar and on the screen
 #   brain     ask the user's AI models                       files     read and write files
 #   programs  start programs and use Windows directly        network   use the internet
+#   private   keep what it finds out of TerpPilot's own logs, for things that are nobody else's business
 may = []
 
 # Sentences to score it with. do is the step the planner should choose first, or "" when this add-on should stay out of it.

@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Workshop order</title>
+<!-- One page with a bit of everything, for one long session: see lab/day_test.py. S is what the test looks at. -->
+<style>body{font:15px system-ui;margin:20px;max-width:1100px}label{display:block;margin:8px 0 2px}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:4px 10px}#parts{width:260px;padding:0}#parts li{list-style:none;border:1px solid #888;padding:9px;margin:4px 0;background:#eef;cursor:grab}
+.menu{position:absolute;background:#fff;border:1px solid #888;z-index:9}.menu div{padding:7px 14px}.menu div:hover{background:#cde}[hidden]{display:none!important}</style>
+<h1>Workshop order</h1>
+<label for="name">Customer</label><input id="name"><label for="due">Due date</label><input id="due" type="date" value="2026-12-23"><label for="ready">Ready from</label><input id="ready" type="datetime-local">
+<label for="size">Size</label><select id="size"><option>Small<option>Medium<option>Large</select>
+<label for="note">Note</label><textarea id="note" rows="3" cols="60"></textarea>
+<p><button id="actions" aria-haspopup="menu" aria-expanded="false">Actions</button> <button id="save">Save draft</button> <button id="send">Send order</button> <input id="file" type="file" aria-label="Drawing"> <span id="out" role="status">Ready</span></p>
+<ul id="parts" aria-label="Parts"><li draggable="true">Lathe<li draggable="true">Vise<li draggable="true">Drill press<li draggable="true">Workbench</ul>
+<h2>Stock</h2><table id="stock"><tr><th>Part<th>Shelf<th>Count<th>Order</table><h2>About the workshop</h2><div id="about"></div>
+<script>
+const $=i=>document.getElementById(i),S=window.S={saved:0,sent:0,did:[],files:[]};
+const out=t=>$('out').textContent=t;$('save').onclick=()=>out('Saved '+ ++S.saved);$('send').onclick=()=>out('Sent '+ ++S.sent);$('file').onchange=e=>{S.files=[...e.target.files].map(f=>f.name);out('Attached '+S.files)};
+$('actions').onclick=e=>{e.stopPropagation();if(shut())return;const b=e.target.getBoundingClientRect(),m=document.createElement('div');m.className='menu';m.setAttribute('role','menu');m.style.cssText=`left:${b.left+scrollX}px;top:${b.bottom+scrollY}px`;
+ for(const n of['Duplicate','Archive','Delete order']){const d=document.createElement('div');d.setAttribute('role','menuitem');d.tabIndex=-1;d.textContent=n;d.onclick=()=>{S.did.push(n);out(n);shut()};m.append(d)}document.body.append(m);$('actions').setAttribute('aria-expanded',true)};
+const shut=()=>{const m=document.querySelector('.menu');m?.remove();$('actions').setAttribute('aria-expanded',false);return!!m};document.addEventListener('mousedown',e=>{if(!e.target.closest('.menu,#actions'))shut()});document.addEventListener('keydown',e=>{if(e.key=='Escape')shut()});
+let held;$('parts').ondragstart=e=>{held=e.target;e.dataTransfer.setData('text/plain',held.textContent)};$('parts').ondragover=e=>e.preventDefault();$('parts').ondrop=e=>{e.preventDefault();const li=e.target.closest('li');if(!held||!li||li==held)return;const all=[...$('parts').children];all.indexOf(held)<all.indexOf(li)?li.after(held):li.before(held)};
+const names=['Bolt','Bracket','Spindle','Chuck','Belt','Bearing','Gear','Clamp'];for(let i=0;i<48;i++){const r=$('stock').insertRow();[`${names[i%8]} M${4+i}`,'S'+(i%6+1),String(3+i*7%40)].forEach(x=>r.insertCell().textContent=x);const b=document.createElement('button');b.textContent='Order more';b.onclick=()=>{S.did.push('more '+r.cells[0].textContent);out('Ordered '+r.cells[0].textContent)};r.insertCell().append(b)}
+for(let i=1;i<=60;i++){const p=document.createElement('p');p.textContent=i==41?'The night shift keeps the spare key in the blue cabinet, on the second hook.':`Paragraph ${i}. The workshop has worked on lathes, presses and benches since the river mill closed, and every tool in it has a place of its own on the wall.`;$('about').append(p)}
+</script></html>

@@ -1,0 +1,24 @@
+# they should see: a bike is two triangles and one chain
+title What is what on a bike
+row
+  art 420 270
+    path grey: M10 190 a70 70 0 1 0 140 0 a70 70 0 1 0 -140 0
+    path grey: M270 190 a70 70 0 1 0 140 0 a70 70 0 1 0 -140 0
+    path blue big: M150 80 L290 70 L195 195 Z
+    path blue big: M150 80 L80 190 L195 195
+    path blue big: M282 45 L340 190
+    path ink big: M140 48 L195 195
+    path ink big: M118 46 H166
+    path ink big: M280 45 C300 36 322 40 318 62
+    path lime: M80 178 L195 177
+    path lime: M80 202 L195 213
+    path lime fill: M177 195 a18 18 0 1 0 36 0 a18 18 0 1 0 -36 0
+    path lime fill: M69 190 a11 11 0 1 0 22 0 a11 11 0 1 0 -22 0
+    tag 130 46 left: Saddle | top of it at hip height
+    tag 318 50 right: Handlebar
+    tag 220 75 above blue: Frame | two triangles
+    tag 80 190 left: Gears | small one is hard, big one is easy
+    tag 140 202 below lime: Chain | oil it every 150 miles
+    tag 330 165 right blue: Fork
+    tag 400 220 right: Tyre | press it, it should barely give
+key Two triangles, two wheels, one chain

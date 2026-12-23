@@ -34,6 +34,10 @@ jobs:
           if (-not (Get-Process ollama -ErrorAction SilentlyContinue)) { Start-Process $o serve -WindowStyle Hidden; Start-Sleep 5 }
           cmd /c "`"$o`" pull qwen3:0.6b >nul 2>&1"
           & $o list
+      - name: Defender on, as on people's PCs
+        shell: powershell
+        continue-on-error: true         # then the install is still tried, and the last step says that Defender was not watching
+        run: lab\defender.ps1 on
       - name: install.cmd
         shell: cmd
         continue-on-error: true
@@ -41,6 +45,7 @@ jobs:
           if "${{ matrix.setup }}"=="local" (call install.cmd -Brain local -Voice local -Yes) else (call install.cmd -Brain claude -Voice chatgpt -Yes)
       - name: Health check, where only the sign-ins may be missing
         shell: powershell
+        timeout-minutes: 15
         run: |
           $r = (.venv\Scripts\python src\doctor.py --json | Out-String | ConvertFrom-Json)
           $r.checks | Where-Object { -not $_.ok } | Format-List
@@ -52,6 +57,11 @@ jobs:
       - name: Update it
         shell: cmd
         run: call update.cmd < nul
+      - name: Defender found nothing
+        if: always()
+        shell: powershell
+        timeout-minutes: 15
+        run: lab\defender.ps1 found
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -66,12 +76,18 @@ jobs:
     env:
       TERPPILOT_INSTALL: -Brain claude -Voice local -Yes
     steps:
+      - uses: actions/checkout@v5         # only for lab\defender.ps1. What is tested comes from the line itself
+      - name: Defender on, as on people's PCs
+        shell: powershell
+        continue-on-error: true         # then the install is still tried, and the last step says that Defender was not watching
+        run: lab\defender.ps1 on
       - name: Install
         shell: powershell
         continue-on-error: true
         run: irm https://raw.githubusercontent.com/OnlyTerp/TerpPilot/main/get.ps1 | iex
       - name: Health check, where only the sign-ins may be missing
         shell: powershell
+        timeout-minutes: 15
         run: |
           cd "$HOME\TerpPilot"
           $r = (.venv\Scripts\python src\doctor.py --json | Out-String | ConvertFrom-Json)
@@ -84,3 +100,8 @@ jobs:
           irm https://raw.githubusercontent.com/OnlyTerp/TerpPilot/main/get.ps1 | iex
           if (-not (Test-Path "$HOME\TerpPilot\data\setup.toml")) { exit 1 }
           exit 0
+      - name: Defender found nothing
+        if: always()
+        shell: powershell
+        timeout-minutes: 15
+        run: lab\defender.ps1 found -Folder "$HOME\TerpPilot"

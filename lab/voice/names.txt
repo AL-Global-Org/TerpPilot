@@ -1,0 +1,153 @@
+# Sentences with names, products and numbers, and what is on the screen while they are said. Read by lab/names_test.py.
+# "== group | what is on the screen" begins a new screen. The groups: tune (used while building this), new (first heard once it was finished), plain and other (what is said is not on the screen, though something like it may be: nothing may change), newother (the same, first heard once it was finished).
+== tune | New order | Duplicate | Delete order | Save order | Customer | Item | Quantity | Priority | Low | Normal | High | Urgent | Gift wrap | Notes | Ready | Maya Ortiz - Desk lamp x2 [Normal] | Theo Lindqvist - Monitor arm x1 [Normal] | Priya Nair - Standing mat x3 [Low] | Theo Lindqvist - Cable tray x4 [Normal] | Ada Lovelace - Brass gears x2 [High] | Walnut shelf | Steel hinge
+Add an order for Ada Lovelace, two brass gears, high priority.
+Priya actually wants five of those mats.
+Change the brass gears to twelve.
+Open the order for Theo Lindqvist.
+Delete the cable tray order.
+Set the monitor arm to three.
+Does Maya Ortiz have a desk lamp?
+Add four walnut shelves for Priya Nair.
+Put a gift wrap on the steel hinge.
+== tune | general | alpha-calls | brainrot | clips | Friends | Nitro | Direct Messages | Kaelith | Zephyr | Oisin | Siobhan | Juno | Nyx | Kaelith: the new build is up | Message #general | Online - 24 | Mute | Deafen
+Open the alpha calls channel.
+Send a message to Siobhan.
+What did Kaelith say?
+Tell Oisin the stream starts at nine thirty.
+Scroll up to the message from Zephyr.
+Go to the brainrot channel.
+Reply to Nyx.
+Mute Juno for fifteen minutes.
+== tune | Code | Issues 14 | Pull requests 3 | Actions | faster-whisper | ctranslate2 | Excalidraw | Bump actions from 4 to 5 | dependabot | Fix the crash on start - Mikkel Thorsen | Anneke Visser wants to merge 2 commits into main from kestrel | README.md | eyes.py | Star | Fork | Watch | Merge pull request
+Open the pull request from Mikkel Thorsen.
+Merge the dependabot pull request.
+Open faster whisper.
+Assign issue fourteen to Anneke Visser.
+Show me the branch called kestrel.
+Star the Excalidraw repository.
+== tune | Home | Search | Your Library | Late Night Coding | Khruangbin | Tame Impala | Bonobo | Kiara | Nujabes | Floating Points | Sade | Smooth Operator | Texas Sun | The Less I Know the Better | Play | Shuffle | Queue | Now playing: Kiara - Bonobo
+Play the new one from Khruangbin.
+Play Kiara by Bonobo.
+Add Nujabes to the queue.
+Skip to Smooth Operator by Sade.
+Shuffle the Late Night Coding playlist.
+Search for Tame Impala.
+== tune | Inbox (12) | Starred | Snoozed | Sent | Drafts | Ingrid Vasquez | Re: contract for August | Hetzner Online | Your invoice R0091 | Dr. Okonkwo | Moving Tuesday | Saoirse Byrne | Photos from Galway | Figma | Archive | Reply | Forward | Compose
+Open the invoice from Hetzner.
+Reply to Ingrid Vasquez.
+Move the meeting with Doctor Okonkwo to three thirty.
+Archive the email from Saoirse Byrne.
+Forward the photos from Galway to Ingrid.
+== tune | Obsidian | DaVinci Resolve - Clip 7 | Audacity | Krita | Blender | Antigravity | Dexscreener | Kalshi | Perplexity | Hacker News | Untitled - Notepad | Spotify Premium | Dopamine at 23
+Switch to Obsidian.
+Open DaVinci Resolve.
+Bring up Krita.
+Go to the Kalshi tab.
+Close Audacity.
+Move Blender to the second screen.
+== new | Products | Orders | Customers | Merino beanie | Linen apron | Ceramic planter | Cork trivet | Oak skewers | Beeswax wraps | Anouk Devereux | Tadeo Rios | Wren Calloway | Bjorn Halvorsen | Fulfil items | Refund | Unfulfilled (6) | Discounts | Export
+Add six cork trivets for Anouk Devereux.
+Show the orders from Tadeo Rios.
+Change the oak skewers to forty.
+Search for the merino beanie.
+Refund Wren Calloway twelve dollars.
+How many linen aprons did Bjorn Halvorsen order?
+Raise the price of the beeswax wraps to nineteen.
+Open the ceramic planter.
+== new | Backlog | In progress | In review | Done | Xiomara | Dmitri | Caoimhe | Ayesha | Rate limiter drops the first request | Migrate Postgres to 17 | Flaky login on Tauri | Add issue | Cycle 23 | Project Marlin | Priority | Assignee
+Assign the rate limiter to Xiomara.
+Move the Postgres migration to in review.
+Ask Dmitri about Project Marlin.
+What is Ayesha working on?
+Give the flaky login on Tauri to Caoimhe.
+Show me cycle twenty three.
+== new | Library | Store | Community | Factorio | Valheim | Stardew Valley | Celeste | Hades II | Balatro | Hollow Knight: Silksong | Install | Play | Update queued | Friends | Tobias is playing Balatro
+Launch Factorio.
+Install Valheim.
+Open the store page of Balatro.
+Play Hollow Knight Silksong.
+How long have I played Celeste?
+Join Tobias in Stardew Valley.
+== new | Quarto budget.xlsx | Lisbon itinerary.pdf | Kestrel logo.svg | Roux recipe.docx | Thesis draft 4.docx | Marguerite passport scan.jpg | Downloads | Documents | Name | Date modified | New folder | Sort | View
+Open the Lisbon itinerary.
+Rename the kestrel logo to version two.
+Open Marguerite's passport scan.
+Move the roux recipe to documents.
+Copy the thesis draft into a new folder.
+== new | Chats | Status | Nguyen Family | Joao | Zsofia | Imani | Leif | Mum | Archived | Typing... | Imani: see you at the quay | Search or start a new chat | Photo | Yesterday
+Message Zsofia that I am ten minutes late.
+Call Imani.
+Send Leif the address.
+Open the Nguyen family chat.
+Ask Joao if eight o'clock works.
+== new | Supabase | Vercel | Respan | Grokbot | Tauri | TerpPilot | Cloudflare | Hugging Face | Overview | Settings | Usage | Deployments | Production | terppilot-site
+Open the Supabase dashboard.
+Redeploy it on Vercel.
+What did Respan find in the last twenty runs?
+Check the usage on Cloudflare.
+Ask Grokbot for the top three stories.
+== plain | Marc | Shelly | Bear | Flour | Sail | Knight | Male | Weight | Wright | Rows | Pria | Skye | Bill | Mattes | Fore | Forrest | Cellar | Yess | Nome | Sendy | Deleet | Know How | Hear | Tabb
+Can you wait until the mail gets here?
+The sky is so blue today.
+Buy flowers for the sale on Friday.
+Should I write this down for later?
+Bring that chair over here tonight.
+What is the best way to sell a car?
+Open a new tab.
+No, leave it.
+Yes, do it.
+Delete the last four rows.
+Send it.
+Mark this one as done.
+Turn the bell off at eight.
+Pay the bill before noon.
+== plain | Priya Nair | Theo Lindqvist | Ada Lovelace | Brass gears | Cable tray | Maya Ortiz | Khruangbin | Nyx | Juno | Krita | Kalshi | Balatro | Blender | Sade | Leif | Imani | Cork trivet | Figma | Tauri
+What is the weather like tomorrow?
+Turn the volume down to thirty.
+Set a timer for eight minutes.
+Scroll down a little.
+Close this tab.
+Stop.
+Who won the race last Sunday?
+I think we should take a break, my leg hurts.
+Tell me a story about a pirate and his parrot.
+How do I get to the train station by nine?
+She said the critter lives in the old barn.
+Do you know what the next holiday is?
+Write a note that says buy milk and bread.
+Give me five ideas for dinner.
+== other | Margo | Nyx | Sigrid | Erin | Dina | Joan | Kristoff | Marguerite | Leith | Tamsin | Krita | Celeste | Kalshi | Hetzner | Valheim | Obsidian | Vercel | Monitor arm | Brass gears | Cork trivet
+Tell Marco I am running late.
+Message Nick about the party.
+Forward this to Ingrid.
+Ask Aaron for the keys.
+Call Dana at noon.
+Send John the address.
+Email Christopher about the lease.
+Open Calculator.
+Play some Coldplay.
+Search for pizza in Miami.
+Open the monitor settings.
+Who is Kendrick Lamar?
+Where can I buy a carpet?
+Look up flights to Helsinki.
+Open Microsoft Word.
+Google the tallest building in Dubai.
+== newother | Anouk Devereux | Tadeo Rios | Wren Calloway | Bjorn Halvorsen | Xiomara | Dmitri | Caoimhe | Ayesha | Zsofia | Imani | Leif | Factorio | Valheim | Balatro | Supabase | Respan | Lisbon itinerary | Roux recipe | Oak skewers | Linen apron | Merino beanie | Tobias | Joao
+Tell Tyler I am running late.
+Message Rachel about dinner.
+What is the capital of Brazil?
+Call Emma after lunch.
+Send Lauren the photos from last weekend.
+Ask Jason if he is coming.
+Open the factory settings.
+Search for a recipe with roast potatoes.
+Play something by Adele.
+How far is it to Lisbon?
+Look up the opening hours of the library.
+Remind me to buy new batteries tomorrow.
+Write to Ian about the broken window.
+Go to the next page.
+Is there a train to Madrid tonight?
+Show me pictures of a leaf.

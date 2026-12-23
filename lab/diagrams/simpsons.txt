@@ -1,0 +1,15 @@
+# they should see: two families meet in Bart, Lisa and Maggie
+title The Simpsons, three generations
+tree simpson house amber: The family
+  node abe user blue: Abe + Mona | Homer's parents
+    node homer beer blue: Homer | works at the power plant
+      node bart skull orange: Bart | 10
+      node lisa music violet: Lisa | 8
+      node maggie baby pink: Maggie | 1
+    node herb car blue: Herb | Homer's half-brother
+  node clancy user teal: Clancy + Jackie | Marge's parents
+    node marge heart teal: Marge | holds it all together
+    node patty cigarette teal: Patty
+    node selma cigarette teal: Selma
+      node ling baby teal: Ling | adopted
+key One couch, three generations

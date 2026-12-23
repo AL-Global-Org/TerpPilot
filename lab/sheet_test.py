@@ -39,6 +39,7 @@ class Host:
 def main(names):
     for size, (w, h, scale) in dict(his=(2560, 1440, 1.0), wide=(3440, 1440, 1.0), laptop=(1920, 1080, 1.25)).items():
         g = d.Glass("light" if size != "wide" else "dark", w, h, scale); host = Host(w, h, scale); D = draw.Draw(host); up = lambda: g.page.evaluate("document.querySelector('#ov').contentWindow.eval('groups.size')")
+        g.page.wait_for_timeout(1000)           # the browser that has just started takes the processor, and the first board would be measured late
         def run(step, during=None):
             """The request in its own thread, the page in this one, as in the app."""
             got, t0 = {}, time.perf_counter()
@@ -60,6 +61,8 @@ def main(names):
             x0, y0, x1, y1 = sheet.scene.box_of_all([p for m in D.made if m["k"] == "diagram" for p in m["parts"]]); b = next(m for m in D.made if m["k"] == "board")["parts"][0]
             check(f"{size} {n}", "err" not in got and b["x"] < x0 and b["y"] < y0 and x1 < b["x"] + b["w"] and y1 < b["y"] + b["h"] and first["board"] < 80, f"{got} board {first.get('board')} ms, headline {first.get('words')} ms")
         if size == "his":
+            seen = []; Mind.name = "startup"; got, _ = run(dict(do="draw", diagram="startup"), lambda t: t > 2.6 and (seen.extend([up(), D.sheet.over.is_set(), {m["name"]: m["id"] for m in D.made if m["name"].startswith("thing")}]) or True))
+            check("things appear while it is still being written, and stay the same things", seen[0] > 4 and not seen[1] and seen[2] and all(any(m["id"] == i for m in D.made) for i in seen[2].values()), f"{seen[:2]}, {len(seen[2])} of them")
             Mind.name = "dns"; got, _ = run(dict(do="draw", change="make it about DNS")); check("a change takes its place", "err" not in got and "He wants it changed" in Mind.asked[-1] and "DNS" in D.script["script"].upper() and len({m["batch"] for m in D.made}) == 1 and up() == len(D.made), f"{got.get('ms')} ms, {up()} on the page, {len(D.made)} known"); g.shot("changed")
             check("he can name it", "your diagram" in D.around(), D.around()[:120])
             D.serve(dict(do="draw", clear=True), None); run(dict(do="draw", clear=True)); check("clear takes it all away", up() == 0 and not D.made, up())
@@ -67,6 +70,12 @@ def main(names):
             for name, pace, at in (("while it thinks", .012, 1.4), ("while it draws", .0005, 1.9)):
                 Mind.pace = pace; Mind.name = "tax"; got, _ = run(dict(do="draw", diagram="tax"), stop(at)); time.sleep(.3)
                 check(f"stop {name}", isinstance(got.get("err"), pilot.Stop) and got["ms"] < 1000 * at + 400 and up() == 0 and not D.made, f"{got} {up()} left")
+            Mind.pace = .012; Mind.name = "startup"
+            things = sheet.things; sheet.things = lambda *a: (D.stop(), things(*a))[1]          # the worst moment: just before they are laid down
+            got, _ = run(dict(do="draw", diagram="startup")); sheet.things = things; check("a stop just before things are laid down", isinstance(got.get("err"), pilot.Stop) and up() == 0 and not D.made, f"{got} {up()} left")
+            other = threading.Thread(target=lambda: D.serve(dict(do="draw", diagram="another"), None)); got, _ = run(dict(do="draw", diagram="startup"), lambda t: t > 2.4 and (other.start() or True)); other.join(); run(dict(do="draw", tone="lime"))
+            check("a second one takes the place of one that is still growing", isinstance(got.get("err"), pilot.Stop) and len({m["batch"] for m in D.made}) == 1 and up() == len(D.made) > 4, f"{got} {up()} on the page, {len(D.made)} known"); D.clear(); run(dict(do="draw", clear=True))
+            got, _ = run(dict(do="draw", diagram="startup"), lambda t: t > 2.4 and (D.erase() or True)); check("undone while it grows, it does not come back", isinstance(got.get("err"), pilot.Stop) and up() == 0 and not D.made, f"{got} {up()} left")
             Mind.pace = .002
         g.close()
     print("all good" if not bad else f"{len(bad)} wrong: {bad}")

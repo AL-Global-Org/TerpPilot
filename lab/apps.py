@@ -5,7 +5,7 @@
 from here import LAB, ROOT, SCRATCH
 import sys, time
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
-import lab_chrome as lc, page, reflex
+import lab_chrome as lc, page, reflex          # page: before anything else loads comtypes, see app.py
 from hands import Hands; from desktop import Desktop; from pilot import TerpPilot
 from desk import Desk
 import app

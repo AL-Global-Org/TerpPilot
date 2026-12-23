@@ -8,7 +8,7 @@ import functools, http.server, statistics as st, sys, threading, time
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
 import lab_chrome as lc, page
 from hands import Hands; from desktop import Desktop; from pilot import TerpPilot
-import app, pc
+import app
 
 SITES = ["https://news.ycombinator.com/", "https://www.youtube.com/results?search_query=lofi+hip+hop", "https://github.com/microsoft/vscode/issues", "https://docs.python.org/3/library/re.html", "http://127.0.0.1:47745/slow.html"]
 # what is said, and what must be true of the page that is showing afterwards

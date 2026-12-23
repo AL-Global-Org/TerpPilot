@@ -81,6 +81,18 @@ def curve(pts, n=10):
     return out + [pts[-1]]
 
 
+def steady(pts, n=12):
+    """A smooth line through values that go from left to right: it never swings above or below what was measured."""
+    slope = [(b[1] - a[1]) / ((b[0] - a[0]) or 1e-9) for a, b in zip(pts, pts[1:])]
+    lean = [slope[0], *(2 * a * b / (a + b) if a * b > 0 else 0 for a, b in zip(slope, slope[1:])), slope[-1]] if slope else []
+    out = []
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        w = b[0] - a[0]
+        for t in (k / n for k in range(n)):
+            out.append((a[0] + w * t, (2 * t ** 3 - 3 * t * t + 1) * a[1] + (t ** 3 - 2 * t * t + t) * w * lean[i] + (3 * t * t - 2 * t ** 3) * b[1] + (t ** 3 - t * t) * w * lean[i + 1]))
+    return out + [pts[-1]]
+
+
 def thin(pts, off):
     """Without the points nobody would miss."""
     if len(pts) < 3:

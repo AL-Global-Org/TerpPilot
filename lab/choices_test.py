@@ -1,0 +1,164 @@
+"""Choosing what TerpPilot runs on, in the window: what is found, trying, switching while it runs, and what must never happen.
+Pretend model servers on this PC, so it costs nothing, and no real sign-in, key or setup file is touched.
+
+    python lab/choices_test.py
+"""
+import json, os, sys, tempfile, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+HOME = Path(tempfile.mkdtemp()); FILE = HOME / "data" / "setup.toml"; os.environ["TERPPILOT_SETUP"] = str(FILE)
+SECRET = "sk-" + "test-0123456789abcdef-not-a-key"
+for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"): os.environ.pop(k, None)
+os.environ["OPENROUTER_API_KEY"] = SECRET
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]; sys.stdout.reconfigure(encoding="utf-8")
+import accounts, app, choices, parts
+good = bad = 0
+
+
+def check(name, ok, seen=""):
+    global good, bad
+    good, bad = good + bool(ok), bad + (not ok)
+    print("PASS" if ok else "FAIL", name, "" if ok else f"| {seen!r}"[:500], flush=True)
+
+
+class Pretend(BaseHTTPRequestHandler):
+    """A model server. `have`: its models, `plan`: what it says, `got`: what came in. It answers with its own name, so it is clear who was asked."""
+    def log_message(self, *_): pass
+
+    def give(self, status, out):
+        out = json.dumps(out).encode(); self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+
+    def do_GET(self):
+        self.got.append((self.path, dict(self.headers), None)); self.give(200 if self.path.endswith("/models") else 404, dict(data=[dict(id=m) for m in self.have]))
+
+    def do_POST(self):
+        self.got.append((self.path, dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        if self.plan.get("status"): return self.give(self.plan["status"], dict(error=dict(message=self.plan.get("why", "no"))))
+        self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+        put = lambda delta, end=None: (self.wfile.write(b"data: " + json.dumps(dict(id="1", object="chat.completion.chunk", created=1, model="m", choices=[dict(index=0, delta=delta, finish_reason=end)])).encode() + b"\n\n"), self.wfile.flush())
+        try:
+            for w in self.plan["say"]: put(dict(content=w)); time.sleep(self.plan.get("slow", 0))
+            put({}, "stop"); self.wfile.write(b"data: [DONE]\n\n")
+        except OSError: pass                    # stopped in the middle, on purpose
+
+
+def serve(name, *have):
+    kind = type(name, (Pretend,), dict(plan=dict(say=[f"Hello from {name}."]), got=[], have=have))
+    s = ThreadingHTTPServer(("127.0.0.1", 0), kind); threading.Thread(target=s.serve_forever, daemon=True).start()
+    return kind, f"http://127.0.0.1:{s.server_port}/v1"
+
+
+def until(ok, wait=20):
+    end = time.time() + wait
+    while time.time() < end and not ok(): time.sleep(.03)
+    return ok()
+
+
+def write(text):
+    FILE.parent.mkdir(parents=True, exist_ok=True); FILE.write_text(text, "utf-8"); parts.NOW = None
+
+
+def told():
+    """Everything the file can say comes back as it was, and his own notes stay."""
+    text = '# mine\n[brain]   # plans\nuse = "claude"\n# a note\n\n[voice]\nuse = "local"   # he likes this one\n\n[addons]\nleave_out = ["media"]\n'
+    import tomllib
+    said = dict(tomllib.loads(text), brain=dict(use="local", model='odd "name" \\ ö', context=9, sees=False, extra=dict(temperature=.3, stop=["a", "b"])))
+    out = choices.edited(text, said)
+    check("another brain: the file says so", tomllib.loads(out) == said, out)
+    check("and the rest of it stays word for word", "# mine\n[brain]   # plans\n" in out and "# a note" in out and 'use = "local"   # he likes this one' in out, out)
+    for odd in ('brain = { use = "claude" }\n', '[brain]\nuse="local"\nmodel="x"\n[brain.extra]\ntop_k=3\n', "[brain", '  [brain]\nuse="claude"\n', "", '[brain]\nmodel = """\n[voice]\n"""\n'):
+        got = choices.edited(odd, said); check(f"however he wrote it: {odd[:24]!r}", tomllib.loads(got) == said, got)
+    check("a choice taken back leaves nothing behind", tomllib.loads(choices.edited(text, dict(voice=dict(use="local"), addons=dict(leave_out=["media"])))) == dict(brain={}, voice=dict(use="local"), addons=dict(leave_out=["media"])))
+    example = (Path(parts.HERE) / "setup.example.toml") if (Path(parts.HERE) / "setup.example.toml").is_file() else Path(parts.HERE).parent / "setup.example.toml"
+    got = choices.edited(example.read_text("utf-8"), dict(brain=dict(use="chatgpt"))); check("the example file with its help keeps its help", tomllib.loads(got)["brain"] == dict(use="chatgpt") and got.count("#") == example.read_text("utf-8").count("#"), got[:500])
+    s = lambda t: parts.read(said=tomllib.loads(t))
+    check("what leaves the PC: Claude and the live voice", all(x in parts.leaves(s("")) for x in ("Anthropic", "voice goes to OpenAI")), parts.leaves(s("")))
+    check("everything at home: nothing", parts.leaves(s('[brain]\nuse="local"\nmodel="q"\n[voice]\nuse="local"')).startswith("Nothing you say"), 0)
+    out = parts.leaves(s('[brain]\nuse="local"\nmodel="q"\n[voice]\nuse="local"\n[addons]\nextra=["dice"]')); check("somebody else's add-on is not answered for", out.startswith("TerpPilot sends nothing") and out.endswith("its author: dice."), out)
+    check("a model on another PC is not nothing", "another PC of yours, far" in parts.leaves(s('[brain]\nuse="local"\nmodel="q"\naddress="http://far:1/v1"\n[voice]\nuse="none"')), 0)
+    check("agents that stay on Claude are not kept quiet", "background agents" in parts.leaves(s('[brain]\nuse="local"\nmodel="q"\n[voice]\nuse="local"\n[addons]\nuse=["workers"]')), 0)
+    out = s('[brain]\nuse="local"\nmodel="gpt-oss:120b-cloud"\n[voice]\nuse="none"'); check("a model that Ollama runs on its own servers is not called at home", "go to Ollama's cloud" in parts.leaves(out) and "own PC" not in parts.told(out)["brain"], (parts.leaves(out), parts.told(out)))
+    check("a key says whose", "OpenRouter" in parts.leaves(s('[brain]\nuse="api"\nmaker="openai"\nkey="K"\nmodel="m"\naddress="https://openrouter.ai/api/v1"')), 0)
+
+
+class Quiet:
+    """The server without its windows: keeps what it would have sent to them."""
+    def __init__(self): self.out, self.session, self.stuck, self.learned, self.closed = [], None, None, 3, threading.Event()
+    def push(self, **m): self.out.append(json.loads(json.dumps(m)))
+    last = property(lambda self: next(m for m in reversed(self.out) if m["t"] == "choices"))
+
+
+def rules():
+    A, a = serve("Anna", "small-one", "big-one", "text-embed"); B, b = serve("Bert", "only-one"); C, c = serve("Cloud", "maker/model-x")
+    choices.SERVERS = {a: "Ollama", b: "LM Studio", "http://127.0.0.1:9/v1": "vLLM"}; choices.KEYS["OPENROUTER_API_KEY"] = ("OpenRouter", dict(maker="openai", address=c))
+    accounts.state = lambda who: dict(claude="missing", chatgpt="out")[who]; choices.heard_by = lambda use: use != "tiny"
+    write(""); w = Quiet(); page = choices.Choices(w); page.asked(dict(do="look")); m = w.last; rows = {r["id"]: r for r in m["brains"]}
+    check("it finds the servers that run and what is in them", [rows["at " + x]["models"] for x in (a, b)] == [["small-one", "big-one"], ["only-one"]] and m["absent"] == ["vLLM"], m["brains"])
+    check("a key by its name, and what it costs", "Key in OPENROUTER_API_KEY" in rows["key OPENROUTER_API_KEY"]["about"] and "Costs per use" in rows["key OPENROUTER_API_KEY"]["about"] and "key OPENAI_API_KEY" not in rows, rows)
+    check("signed out is offered a sign-in", rows["chatgpt"]["fix"] == "Sign in to ChatGPT" and m["live"] == "Sign in to ChatGPT", rows["chatgpt"])
+    check("speech models that are not here say so", [h["id"] for h in m["hears"] if h["fix"]] == ["tiny"], m["hears"])
+    page.asked(dict(do="try", what="brain", id="at " + a, model="big-one")); got = w.last["tried"]["brain at " + a]
+    check("trying: a real question, its answer and the time", got["said"] == "Hello from Anna." and got["ms"] >= 0 and A.got[-1][2]["model"] == "big-one" and A.got[-1][2]["messages"][-1]["content"] == choices.QUESTION, got)
+    check("trying changes nothing", FILE.read_text("utf-8") == "" and parts.now()["brain"]["use"] == "claude", parts.now())
+    page.asked(dict(do="use", what="brain", id="at " + a, model="big-one"))
+    check("choosing: in force at once, and in the file", parts.now()["brain"]["model"] == "big-one" and parts.read()["thinker"]["model"] == "big-one" and w.last["brain"] == "at " + a, FILE.read_text("utf-8"))
+    A.plan.update(status=500); before = FILE.read_text("utf-8"); B.plan.update(status=404); page.asked(dict(do="use", what="brain", id="at " + b, model="only-one"))
+    check("one that does not answer is not taken", FILE.read_text("utf-8") == before and parts.now()["brain"]["model"] == "big-one" and "no model called" in w.last["tried"]["brain at " + b]["wrong"], w.last["tried"]); A.plan.pop("status"); B.plan.pop("status")
+    page.asked(dict(do="use", what="thinker", id="at " + b, model="only-one"))
+    check("another one for hard questions", (parts.read()["brain"]["model"], parts.read()["thinker"]["model"], w.last["thinker"]) == ("big-one", "only-one", "at " + b), FILE.read_text("utf-8"))
+    page.asked(dict(do="use", what="thinker", id="at " + a, model="small-one")); row = next(r for r in w.last["brains"] if r["id"] == "at " + a)
+    check("a small and a large model from the same server, each in its place", row["model"] == dict(brain="big-one", thinker="small-one") and parts.read()["brain"]["model"] == "big-one", row)
+    page.asked(dict(do="use", what="thinker", id="same")); check("and back to the same as planning", parts.read()["thinker"]["model"] == "big-one" and w.last["thinker"] == "same", FILE.read_text("utf-8"))
+    # keys
+    n = len(C.got); page.asked(dict(do="use", what="brain", id="key OPENROUTER_API_KEY")); check("a key without a model asks for one, and sends nothing", "which model" in w.last["tried"]["brain key OPENROUTER_API_KEY"]["wrong"] and len(C.got) == n, w.last["tried"])
+    page.asked(dict(do="models", id="key OPENROUTER_API_KEY")); check("it can list the models behind a key", next(r for r in w.last["brains"] if r["id"].startswith("key"))["models"] == ["maker/model-x"], w.last["brains"])
+    page.asked(dict(do="use", what="brain", id="key OPENROUTER_API_KEY", model="maker/model-x")); asked = [g for g in C.got if g[2]]
+    check("with a key: one question, not two", len(asked) == 1 and asked[0][1]["Authorization"] == "Bearer " + SECRET and parts.read()["brain"]["key"] == "OPENROUTER_API_KEY", (len(asked), w.last["tried"]))
+    C.plan.update(status=401, why=f"Incorrect API key provided: {SECRET}"); page.asked(dict(do="try", what="brain", id="key OPENROUTER_API_KEY", model="maker/model-x")); check("a key that is refused: said plainly", "did not accept the key" in w.last["tried"]["brain key OPENROUTER_API_KEY"]["wrong"], w.last["tried"]); C.plan.pop("status")
+    everything = json.dumps(w.out) + "".join(p.read_text("utf-8") for p in HOME.rglob("*") if p.is_file()); check("the key itself is on no page and in no file", SECRET not in everything and SECRET[8:20] not in everything)
+    os.environ["PRIVATE_THING"] = "x"; page.asked(dict(do="try", what="brain", id="key PRIVATE_THING", model="m")); check("no other variable can be sent anywhere", "There is no such choice" in w.last["tried"]["brain key PRIVATE_THING"]["wrong"], w.last["tried"])
+    # back, with everything as it was
+    write(f'[brain]\nuse = "local"\naddress = "{a}"\nmodel = "small-one"\neffort = "none"\nextra = {{ temperature = 0.7 }}\n'); page.asked(dict(do="use", what="brain", id="at " + b, model="only-one")); page.asked(dict(do="use", what="brain", id="at " + a, model="small-one"))
+    check("going back brings his own settings back", (parts.read()["brain"]["effort"], parts.read()["brain"]["extra"]) == ("none", dict(temperature=.7)), FILE.read_text("utf-8"))
+    D, d = serve("Dora", "far-one"); page.asked(dict(do="address", what="brain", id=d.removeprefix("http://").removesuffix("/v1"))); check("a server somewhere else, by its address", any(r["id"] == "at " + d for r in w.last["brains"]), w.last["brains"])
+    page.asked(dict(do="address", what="brain", id="http://127.0.0.1:9")); check("and one that is not there", "Nothing answers" in w.last["last"]["wrong"], w.last["last"])
+    page.asked(dict(do="address", what="brain", id="file:///C:/Windows/x")); check("and nonsense", "not an address" in w.last["last"]["wrong"], w.last["last"])
+    # add-ons, ears, voice
+    page.asked(dict(do="use", what="addons", id="media", on=False)); check("an add-on off", parts.read()["addons"]["leave_out"] == ["media"], FILE.read_text("utf-8"))
+    page.asked(dict(do="use", what="addons", id="media", on=True)); check("and on again", "media" in parts.addons(choices.ADDONS, parts.read()) and not parts.read()["addons"].get("leave_out"), FILE.read_text("utf-8"))
+    write('[addons]\nuse = ["draw"]\n'); page.asked(dict(do="use", what="addons", id="draw", on=False)); check("the last one off is none, not all", parts.addons(choices.ADDONS, parts.read()) == ["privacy"], parts.read()["addons"])
+    page.asked(dict(do="use", what="addons", id="nobody", on=True)); check("an add-on that is not there", "no add-on called" in w.last["last"]["wrong"], w.last["last"])
+    write('[ears]\nuse = "off"\n'); page.asked(dict(do="use", what="voice", id="local", name="Zira")); check("the voice on this PC switches its ears on", (parts.read()["voice"], parts.read()["ears"]["use"]) == (dict(use="local", name="Zira"), "auto"), FILE.read_text("utf-8"))
+    page.asked(dict(do="use", what="ears", id="off")); check("and they cannot be taken from it", "needs this PC's ears" in w.last["last"]["wrong"] and parts.read()["ears"]["use"] == "auto", w.last["last"])
+    # a call goes on, a mistake in the file is said
+    w.session = type("S", (), dict(state="live", host=type("H", (), dict(failed={}))))(); done = threading.Thread(target=page.asked, args=(dict(do="use", what="voice", id="none"),)); done.start(); time.sleep(.5)
+    check("in a call the voice waits for its end", w.last["note"] == "Changes when this call ends" and parts.read()["voice"]["use"] == "local", w.last.get("note")); w.session = None; done.join(5); check("then it changes", parts.read()["voice"]["use"] == "none", FILE.read_text("utf-8"))
+    write('[brain]\nmodle = "x"\n'); page.asked(dict(do="look")); check("a mistake in the file is on the page", "no setting called modle" in w.last["wrong"], w.last["wrong"])
+    page.asked(dict(do="use", what="brain", id="at " + b, model="only-one")); check("and a click there repairs it, with the old one beside", w.last["wrong"] == "" and parts.now()["brain"]["model"] == "only-one" and "modle" in FILE.with_name("setup.before.toml").read_text("utf-8"), FILE.read_text("utf-8"))
+    # what is chosen at a bad moment
+    write(f'[brain]\nuse = "local"\naddress = "{a}"\nmodel = "small-one"\n[voice]\nuse = "none"\n'); parts.now(); page.asked(dict(do="look")); FILE.write_text("[brain\n# his note\n", "utf-8"); page.asked(dict(do="look")); check("a mistake made while it runs is said as well", "cannot be read" in w.last["wrong"], w.last["wrong"])
+    page.asked(dict(do="use", what="addons", id="media", on=False)); page.asked(dict(do="use", what="addons", id="draw", on=False)); check("and the next click does not turn the rest back to the cloud", (parts.now()["brain"]["use"], parts.read()["brain"]["model"], parts.now()["voice"]["use"]) == ("local", "small-one", "none"), FILE.read_text("utf-8"))
+    check("two clicks later his own file is still there", "# his note" in FILE.with_name("setup.before.toml").read_text("utf-8"), FILE.with_name("setup.before.toml").read_text("utf-8"))
+    live = type("S", (), dict(state="live", host=type("H", (), dict(failed={}))))(); w.session = live; two = [threading.Thread(target=page.asked, args=(d,)) for d in (dict(do="use", what="ears", id="small"), dict(do="use", what="voice", id="none", name="Zira"))]
+    for t in two: t.start(); time.sleep(.2)
+    w.session = None; [t.join(5) for t in two]; check("ears and a voice chosen in the same call: both", (parts.read()["ears"]["use"], parts.read()["voice"].get("name")) == ("small", "Zira"), FILE.read_text("utf-8"))
+    with page.starts:
+        t = threading.Thread(target=page.asked, args=(dict(do="use", what="ears", id="off"),)); t.start(); time.sleep(.4); check("while it starts nothing is changed under it", parts.now()["ears"]["use"] == "small" and "has started" in w.last["doing"]["say"], w.last["doing"])
+    t.join(5); check("and afterwards it is", parts.now()["ears"]["use"] == "off", parts.now()["ears"])
+    B.plan.update(say=["a "] * 400, slow=.05); before = FILE.read_text("utf-8"); t = threading.Thread(target=page.asked, args=(dict(do="use", what="brain", id="at " + b, model="only-one"),)); t.start(); time.sleep(.8); page.asked(dict(do="stop")); t.join(8)
+    check("stopped in the middle: nothing changed", not t.is_alive() and "Stopped" in w.last["last"]["wrong"] and FILE.read_text("utf-8") == before and parts.now()["brain"]["model"] == "small-one", w.last["last"])
+    page.asked(dict(do="look")); check("an address he typed is still there after looking again", any(r["id"] == "at " + d for r in w.last["brains"]), w.last["brains"])
+    class Mind:
+        def __init__(self, name): self.name, self.shut = name, False
+        def close(self): self.shut = True
+    made, new = [], lambda: (made.append(Mind(parts.now()["brain"]["model"])), time.sleep(.4), made[-1])[-1]
+    s = type("S", (), dict(terppilot=type("L", (), dict(busy=threading.Lock(), brain=Mind("old"), sent=0))(), host=type("H", (), dict(addons={}))(), goals=0, thinker=Mind("old"), searcher=None, log=lambda *_, **k: None, new_brain=lambda _: new(), new_thinker=lambda _: new(), search_brain=lambda _: new()))()
+    for do, now in ((app.Session.refresh, lambda: s.terppilot.brain.name), (app.Session.renew, lambda: s.thinker.name), (app.Session.warm_search, lambda: s.searcher and s.searcher.name)):
+        parts.NOW = parts.read(said=dict(brain=dict(use="claude"))); made.clear(); t = threading.Thread(target=do, args=(s,)); t.start(); time.sleep(.15); parts.NOW = parts.read(said=dict(brain=dict(use="local", model="mine"))); time.sleep(1.1); t.join()
+        check(f"{do.__name__}: the model he left does not come back", now() in ("mine", None) and made[0].shut, (now(), [(m.name, m.shut) for m in made]))
+    parts.NOW = None; choices.WAITS["local"] = 1; B.plan.update(say=["a "] * 400, slow=.05); start = time.time(); page.asked(dict(do="try", what="brain", id="at " + b, model="only-one"))
+    check("one that hangs is given up, and nothing goes on", "too long" in w.last["last"]["wrong"] and time.time() - start < 8 and w.last["doing"] is None, (w.last["last"], time.time() - start))
+
+
+if __name__ == "__main__":
+    told(); rules(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))

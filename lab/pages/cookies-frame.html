@@ -1,0 +1,4 @@
+<!doctype html><title>Marsh Radio</title><meta charset=utf-8><style>body{font:16px system-ui;margin:0;padding:24px}button,a.b{font:inherit;padding:8px 14px}#cover{position:fixed;inset:0;background:#0008;z-index:9}.box{position:fixed;z-index:10;background:#fff;border:1px solid #888;padding:20px}</style><script>window.did=[];const say=x=>{did.push(x);const o=document.getElementById("out");if(o)o.textContent="Now: "+x}</script>
+<h1>Marsh Radio</h1><button onclick="say('listen')">Listen live</button><p id=out></p>
+<iframe id=f title="Privacy notice" style="position:fixed;left:10%;bottom:5%;width:80%;height:220px;border:1px solid #888;background:#fff"></iframe>
+<script>f.src="http://localhost:"+location.port+"/cookies-inner.html";onmessage=e=>{say(e.data);f.remove()}</script>

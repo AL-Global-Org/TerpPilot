@@ -26,6 +26,7 @@
 #   context = 32768             # set the same in Ollama or LM Studio, or the model never sees half its rules
 #   sees = false                # true if the model can look at pictures
 #   effort = "none"             # plan without thinking first. Better with Qwen 3.8 27B, much worse with small models: docs/LOCAL.md
+#   rules = "short"           # or "full". Without it, models under 20 billion parameters get the short ones
 #   extra = { temperature = 0.3 }        # anything more your server wants to be sent. This one is already there
 
 
@@ -38,7 +39,12 @@
 # use = "chatgpt"               # live voice on your ChatGPT plan
 # use = "local"                 # Windows' own voice, and this PC's ears. No sound leaves the PC
 # use = "none"                  # typing only
-# name = "Zira"                 # which Windows voice, for "local"
+# name = "Zira"                 # which voice, for "local". Without it, the most natural one that Windows has
+# speed = 120                   # how fast it talks, for "local", in percent
+# A more natural voice for "local", from this PC all the same. It talks as soon as its package is installed and its files lie in data/voices:
+#   Kokoro: python src/configure.py --speaker kokoro     (or by hand: pip install kokoro-onnx, then kokoro-v1.0.onnx and voices-v1.0.bin from github.com/thewh1teagle/kokoro-onnx)
+#   Piper:  python src/configure.py --speaker piper      (or by hand: pip install piper-tts, then NAME.onnx and NAME.onnx.json from huggingface.co/rhasspy/piper-voices)
+# engine = "windows"            # stay with Windows' voice all the same. Or "kokoro", "piper"
 
 
 [ears]                          # hears short commands on this PC
@@ -50,3 +56,12 @@
 [addons]                        # all of them, unless you say otherwise
 # leave_out = ["media", "agents"]
 # extra = ["dice"]              # add-ons that others wrote, from addons/ or data/addons/. Read them first: kit/GUIDE.md
+
+
+# Other people's MCP servers, as many as you like. Their tools then work by voice: "make an issue of this error in github".
+# TerpPilot starts what you name here, and nothing else. One runs with your rights, like any program, so only name one you trust.
+# What sends, changes or deletes asks you first, every time. What only looks something up asks once an hour.
+# [servers.github]              # what you call it when you talk
+# command = "github-mcp-server" # the program, or its full path. "npx" and "uvx" work too, but fetch theirs from the internet by themselves
+# args = ["stdio"]
+# keys = ["GITHUB_PERSONAL_ACCESS_TOKEN"]        # names of the variables it needs. It does not get to see any other key of yours

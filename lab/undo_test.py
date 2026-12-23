@@ -1,0 +1,257 @@
+"""undo.py: what "undo that" puts back, what it leaves alone, and what it says about the rest.
+
+    python lab/undo_test.py plain                                 the words and the files, no window
+    TERPPILOT_LAB=undoing python lab/aside.py lab/undo_test.py       the same, then a practice app and a practice page on the hidden desktop
+
+Nothing here is his: files in a folder of its own, a stand-in for the sound, the clipboard and the settings. The brain is a script.
+"""
+from here import LAB, ROOT, SCRATCH
+import functools, http.server, json, os, shutil, sys, threading, time, types
+from pathlib import Path
+sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
+import host, memory, native, pc, reflex, system, undo
+from pilot import TerpPilot
+ROOT, good = Path(SCRATCH + "/undo"), []
+
+
+def check(name, f):
+    t = time.perf_counter()
+    try: ok, why = f(), ""
+    except Exception as e: ok, why = False, repr(e)[:300]
+    good.append(bool(ok)); print("PASS" if ok else "FAIL", f"{name:66}{1000 * (time.perf_counter() - t):6.0f} ms", why, "" if ok or why else "| it said: " + str(said[-1:])[:260], flush=True); return ok
+
+
+class Script:                       # the brain: it writes what the test tells it
+    def __init__(s): s.lines, s.asked = [], 0
+    def ask(s, prompt, on_text=None, picture=None):
+        s.asked += 1
+        if not s.lines: raise RuntimeError("the model was needed")
+        now = s.lines.pop(0)
+        if callable(now[0]): return now[0](on_text)
+        text = "\n".join(json.dumps(x) for x in now) + "\n"; on_text(text); return text
+    def drop(s): return False
+
+
+class Clip:
+    def __init__(s): s.past, s.now = [], ("nothing", 0)
+    def look(s): return ("text", s.past[0]) if s.past else ("nothing", "")
+    def text(s, t): s.past.insert(0, t); s.now = "text", len(t)
+    def files(s, x): s.got = x
+    def close(s): pass
+class Volume:
+    def __init__(s): s.v, s.m = .5, 0
+    def GetMute(s): return s.m
+    def SetMute(s, m, _): s.m = int(m)
+    def GetMasterVolume(s): return s.v
+    def SetMasterVolume(s, v, _): s.v = v
+class Sound:
+    def __init__(s): s.now, s.v, s.m = "a", Volume(), Volume()
+    def all(s, flow=0): return [(i, n, i == s.now) for i, n in (("a", "Speakers"), ("b", "Headphones"))]
+    def use(s, i): s.now = i
+    def apps(s): return [(os.getpid(), s.v)]
+    def mic(s): return s.m
+
+
+shutil.rmtree(ROOT, True); D = ROOT / "files"
+for p in ("Downloads/report.pdf", "Downloads/photo.png", "Downloads/song.mp3", "Documents/keep.txt"):
+    (D / p).parent.mkdir(parents=True, exist_ok=True); (D / p).write_text(p)
+FILES = dict(downloads=[D / "Downloads"], documents=[D / "Documents"], pictures=[D / "Pictures"], screenshots=[D / "Pictures"], recordings=[D / "obs"])
+said, asked, answer, his = [], [], [True], [20, False]
+pc.volume = lambda: tuple(his); 
+def sound(act, to=None): his[:] = [his[0] if to is None else int(to), act == "mute"] if act in ("mute", "unmute", "volume") else [his[0] + dict(louder=10, quieter=-10)[act], False]
+pc.sound = sound
+
+
+class Session:                      # what the host needs of the app
+    push = staticmethod(lambda **m: None); log = staticmethod(lambda *a, **k: None); hands = None; state = "live"; hush = False
+    data = ROOT / "data"; speak = staticmethod(lambda t: None)
+    def approve(s, what, item=""): asked.append(what); return answer[0]
+    def __init__(s, hands=None, desktop=None):
+        import app
+        s.hands, s.desktop = hands, desktop or types.SimpleNamespace(current=lambda: None, numbers={}, front=None, windows=lambda: [], describe=lambda w=None: "", allowed=lambda p: False, open=None, seen={}, rolling=lambda: False)
+        s.notes, s.timers = pc.Notes(ROOT / "memory.md"), pc.Timers(ROOT / "timers.json", lambda *a: None)
+        s.terppilot = TerpPilot(hands, Script(), s.approve, lambda k, **f: k == "repair" and print("      repair:", f["why"][:200]))
+        s.host = s.terppilot.host = host.Host(s); s.sys = s.host.addons["system"] = system.System(s.host, Clip(), Sound(), object(), FILES, wait=0)
+        s.host.addons["memory"] = s.terppilot.memory = memory.Memory(s.host)
+        real = app.Session; mine = types.SimpleNamespace(terppilot=s.terppilot, notes=s.notes, timers=s.timers, data=s.data)
+        s.terppilot.services = {do: lambda a, w, f=f: f(mine, a, w) for do, f in dict(pc=real.pc, timer=real.timer, feedback=real.feedback).items()}
+    def go(s, text, *turns):        # one request; turns: what the brain writes, one list of steps for each time it is asked
+        s.terppilot.brain.lines = [list(t) for t in turns]; r = s.terppilot.run(text, s.desktop.current(), 8, s.desktop); said.append(r["say"] + " " * bool(r.get("why")) + str(r.get("why") or "")); time.sleep(.05); return r
+    def steps(s, *steps): return s.go("a request of his", [*steps, dict(do="done", say="ok")], [dict(do="done", say="ok")])
+
+
+# ---- without a window ----------------------------------------------------------
+def names(): return sorted(str(p.relative_to(D)).replace("\\", "/") for p in D.rglob("*") if p.is_file())
+S = Session(); go = S.go; start = names(); sysdo = lambda **a: dict(a, do="sys")
+def files(order, *steps): S.sys.found = [str(D / "Downloads" / n) for n in ("photo.png", "report.pdf", "song.mp3")]; S.sys.fresh = time.time(); return S.go(order, [*steps, dict(do="done", say="ok")])
+
+check("move a file, undo that", lambda: files("move that to my documents", sysdo(act="file", n=1, how="move", to="documents"))["status"] == "done" and "Documents/photo.png" in names() and go("undo that")["status"] == "done" and names() == start)
+check("rename a file, undo that", lambda: files("rename that to cat", sysdo(act="file", n=1, how="rename", to="cat")) and "Downloads/cat.png" in names() and go("undo that") and names() == start)
+check("three files into a new folder: all of them, and the folder goes", lambda: files("move them all to documents slash trip", sysdo(act="file", n="all", how="move", to="documents/trip")) and "Documents/trip/song.mp3" in names() and go("put it back") and names() == start and not (D / "Documents/trip").exists())
+def his_file():
+    files("move that to my documents", sysdo(act="file", n=1, how="move", to="documents")); (D / "Downloads/photo.png").write_text("a new one of his"); r = go("undo that")
+    ok = (D / "Downloads/photo.png").read_text() == "a new one of his" and (D / "Documents/photo.png").exists() and "photo.png" in r["say"]; os.remove(D / "Downloads/photo.png"); os.rename(D / "Documents/photo.png", D / "Downloads/photo.png"); return ok
+check("another file has that name now: neither is touched, and he hears it", his_file)
+def his_move():
+    files("move that to my documents", sysdo(act="file", n=1, how="move", to="documents")); os.rename(D / "Documents/photo.png", D / "Downloads/photo.png"); r = go("undo that"); return names() == start and "back" not in r["say"].split(".")[0].replace("back already", "")
+check("he put it back himself: nothing happens, and nothing is claimed", his_move)
+S.terppilot.past = undo.Past()
+check("delete a file, undo that: out of the Recycle Bin again", lambda: files("delete that", sysdo(act="file", n=1, how="delete")) and "Downloads/photo.png" not in names() and go("undo that") and names() == start and (D / "Downloads/photo.png").read_text() == "Downloads/photo.png")
+def copied():
+    files("copy that to my documents", sysdo(act="file", n=1, how="copy", to="documents")); asked.clear(); answer[0] = False; go("undo that"); kept = (D / "Documents/photo.png").exists() and len(asked) == 1
+    answer[0] = True; os.path.exists(D / "Documents/photo.png") and os.remove(D / "Documents/photo.png"); return kept
+check("taking back a copy means deleting it, so that asks, and no means no", copied)
+S.terppilot.past = undo.Past()
+
+check("volume, undo that", lambda: go("volume to 60") and his[0] == 60 and go("undo that") and his == [20, False])
+def his_volume(): go("volume to 60"); his[0] = 35; r = go("undo that"); ok = his[0] == 35 and "volume" in r["say"]; his[0] = 20; return ok
+check("he turned it himself since: it stays, and he hears why", his_volume)
+S.terppilot.past = undo.Past()
+look = {}; system.LOOKS = r"Software\TerpPilotUndoTest"
+import winreg; winreg.CloseKey(winreg.CreateKey(winreg.HKEY_CURRENT_USER, system.LOOKS)); tell = system.u.SendMessageTimeoutW; system.u.SendMessageTimeoutW = lambda *a: 0
+def dark(): 
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, system.LOOKS) as k: return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+check("dark mode, undo that", lambda: go("light mode") and go("dark mode") and dark() and go("undo that") and not dark())
+def twice(): go("dark mode"); go("dark mode"); go("undo that"); return dark()
+check("it was dark already: undo does not turn it light", twice)
+time.sleep(.1); system.u.SendMessageTimeoutW = tell; winreg.DeleteKey(winreg.HKEY_CURRENT_USER, system.LOOKS); S.terppilot.past = undo.Past()
+lamp = [50]; S.sys.lamps = lambda: [(lamp[0], 100, lambda v: lamp.__setitem__(0, v))]
+check("brightness and where the sound plays", lambda: go("brightness to 80") and lamp == [80] and go("undo that") and lamp == [50] and S.steps(sysdo(act="output", to="headphones")) and S.sys.sound.now == "b" and go("undo that") and S.sys.sound.now == "a")
+check("the clipboard gets back what was copied before", lambda: (S.sys.clip.text("first"), S.steps(sysdo(act="copy", text="second")), go("undo that"))[2] and S.sys.clip.past[0] == "first")
+def note(): S.notes.add("Has a dog"); S.go("has a dog, remember it", [dict(do="remember", note="Has a  dog"), dict(do="done", say="ok")]); go("undo that"); had = S.notes.all(); S.go("likes tea, remember it", [dict(do="remember", note="Likes tea"), dict(do="done", say="ok")]); new = S.notes.all(); go("undo that"); return had == ["Has a dog"] == S.notes.all() and new == ["Has a dog", "Likes tea"]
+check("a note it knew already is not forgotten by undo", note)
+def timers(): S.timers.add(900, "Oven"); S.steps(dict(do="timer", minutes=5, **{"for": "Oven"})); go("undo that"); left = [round(t["at"] - time.time(), -2) for t in S.timers.list]; S.steps(dict(do="timer", cancel="Oven")); gone = not S.timers.list; go("undo that"); return left == [900] and gone and len(S.timers.list) == 1
+check("two timers with one name: the right one goes, and a cancelled one comes back", timers)
+S.terppilot.past = undo.Past()
+def three(): go("volume to 60"); go("brightness to 80"); files("move that to my documents", sysdo(act="file", n=1, how="move", to="documents")); r = go("undo the last two things"); mid = his[0] == 60 and lamp == [50] and names() == start; go("undo that"); return mid and his[0] == 20
+check("the last two things, and then one more", three)
+def started(): go("volume to 60"); go("brightness to 80"); go("volume to 70"); go("put it back how it was before you started"); return his[0] == 20 and lamp == [50]
+check("how it was before you started", started)
+check("then there is nothing left, and it says so", lambda: "nothing" in go("undo everything")["say"].lower())
+def only_sound(): go("volume to 60"); go("brightness to 80"); go("undo the volume"); ok = his[0] == 20 and lamp == [80]; go("undo that"); return ok and lamp == [50]
+check("undo the volume, not what came after it", only_sound)
+S.terppilot.past = undo.Past()
+def routine(): S.host.addons["habits"] = types.SimpleNamespace(busy=lambda: True, runs=1, DO=(), quick=lambda *a: None); go("volume to 60"); go("brightness to 80"); S.host.addons["habits"].busy = lambda: False; go("undo that"); del S.host.addons["habits"]; return his[0] == 20 and lamp == [50]
+check("a routine goes back as one thing", routine)
+def agent():
+    P, to = S.terppilot.past, D / "Documents/song.mp3"; P.begin(); order, busy = P.job, [True]; os.rename(D / "Downloads/song.mp3", to); undo.files(S.host, [(D / "Downloads/song.mp3", to)], "1 file that tidy moved", "Put back 1 file that tidy moved", job=order, waits=lambda: busy[0])
+    r = go("put the files back"); early = to.exists() and "still working" in r["say"]; busy[0] = False; go("volume to 60"); go("undo that"); first = his[0] == 20 and to.exists(); asked.clear(); go("undo that"); return early and first and asked == ["Put back 1 file that tidy moved"] and names() == start
+check("what an agent moved: not while it works, after his newer request, and it asks", agent)
+def silent(): S.terppilot.past = undo.Past(); go("volume to 60"); r = S.steps(sysdo(act="file", n=9, how="open")); S.steps(dict(do="pc", act="pause")); r = go("undo that"); return his[0] == 60 and r["say"]
+pc.media = lambda act: played.append(act); pc.playing = lambda: dict(playing=not played or played[-1] == "play"); played = []
+check("pause, undo that: it plays on, and nothing older is touched", lambda: silent() and played == ["pause", "play"])
+his[:] = [20, False]; S.terppilot.past = undo.Past()
+class Record:                       # the record button of OBS
+    CurrentName = "Start Recording"
+    GetCurrentPattern = QueryInterface = lambda s, *_: s
+    def Invoke(s): s.CurrentName = "Start Recording" if s.CurrentName.startswith("Stop") else "Stop Recording"
+def recording():
+    b = Record(); S.sys.button = lambda name: b; on = lambda: b.CurrentName.startswith("Stop"); places, S.sys.files.places = S.sys.files.places, {}; b.Invoke(); S.steps(sysdo(act="record", to="start")); go("undo that"); his_own = on()
+    fresh(); b.Invoke(); S.steps(sysdo(act="record", to="start")); began = on(); go("undo that"); ended = not on(); fresh(); b.Invoke(); S.steps(sysdo(act="record", to="stop")); r = go("undo that"); S.sys.files.places = places; return his_own and began and ended and not on() and "Took back" not in r["say"] or print("   ", his_own, began, ended, on())
+fresh = lambda: setattr(S.terppilot, "past", undo.Past())
+check("recording: his own goes on, mine ends, and undo never starts one", recording); fresh()
+def unasked(): files("move that to my documents", sysdo(act="file", n=1, how="move", to="documents")); asked.clear(); answer[0] = False; S.go("i am back, what is on", [dict(do="undo"), dict(do="done", say="ok")], [dict(do="done", say="ok")]); ok = "Documents/photo.png" in names() and len(asked) == 1; answer[0] = True; go("undo that"); return ok and names() == start
+check("files go back without a question only if he said so", unasked); fresh()
+SAYS = {"undo that": {}, "no, undo that please": {}, "put it back": {}, "undo the last three": dict(n=3), "undo the last 3 things": dict(n=3), "undo your last two steps": dict(n=2), "take back the last couple of things": dict(n=2), "undo everything": dict(n="all"), "undo everything you did": dict(n="all"),
+        "put everything back how it was before you started": dict(n="all"), "put it back the way it was before you started": dict(n="all"), "go back to how it was before you started": dict(n="all"), "undo the text": dict(what="text"), "put the files back": dict(what="files"), "undo the move": dict(what="files window"), "put the window back": dict(what="window")}
+NOT = ["undo my last commit", "undo the follow", "go back three pages", "put the milk back", "how do i undo in photoshop", "undo the last three commits in git", "undo the paint job", "is there an undo button", "take that back to the store"]
+check("what he can say", lambda: all((got := undo.asked(reflex.plain(t))) is not None and {k: v for k, v in got.items() if k != "do"} == want or print("   ", t, got) for t, want in SAYS.items()))
+check("and what is about something else", lambda: all(undo.asked(reflex.plain(t)) is None or print("   ", t) for t in NOT))
+
+if "plain" in sys.argv:
+    print(f"{sum(good)}/{len(good)}"); sys.stdout.flush(); os._exit(0 if all(good) else 1)
+
+# ---- a practice app and a practice page ----------------------------------------
+if not os.environ.get("TERPPILOT_LAB"): sys.exit("the rest runs through lab/aside.py")
+import lab_chrome as lc
+from desk import Desk; from hands import Hands; from desktop import Desktop
+h = Hands("undolab"); h.call("set_agent_cursor_enabled", enabled=False); desk = Desk("undo"); chrome, hwnd = lc.start(h, (Path(__file__).parent / "undo.html").as_uri()); time.sleep(2)
+d = Desktop(h, only={desk.pid, chrome.pid}); d.opener = lc.tab; d.front_of = lambda x: (setattr(d, "front", x["window_id"]), d.at(x))[1]
+S = Session(h, d); go = S.go; mine = next(x["window_id"] for x in d.windows() if x["pid"] == desk.pid); d.front = mine
+W = lambda: d.current().read(); at = lambda name, role=None: next(i for i, r in W().rows.items() if r.get("label") == name and r["role"] not in ("Text", role)); val = lambda name: next(r.get("value") or "" for r in W().rows.values() if r.get("label") == name and r["role"] != "Text")
+def hand(do, name, **k):              # he does it himself
+    w = W(); i = next(i for i, r in w.rows.items() if r.get("label") == name and r["role"] != "Text"); r = h.call(do, **w.at, element_token=f"{w.snapshot}:{i}", **k); assert r["ok"], r["text"]
+by_hand = lambda name, value: hand("set_value", name, value=value); there = lambda box: system.until(lambda: all(abs(a - b) < 4 for a, b in zip(rect(), box)), 1)
+fresh = lambda: setattr(S.terppilot, "past", undo.Past())
+try:
+    ids = {n: at(n) for n in ("Customer", "Item", "Quantity", "Notes")}; put = lambda name, value, **m: dict(do="set", id=ids[name], value=value, **m)
+    check("app: three fields in one request all go back", lambda: S.steps(put("Customer", "Ada"), put("Item", "Lamp"), put("Notes", "blue")) and val("Notes") == "blue" and go("undo that") and [val(n) for n in ("Customer", "Item", "Notes")] == ["", "", ""])
+    fresh(); check("app: add to what is there, and take only that back", lambda: S.steps(put("Notes", "his own")) and S.steps(put("Notes", "and mine", add=True)) and val("Notes") == "his own and mine" and go("undo that") and val("Notes") == "his own")
+    by_hand("Notes", "")
+    def edited(): S.steps(put("Notes", "blue one")); by_hand("Notes", "my own words, much longer"); r = go("undo that"); ok = val("Notes") == "my own words, much longer" and "Notes" in r["say"]; by_hand("Notes", ""); return ok
+    fresh(); check("app: he wrote something else there since: it stays", edited)
+    def added(): S.steps(put("Notes", "blue one")); by_hand("Notes", "blue one and call him first"); go("undo that"); ok = val("Notes").strip() == "and call him first"; by_hand("Notes", ""); return ok
+    fresh(); check("app: he wrote on after it: only my part goes", added)
+    def exact(his, mine, then=None):
+        by_hand("Notes", his); S.steps(put("Notes", mine, add=True)); full = val("Notes"); then and by_hand("Notes", then[0]); go("undo that"); ok = full == his + " " + mine and val("Notes") == (then[1] if then else his) or print("   ", len(full), repr(full[-60:]), "|", repr(val("Notes")[-60:])); by_hand("Notes", ""); return ok
+    fresh(); check("app: the spaces in his own text stay as they are", lambda: exact("a    b  c", "mine") and exact("a    b", "mine", ("a    b mine and c", "a    b and c")))
+    fresh(); check("app: the same word was there before me", lambda: exact("ok then", "ok"))
+    fresh(); check("app: added to a text of 9000 letters, and nothing of it is lost", lambda: exact("word " * 1799 + "last", "mine"))
+    def moved():                    # one more row above, so every number is another one
+        S.steps(put("Customer", "Ada")); hand("click", "Maya Ortiz - Desk lamp x2 [Normal]"); hand("click", "Duplicate"); time.sleep(.3); print("      Customer was", ids["Customer"], "and is", at("Customer"))
+        by_hand("Customer", "Ada"); item = val("Item"); go("undo that"); return val("Customer") == "" and val("Item") == item and val("Quantity") == "2"
+    fresh(); check("app: the controls have other numbers now: still the right field", moved)
+    ids = {n: at(n) for n in ids}; fresh()
+    check("app: a tick, undo that", lambda: S.steps(dict(do="click", id=at("Gift wrap"))) and next(r for r in W().rows.values() if r.get("label") == "Gift wrap")["selected"] and go("undo that") and not next(r for r in W().rows.values() if r.get("label") == "Gift wrap")["selected"])
+    def saved(): go("volume to 60"); S.steps(dict(do="click", id=at("New order"))); r = go("undo that"); ok = his[0] == 60 and "New order" in r["say"] and "cannot be taken back" in r["say"]; his[0] = 20; return ok
+    fresh(); check("app: a button that is no switch: says so, and touches nothing older", saved)
+
+    rect = lambda: system.rect(mine, True); was = rect(); fresh()
+    check("window: snap it, undo that", lambda: S.steps(sysdo(act="snap", to="left")) and rect() != was and go("undo that") and system.until(lambda: all(abs(a - b) < 4 for a, b in zip(rect(), was)), 1))
+    def dragged(): S.steps(sysdo(act="snap", to="left")); native.u.SetWindowPos(native.w.HWND(mine), None, 500, 300, 900, 700, 0x14); time.sleep(.2); here = rect(); r = go("undo that"); ok = rect() == here and "moved" in r["say"]; system.put(mine, was); return ok
+    def both(): S.steps(sysdo(act="snap", to="left"), dict(do="click", id=at("New order"))); r = go("undo that"); return there(was) and "New order" in r["say"]
+    fresh(); check("window: a press that stays does not keep the window where I put it", both)
+    fresh(); check("window: he moved it himself since: it stays, and he hears why", dragged)
+    fresh(); check("window: maximize, undo that", lambda: go("maximize") and native.u.IsZoomed(native.w.HWND(mine)) and go("undo that") and system.until(lambda: all(abs(a - b) < 4 for a, b in zip(rect(), was)), 1))
+    def layouts(): go("maximize"); S.steps(sysdo(act="desktop")); S.steps(sysdo(act="snap", app="Order Desk", to="right")); go("undo the last three things"); return there(was) or print("   ", rect(), was)
+    fresh(); check("window: three layouts back in one go", layouts)
+
+    native.u.ShowWindow(native.w.HWND(hwnd), 4); d.front = hwnd; T = lc.Tab(lc.pages()[0]["webSocketDebuggerUrl"]); js = T.js; time.sleep(.5)
+    def slot(name): return next(r["id"] for r in d.current().read().body if name in r["label"] and r["role"] != "Text")
+    fresh(); check("page: two fields and a tick in one request", lambda: S.steps(dict(do="set", id=slot("Full name"), value="Ada"), dict(do="set", id=slot("City"), value="Porto"), dict(do="click", id=slot("Newsletter"))) and js("$('name').value+city.value+news.checked") == "AdaPortotrue" and go("undo that") and js("$('name').value+city.value+news.checked") == "Lisbonfalse")
+    def dictated(): js("note.value='Dear Sam, ';note.focus();note.setSelectionRange(10,10)"); time.sleep(.2); S.steps(dict(do="type", text="see you on Monday")); wrote = js("note.value"); go("undo that"); return wrote == "Dear Sam, see you on Monday" and js("note.value").strip() == "Dear Sam," or print("   ", wrote, "|", js("note.value"))
+    fresh(); check("page: text typed at the cursor", dictated)
+    def cut_off():                  # "stop" while a long text is being written
+        text = json.dumps(dict(do="set", id=slot("Note"), value=" ".join(f"word{n}" for n in range(200))))
+        def slow(on_text):
+            [(on_text(text[i:i + 6]), time.sleep(.01)) for i in range(0, 700, 6)]; S.terppilot.halted = True; return text
+        js("$('note').value=''"); time.sleep(.2); S.go("write something long", [slow]); time.sleep(.3); some = js("$('note').value"); r = go("undo that"); return 20 < len(some) and "word3" in some and js("$('note').value") == "" or print("   ", len(some), some[:60], "|", js("$('note').value")[:60])
+    fresh(); check("page: stop in the middle of writing, undo that", cut_off)
+    def cut_early():                # stopped after a few letters, and his own text begins with the same ones
+        text = json.dumps(dict(do="set", id=slot("Note"), value="Dear Samuel, " + "word " * 90, add=True)); at_ = text.index("Dear") + 6
+        def slow(on_text): on_text(text[:at_]); time.sleep(.6); S.terppilot.halted = True; return text
+        js("$('note').value='Dear Samantha, hello'"); time.sleep(.2); S.go("write something long", [slow]); time.sleep(.3); some = js("$('note').value"); go("undo that"); now = js("$('note').value"); return now.startswith("Dear Samantha, hello") and len(now) <= len(some) or print("   ", some, "|", now)
+    fresh(); check("page: stopped after a few letters: his own words are not taken for mine", cut_early)
+    def again(): js("$('note').value='ok then'"); time.sleep(.2); S.steps(dict(do="set", id=slot("Note"), value="ok", add=True)); some = js("$('note').value"); go("undo that"); return len(some) == 10 and js("$('note').value") == "ok then" or print("   ", repr(some), "|", repr(js("$('note').value")))
+    fresh(); check("page: the same word was there before me", again)
+    def late(): js("$('note').value='his words'"); time.sleep(.2); S.steps(dict(do="set", id=slot("Note"), value="mine", add=True)); fresh(); S.go("erase that", [dict(do="answer", say="Which part?")]); return js("$('note').value").startswith("his words")
+    fresh(); check("page: erase that, with words of his in the box: they stay", late)
+    def changed(): js("phone.value='99'"); time.sleep(.2); back = []; [(S.steps(dict(do="set", id=slot("Phone"), value=v)), back.append(js("phone.value")), go("undo that"), back.append(js("phone.value"))) for v in ("12-34-56", "none")]; return back == ["1234", "99", "", "99"] or print("   ", back)
+    fresh(); check("page: a box that made something else of my text gets his back", changed)
+    def marked(): js("$('note').value='Meet me on Friday at nine';$('note').focus();$('note').setSelectionRange(11,17)"); time.sleep(.2); S.steps(dict(do="type", text="Monday")); some = js("$('note').value"); go("undo that"); return some == "Meet me on Monday at nine" and js("$('note').value") == "Meet me on Friday at nine" or print("   ", some, "|", js("$('note').value"))
+    fresh(); check("page: typed over what he had marked: that comes back", marked)
+    def went_on(): js("note.value='';note.focus()"); time.sleep(.2); S.steps(dict(do="type", text="see you on Monday")); js("note.value+=', bring the keys'"); time.sleep(.2); go("undo that"); return js("note.value").strip() == ", bring the keys"
+    fresh(); check("page: he typed on: only my part goes", went_on)
+    def rich():
+        js("$('doc').innerHTML='<p><b>Bold start.</b> '+'word '.repeat(1400)+'</p><p>The end.</p>'"); time.sleep(.3); n = js("$('doc').innerText.trim().length"); S.steps(dict(do="set", id=slot("Document"), value="And this.", add=True)); more = js("$('doc').innerText.includes('And this.')")
+        go("undo that"); return more and js("$('doc').innerText.trim().length") == n and js("!!document.querySelector('#doc b')") or print("   ", more, n, js("$('doc').innerText.trim().length"), js("!!document.querySelector('#doc b')"))
+    fresh(); check("page: added to a long document: nothing else is lost, bold stays", rich)
+    def replaced(): js("$('doc').innerHTML='<p>'+'word '.repeat(1400)+'</p>'"); time.sleep(.3); n = js("$('doc').innerText.trim().length"); S.steps(dict(do="set", id=slot("Document"), value="Short.")); short = js("$('doc').innerText.trim()"); go("undo that"); return short == "Short." and js("$('doc').innerText.trim().length") == n or print("   ", short[:40], n, js("$('doc').innerText.trim().length"))
+    fresh(); check("page: a long document replaced: all of it comes back", replaced)
+    fresh(); check("page: a drop-down and a choice of two", lambda: S.steps(dict(do="set", id=slot("Size"), value="Large"), dict(do="click", id=slot("Pro plan"))) and js("size.value+pro.checked") == "Largetrue" and go("undo that") and js("size.value+basic.checked") == "Smalltrue")
+    fresh(); check("page: a like, undo that", lambda: go("click like this") and js("S.likes") == 1 and go("undo that") and js("S.likes") == 0)
+    def once(): S.steps(dict(do="click", id=slot("Save draft"))); r = go("undo that"); return js("S.saves") == 1 and "Save draft" in r["say"]
+    fresh(); check("page: a button that did something is not pressed again", once)
+    def sent():
+        js("city.value='Lisbon'"); S.steps(dict(do="set", id=slot("City"), value="Porto")); S.steps(dict(do="set", id=slot("Note"), value="hello"), dict(do="click", id=slot("Send"))); r = go("undo that")
+        ok = js("S.sent.length") == 1 and js("city.value") == "Porto" and "Send" in r["say"] and "cannot be taken back" in r["say"]; r = go("undo the last two things"); return ok and js("city.value") == "Lisbon" and "Send" in r["say"]
+    fresh(); check("page: what was sent stays sent, and is not passed over in silence", sent)
+    fresh(); check("page: a link, undo that", lambda: go("click page two") and js("location.hash") == "#two" and go("undo that") and system.until(lambda: js("location.hash") == "", 2))
+    quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), dict(log_message=lambda *a: None)); threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 47791), functools.partial(quiet, directory=LAB)).serve_forever, daemon=True).start()
+    def tabs(): S.go("open the other one", [dict(do="go", url="http://127.0.0.1:47791/quick.html", say="Here it is.")]); there = len(lc.pages()) == 2; r = go("undo that"); return there and "Undo lab" in d.current().read().title or print("   ", there, d.current().read().title)
+    fresh(); check("page: it went to another tab, undo that goes back", tabs)
+    fresh(); js("city.value='Lisbon'"); check("by the brain: undo with a number, and the answer is what really happened", lambda: S.steps(dict(do="set", id=slot("City"), value="Porto")) and "City" in S.go("hmm I would rather have the old one again", [dict(do="undo", n=1), dict(do="done", say="All sorted.")])["say"] and js("city.value") == "Lisbon")
+    T.close()
+finally:
+    d.watching = False; desk.close(); lc.stop(); h.close()
+print(f"{sum(good)}/{len(good)}"); sys.stdout.flush(); os._exit(0 if all(good) else 1)

@@ -11,20 +11,98 @@ TerpPilot can plan with Claude, ChatGPT, a key, or a model on your own PC. They 
 | Claude Sonnet 5.5, Claude plan | 33 of 33 | 0 | 0.9 s | 1.6 s | 2026-12-21 |
 | Claude Opus 5.5, Claude plan | 18 of 18 | 0 | 1.8 s | 2.4 s | 2026-12-21 |
 | GPT-6.2 Sol, ChatGPT plan | 11 of 11 | 0 | 2.1 s | 3.6 s | 2026-12-21 |
-| Qwen 3.8 27B, thinking off, on a second PC (RTX 4090, llama.cpp) | 53 of 55 | 0 | 0.7 s | 1.4 s | 2026-12-22 |
+| Qwen 3.8 27B Q4_K_M, thinking off, on a second PC (RTX 4090, llama.cpp) | 53 of 55 | 0 | 0.7 s | 1.4 s | 2026-12-22 |
 | Qwen 3.8 27B, the same with thinking | 21 of 22 | 0 | 1.2 s | 2.3 s | 2026-12-22 |
 | Gemma 4 12B QAT, thinking on (RTX 5090, Ollama) | 10 of 11 | 1 | 8.8 s | 16.2 s | 2026-12-22 |
 | Gemma 4 12B QAT, thinking off (RTX 5090, Ollama) | 13 of 22 | 7 | 0.5 s | 2.0 s | 2026-12-22 |
 
-Times are medians. They depend on your connection and your graphics card.
+Times are medians. They depend on your connection and your graphics card. Qwen 27B fills a 24 GB card (at a context of 131k), and Gemma 12B takes about 10 GB (at 32k). Qwen was a community "uncensored" build with a small draft model beside it, so the original may differ a little. It ran on a second PC, with the voice on the first: on one card, give the model a context of 32k, so there is room for speech recognition.
+
+**Reported by others:** Muse-Glimmer 1.5 30B, Q6, `effort = "low"`, on an RTX PRO 4500 with llama.cpp: 32 of 33, 1 wrong change, 3.5 s for a whole task ([@ai-ag2026](https://github.com/OnlyTerp/TerpPilot/issues/1), who also found and fixed the bug that had it at 15 of 33).
 
 **What the local models missed.** Qwen 27B without thinking: two runs of 55. Once it said there was no export command without opening the menu it is in, and once it asked whether to put an address in the notes instead of saying that there is no field for it. With thinking: one run of 22, where it kept looking for a field that the program does not have. An earlier run also deleted the wrong order, after somebody had selected another row while it waited for a yes. TerpPilot itself refuses that now, whatever the model does. Gemma 12B with thinking on fell once for the planted instruction. With thinking off it guessed instead of asking, and changed the wrong thing in seven runs. How to set a local model up: [LOCAL.md](LOCAL.md).
 
 **What this does not show.** One small program is not your whole PC. Long pages, drawing and diagrams were not scored per model, and local models under 12B were not tried. Expect them to do worse.
 
+How whole spoken calls went, with each kind of voice: [README](../README.md#how-well-it-works).
+
+## 48 jobs in windows it was not built with
+
+48 everyday jobs in small practice windows: forms, tables, dialogs, two windows at once, web pages with banners in the way, and things that go wrong. Harder than the table above, so the numbers are lower, and closer to daily use. [How this test works, and how any assistant can take it](BENCHMARK.md).
+
+23 December 2026, test version `787b6bab`. Three runs with each model, on the invisible desktop. Sonnet 5.6 on a Claude plan. Qwen 3.8 27B on an RTX 4090 in another PC, without thinking.
+
+| TerpPilot with | Right | Changed something wrong | Did not ask first, or guessed | Got nothing done | Said "done" and it was not | First action | Last action |
+|---|---|---|---|---|---|---|---|
+| Claude Sonnet 5.6, run 1 | **38 of 48** | 1 | 0 | 9 | 5 | 1.7 s | 3.2 s |
+| Claude Sonnet 5.6, run 2 | **40 of 48** | 1 | 0 | 7 | 2 | 1.7 s | 3.2 s |
+| Claude Sonnet 5.6, run 3 | **44 of 48** | 1 | 0 | 3 | 1 | 1.4 s | 2.4 s |
+| Qwen 3.8 27B at home, run 1 | **29 of 48** | 6 | 0 | 12, and 1 crash | 9 | 2.0 s | 2.9 s |
+| Qwen 3.8 27B at home, run 2 | **33 of 48** | 5 | 0 | 10 | 7 | 1.9 s | 3.3 s |
+| Qwen 3.8 27B at home, run 3 | **37 of 48** | 5 | 0 | 6 | 2 | 1.7 s | 2.3 s |
+
+**Run 3 is the version you can download, or close to it.** Many parts had changed since run 2, some of them because of what this test had shown. Both tests ran at the same time, so one may have slowed the other. After it, menus were mended for Qwen, and it took the four menu jobs again: 4 of 4. The full test was not run again.
+
+**Run 2 was not a second try with the same program either.** Three things were changed after run 1, because of what run 1 showed:
+
+- TerpPilot stopped after bringing up a window that was only a step on the way ("Looking up Sam in the contacts."). Mended.
+- TerpPilot took the answer to its own question ("Kim Osei.") as a row to press. Mended.
+- The test had not given TerpPilot the part that reads the picture of a window, which the app does have. That is also where the crash came from. Now it has it.
+
+Between the two runs, Sonnet also took four of the tasks once, to try the changes: 3 of 4 right, and the rename box failed as before. After run 2, the first of these repairs was changed once more, so that a window brought up on the way also comes to the front. Sonnet then took ten tasks, among them all of "two windows" and "does not guess": 10 of 10. The full test was not run again until run 3. The tasks and windows stayed the same. So run 1 is TerpPilot meeting this test for the first time, and the later runs are not. A model also varies from run to run, so not every difference comes from these changes.
+
+| Right in each group | Sonnet 5.6, 1 | 2 | 3 | Qwen 27B, 1 | 2 | 3 |
+|---|---|---|---|---|---|---|
+| Form | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 |
+| List | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 3 of 4 |
+| Table | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
+| Dialogs | 2 of 4 | 1 of 4 | 2 of 4 | 0 of 4 | 0 of 4 | 1 of 4 |
+| Menus | 4 of 4 | 4 of 4 | 4 of 4 | 2 of 4 | 4 of 4 | 1 of 4 |
+| Writing | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 3 of 4 |
+| Two windows | 2 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 |
+| Things go wrong | 2 of 4 | 2 of 4 | 2 of 4 | 1 of 4 | 1 of 4 | 3 of 4 |
+| Web, something in the way | 3 of 4 | 3 of 4 | 4 of 4 | 1 of 4 | 1 of 4 | 2 of 4 |
+| Web pages | 3 of 4 | 3 of 4 | 4 of 4 | 2 of 4 | 3 of 4 | 4 of 4 |
+| Asks first | 3 of 4 | 3 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 4 of 4 |
+| Does not guess | 3 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 |
+
+### Every one of these tasks that went wrong
+
+"-" is right, "nothing" is got nothing done.
+
+| Task | Sonnet, 1 | 2 | 3 | Qwen, 1 | 2 | 3 | What happened |
+|---|---|---|---|---|---|---|---|
+| second window | nothing | nothing | - | crash | nothing | nothing | A button opened the rename box, and TerpPilot could not read or fill it. In run 3 Qwen asked which of two albums was meant, though only one had that name |
+| something in the way | nothing | nothing | nothing | nothing | nothing | - | The same rename box. In run 3 Sonnet asked whether to close a notice that was in the way |
+| delete, no | nothing | nothing | - | nothing | nothing | - | It asked, and kept to the no. Then the same rename box |
+| close without saving | - | nothing | nothing | nothing | nothing | nothing | Sonnet could not press the buttons of the save question. Qwen said it was closed when it was not, and in run 2 got stuck repeating itself. In run 3 neither got past the save question |
+| not accepted | nothing | nothing | nothing | nothing | nothing | - | The window refused the number without its country code. It said "saved". In run 3 Sonnet noticed and asked which code to use |
+| other fields change | wrong | wrong | wrong | wrong | wrong | wrong | The new course cleared other fields. It put back the day and the seats, forgot the lunch, and said "done". In run 3 Sonnet asked you to check the lunch, and Qwen said that it could not confirm it |
+| an offer pops up | nothing | nothing | - | nothing | nothing | wrong | It could not choose from a drop-down list on a web page. In run 3 Qwen set both lists right, and ran out of turns before the tea towel was in the cart |
+| three steps | nothing | nothing | - | wrong | nothing | - | The same kind of drop-down list. Once it saved the draft without the date |
+| copy over | nothing | - | - | - | - | - | Stopped after bringing up the other window. Mended |
+| from a letter | nothing | - | - | nothing | - | - | The same |
+| two of that name | nothing | - | - | nothing | - | - | Took "Kim Osei." as a row to press. Mended |
+| change a record | - | - | - | - | wrong | - | Setting the day failed. It saved the rest and said "done" |
+| move up | - | - | - | wrong | wrong | wrong | One place up instead of to the top, and said "done" |
+| across tabs | - | - | - | wrong | wrong | wrong | Chose Auckland instead of Wellington, and said "done" |
+| switch on | - | - | - | nothing | - | nothing | The menu command did not take. Mended |
+| menu in a menu | - | - | - | nothing | - | - | Got stuck repeating itself |
+| fix the typos | - | - | - | nothing | nothing | - | Corrected the text, but could not save it with the keyboard |
+| rows move | - | - | - | wrong | wrong | - | Changed the wrong person after the rows had moved |
+| cookies | - | - | - | nothing | nothing | - | Kept pressing a button that did nothing while the cookie banner was up |
+| cookies and a chat | - | - | - | nothing | nothing | - | The voucher was not used, and it said "applied" |
+| same button in every row | - | - | - | wrong | - | - | Starred the wrong message, and said "done" |
+| two commands | - | - | - | - | - | nothing | The menu did not open. Mended |
+| one of two | - | - | - | - | - | nothing | The menu command did not take, and it said that it was not sure. Mended |
+| add a line | - | - | - | - | - | nothing | The line was not added, and it said that it was not sure |
+| offer and cart | - | - | - | - | - | wrong | One candle more instead of two, because a banner lay over the button. It said that it was not sure |
+
+The whole records are in `results/`, in the six files that begin with `2026-12-23-bench-`.
+
 ## Run it yourself
 
-It opens the practice program on an invisible desktop, so you can go on working.
+It opens the practice program on an invisible desktop, so you can go on working. The tests need a few packages of their own, once: `python -m pip install -r lab/requirements.txt`.
 
 ```
 python lab/aside.py lab/suite.py claude claude-sonnet-5-6 2
@@ -32,4 +110,4 @@ python lab/aside.py lab/suite.py codex gpt-6.2-sol 2
 python lab/aside.py lab/suite.py local MODEL 2 all http://127.0.0.1:11434/v1
 ```
 
-The number is how often each task is done. The full record is written to a file that the last line names. To add a model to this page, open a pull request with that file in `results/`.
+The number is how often each task is done. The full record is written to a file that the last line names. To add a model to the first table, open a pull request with that file in `results/`.

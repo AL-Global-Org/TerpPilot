@@ -1,0 +1,39 @@
+name = "clips"
+about = "Finds what you copied earlier today by what it was, and keeps texts under a name for good. The history is only in memory; kept texts lie in a plain file on this PC. Passwords from a password manager are never read."
+author = "TerpPilot"
+version = "1.0"
+
+# programs: the clipboard is reached through Windows itself (clipboard.py). private: what was copied stays out of the logs.
+may = ["programs", "private"]
+
+[[try]]
+say = "Get me back the link I copied this morning."
+do = "clips"
+
+[[try]]
+say = "What have I copied today?"
+do = "clips"
+
+[[try]]
+say = "Keep what I just copied as my shipping address."
+do = "clips"
+
+[[try]]
+say = "I copied something about the invoice earlier, find it."
+do = "clips"
+
+[[try]]
+say = "Put my shipping address on the clipboard."
+do = "clips"
+
+[[try]]
+say = "Remember that I like dark mode."
+do = ""
+
+[[try]]
+say = "What did I just copy?"
+do = ""
+
+[[try]]
+say = "Save this file as report two."
+do = ""

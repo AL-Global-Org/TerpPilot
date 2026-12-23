@@ -1,13 +1,14 @@
 """Listening back, videos and reading aloud. Never his microphone, windows or tabs, and nothing anybody can hear.
 
     python lab/listen_test.py                 the sound of the PC, the transcript of one public video, reading with a pretend voice
+    python lab/listen_test.py plain           only the last part of that: reading, and what he may call it. No sound, no model, no internet
     python lab/listen_test.py plan            the real planner with the full prompt, on two pretend windows
     TERPPILOT_LAB=listen python lab/aside.py lab/listen_test.py pages      practice pages in the test Chrome, on the hidden desktop
 
 The test clip is played at 0.00003 of full loudness (-90 dB) by a program of its own. Nobody hears that, but Windows hands it on whole.
 """
 from here import LAB, ROOT, SCRATCH
-import functools, http.server, inspect, json, os, re, subprocess, sys, threading, time, types, wave
+import http.server, inspect, json, os, re, subprocess, sys, threading, time, types, wave
 from pathlib import Path
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
 import numpy as np
@@ -26,6 +27,9 @@ def check(name, do, most=None):
 def refuses(do, *a):
     try: do(*a)
     except pc.Trouble as e: print("       says:", e); return True
+def catch(do, *a):
+    try: do(*a)
+    except pc.Trouble as e: return e
 def until(f, wait=5):
     end = P() + wait
     while not (x := f()) and P() < end: time.sleep(.01)
@@ -121,12 +125,16 @@ if len(sys.argv) < 2:
 
     # ---- one public video, captions only
     out = []; check("captions of a public video", lambda: out.extend(L.fetch("jNQXAC9IVRw")) is None and "elephants" in " ".join(t for _, t in out), 9000); print("      ", out[:3])
-    check("stop ends a fetch", lambda: (threading.Timer(.4, L.stop).start(), refuses(L.serve, dict(act="video"), types.SimpleNamespace(tap=1, url="https://www.youtube.com/watch?v=jNQXAC9IVRw", doc=None, title="x")))[1], 1500)
+    L.refused = 0.0; check("stop ends a fetch", lambda: (threading.Timer(.4, L.stop).start(), refuses(L.serve, dict(act="video"), types.SimpleNamespace(tap=1, url="https://www.youtube.com/watch?v=jNQXAC9IVRw", doc=None, title="x")))[1], 1500)
+    F = Host().listen; F.fetch, F.panel = (lambda key: 1 / 0), (lambda window: [[0, "from the page itself"]]); F.refused = time.monotonic() + 9; on = types.SimpleNamespace(tap=1, url="https://www.youtube.com/watch?v=jNQXAC9IVRw")
+    check("YouTube refused a moment ago: it is not asked again, the page's own transcript does", lambda: F.captions(on) == [[0, "from the page itself"]]); F.known.clear(); F.panel = lambda window: []
+    check("and with none there it does not claim that there are no captions", lambda: "right now" in str(catch(F.captions, on))); F.shut.set()
     check("which captions", lambda: listen.track(dict(subtitles=dict(de=[dict(ext="json3", url="de")], live_chat=[dict(ext="json3", url="chat")]), automatic_captions={"fr": [dict(ext="json3", url="fr")], "de-orig": [dict(ext="json3", url="auto")]})) == "auto"
           and listen.track(dict(subtitles={"en-GB": [dict(ext="vtt", url="v"), dict(ext="json3", url="gb")]}, automatic_captions=dict(en=[dict(ext="json3", url="x")]))) == "gb" and listen.track({}) is None)
 
-    # ---- reading, with a pretend voice
-    book = lambda: listen.Book("Two years of coffee", "http://x/", BLOCKS)
+if len(sys.argv) < 2 or sys.argv[1] == "plain":         # no sound, no model, no internet
+    # ---- reading, with a pretend voice, which talks 40 words a second
+    listen.PACE = 60; book = lambda: listen.Book("Two years of coffee", "http://x/", BLOCKS)
     H = Host(Fixed("4")); L = H.listen; H.live = True; L.open = lambda window: book(); page_ = types.SimpleNamespace(tap=1, url="http://x/", at=dict(window_id=0)); page_.read = lambda: page_
     read = lambda **k: L.serve(dict(do="listen", act="read", **k), page_); full = " ".join(book().rows); text = lambda: " ".join(x[1] for x in H.voice.said)
     H.s.active = "read me this whole article"; threading.Timer(.3, lambda: setattr(H.s, "active", None)).start(); t = P()

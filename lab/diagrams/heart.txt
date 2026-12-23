@@ -1,0 +1,19 @@
+# they should see: one loop, two pumps: right side to the lungs, left side to the body
+title Your heart is two pumps in one
+sub Blue is low in oxygen, red is freshly loaded
+row
+  cycle repeat: One loop, about a minute at rest
+    card ra log-in blue: Right atrium | collects used blood
+    card rv heart blue: Right ventricle | pumps to the lungs
+    card lungs wind violet: Lungs | CO₂ out, oxygen in
+    card la log-in red: Left atrium | collects fresh blood
+    card lv heart-pulse red big: Left ventricle | pumps to the whole body
+    card body person-standing violet: Body | uses the oxygen
+  zone valves door-open amber: Four one-way valves
+    item Tricuspid: right atrium to ventricle
+    item Pulmonary: out to the lungs
+    item Mitral: left atrium to ventricle
+    item Aortic: out to the body
+callout lv red: thickest wall, hardest job
+callout valves amber: lub-dub is these closing
+key Right side to the lungs, left side to the body.

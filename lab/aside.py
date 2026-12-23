@@ -30,18 +30,36 @@ def sweep():
         sys.path[:0] = [ROOT, LAB]
         import psutil, lab_chrome
         for p in psutil.process_iter(["name", "cmdline"]):
-            if p.info["name"] == "chrome.exe" and "--user-data-dir=" + lab_chrome.PROFILE in (p.info["cmdline"] or []) and not any(x.startswith("--type=") for x in p.info["cmdline"]):
+            if p.info["name"] in ("chrome.exe", "msedge.exe") and "--user-data-dir=" + lab_chrome.PROFILE in (p.info["cmdline"] or []) and not any(x.startswith("--type=") for x in p.info["cmdline"]):
                 for q in p.children(recursive=True) + [p]:
                     q.kill()
     except (psutil.Error, OSError):
         pass
 
 
+def like_his():
+    """Who may use this desktop: the same as on the usual one, so also programs in a sealed box. Without that not even Python starts in the box of a background agent."""
+    class Rights(c.Structure):
+        _fields_ = [("size", w.DWORD), ("sd", c.c_void_p), ("inherit", w.BOOL)]
+    sd, me = c.c_void_p(), subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, creationflags=0x08000000).stdout.strip().split(",")[-1].strip('"')
+    make = c.WinDLL("advapi32").ConvertStringSecurityDescriptorToSecurityDescriptorW
+    make.argtypes = [w.LPCWSTR, w.DWORD, c.c_void_p, c.c_void_p]
+    if not me.startswith("S-1-") or not make(f"D:(A;;GA;;;SY)(A;;GA;;;{me})(A;;GXGWGR;;;AC)S:(ML;;NW;;;LW)", 1, c.byref(sd), None):
+        return None                             # then as before
+    return c.byref(Rights(c.sizeof(Rights), sd, False))
+
+
+def alone(minutes=15):
+    """A window station without a name is the same one for every test of this sign-in, clipboard and all. So those tests take turns. Given back when this process ends."""
+    k.CreateMutexW.restype, k.CreateMutexW.argtypes = w.HANDLE, [c.c_void_p, w.BOOL, w.LPCWSTR]
+    k.WaitForSingleObject(w.HANDLE(k.CreateMutexW(None, False, "TerpPilotClipboardTest")), 60000 * minutes)
+
+
 def main():
     sweep()
     u.CreateDesktopW.restype = w.HANDLE
     u.CreateDesktopW.argtypes = [w.LPCWSTR, c.c_void_p, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p]
-    desk = u.CreateDesktopW(NAME, None, None, 0, 0x10000000, None)
+    desk = u.CreateDesktopW(NAME, None, None, 0, 0x10000000, like_his())
     if not desk:
         sys.exit(f"no separate desktop: error {c.get_last_error()}")
     s, p = Startup(), Made()

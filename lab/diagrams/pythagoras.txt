@@ -1,0 +1,18 @@
+# they should see: the two small squares fill the big one
+title Two small squares fill the big one
+sub Pythagoras, with 3, 4 and 5
+row
+  art 360 360
+    path ink fill: M120 240 H240 V150 Z
+    path blue fill: M120 240 H240 V360 H120 Z
+    path teal fill: M240 150 H330 V240 H240 Z
+    path lime fill: M120 240 L240 150 L150 30 L30 120 Z
+    path ink: M228 240 V228 H240
+    tag 180 300 in blue: 16 | 4 × 4
+    tag 285 195 in teal: 9 | 3 × 3
+    tag 135 135 in lime: 25 | 5 × 5
+  col
+    stat 9 + 16 teal: the two small ones
+    stat = 25 lime big: exactly the big one
+    code: a² + b² = c²
+key Works for every triangle with a right angle

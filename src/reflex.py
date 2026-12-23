@@ -8,11 +8,13 @@ import re
 from collections import namedtuple
 from urllib.parse import quote_plus
 
+import effects
+import tongue
 import words
 
 # kind: click (a row), tab (a row), page (back...), scroll, pc, app (a name), go (an address), far tab (window, tab), app on (a name, a screen),
 #       move (a name or nothing, a screen), site (a tab or nothing, an address, or window and tab elsewhere), search (the search box, the words, an address), full, unfull,
-#       close (a window), close tab (a tab), erase, item (a link among results), roll (which way, how fast: scrolls by itself until he says stop), pace (faster or slower)
+#       list (a name further up or down in a list of this app), close (a window), close tab (a tab), erase, item (a link among results), roll (which way, how fast: scrolls by itself until he says stop), pace (faster or slower)
 Reflex = namedtuple("Reflex", "kind value name")
 
 START = re.compile(r"^(?:(?:hey|hi|okay|ok|alright|all right|cool|perfect|nice|great|now|and|then|so|yo|please|terp ?pilot|terp|terp|terppilot|just|also|here|man|bro|dude|actually|uh|um|uhm|er|hmm|oh|well|"
@@ -81,9 +83,12 @@ DANGLING = {"should", "could", "would", "can", "will", "if", "and", "but", "or",
 CORRECTS = re.compile(r"^(?:(?:oh|uh|um|no|wait|okay|ok) )*(?:no|wait|actually|i mean|i meant|sorry|never ?mind|not that|instead|rather|don't)\b")
 UNFINISHED = {"the", "a", "an", "my", "to", "on", "of", "in", "for", "at", "with", "this", "that", "new", "um", "uh", "like"}     # more is coming
 JOINED = re.compile(r"\b(?:and|then|but)\b")
+LISTED = re.compile(r"(?:(?:chat|dms?|conversation|messages) with )(.+)|(?!(?:new|group|voice|video|live|private|direct|next|last|first|other|same|this|that) \w+$)(.+) (?:channel|chat|dms?|conversation|playlist)")
 KINDWORD = re.compile(r" (button|link|icon|page|section|option|menu|feed|timeline|screen)$")
 SAME = [{"home", "homepage", "home page"}, {"messages", "dms", "direct messages", "my dms", "chat", "inbox"}, {"notifications", "notifs", "alerts"},
         {"settings", "preferences"}, {"profile", "account", "my profile"}, {"explore", "search and explore"}, {"subs", "subscriptions"}, {"lists", "list"}]
+SMALL = {"the", "a", "an", "my", "of", "for", "and", "on", "in", "to", "with", "from", "about", "that"}
+BROWSERS = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe", "arc.exe"}
 NOISE = {"unread", "new", "items", "item"}
 COUNT = re.compile(r"\d+[kmb]?")
 PRESSABLE = {"Button", "Hyperlink", "TabItem", "MenuItem", "RadioButton", "SplitButton", "ListItem"}
@@ -179,11 +184,16 @@ def plain(text):
 THEN = re.compile(r"[\s,.;]*\b(?:and then|and|then)\b,?\s+(?=(?:(?:can|could) you |please |also |just |go ahead and |maybe )*"
                   r"(tell|open|go|click|play|search|scroll|refresh|reload|pause|read|write|close|show|find|type|press|turn|what|give|like|check|look|summarize|explain|mute|skip|"
                   r"drag|move|switch|let me know|see|describe|full ?screen|maximize|minimize|put|make|set|start|post|send|reply|delete|buy|follow)\b)", re.I)
+# A note runs to the end of what he says, and "call mom and tell Sam about Friday" can be one thing for a list. Neither is taken apart into requests.
+WHOLE = re.compile(r"^\W*(?:(?:hey|ok|okay|terp|can you|could you|please|also|and|now|so|um|uh|just)\W+)*(?:(?:(?:take|make|leave)(?: me)? (?:a|another)(?: quick| new)? note\b(?!(?: down)?(?: that)? (?:my|our|i|we)\b)|jot (?:this |that )?down\b|write (?:this|that) down\b|note to (?:self|myself)\b)\W*\w|"
+                   r"(?:add|put(?! on\b))\b(?:(?!\b(?:check)?lists?\b).)*(?<!\bgo )(?<!\bswitch )(?<!\bgo back )(?<!\bswitch back )(?<!\bgo over )(?<!\bswitch over )(?<!\bjump )(?<!\breturn )(?<!\bscroll )\b(?:to|on) (?:my|our|the)(?: [\w'-]+){0,3} (?:check)?list\W*$)", re.I | re.S)
 AFTER_SEARCH = {"tell", "open", "click", "play", "read", "scroll", "what", "summarize", "explain", "give"}
 
 
 def parts(text):
     """"Open Hacker News and tell me the top story" is two requests, "search for salt and pepper" is one."""
+    if WHOLE.match(text):
+        return [text]
     said = [p for p in re.split(r"(?<=[.!?\u2026])\s+", text.strip()) if words.clean(p)]
     if len(said) > 1 and all(words.has_order(p) or shaped(p) for p in said) and not any(CORRECTS.match(" ".join(words.clean(p))) for p in said[1:]):
         return [p for s in said for p in parts(s)]          # "Open Discord. Click general." is two as well
@@ -199,6 +209,8 @@ def gist(text):
     """The request itself, for the commands here: "Gotcha. We're going to fix that. Can you open Hacker News?" asks for one thing.
     What is left out is chatter in front, a request he broke off and began again, and one he then said again with more in it.
     The brain still gets every word, because for it "My mom turns 60 tomorrow" may matter."""
+    if WHOLE.match(text):
+        return text
     text = re.sub(r"\s+([.,!?])\s*(?=\w)", r"\1 ", text)          # the voice service writes "right, cool .Um, go back"
     text = re.sub(r"^.*\b[\w']+(?:-|\u2014|\u2013)(?=[\s,.]+(?:(?:uh|um|no|just|can you|like)[\s,]+)*(?:open|go|click|play|search|scroll|pause|close|show)\b)[\s,.]*", "", text, flags=re.I)      # "go to the general chan- uh, just click Robin"
     said = [p for p in re.split(r"(?<=[.!?\u2026])\s+", text.strip()) if words.clean(p)]
@@ -250,7 +262,7 @@ def on_page(want, rows, going=False):
     """The one visible control with that name. Two different ones are the brain's business, unless he wants to go there and only one
     of them is a link (YouTube has a Shorts page and a Shorts filter)."""
     wanted = names(want)
-    able = [r for r in rows if r["role"] in PRESSABLE and r.get("web", True) and r.get("enabled") is not False]
+    able = [r for r in rows if (r["role"] in PRESSABLE or r.get("seen") and r["role"] == "Text") and r.get("web", True) and r.get("enabled") is not False]
     hits = [r for r in able if label(r) in wanted] or [r for r in able if lead(r) == want] or [r for r in able if alike(want, label(r)) or alike(want, lead(r))]
     exact = [r for r in hits if " ".join(words.clean(r["label"])) == want] or [r for r in hits if label(r) == want] or hits
     links = [r for r in exact if r["role"] == "Hyperlink"]
@@ -291,7 +303,7 @@ def nth(n, rows, url):
 
 def box_of(rows):
     """The page's one search box, if it has exactly one."""
-    hits = [r for r in rows if r["role"] in ("Edit", "ComboBox") and r.get("web", True) and r.get("enabled") is not False and re.search(r"\bsearch\b", f"{r['label']} {r.get('hint') or ''}", re.I)]
+    hits = [r for r in rows if r["role"] in ("Edit", "ComboBox") and r.get("web", True) and r.get("enabled") is not False and re.search(r"\bsearch\b", f"{r['label']} {r.get('hint') or ''}", re.I) and not effects.TALKS.search(re.split(r"(?i)\bsearch\b", r["label"] or "")[0])]       # "Message #search-team" is none
     return hits[0] if len(hits) == 1 else None
 
 
@@ -312,6 +324,14 @@ def tab_for(want, tabs, recent={}):
     return showing[0] if showing else hits[0] if len(hits) == 1 else None
 
 
+def tab_with(want, tabs):
+    """The one open tab with all of these words somewhere in its name, or nothing. "Invoices" and "invoice" are the same word here."""
+    same = lambda a, b: a == b or min(len(a), len(b)) > 3 and (a.rstrip("s") == b.rstrip("s"))
+    need = [x for x in want.split() if x not in SMALL]
+    hits = [t for t in tabs if need and all(any(same(n, x) for x in re.findall(r"\w+", t["label"].casefold())) for n in need)]
+    return hits[0] if len(hits) == 1 else None
+
+
 def anywhere(text):
     """Sound, playing, scrolling and full screen itself: none of these needs the tabs, so a full screen video can stay as it is."""
     said = plain(text)
@@ -329,6 +349,7 @@ EXTRA = []              # what the add-ons know for certain, asked the same way
 
 def shaped(text):
     """Do these words look like a finished short command? Then it can be tried before the voice has passed it on."""
+    text = tongue.en(text)
     said = plain(text)
     if said and (spelled(text) or any(ask(text) for ask in EXTRA)):
         return True
@@ -458,7 +479,7 @@ def find(text, page, look=None, desktop=None):
     name = re.sub(r" (?:app|website|site)$", "", want)
     if not press:
         named = name in SITES or tab
-        t = tab_for(name, tabs, recent) if named else None
+        t = tab_for(name, tabs, recent) or tab and tab_with(name, tabs) if named else None
         if t:
             return Reflex("tab", t, t["label"])
         far = desktop.elsewhere(lambda found: tab_for(name, found, recent), page and page.at["window_id"]) if named and desktop else None
@@ -472,6 +493,11 @@ def find(text, page, look=None, desktop=None):
             return None
     rows = look()                                   # also a tab drawn by the page itself, such as "For you"
     r = on_page(want, rows, not press) or on_page(KINDWORD.sub("", want), rows, not press)
+    if not r and web and not tabs and hasattr(page, "find") and (m := LISTED.fullmatch(want)):     # "the support channel" is a row that is called support
+        name = m[1] or m[2]                         # not in a browser: there "the music channel" is not the Music link of the site
+        r = on_page(name, rows, not press)
+        if not r:
+            return Reflex("list", name, name)       # an app such as Discord shows only a part of its lists
     if r:
         return Reflex("click", r, r["label"])
     t = None if press else tab_for(KINDWORD.sub("", want), tabs)

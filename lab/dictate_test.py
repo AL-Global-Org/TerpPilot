@@ -1,0 +1,311 @@
+"""Dictation: what is heard, and what then stands in the box.
+
+    python lab/dictate_test.py                                  the rules, no window, no model
+    python lab/dictate_test.py speech                           computer-made speech through the ears of this PC, at the speed it is spoken
+    TERPPILOT_LAB=dictation python lab/aside.py lab/dictate_test.py boxes      practice boxes in a window and a page, on the hidden desktop
+    TERPPILOT_LAB=dictation python lab/aside.py lab/dictate_test.py bar        from the key to the box through the real bar, with a clip in place of the microphone
+"""
+from here import LAB, ROOT, SCRATCH
+import difflib, os, sys, time
+from types import SimpleNamespace as Fake
+sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
+import dictate, words
+from dictate import written
+bad, n = [], 0
+
+
+def check(name, got, want=True):
+    global n
+    n += 1; ok = got == want
+    if not ok: bad.append(name); print("FAIL ", name, "\n        got ", repr(got), "\n        want", repr(want), flush=True)
+
+
+WRITTEN = {        # as the listener writes it down -> as it should stand in the box
+    "Let's meet on Tuesday, no, make that Thursday, at the coffee place.": "Let's meet on Thursday at the coffee place.",
+    "Let's meet on Tuesday. No, make that Thursday.": "Let's meet on Thursday.",
+    "Let's meet Tuesday at 3, no, make that Thursday.": "Let's meet Thursday at 3.",
+    "Let's meet Tuesday at 3, no wait, make it Thursday at 4.": "Let's meet Thursday at 4.",
+    "We need five chairs, no, make that six chairs, and two tables.": "We need six chairs and two tables.",
+    "It costs $40, sorry, $45 per month.": "It costs $45 per month.",
+    "Come on June 5th, I mean June 6th, please.": "Come on June 6th please.",
+    "Send it to John, I mean Jane, by noon.": "Send it to Jane by noon.",
+    "Ask Tom, no, make that Jerry.": "Ask Jerry.",
+    "We fly to New York, no, make that Boston.": "We fly to Boston.",
+    "I want the red one, no, make that the blue one.": "I want the blue one.",
+    "I'll bring pizza, no, make that sushi.": "I'll bring sushi.",
+    "Tuesday, no, Thursday works.": "Thursday works.",
+    # none of these is a correction
+    "Is it Monday? No, Tuesday.": "Is it Monday? No, Tuesday.",
+    "Of the ten hotels there were no five star ones.": "Of the ten hotels there were no five star ones.",
+    "Did Tom come? No, Anna did.": "Did Tom come? No, Anna did.",
+    "It is broken, I mean it.": "It is broken, I mean it.",
+    "We can actually make it work by Friday.": "We can actually make it work by Friday.",
+    "This is a test. No, make that a priority.": "This is a test. No, make that a priority.",
+    "I love it. Actually, it's Friday already.": "I love it. Actually, it's Friday already.",
+    "Please make that happen today.": "Please make that happen today.",
+    "On Monday I work, on Tuesday I rest, well, mostly.": "On Monday I work, on Tuesday I rest, well, mostly.",
+    "I can't on Monday, actually Tuesday works better.": "I can't on Monday, actually Tuesday works better.",
+    "It's not Monday, actually Tuesday.": "It's not Monday, actually Tuesday.",
+    "I like Monday, well, Tuesday is better.": "I like Monday, well, Tuesday is better.",
+    "Tuesday doesn't work, sorry, Wednesday does.": "Tuesday doesn't work, sorry, Wednesday does.",
+    "I finished chapter 3, well, two pages are missing.": "I finished chapter 3, well, two pages are missing.",
+    "We need five, I mean, five is plenty.": "We need five, I mean, five is plenty.",
+    "The colon, a part of the body, and the word comma.": "The colon, a part of the body, and the word comma.",
+    # and these still are
+    "We need 5, no, 6 chairs.": "We need 6 chairs.", "Let's meet Tuesday at 3, no, Thursday at 4.": "Let's meet Thursday at 4.", "Call me Monday, sorry, Tuesday morning.": "Call me Tuesday morning.",
+    # taken back
+    "I love this idea. I hate this idea. Scratch that. Let's build it.": "I love this idea. Let's build it.",
+    "I love this, scratch that, I like this.": "I like this.",
+    "I need to scratch that itch.": "I need to scratch that itch.",
+    # lines, marks
+    "Dear Anna, new line, the package is here. New paragraph. Best regards": "Dear Anna,\nthe package is here.\n\nBest regards",
+    "Buy milk, new line, buy eggs.": "Buy milk\nbuy eggs.",
+    "We have a new line of products for the spring.": "We have a new line of products for the spring.",
+    "Our new line is great.": "Our new line is great.",
+    "To do: bullet point milk, bullet point eggs.": "To do:\n- Milk\n- Eggs.",
+    "Can you send me the file question mark?": "Can you send me the file?",
+    "That is a question mark over the plan.": "That is a question mark over the plan.",
+    "Great work exclamation point See you.": "Great work! See you.",
+    "Milk comma eggs comma and bread.": "Milk, eggs, and bread.",
+    "I love it. Period.": "I love it.", "It was the trial period.": "It was the trial period.",
+    # capitals and quotes
+    "This is all caps urgent, please call me.": "This is URGENT, please call me.",
+    "He wrote it in all caps and left.": "He wrote it in all caps and left.",
+    "All caps on do not touch all caps off, thanks.": "DO NOT TOUCH, thanks.",
+    "He called it, quote, a small problem, unquote, and left.": "He called it \"a small problem\" and left.",
+    "She is a quote unquote expert.": "She is a \"expert\".",
+    "The so-called, in quotes, expert.": "The so-called \"expert\".",
+    "Write the word hello in quotes.": "Write the word \"hello\".",
+    "Put it in quotes and send it.": "Put it in quotes and send it.",
+    "I got a quote for the roof.": "I got a quote for the roof.",
+    # fillers
+    "Um, so I was, uh, thinking that we could, um, start on Friday.": "So I was thinking that we could start on Friday.",
+    "The the plan and I I agree.": "The plan and I agree.",
+    "I had had enough of that that day.": "I had had enough of that that day.",
+    "He plays the drum, um.": "He plays the drum.",
+    "The album is out.": "The album is out.",
+}
+PROSE = """Thanks for the call yesterday. I went over the numbers again and I think we should wait until the end of the month before we sign anything. The planner said the carton boxes are too small, so somebody has to
+measure them, no matter how long it takes. My sister is coming on Sunday and we will make it a long weekend. If you want, I can change it to two rooms. That's all right for me, either way. No worries if not, I mean, we have time.
+The new line at the airport was very long. We were told to make that turn at the bridge, and in quotes from the paper they said the same. The period after the war was hard. She is not only right, but also kind."""
+
+
+def rules():
+    for heard, want in WRITTEN.items():
+        check(heard, written(heard), want); check("the same when read again: " + want, written(want), want)
+    flat = " ".join(PROSE.split()); check("plain talk stays exactly as it was", written(flat), flat)
+    own = dictate.word_list("Yavuz\nExcalidraw\nKubernetes\nMV7+\ncloud code = Claude Code\n\n"); common = set(PROSE.split()) | {"yours", "yes", "cloud", "extra", "drawer"}
+    plain = lambda w: w in common
+    check("his own words", written("I showed it to Yvuz and Yovuz's friend, in Excaladr and cloud code, on kubernetes.", own, plain), "I showed it to Yavuz and Yavuz's friend, in Excalidraw and Claude Code, on Kubernetes.")
+    check("his own words leave others alone", written(flat + " Is this yours? The cloud is an extra drawer.", own, plain), flat + " Is this yours? The cloud is an extra drawer.")
+    check("a word spelled out", [dictate.new_word(t) for t in ("Add Y-A-V-U-Z to my words.", "add Terp Pilot to my word list", "Add milk to the list.")], ["Yavuz", "Terp Pilot", None])
+    said, same = "so i think we should not pay the 40 dollars because the lamp is broken", dictate.same_meaning
+    check("tidying may mend", same("so i think we we should not pay the 40 dollars because the lamp is broke", "I think we should not pay the 40 dollars because the lamp is broken."))
+    for name, neat in dict(a_not_is_gone="I think we should pay the 40 dollars because the lamp is broken.", another_number="I think we should not pay the 45 dollars because the lamp is broken.",
+                           more_than_he_said="I think we should not pay the 40 dollars because the lamp is broken. Please refund me.", less="I think we should not pay the 40 dollars.", nothing="", an_answer="Sure! Here is the text.").items():
+        check("tidying may not: " + name, same(said, neat), False)
+    for one, two, ok in (("Tom owes Anna 5 dollars", "Anna owes Tom 5 dollars.", False), ("he said she is coming", "She said he is coming.", False), ("call Anna today", "Call Annabel today.", False), ("we meet next month", "We meet next Monday.", False),
+                         ("i'm not sure he don't want it", "I am not sure he doesn't want it.", True), ("so basically the the files is ready and I sended them to Anna yesterday", "The files are ready and I sent them to Anna yesterday.", False), ("Can you send me the file, I need it before 3 because the meeting start at 3 and I don't have nothing to show", "Can you send me the file? I need it before 3 because the meeting starts at 3 and I don't have anything to show.", True),
+                         ("I think I think the plan is good. It save us like two hours every week, and Tom don't need to drive to Boston no more.", "I think the plan is good. It saves us like two hours every week, and Tom doesn't need to drive to Boston anymore.", True),
+                         ("the lamp is here. it work good.", "The lamp is here. It works well.", True), ("I have nothing for Tom", "I have anything for Tom.", False), ("I can't not use it", "I can't use it.", False), ("the lamp work but it need a new bulb", "The lamp works, but it needs a new bulb.", True)):
+        check(f"tidying: {two}", same(one, two), ok)
+    check("live words wait until two readings agree", dictate.agreed("I think we shoot", "I think we should go to the"), "I think we")
+    check("a command is not shown half", dictate.agreed("Dear Anna, new line", "Dear Anna, new line"), "Dear Anna")
+    check("keys", [dictate.combo(k) for k in ("Ctrl+Alt+D", "F9", "D", "Shift + D", "Space", "Ctrl + Win + Space", "", "Ctrl + Foo", "Ctrl+C")], [(3, 68), (0, 120), None, None, None, (10, 32), None, None, None])
+
+
+def pad(tidy=None, **settings):
+    """A pretend box, and the call around it."""
+    class Page:
+        def __init__(p): p.at, p.text, p.keys, p.row = dict(window_id=1), "", 0, dict(id=1, role="Edit")
+        tap = None
+        def read(p): return p
+        def cursor(p): return p.row
+        def lines(p, box): return True
+        def write(p, text, many): p.text += text
+        def key(p, k): p.text, p.keys = p.text[:-1], p.keys + 1
+    page, pushed, over = Page(), [], []
+    s = Fake(desktop=Fake(current=lambda: page), hands=None, terppilot=Fake(risk=lambda step, w: None), push=lambda **m: pushed.append(m), log=lambda *a, **k: pushed.append(dict(t="log", a=a, **k)), dictated=over.append, pushed=pushed, over=over,
+             host=Fake(brain=lambda kind: Fake(ask=lambda text: dict(final=tidy(text))), system=Fake(clip=Fake(text=lambda t: pushed.append(dict(t="clip", text=t))))))
+    d = dictate.Dictation(s); d.start(settings=settings); return s, d, page
+
+
+def go():
+    s, d, p = pad()
+    for t in ("Hello Sam.", "The lamp is here.", "Scratch that."): d.add(t)
+    check("scratch that takes the last sentence", p.text, "Hello Sam."); d.s.desktop.front = None
+    dictate.Box.untouched, was = lambda b: True, dictate.Box.untouched
+    d.add("No, make that Tom."); check("a correction reaches back", p.text, "Hello Tom."); dictate.Box.untouched = lambda b: False
+    p.text += " (mine)"; d.add("No, make that Jerry."); check("but never through what he wrote himself", p.text.startswith("Hello Tom. (mine)"), True); dictate.Box.untouched = was
+    d.add("I'm done."); check("done ends it", d.on, False)
+    s, d, p = pad(); p.row = None; d.add("Nobody is here."); d.add("Done.")
+    check("no box: nothing is lost", [m["text"] for m in s.pushed if m["t"] == "clip"], ["Nobody is here."]); check("and he is told", s.over, ["Click into the box first. It is copied"])
+    s, d, p = pad(); p.row = None; d.add("Late box."); p.row = dict(id=1, role="Edit"); d.add("Here it is."); check("words wait for a box", p.text, "Late box. Here it is.")
+    s, d, p = pad(); s.terppilot.risk = lambda step, w: "Type in the terminal"; d.add("Remove everything."); check("never into a terminal", p.text, "")
+    s, d, p = pad(); p.row = dict(id=1, role="Edit", is_password=True); d.add("secret"); check("never into a password box", p.text, ""); d.add("Done."); check("and not onto the clipboard", [m for m in s.pushed if m["t"] == "clip"], [])
+    s, d, p = pad(); p.row = dict(id=1, role="Button"); d.add("press me"); check("never onto a button", p.text, "")
+    s, d, p = pad(); d.key = True; d.add("Done."); check("with the key held, done is a word like any other", (d.on, d.text), (True, "Done."))
+    s, d, p = pad(); d.key, d.text = True, "Half a letter."; d.follow = lambda: 1 / 0; d.listen(); check("it breaks off: what he said is not lost", (s.over, [m["text"] for m in s.pushed if m["t"] == "clip"]), (["Dictation broke off. It is copied"], ["Half a letter."]))
+    # the call around it: what the usual ears still had when it began
+    import queue, threading, numpy as np, app
+    from pathlib import Path
+    real, sent, late = app.Session.__new__(app.Session), [], []; real.alone = False
+    real.push, real.log, real.lane, real.data, real.pending, real.active, real.state = lambda **m: sent.append(m), lambda *a, **k: None, threading.RLock(), Path("nowhere"), None, None, "live"
+    real.terppilot, real.desktop, real.head, real.voice, real.speak, real.host = Fake(risk=lambda step, w: None, roll=Fake(on=False)), s.desktop, None, Fake(know=lambda t: None), sent.append, s.host
+    real.ears = Fake(model=object(), sound=queue.Queue(), feed=late.append, up=threading.Event()); real.forget(); p.row, p.text = dict(id=1, role="Edit"), ""
+    begun, dictate.Dictation.listen = dictate.Dictation.listen, lambda d: None
+    try:
+        for n in (1, 2): real.ears.sound.put((0.0, np.full(4, n, np.float32)))
+        real.moded("Type what I say.", "here"); check("words right behind \"type what I say\" are not lost", ([int(x[0]) for x in real.dictation.sound.queue], real.ears.sound.qsize()), ([1, 2], 0))
+        real.moded("Open the door.", "here"); check("what the ears heard before is not typed", p.text, ""); real.dictation.drop("Stopped"); check("and the call goes on", real.mode, "")
+        real.key_held(True); check("the key in a call: half a sentence is ended there", (real.mode, len(late), any(late[0])), ("dictate", 1, False)); real.dictation.drop(); real.key_held(False)
+    finally:
+        dictate.Dictation.listen = begun
+
+
+def speech():
+    """Every clip is fed at the speed it was spoken. When do the first words stand there, and when the last?"""
+    import numpy as np, ears, dictate_say as D
+    model, rng = ears.load(), np.random.default_rng(1); first, late, let_go, taken, right, total, words_ok, words_all = [], [], [], [], 0, 0, 0, 0
+    before = dictate.Box.before
+    for key in (False, True):
+        for voice in D.VOICES:
+            for name, (_, want) in D.SAID.items():
+                s, d, p = pad(); d = dictate.Dictation(s); marks, write, tail = [], p.write, 3200 if key else 24000
+                p.write = lambda text, many: (marks.append(time.perf_counter()), write(text, many)); dictate.Box.before = lambda b, k: p.text[-k:]     # a box that can be looked into, as nearly all can
+                a = np.concatenate((np.zeros(8000), D.clip(name, voice), np.zeros(tail))).astype(np.float32); a += rng.normal(0, .0005, len(a)).astype(np.float32)
+                d.start(key, dict(words="Yavuz\nExcalidraw"), model); t0 = time.perf_counter()
+                for i in range(0, len(a), 512):
+                    d.feed((np.clip(a[i:i + 512], -1, 1) * 32767).astype(np.int16).tobytes()); wait = t0 + (i + 512) / 16000 - time.perf_counter(); wait > 0 and time.sleep(wait)
+                stop = time.perf_counter(); d.end(); end = time.time() + 5
+                while not s.over and time.time() < end: time.sleep(.003)
+                spoken = t0 + (len(a) - tail) / 16000; plain = lambda t: t.casefold().replace("nine", "9"); exact = plain(p.text) == plain(want)
+                w, g = words.clean(plain(want)), words.clean(plain(p.text)); words_ok += sum(b.size for b in difflib.SequenceMatcher(None, w, g).get_matching_blocks()); words_all += len(w); total += 1; right += exact; taken.append(p.keys)
+                if marks: (let_go if key else late).append(marks[-1] - (stop if key else spoken)); key or first.append(marks[0] - t0 - .5)
+                if not exact: print("  not exactly:", "key " if key else "free", voice, name, repr(p.text), [m for m in s.pushed if m["t"] == "log"][:2], flush=True)
+    dictate.Box.before = before; m = lambda x: f"{1000 * float(np.median(x)):.0f} ms (worst {1000 * max(x):.0f})"
+    print(f"{right} of {total} exactly right, {words_ok} of {words_all} words; first words {m(first)} after he begins, last change {m(late)} after the last word; with the key {m(let_go)} after letting go; letters taken back: median {int(np.median(taken))}, most {max(taken)}")
+    check("nearly all exactly right", right >= .9 * total); check("the text is there soon after the key is let go", float(np.median(let_go)) < .5)
+
+
+def boxes():
+    """Real boxes on the hidden desktop: a window of its own and the test Chrome."""
+    import functools, http.server, threading
+    from pathlib import Path
+    import desk, lab_chrome as lc, numpy as np, page as pages, ears, dictate_say as D
+    from hands import Hands; from pilot import TerpPilot, Window
+    h = Hands("dictationlab"); risk = TerpPilot(h, None, lambda *a: False).risk
+    def fresh(window, **settings):
+        s, d, _ = pad(**settings); s.hands = h; s.terppilot.risk = risk; s.desktop = Fake(current=window, front=None); return s, d
+    def later(get, want, wait=1.5):
+        end = time.time() + wait
+        while (got := get()) != want and time.time() < end: time.sleep(.03)
+        return got
+    # a key nobody has; that it was pressed is only told to the thread that waits for it
+    seen = []; key = dictate.Key("Ctrl+Alt+Shift+F24", seen.append); check("the key is taken", key.name, "Ctrl+Alt+Shift+F24"); check("and can be changed", key.change("Ctrl+Alt+Shift+F23"), "Ctrl+Alt+Shift+F23"); check("nonsense leaves the old one", key.change("Shift+Q"), "Ctrl+Alt+Shift+F23")
+    dictate.native.u.PostThreadMessageW(key.thread, 0x312, 7, 0); check("down, and up", later(lambda: list(seen), [True, False]), [True, False])
+    try:
+        k = desk.Desk("pad", "pad.ps1"); x = next(x for x in h.call("list_windows")["data"]["windows"] if x["pid"] == k.pid and x["title"])
+        def window(): made = Window(h, k.pid, x["window_id"]); made.app = "pad"; return made
+        def into(name): Path(f"{k.path}.go").write_text(name); time.sleep(.25)
+        for name, many in (("plain", True), ("rich", True), ("one", False)):
+            into(name); s, d = fresh(window); box = lambda: k.state()[name].replace("\r\n", "\n"); t = time.perf_counter()
+            d.show("I think we"); d.show("I think we should"); d.add("I think we should go."); d.add("New line. Call Ada on Tuesday."); d.add("No, make that Friday."); took = time.perf_counter() - t
+            check(f"window, {name}: lines and a correction", later(box, "I think we should go.\nCall Ada on Friday." if many else "I think we should go. Call Ada on Friday."), "I think we should go.\nCall Ada on Friday." if many else "I think we should go. Call Ada on Friday.")
+            want = "I think we should go." + ("\n" if many else " "); d.add("Scratch that."); check(f"window, {name}: scratch that, and the new line stays", later(box, want), want); print(f"      {name}: four changes in {1000 * took:.0f} ms")
+        into("secret"); s, d = fresh(window); d.add("Open sesame."); check("window: never into a password box", (later(lambda: k.state()["secret"], ""), d.wrong), ("", "Not into a password box"))
+        into("plain"); s, d = fresh(window); d.add("And more."); check("a sentence behind a sentence", later(lambda: k.state()["plain"], "I think we should go.\r\nAnd more."), "I think we should go.\r\nAnd more.")
+        into("rich"); d.add("Now here."); check("he clicks into another box: it goes on there", later(lambda: k.state()["rich"].replace("\r\n", "\n"), "I think we should go.\nNow here."), "I think we should go.\nNow here."); check("and the first one stays", k.state()["plain"], "I think we should go.\r\nAnd more.")
+        k.close()
+        quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), dict(log_message=lambda *a: None)); web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(quiet, directory=str(Path(__file__).parent)))
+        threading.Thread(target=web.serve_forever, daemon=True).start(); pid, hwnd = lc.reuse(h, f"http://127.0.0.1:{web.server_port}/write.html"); time.sleep(1.5)
+        here = lambda: [p for p in lc.pages() if "write.html" in p["url"]]; later(lambda: bool(here()), True); tab = lc.Tab(here()[0]["webSocketDebuggerUrl"]); value = lambda id: tab.js(f'(e=>e.value??e.innerText)(document.getElementById("{id}"))').rstrip("\n")
+        def window(): made = pages.Page(h, pid, hwnd); made.app = "chrome.exe"; return made
+        def into(name): tab.js(f"document.getElementById('{name}').focus()"); time.sleep(.3)
+        for name, many in (("body", True), ("rich", True), ("to", False)):
+            into(name); s, d = fresh(window); want = "Dear Ada,\nthe lamp is here.\nCall me on Friday." if many else "Dear Ada, the lamp is here. Call me on Friday."; t = time.perf_counter()
+            d.show("Dear Ada"); d.show("Dear Ada the lamp"); d.add("Dear Ada, new line, the lamp is here. New line. Call me on Tuesday."); d.add("No, make that Friday."); took = time.perf_counter() - t
+            if not many: want = want[:-1] if want.count(".") == 1 else want
+            check(f"page, {name}: lines and a correction", later(lambda: value(name), want), want); d.add("Scratch that."); want = want[:want.index("here.") + 5]
+            if not many: want = want[:-1]           # one line and one sentence: no full stop
+            check(f"page, {name}: scratch that", later(lambda: value(name), want), want); print(f"      {name}: four changes in {1000 * took:.0f} ms")
+        into("body"); tab.js("(e=>{e.value='I think we';e.setSelectionRange(10,10)})(document.getElementById('body'))"); time.sleep(.2); s, d = fresh(window); d.add("Should go now."); check("page: goes on in the middle of a sentence", later(lambda: value("body"), "I think we should go now."), "I think we should go now.")
+        tab.js("(e=>{e.value='AB';e.setSelectionRange(1,1)})(document.getElementById('body'))"); time.sleep(.2); d.add("Wait."); d.add("No, make that Friday."); later(lambda: "Friday." in value("body"), True); check("page: his own letters are never taken back", {"A", "B"} <= set(value("body")) and value("body").count("B") == 1, True)
+        def neat(text): return "I think we should not go, because the lamp is broken." if "lamp" in text else "Something else entirely."
+        tab.js("document.getElementById('body').value=''"); s, d = fresh(window, tidy=neat); d.neat = True; d.add("I think we we should not go because the the lamp is broken"); d.add("Done."); check("tidied up at the end", (later(lambda: value("body"), neat("lamp")), s.over), (neat("lamp"), ["Tidied up"]))
+        tab.js("document.getElementById('body').value=''"); s, d = fresh(window, tidy=neat); d.neat = True; d.add("Please call Ada about the invoice today."); d.add("Done."); check("but not into something else", (later(lambda: value("body"), "Please call Ada about the invoice today."), s.over), ("Please call Ada about the invoice today.", ["Left as you said it"]))
+        # and the real thing: speech, letter by letter into a page
+        model = ears.load()
+        for key in (False, True):
+            tab.js("document.getElementById('body').value='';T.body=[]"); into("body"); s, d = fresh(window); d = dictate.Dictation(s); s.over.clear(); d.start(key, {}, model); a = np.concatenate((np.zeros(4000), D.clip("day"), np.zeros(3200 if key else 16000)))
+            t0 = time.time()
+            for i in range(0, len(a), 512): d.feed((a[i:i + 512] * 32767).astype(np.int16).tobytes()); wait = t0 + (i + 512) / 16000 - time.time(); wait > 0 and time.sleep(wait)
+            stop = time.time(); d.end(); end = time.time() + 5
+            while not s.over and time.time() < end: time.sleep(.01)
+            check(f"speech into a page, {'with the key' if key else 'as he speaks'}", later(lambda: value("body"), D.SAID["day"][1]), D.SAID["day"][1]); T = tab.js("T.body"); print(f"      first letter {T[0][0] / 1000 - t0 - .25:.2f} s after he begins, last {T[-1][0] / 1000 - stop:+.2f} s after the {'key is let go' if key else 'clip is over, which is 1 s after the last word'}")
+        tab.close()
+    finally:
+        lc.stop(); h.close(); "k" in locals() and k.p.poll() is None and k.close()
+
+
+def bar():
+    """The real bar, its microphone replaced by a clip, the app's own way from there to the box, and the settings page. No call."""
+    import shutil, subprocess, threading
+    from pathlib import Path
+    import app, app_test, stage, ears, dictate_say as D
+    from lab_chrome import port
+    D.clip("day"); D.clip("line", "Zira")          # the window plays the files, so they have to be there
+    out = Path(SCRATCH + "/bar"); shutil.rmtree(out, ignore_errors=True); (out / "data").mkdir(parents=True)
+    server = app.Server(port=port(), logs=out / "data/calls", clips=D.OUT); server.set(words="Yavuz"); s, _, box = pad(); real = app.Session.__new__(app.Session); real.alone = False
+    real.push, real.log, real.lane, real.data, real.pending, real.active, real.state, real.host, real.terppilot, real.desktop = server.push, lambda *a, **k: None, threading.RLock(), out / "data", None, None, "idle", s.host, s.terppilot, s.desktop
+    heard = []; real.door, real.head, real.own, s.host.clicked = threading.Lock(), None, set(), lambda d: None; real.voice, real.ears, real.call, real.moved = Fake(know=lambda t: None), Fake(model=ears.load(), up=threading.Event(), feed=lambda d: heard.append(d)), "", 0; real.forget(); server.session = real
+    server.run(); p = stage.shell(server.port, server.key, out / "data/shell.json", "--show-in-captures=1", "--test"); at = [0]
+    def js(code, window="capsule"):
+        at[0] += 1; server.push(t="shell", do="test", id=at[0], window=window, js=code); end = time.time() + 8
+        while time.time() < end:
+            for _, m in list(server.seen.queue):
+                if m.get("t") == "test" and m.get("id") == at[0]: return m["out"]
+            time.sleep(.01)
+        raise RuntimeError(code)
+    def until(ok, wait=6):
+        end = time.time() + wait
+        while not ok() and time.time() < end: time.sleep(.02)
+        return bool(ok())
+    shot = lambda name: (app_test.picture(server.windows["capsule"], "x"), shutil.move(app_test.OUT / "x.png", out / f"{name}.png"))
+    look = lambda: js("[document.body.className.split(' ')[0],$('main').hidden?'':$('main').textContent,!!mic,text[0],text[1]]")
+    before, dictate.Box.before = dictate.Box.before, lambda b, k: box.text[-k:]
+    try:
+        until(lambda: getattr(server, "windows", None) and server.socket, 15); server.push(t="ready"); js("navigator.mediaDevices.getUserMedia=async()=>pretend();1"); time.sleep(.5); check("nothing is open before", look()[2], False)
+        t = time.perf_counter(); real.key_held(True); until(lambda: js("!!mic")); print(f"      microphone (a pretend one) open {1000 * (time.perf_counter() - t):.0f} ms after the key"); time.sleep(.2)
+        check("the key is held: lit, and it says what to do", look(), ["on", "Done", True, "Listening", "Let go to type it"]); shot("held"); js("feed('day-David');1"); check("his words show in the bar", until(lambda: "coffee" in js("text[0]"), 12)); shot("words")
+        until(lambda: any(m.get("t") == "clip end" for _, m in list(server.seen.queue)), 1); time.sleep(1); check("nothing is typed while the key is down", box.text, ""); t = time.perf_counter(); real.key_held(False)
+        check("let go: it is typed", until(lambda: box.text == D.SAID["day"][1]), True); print(f"      typed {1000 * (time.perf_counter() - t):.0f} ms after letting go: {box.text!r}")
+        check("and the microphone is closed", until(lambda: not js("!!mic||own")) and real.mode, ""); time.sleep(.3); check("the bar rests", look()[0], "off"); shot("after")
+        box.text = ""; real.key_held(True); real.key_held(False); until(lambda: js("!!mic")); check("a tap: it goes on", (real.dictation.on, look()[4]), (True, "Press the key again to end")); js("feed('line-Zira');1"); check("words appear while he speaks", until(lambda: box.text.startswith("Dear"), 5))
+        until(lambda: "regards" in box.text, 12); time.sleep(.5); js("$('main').click();1"); check("its button ends it", until(lambda: not real.dictation.on)); check("all of it", box.text, D.SAID["line"][1])
+        box.text = ""; real.key_held(True); until(lambda: js("!!mic")); time.sleep(1); real.key_held(False); until(lambda: not real.dictation.on); check("he held it and said nothing: nothing is typed", box.text, "")
+        real.pending = object(); real.key_held(True); real.key_held(False); check("not while a yes is open", real.dictation.on, False); real.pending = None; check("the usual ears heard none of it", heard, [])
+        box.text = ""; real.key_held(True); until(lambda: js("!!mic")); real.dictation.drop(); real.key_held(False); check("stopped: closed, nothing typed", (until(lambda: not js("!!mic")), box.text), (True, ""))
+        js("window.was=navigator.mediaDevices.getUserMedia;navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('','NotFoundError')};1"); real.key_held(True); check("no microphone: he is told", until(lambda: "No microphone" in js("text[0]") and not js("own")) and real.dictation.on, False); real.key_held(False); js("navigator.mediaDevices.getUserMedia=was;1")
+        real.ears = Fake(model=None, up=threading.Event()); real.ears.up.set(); real.key_held(True); check("no ears: he is told, and no microphone", (real.dictation.on, js("!!mic"), until(lambda: "ears are off" in js("text[0]"))), (False, False, True)); real.key_held(False)
+        # in a call: the voice service gets silence, the microphone stays, and afterwards it hears him again
+        js("window.track=1;mic=pretend();pc={getSenders:()=>[{replaceTrack:async t=>{window.track=t}}],close(){}};mood='listening';1"); server.push(t="mode", to="dictate", text="Dictating"); time.sleep(.2); a = js("[window.track===null,!!mic]"); server.push(t="mode", to="", text=""); time.sleep(.2); check("in a call: silence for the voice service only while it lasts", (a, js("[window.track===mic.getAudioTracks()[0],!!mic]")), ([True, True], [True, True]))
+        js("pc=null;mic=null;way='';1"); server.push(t="hold", what='Send "I will come" in Chat', item=""); time.sleep(.2); asks = js("text[0]"); server.push(t="mode", to="dictate", text="send it yes please"); time.sleep(.2); server.push(t="mode", to="", text="Done"); time.sleep(.2)
+        check("a question is never covered by his words", ("Send" in asks, js("[text[0],holding]")), (True, [asks, True])); server.push(t="held", yes=False)
+        server.session = None; server.push(t="shell", do="open-panel", page="settings"); until(lambda: server.windows.get("panel"), 10); time.sleep(2.5); P = lambda code: js(code, "panel"); app_test.picture(server.windows["panel"], "x"); shutil.move(app_test.OUT / "x.png", out / "settings.png")
+        check("settings: his words are there", P("document.getElementById('own').value"), "Yavuz"); P("(e=>{e.value='Yavuz\\ncloud code = Claude Code';e.onchange()})(document.getElementById('own'));1"); check("and are kept", until(lambda: "cloud code" in server.settings["words"]))
+        P("(b=>{b.click();b.onkeydown(new KeyboardEvent('keydown',{key:'F9',code:'F9'}))})(document.querySelector('[aria-label=\"Change the key for dictation\"]'));1"); check("another key", until(lambda: server.settings["hold"] == "F9")); check("his page shows it", P("document.querySelector('[aria-label=\"Change the key for dictation\"]').textContent"), "F9")
+        trouble = [m for _, m in list(server.seen.queue) if m.get("t") in ("shell trouble", "shell crash")]; check("no trouble in the window", trouble, [])
+    finally:
+        dictate.Box.before = before; subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+
+
+def main():
+    if "speech" in sys.argv: speech()
+    elif "boxes" in sys.argv: boxes()
+    elif "bar" in sys.argv: bar()
+    else: rules(); go()
+    print(f"{n - len(bad)} of {n}" + ("" if not bad else "   FAILED")); sys.stdout.flush(); os._exit(bool(bad))
+
+
+if __name__ == "__main__": main()

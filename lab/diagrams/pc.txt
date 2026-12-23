@@ -1,0 +1,21 @@
+# they should see: each layer only talks to the one below it
+title What happens under your game
+layers
+  zone apps gamepad-2 violet: What you see
+    card game sword: Your game
+    card chat message-circle: Discord
+    card web app-window: Browser
+  zone os layout-grid blue: Windows | shares everything out
+    card files folder: Files
+    card mem memory-stick: Memory
+    card sched clock: Who runs when
+  zone drv plug teal: Drivers | one per device
+    card gd monitor: Graphics driver
+    card ad volume-2: Sound driver
+    card nd wifi: Network driver
+  zone hw cpu orange: Hardware
+    card cpu cpu: CPU | 8 cores
+    card gpu gpu big: GPU | thousands of small cores
+    card ssd hard-drive: SSD | 7 GB/s
+callout gpu: this one makes the frames
+key Nobody skips a layer

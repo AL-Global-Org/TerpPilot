@@ -13,27 +13,32 @@ HERE = Path(__file__).resolve().parent
 FILE = Path(os.environ.get("TERPPILOT_SETUP") or HERE.parent / "data" / "setup.toml")
 BRAINS = ("claude", "chatgpt", "api", "local")
 MODELS = dict(claude=("claude-sonnet-5-6", "claude-opus-5-6"), chatgpt=("gpt-6.2-sol", "gpt-6.3-astra"), anthropic=("claude-sonnet-5-6", "claude-opus-5-6"))      # who plans, who thinks
-MIND = dict(use=str, model=str, effort=str, maker=str, address=str, key=str, context=int, sees=bool, extra=dict)
-FIELDS = dict(brain=MIND, thinker=MIND, voice=dict(use=str, name=str), ears=dict(use=str, device=str), addons=dict(use=list, leave_out=list, extra=list))
-CHOICES = {("brain", "use"): BRAINS, ("thinker", "use"): BRAINS, ("brain", "maker"): ("anthropic", "openai"), ("thinker", "maker"): ("anthropic", "openai"),
-           ("voice", "use"): ("chatgpt", "local", "none"), ("ears", "use"): ("auto", "large", "small", "tiny", "off"), ("ears", "device"): ("auto", "gpu", "cpu")}
+MIND = dict(use=str, model=str, effort=str, maker=str, address=str, key=str, context=int, sees=bool, rules=str, extra=dict)
+FIELDS = dict(brain=MIND, thinker=MIND, voice=dict(use=str, name=str, engine=str, speed=int), ears=dict(use=str, device=str), addons=dict(use=list, leave_out=list, extra=list))
+SERVER = ("command", "args", "keys")
+CHOICES = {("brain", "rules"): ("auto", "short", "full"), ("brain", "use"): BRAINS, ("thinker", "use"): BRAINS, ("brain", "maker"): ("anthropic", "openai"), ("thinker", "maker"): ("anthropic", "openai"),
+           ("voice", "use"): ("chatgpt", "local", "none"), ("voice", "engine"): ("auto", "windows", "kokoro", "piper"), ("ears", "use"): ("auto", "large", "small", "tiny", "off"), ("ears", "device"): ("auto", "gpu", "cpu")}
 
 
 class Wrong(RuntimeError):
     """The file says something that cannot be. The text is for him."""
 
 
-def read(path=None):
+def read(path=None, said=None):
+    """said: what would be in the file, to find out whether it is right before it is."""
     path = Path(path or FILE)
     try:
-        said = tomllib.loads(path.read_text("utf-8-sig"))
+        said = tomllib.loads(path.read_text("utf-8-sig")) if said is None else said
     except FileNotFoundError:
         said = {}
     except (OSError, ValueError) as e:
         raise Wrong(f"{path.name} cannot be read: {str(e)[:120]}")
     for table, fields in said.items():
+        if table == "servers":
+            servers(fields, path)
+            continue
         if table not in FIELDS or not isinstance(fields, dict):
-            raise Wrong(f"{path.name}: there is no part called [{table}]. There are {', '.join(FIELDS)}")
+            raise Wrong(f"{path.name}: there is no part called [{table}]. There are {', '.join([*FIELDS, 'servers.NAME'])}")
         for name, value in fields.items():
             kind = FIELDS[table].get(name)
             if kind is None:
@@ -43,15 +48,32 @@ def read(path=None):
             choices = CHOICES.get((table, name))
             if choices and value not in choices:
                 raise Wrong(f"{path.name}: {name} in [{table}] can be {', '.join(choices)}, not {value}")
-    out = {t: dict(said.get(t, {})) for t in FIELDS}
+    out = {t: dict(said.get(t, {})) for t in [*FIELDS, "servers"]}
     out["brain"] = mind(out["brain"], 0, path)
     out["thinker"] = mind(out["thinker"], 1, path) if out["thinker"].get("use") else thinks(out["thinker"], out["brain"], path)
     out["voice"].setdefault("use", "chatgpt")
     out["ears"].setdefault("use", "auto")
     out["ears"].setdefault("device", "auto")
+    if not 50 <= out["voice"].get("speed", 100) <= 300:
+        raise Wrong(f"{path.name}: speed in [voice] can be 50 to 300 percent, not {out['voice']['speed']}")
     if out["voice"]["use"] == "local" and out["ears"]["use"] == "off":
         raise Wrong(f"{path.name}: the local voice needs this PC's ears, and [ears] is off")
     return out
+
+
+def servers(said, path):
+    """Other people's MCP servers, see servers.py."""
+    for name, s in said.items() if isinstance(said, dict) else [("", None)]:
+        if not isinstance(s, dict) or not re.fullmatch(r"[a-z][a-z0-9_-]{1,23}", name):
+            raise Wrong(f"{path.name}: a server is a part of its own, called [servers.NAME], with NAME in small letters")
+        if odd := next((k for k in s if k not in SERVER), None):
+            raise Wrong(f"{path.name}: [servers.{name}] has no setting called {odd}. It has {', '.join(SERVER)}")
+        if not isinstance(s.get("command"), str) or not s["command"].strip():
+            raise Wrong(f"{path.name}: [servers.{name}] does not say its command")
+        if any(not isinstance(s.get(k, []), list) or not all(isinstance(x, str) for x in s.get(k, [])) for k in ("args", "keys")):
+            raise Wrong(f"{path.name}: args and keys in [servers.{name}] should be lists of texts in quotes")
+        if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", k) or re.match(r"(?:sk|gh[pousr]|github_pat|xox[a-z]|glpat|ntn|secret)_?-?(?=.{16})[\w-]*[a-z\d]$", k) for k in s.get("keys", [])):
+            raise Wrong(f"{path.name}: keys in [servers.{name}] are names of environment variables, never a key itself")
 
 
 def thinks(own, brain, path):
@@ -88,11 +110,19 @@ NOW = None
 
 
 def now():
-    """The choices in force. They hold until TerpPilot starts again."""
+    """The choices in force. They hold until he chooses others on the settings page, see choices.py, or changes the file and starts again."""
     global NOW
     if NOW is None:
         NOW = read()
     return NOW
+
+
+def shown():
+    """For the windows. They have to open when the file is wrong as well, to say so. Nothing is started from this."""
+    try:
+        return now()
+    except Wrong:
+        return read(said={})
 
 
 def called(model):
@@ -104,9 +134,49 @@ def called(model):
     return f"GPT {m[1]}" + (f" {m[2].title()}" if m[2] else "") if m else model
 
 
+def cloud(m):
+    """Ollama lists models that run on its own servers beside the ones on this PC, at the same address. Only the name tells them apart."""
+    return m["use"] == "local" and bool(re.search(r"(?i)[:-]cloud$", m.get("model", "")))
+
+
 def at_home(m):
     """Does this model run on this PC itself, not just on one nearby?"""
     return (urlsplit(m.get("address", "")).hostname or "") in ("127.0.0.1", "localhost", "::1")
+
+
+def stays(setup=None):
+    """Is every part on this PC? Then nothing it does may reach out."""
+    s = setup or now()
+    return not any(goes(s[role]) for role in ("brain", "thinker")) and s["voice"]["use"] != "chatgpt"
+
+
+def goes(m):
+    """Who gets to see what this model is asked. Nothing if it runs on this PC."""
+    if cloud(m):
+        return "Ollama's cloud"
+    if m["use"] == "local":
+        return "" if at_home(m) else f"another PC of yours, {urlsplit(m['address']).hostname}"
+    if m["use"] == "claude" or m.get("maker") == "anthropic":
+        return "Anthropic"
+    host = urlsplit(m.get("address", "")).hostname or "api.openai.com"
+    return {"api.openai.com": "OpenAI", "openrouter.ai": "OpenRouter (openrouter.ai), and through it to whoever runs the model"}.get(host, host)
+
+
+def leaves(setup=None):
+    """What goes out of this PC with these parts, in plain words."""
+    s = setup or now()
+    to, live = list(dict.fromkeys(x for x in (goes(s["brain"]), goes(s["thinker"])) if x)), s["voice"]["use"] == "chatgpt"
+    if "Anthropic" not in to and "workers" in addons(["workers"], s):
+        to.append("Anthropic, for your background agents")
+    other = s["addons"].get("extra", [])
+    theirs = f" What somebody else's add-on sends is up to its author: {', '.join(other)}." if other else ""
+    ran = list(s.get("servers") or {}) if "servers" in addons(["servers"], s) else []
+    theirs += f" A server you connected gets what you have it look up or do, and what it sends on is up to its maker: {', '.join(ran)}." if ran else ""
+    other = other or ran
+    if not to and not live:
+        return ("TerpPilot sends nothing you say, and nothing in your windows, out of this PC." if other else "Nothing you say, and nothing in your windows, leaves this PC.") + " Websites you open and messages you send still do." + theirs
+    asked = "What you ask, the text or a picture of the window it is about, which windows are open, and what Terp remembers about you go to " + " and to ".join(to) + "." if to else "Planning and thinking stay on this PC."
+    return asked + (" During a call your voice goes to OpenAI, live from your microphone, with the title of the window in front, what Terp remembers about you and what it answers." if live else " Your voice stays on this PC." if s["voice"]["use"] == "local" else "") + theirs
 
 
 def told(setup=None, whose="your"):
@@ -115,7 +185,7 @@ def told(setup=None, whose="your"):
 
     def one(m):
         where = dict(claude=f"on {whose} Claude plan", chatgpt=f"on {whose} ChatGPT plan", api=f"with {whose} own key").get(m["use"]) or (
-            f"on {whose} own PC" if at_home(m) else f"on {whose} own network")
+            "in Ollama's cloud" if cloud(m) else f"on {whose} own PC" if at_home(m) else f"on {whose} own network")
         return f"{called(m['model'])}, {where}"
     return dict(brain=one(s["brain"]), thinker=one(s["thinker"]),
                 voice=dict(chatgpt=f"ChatGPT live voice, on {whose} plan", local=f"speech on {whose} own PC", none="off, typing only")[s["voice"]["use"]],
@@ -131,21 +201,37 @@ def about(setup=None):
             f"This copy runs on: planning {t['brain']}; hard thinking {t['thinker']}; voice {t['voice']}.")
 
 
+VOICE = "ChatGPT", "chatgpt.com", 443
+
+
+def where(m):
+    """Where this brain is asked: (what to call it, host, port)."""
+    if m["use"] == "chatgpt":
+        return VOICE
+    if m["use"] == "claude" or m.get("maker") == "anthropic":
+        return "Claude", "api.anthropic.com", 443
+    u = urlsplit(m.get("address") or "https://api.openai.com")
+    port = u.port or (443 if u.scheme == "https" else 80)
+    return f"{u.hostname}:{port}" if m["use"] == "local" else u.hostname, u.hostname, port
+
+
 def reaches(setup=None):
-    """Everything outside this program that has to be there: (what to call it, host, port)."""
-    s, out = setup or now(), []
-    for m in (s["brain"], s["thinker"]):
-        if m["use"] == "chatgpt":
-            out.append(("ChatGPT", "chatgpt.com", 443))
-        elif m["use"] == "claude" or m.get("maker") == "anthropic":
-            out.append(("Claude", "api.anthropic.com", 443))
-        else:
-            u = urlsplit(m.get("address") or "https://api.openai.com")
-            port = u.port or (443 if u.scheme == "https" else 80)
-            out.append((f"{u.hostname}:{port}" if m["use"] == "local" else u.hostname, u.hostname, port))
+    """Everything outside this program that has to be there."""
+    s = setup or now()
+    out = [where(s["brain"]), where(s["thinker"])]
     if s["voice"]["use"] == "chatgpt":
-        out.append(("ChatGPT", "chatgpt.com", 443))
+        out.append(VOICE)
     return list(dict.fromkeys(out))
+
+
+def door(host, port):
+    """Where to knock to see whether it is there: at the address itself, or at the proxy that everything has to go through on a company's PC."""
+    import urllib.request
+    way = "" if at_home(dict(address=f"//{host}")) else urllib.request.getproxies().get("https" if port == 443 else "http", "")
+    if not way or urllib.request.proxy_bypass(host):
+        return host, port
+    u = urlsplit(way if "://" in way else "http://" + way)
+    return u.hostname, u.port or 80
 
 
 def addons(names, setup=None):
@@ -154,4 +240,6 @@ def addons(names, setup=None):
     only, out = s["addons"].get("use"), s["addons"].get("leave_out", [])
     if "claude" not in (s["brain"]["use"], s["thinker"]["use"]) and not only:
         out = out + ["workers"]                 # its agents are Claude's own
-    return [n for n in names if (not only or n in only) and n not in out]
+    if not s.get("servers"):
+        out = out + ["servers"]                 # none is connected
+    return [n for n in names if (not only or n in only or n == "privacy") and n not in out]

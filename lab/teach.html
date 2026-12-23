@@ -1,0 +1,17 @@
+<!doctype html><meta charset=utf-8><title>Letters</title>
+<!-- A small mail page for teach_test.py. ?v=2 is the same page a year later: other places, other order, a longer name on the button. window.S is the truth. -->
+<style>body{font:16px system-ui;margin:24px}main{display:flex;gap:40px}label{display:block;margin:10px 0}input,select,[contenteditable]{display:block;width:360px;padding:6px;border:1px solid #999}[contenteditable]{min-height:90px}li{margin:6px 0}button{padding:6px 14px}.v2 main{flex-direction:row-reverse;margin-top:60px}.v2 form:not([hidden]){display:flex;flex-direction:column;padding-left:120px}.v2 #subject{order:-1}.v2 .far{margin-top:900px}</style>
+<h1>Letters</h1><main><section><ul id=people></ul><button id=new>New letter</button><p id=status>Nothing sent</p>
+<div id=chatbox hidden><h2>Chat</h2><div id=chat contenteditable role=textbox aria-multiline=true aria-label="Write to the team"></div></div></section>
+<form id=form hidden onsubmit="return false"><label id=l1>To<input id=to autocomplete=off></label><label id=subject>Subject<input id=sub autocomplete=off></label><div>Letter<div id=body contenteditable role=textbox aria-multiline=true aria-label="Letter"></div></div>
+<label>Paper<select id=paper><option>Plain<option>Blue<option>Lined</select></label><label><input type=checkbox id=copy style="display:inline;width:auto">Keep a copy</label><label id=pw hidden>Password<input id=pass type=password autocomplete=off></label><div class=far><button id=send type=button>Send</button></div></form></main>
+<script>
+const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),two=q.get('v')==='2',S=window.S={sent:[],gone:[],said:[],pressed:0};
+if(two){document.body.className='v2';$('send').textContent='Send now'}
+if(q.get('sign'))$('pw').hidden=false;if(q.get('chat'))$('chatbox').hidden=false;
+let who=['Maya Ortiz','Theo Lindqvist','Priya Nair'];if(two)who=['Ben Ode','Priya Nair','Theo Lindqvist','Maya Ortiz','Kim Ro'];if(q.get('no'))who=who.filter(w=>!w.startsWith('Theo'));
+function list(){$('people').replaceChildren(...who.map(w=>{const l=document.createElement('li'),b=document.createElement('button');b.textContent='Delete';b.onclick=()=>{S.gone.push(w);who=who.filter(x=>x!==w);list()};l.append(w+' ',b);return l}))}list();
+$('new').onclick=()=>{S.pressed++;setTimeout(()=>{$('form').hidden=false},two?700:60)};
+$('send').onclick=()=>{S.sent.push({to:$('to').value,sub:$('sub').value,body:$('body').innerText.trim(),paper:$('paper').value,copy:$('copy').checked});$('status').textContent='Sent to '+$('to').value;$('form').hidden=true;for(const i of['to','sub'])$(i).value='';$('body').textContent='';$('copy').checked=false};
+$('chat').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();S.said.push($('chat').innerText.trim());$('chat').textContent='';$('status').textContent='Said '+S.said.length}};
+</script>

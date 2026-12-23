@@ -2,6 +2,7 @@
 
     python lab/aside.py lab/suite.py claude claude-sonnet-5-6 2
     python lab/aside.py lab/suite.py local MODEL 2 all http://127.0.0.1:11434/v1 effort=none extra=temperature:0.3
+    python lab/aside.py lab/suite.py local MODEL 2 all http://127.0.0.1:11434/v1 rules=full      a model under 20 billion parameters gets shorter rules otherwise
 
 aside.py keeps the practice windows on an invisible desktop. Without it they open on yours.
 """
@@ -71,7 +72,7 @@ def main():
     memory = SCRATCH / f"memory-{time.time_ns()}" if "memory" in sys.argv else None
     where = next((a for a in sys.argv if a.startswith("http")), None)       # a model that runs at home
     extra = {k: json.loads(v) for k, _, v in (a[6:].partition(":") for a in sys.argv if a.startswith("extra="))}       # extra=temperature:0.3
-    setup = dict(brain=parts.mind(dict(use=dict(codex="chatgpt").get(kind, kind), model=model, **(dict(address=where) if where else {}), **{"effort": a[7:] for a in sys.argv if a.startswith("effort=")}, **({"extra": extra} if extra else {})), 0, parts.FILE))
+    setup = dict(brain=parts.mind(dict(use=dict(codex="chatgpt").get(kind, kind), model=model, **(dict(address=where) if where else {}), **{k: v for k, _, v in (a.partition("=") for a in sys.argv) if k in ("effort", "rules")}, **({"extra": extra} if extra else {})), 0, parts.FILE))
     make = lambda: brain_of("brain", SYSTEM, setup=setup)
     hands = Hands("suite"); hands.call("set_agent_cursor_enabled", enabled=False)
     user32 = ctypes.windll.user32; results = []

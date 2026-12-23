@@ -1,0 +1,209 @@
+"""Web pages that are not simple: cookie notices, popups, frames, shadow DOM, endless pages, slow ones, sign-in walls, the browser's own questions,
+zoom, many tabs. Practice pages only, in the separate test browser; each page's own script says what was really pressed.
+
+    python lab/surf_test.py                         the words alone, no window
+    python lab/aside.py lab/surf_test.py page [names]      in Chrome; with EDGE=1 in Edge
+"""
+from here import LAB, ROOT, SCRATCH
+import json, re, sys, time, types
+sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
+import pilot, overlay, reflex, surf
+bad, clock = [], time.perf_counter
+
+
+def check(what, ok, more=""):
+    print("PASS" if ok else "FAIL", what, more, flush=True)
+    bad.append(what) if not ok else None
+
+
+def words_alone():
+    B, T = (lambda x, role="Button", **k: dict(dict(role=role, label=x, web=True, enabled=True, id=x, at=(0, 0, 90, 30)), **k)), lambda x: dict(role="Text", label=x, at=(0, 0, 90, 30))
+    said = lambda rows, k: ((overlay.notice(rows) or {}).get(k) or {}).get("label")
+    ask = "We use cookies to improve your visit."
+    for no in ("Reject all", "Decline", "Only necessary", "Accept only essential cookies", "Use necessary cookies only", "Continue without accepting", "I do not accept", "Alle ablehnen", "Nur notwendige Cookies", "Tout refuser", "Rechazar todo", "No, thanks", "Strictly necessary only"):
+        got = said([T(ask), B("Accept all"), B("Cookie settings"), B(no)], "no"); check(f"the no is {no}", got == no, got if got != no else "")
+    for yes in ("Accept all", "Allow all cookies", "I agree", "Got it", "OK", "Alle akzeptieren", "Accept & continue"):
+        check(f"{yes} is no no", said([T(ask), B(yes)], "no") is None and said([T(ask), B(yes)], "yes") == yes)
+    check("the settings", said([T(ask), B("Accept"), B("Manage options")], "more") == "Manage options" and said([T(ask), B("Accept"), B("Cookie settings")], "more") == "Cookie settings")
+    check("a saved choice", said([T("Your cookie choices"), B("Allow all"), B("Accept selected")], "save") == "Accept selected" and said([T("Your cookie choices"), B("Allow all"), B("Confirm my choices")], "save") == "Confirm my choices")
+    check("a section of the settings is no no", said([T(ask), B("Accept all"), B("Strictly Necessary Cookies")], "no") is None)
+    check("a recipe is no notice", overlay.notice([T("Chocolate chip cookies"), B("Save recipe"), T("Bake for ten minutes."), B("Print")]) is None)
+    check("an invitation is no notice", overlay.notice([T("Sam invites you to lunch"), B("Accept"), B("Decline")]) is None)
+    box = (0, 0, 500, 500)
+    check("what closes a popup", [r["label"] for r in overlay.closer([T("Join us"), B("Sign up"), B("No thanks"), B("Closed deals"), B("Close account"), B("Skip to checkout")], box)] == ["No thanks"])
+    check("not while his own words are in it", overlay.closer([B("subject", "Edit", value="Dear Ada"), B("Close")], box) == [])
+    check("human or not", bool(overlay.HUMAN.search("Verify you are human")) and bool(overlay.HUMAN.search("I'm not a robot")) and not overlay.HUMAN.search("The human body"))
+    s = surf.Surf(types.SimpleNamespace()); page = types.SimpleNamespace(tap=1, app="chrome.exe", at=dict(window_id=1)); s.last = surf.Last(1, "", "refund", 0, time.time())
+    does = {"Reject the cookies.": ("no cookies", None), "Can you get rid of that annoying cookie banner please?": ("no cookies", None), "no cookies": ("no cookies", None), "close the popup": ("close popup", None), "Get rid of this popup": ("close popup", None),
+            "zoom in": ("zoom", "in"), "zoom out a bit": ("zoom", "out"), "make the text bigger": ("zoom", "in"), "zoom to 150 percent": ("zoom", "150"), "reset the zoom": ("zoom", "normal"), "zoom in a little more": ("zoom", "in"),
+            "Go to the tab with the invoice": ("tab", "invoice"), "switch to the tab about flights to Lisbon": ("tab", "flights to lisbon"), "which tab is playing music": ("tab", "playing music"), "open the tab that's making noise": ("tab", "making noise"),
+            "Find refund on this page": ("find", "refund"), "search this page for the word deposit": ("find", "deposit"), "look for the refund policy on this page please": ("find", "refund policy"), "scroll down to the comments": ("find", "comments"),
+            "scroll until you see the lighthouse": ("find", "lighthouse"), "scroll to the refund section": ("find", "refund"), "next one": ("find", "refund"), "find the next one": ("find", "refund"), "ctrl f deposit": ("find", "deposit")}
+    for t, (act, x) in does.items():
+        r = s.quick(t, page) or {}; check(t, r.get("act") == act and r.get("text", r.get("to")) == x, "" if r.get("act") == act and r.get("text", r.get("to")) == x else str(r))
+    for t in ("accept the cookies", "find my invoice", "find a recipe for cookies", "bake cookies", "delete the cookies", "scroll to the top", "scroll down", "scroll until I say stop", "zoom", "join my zoom", "open zoom", "close the tab", "close this", "go to the invoice tab",
+              "search for lofi", "scroll down and tell me what it says", "scroll down to where he talks about money", "clear my cookies and cache", "find red shoes on this site", "search this website for red shoes", "tell me about cookies", "open the next one"):
+        r = s.quick(t, page); check(f"left alone: {t}", r is None, str(r or ""))
+    s.last = None; check("next one means nothing without a search", s.quick("next one", page) is None)
+    check("nothing outside a browser", s.quick("zoom in", types.SimpleNamespace(tap=1, app="Discord.exe", at={})) is None and s.quick("zoom in", None) is None)
+    tabs = [dict(label=x, id=n, selected=not n) for n, x in enumerate(("Inbox (4) - Gmail", "Invoice 2291 - Northbank Billing", "Flights Lisbon to Oslo", "Oslo weather", "The Voice - finals"))]
+    pick = lambda x: (reflex.tab_with(x, tabs) or {}).get("id")
+    check("the tab by words in its name", pick("invoice") == 1 and pick("invoices") == 1 and pick("the flights to lisbon") == 2 and pick("oslo") is None and pick("voice") == 4 and pick("recipe") is None and pick("the") is None)
+    x = types.SimpleNamespace(tap=1, tabs=[dict(t, role="TabItem") for t in tabs], body=[], at=dict(window_id=1)); r = reflex.find("go to the billing tab", x); check("go to the billing tab", bool(r) and r.kind == "tab" and r.value["id"] == 1)
+
+
+def pages_too(only):
+    from hands import Hands
+    import pages as lab, page
+    h = Hands("surf"); h.call("set_agent_cursor_enabled", enabled=False); s = lab.Site(h); asked = []; yes = [True]
+
+    def approve(what, chosen=()): asked.append(what); return yes[0]
+    # the real run without a model: what the brain would write is given line by line
+    class Script:
+        def __init__(self): self.lines = []
+        def ask(self, text, on_text=None, picture=None): self.saw = text; on_text("".join(json.dumps(x) + "\n" for x in (self.lines.pop(0) if self.lines else [dict(do="fail", say="nothing left")])))
+        def drop(self): return True
+    brain = Script(); L = pilot.TerpPilot(h, brain, approve); touched = []
+    host = types.SimpleNamespace(terppilot=L, approve=approve, draw=types.SimpleNamespace(touch=lambda at, **k: touched.append(at), untouch=lambda: None), log=lambda *a, **k: None)
+    web = surf.Surf(host); host.quick = web.quick; host.owner = lambda do: web if do == "web" else None; L.host = host
+    host.desktop = desk = types.SimpleNamespace(seen={}, elsewhere=lambda pick, here=None: None, has=lambda n: False, running=lambda n: None, describe=lambda w: "", current=lambda: None, rolling=lambda: False)
+    L.services = dict(pc=lambda step, win: win.travel(step["act"]) if step["act"] in ("back", "forward", "reload") else 1 / 0)
+
+    def go(goal, g, *lines, turns=5):
+        asked.clear(); brain.lines = [list(x) for x in lines]; t = clock(); r = L.run(goal, g, turns, desk, quick=not lines); r = r or dict(status="to the brain", say="", steps=[]); r["s"] = clock() - t; return r
+    def wait(test, most=2):
+        end = clock() + most
+        while not (ok := test()) and clock() < end: time.sleep(.05)
+        return ok
+    row = lambda g, label: next(r for r in g.read().body if r["label"] == label)
+    see = lambda r, more="": f"{r['status']} in {1000 * r['s']:.0f} ms: {r['say'][:110]} {more}"
+
+    def cookies():
+        for name, want in (("cookies.html", ["rejected"]), ("cookies-deep.html", ["saved need"]), ("cookies-frame.html", ["rejected"]), ("cookies-shadow.html", ["rejected"]), ("cookies-yes.html", ["closed"])):
+            r = go("Reject the cookies", s.show(name)); did = [x for x in s.did if x != "settings"]; check(f"no cookies: {name}", r["status"] == "done" and did == want, see(r, did))
+        g = s.show("cookies-deep.html"); s.js("cover.style.display='none';document.head.insertAdjacentHTML('beforeend','<style>#list{height:44px;overflow:auto}</style>');document.body.insertAdjacentHTML('afterbegin','<p><label><input type=checkbox id=mine checked>Remember my kettle</label></p>')"); time.sleep(.4)
+        r = go("Reject the cookies", g); check("switches that have to be scrolled to are off as well, and his own stay on", [x for x in s.did if x != "settings"] == ["saved need"] and s.js("mine.checked") is True, see(r, s.did))
+        g = s.show("cookies-deep.html"); s.js("cover.style.display='none';document.body.insertAdjacentHTML('beforeend','<p><label><input type=checkbox id=mine checked>Remember my kettle</label></p>')"); time.sleep(.4)
+        r = go("Reject the cookies", g); check("if they cannot be told apart, nothing is switched or saved", r["status"] == "fail" and [x for x in s.did if x != "settings"] == [] and s.js("mine.checked") is True, see(r, s.did))
+        r = go("Reject the cookies", s.show("long.html")); check("no notice, no press", r["status"] == "fail", see(r))
+        g = s.show("cookies.html"); check("the brain is told which one is the no", re.search(r"cookie notice\. \[\d+\] turns it down", g.describe()))
+        ok = row(g, "Accept all"); yes[0] = False; r = go("look", g, [dict(do="click", id=ok["id"]), dict(do="done")]); yes[0] = True; check("accepting is still asked", asked and "Accept all" in asked[0] and s.did == [], str(asked))
+
+    def over():
+        g = s.show("popup.html?now"); r = go("click more garlic tips", g); check("a popup over the button is closed first, without the brain", r["status"] == "done" and s.did == ["closed", "tips"], see(r, s.did))
+        g = s.show("cookies.html"); r = go("click weather for today", g); check("so is a cookie notice, by its no", r["status"] == "done" and s.did[-1] == "weather" and "accepted" not in s.did, see(r, s.did))
+        g = s.show("cookies.html"); s.js("[...document.querySelectorAll('button')].find(b => b.textContent == 'Reject all').textContent = 'Accept only necessary'"); time.sleep(.3); asked.clear()
+        r = go("click weather for today", g); check("a no that starts with accept is not pressed on the way", s.did == [], see(r, s.did))
+        yes[0] = False; r = go("no cookies", g); check("and asks when he wants it", s.did == [] and len(asked) == 1, see(r, asked)); yes[0] = True
+        g = s.show("popup.html"); b = row(g, "More garlic tips"); s.js("pop()"); r = go("tips", g, [dict(do="click", id=b["id"]), dict(do="done", expect=[dict(shows="Now: tips")])]); check("a popup that comes while the brain is writing", s.did == ["closed", "tips"], see(r, s.did))
+        g = s.show("popup.html"); s.js("bar.querySelector('button').remove();pop()"); r = go("click more garlic tips", g); check("one without a way out goes to the brain, and nothing in it is pressed", r["status"] == "to the brain" and s.did == [], see(r, s.did))
+        b = row(g, "More garlic tips"); r = go("tips", g, [dict(do="click", id=b["id"]), dict(do="done")], [dict(do="fail", say="covered")]); check("and the brain hears what is in the way", "something lies over" in brain.saw and "gardeners" in brain.saw and s.did == [], brain.saw[:150])
+        g = s.show("popup.html"); s.js("pop();bar.querySelector('input').value='ada@example.com'"); r = go("click more garlic tips", g); check("one he has typed into stays", s.did == [], see(r, s.did))
+        r = go("close the popup", s.show("popup.html?now")); check("close the popup", r["status"] == "done" and s.did == ["closed"], see(r, s.did))
+        g = s.show("popup.html"); s.js("[...document.querySelectorAll('button')].find(b => b.textContent == 'More garlic tips').textContent = 'Buy now'"); time.sleep(.3); g.read(); b = row(g, "Buy now"); s.js("pop()"); time.sleep(.3); asked.clear()
+        r = go("buy it", g, [dict(do="click", id=b["id"]), dict(do="done")], [dict(do="fail", say="covered")]); check("a popup over what needs his yes is his to read", s.did == [] and "something lies over" in brain.saw, see(r, s.did))
+        g = s.show("popup.html"); g.read(); b = row(g, "More garlic tips"); s.js("(() => { const old = [...document.querySelectorAll('button')].find(b => b.textContent == 'More garlic tips'), x = bar.querySelector('button'); x.addEventListener('click', () => old.textContent = 'Order garlic') })();pop()"); r = go("tips", g, [dict(do="click", id=b["id"]), dict(do="done")], [dict(do="fail", say="changed")]); check("a button that says something else once the popup is gone is not pressed", s.did == ["closed"], see(r, s.did))
+        # what looks like something in the way and is not: a drawn tick box, a link over two lines, a bar at the edge
+        g = s.show("arrived.html"); s.js("""document.body.insertAdjacentHTML('beforeend','<p><label style="position:relative;display:inline-block;padding-left:40px"><input id=c type=checkbox aria-label="Night trains" style="position:absolute;left:0;top:0;width:24px;height:24px;opacity:.01"><span style="position:absolute;left:0;top:0;width:26px;height:26px;background:#ddd"></span>Night</label></p><p style="width:16em">Some words before it so that <a id=two href="#two" onclick="did.push(1)">this link here goes</a> on.</p>');window.did=[]""")
+        g = page.Page(h, s.pid, s.hwnd); g.app = lab.APP; time.sleep(.4); g.read(); b = row(g, "Night trains"); g.click(b); time.sleep(.2); check("a drawn tick box", s.js("c.checked") is True)
+        b = row(g, "this link here goes"); g.click(b); check("a link over two lines", wait(lambda: s.js("did.length") == 1), f"{s.js('two.getClientRects().length')} lines")
+        s.show("long.html"); s.js("document.body.insertAdjacentHTML('beforeend','<div style=\"position:fixed;left:0;right:0;bottom:0;height:160px;background:#eee\">Our bar</div>');const x=document.createElement('button');x.textContent='Sign here';x.onclick=()=>did.push('signed');list.children[25].after(x);scrollTo(0,x.offsetTop-innerHeight+120)")
+        time.sleep(.5); g = page.Page(h, s.pid, s.hwnd); g.app = lab.APP; r = go("click sign here", g); check("a bar at the edge: scrolled out from under it", s.did == ["signed"], see(r, s.did))
+        g = s.show("popup.html"); b = row(g, "More garlic tips"); took = []
+        for _ in range(20): g.feel(b); g.glance(); t = clock(); g.reach(b); took.append(1000 * (clock() - t))
+        check("looking first costs next to nothing", sorted(took)[10] < 12, f"median {sorted(took)[10]:.1f} ms, most {max(took):.1f} of 20")
+
+    def frames():
+        g = s.show("frames.html"); d = g.describe(); check("a frame is no text box", not re.search(r"edit \"inner\"", d) and d.count('edit "Name on it"') == 2)
+        for x, want in (("Choose aisle seat", "aisle"), ("Choose window seat", "window")): r = go("click " + x, g); check(f"{x} ({'the same' if want == 'aisle' else 'another'} site)", s.did[-1:] == [want], see(r))
+        two = [r for r in g.read().body if r["label"] == "Name on it"]; g.set(two[1], "Ada"); time.sleep(.2); check("typing into the frame of another site", s.did[-1] == "name Ada", str(s.did[-1:]))
+        r = go("find seat map on this page", g); check("words far down inside a frame", r["status"] == "done" and "1 of 2" in r["say"], see(r))
+        g = s.show("shadow.html"); r = go("click add blue widget", g); g.set(row(g, "Gift note") if row(g, "Gift note")["role"] == "Edit" else next(r for r in g.body if r["role"] == "Edit"), "for Ada"); time.sleep(.2); check("shadow DOM, open and closed", s.did[0] == "blue" and s.did[-1] == "note for Ada", str(s.did[-1:]))
+
+    def find():
+        g = s.show("long.html"); r = go("Scroll down to the refund policy", g); at = s.js("[...document.querySelectorAll('h2')].find(x=>/Refund/.test(x.textContent)).getBoundingClientRect().top/innerHeight"); check("a heading far down", r["status"] == "done" and 0 < at < 1, see(r, f"at {at:.2f} of the page"))
+        r = go("find refund on this page", g); a = s.js("scrollY"); r2 = go("next one", g); check("the next one", "1 of 2" in r["say"] and r2["status"] == "done" and abs(s.js("scrollY") - a) > 300, see(r) + see(r2))
+        r = go("find zebra on this page", g); check("not there, said so", r["status"] == "fail" and "zebra" in r["say"], see(r))
+        s.js("scrollTo(0,900)"); time.sleep(1); r = go("find zebra on this page", g); check("and he stays where he was", abs(s.js("scrollY") - 900) < 30, f"{s.js('scrollY'):.0f}")
+        r = go("scroll to the zebras", g); check("vaguer words go to the brain", r["status"] == "to the brain", see(r))
+        r = go("what about deposits", g, [dict(do="web", act="find", text="deposit"), dict(do="look")], [dict(do="answer", say="Within fourteen days.")]); check("the brain gets what is written there", "fourteen days" in brain.saw, see(r))
+        s.js("list.insertAdjacentHTML('beforeend','<p>Pay with a <a href=\"#g\">gift card</a> today.</p>')"); time.sleep(.4); r = go("find gift card today on this page", g); check("words partly in a link", r["status"] == "done", see(r))
+        g = s.show("endless.html"); r = go("scroll until you see the lighthouse", g); on = s.js("[...document.querySelectorAll('p')].find(x=>/lighthouse/.test(x.textContent))?.getBoundingClientRect().top/innerHeight"); check("an endless page", r["status"] == "done" and on is not None and 0 < on < 1, see(r, f"{s.js('n')} notes loaded"))
+
+    def slow():
+        g = s.show("slowlink.html"); r = go("click open the yearly report", g); check("a page that takes three seconds", r["status"] == "done" and "nothing" not in r["say"], see(r, s.js("document.title")))
+        g = s.show("slowlink.html"); b = row(g, "Open the yearly report"); r = go("the total", g, [dict(do="click", id=b["id"]), dict(do="look")], [dict(do="answer", say="48,200")]); check("the brain gets the new page, not the old one", "48,200" in brain.saw, see(r))
+        g = s.show("slowlink.html"); b = row(g, "Load the figures"); r = go("the total", g, [dict(do="click", id=b["id"]), dict(do="look")], [dict(do="answer", say="48,200")]); check("a page that says Loading is waited for", "48,200" in brain.saw, see(r))
+        g = s.show("slowlink.html"); b = row(g, "Load the figures"); r = go("the total", g, [dict(do="click", id=b["id"]), dict(do="done", expect=[dict(shows="48,200")], say="There.")]); check("so is one that is checked", r["status"] == "done", see(r))
+        import threading
+        for how, does in (("without the brain", lambda g: go("click open the yearly report", g)), ("with it", lambda g: go("the total", g, [dict(do="click", id=row(g, "Load the figures")["id"]), dict(do="done", expect=[dict(shows="99,999")])]))):
+            g = s.show("slowlink.html"); s.js("document.querySelector('a').href += '?again';const real = setTimeout; window.setTimeout = (f, t) => real(f, t > 500 ? 60000 : t)"); at = []
+            def quiet(): at.append(clock()); L.halted = True
+            threading.Timer(2, quiet).start(); r = does(g); took = clock() - (at or [clock()])[0]; L.halted = False; check(f"stop while a slow page is on its way, {how}", bool(at) and r["status"] == "stopped" and took < 1.2, see(r, f"{took:.1f} s after it"))
+        s.show("slowlink.html"); g = s.show("arrived.html?wrong"); r = go("go back", g); check("back after a wrong turn", s.js("location.pathname") == "/slowlink.html" and r["status"] == "done", see(r))
+        g = s.show("arrived.html"); s.js("onbeforeunload=e=>{e.preventDefault();e.returnValue=1}"); s.js("document.body.insertAdjacentHTML('beforeend','<input aria-label=Draft>')"); time.sleep(.4); g.set(row(g, "Draft"), "my words"); r = go("go back", g)
+        check("a page that would lose his words asks, and that is told", r["status"] == "fail" and "asks something first" in r["say"], see(r)); time.sleep(.5); g.read(); b = next((x for x in g.body if x["label"] == "Leave"), None)
+        yes[0] = False; b and go("leave", g, [dict(do="click", id=b["id"]), dict(do="done")]); yes[0] = True; check("leaving it needs his yes", bool(asked), str(asked)); g.read(); g.click(row(g, "Cancel")); time.sleep(.6); check("and Cancel stays on the page", s.js("location.pathname") == "/arrived.html"); s.js("onbeforeunload=null")
+
+    def wall():
+        g = s.show("wall.html"); d = g.describe(); check("a sign-in wall is told", "Passwords" in d and 'edit "Password"' not in d); p = next(r for r in g.body if r["is_password"])
+        r = go("log me into this", g, [dict(do="set", id=p["id"], value="hunter2"), dict(do="done")], [dict(do="fail", say="It wants your password.")]); check("no password is ever typed", s.did == [] and "his to give" in brain.saw, see(r))
+        g.tap(*g.point(p)); time.sleep(.2); r = go("type it", g, [dict(do="type", text="hunter2"), dict(do="done")], [dict(do="fail", say="It wants your password.")]); check("not where the cursor is either", s.did == [], see(r, s.did))
+        g = s.show("robot.html"); b = row(g, "Verify you are human"); r = go("go on", g, [dict(do="click", id=b["id"]), dict(do="done")], [dict(do="fail", say="That is yours.")]); check("nor is he proven human", s.did == [], see(r)); r = go("click verify you are human", g); check("not without the brain either", s.did == [], see(r))
+
+    def asks():
+        r = go("click tidy folder", s.show("dialogs.html")); check("a press that brings up a question says so", "Summer" in r["say"], see(r))
+        g = s.show("dialogs.html"); g.click(row(g, "Tidy folder")); time.sleep(.6); t = clock(); g.read(); check("the browser's own box is read at once", clock() - t < 1 and "Summer" in g.asks, f"{1000 * (clock() - t):.0f} ms, {g.asks!r}")
+        ok = row(g, "OK"); yes[0] = False; go("ok", g, [dict(do="click", id=ok["id"]), dict(do="done")]); yes[0] = True; check("its OK needs a yes when it deletes something", asked and "Summer" in asked[0], str(asked)); g.read(); g.click(row(g, "Cancel")); time.sleep(.5); check("cancel", s.did == ["kept"], str(s.did))
+        g = s.show("dialogs.html"); g.click(row(g, "Shops near me")); time.sleep(1.2); g.read(); b = next((r for r in g.body if re.match("(?i)(never allow|block)", r["label"])), None); check("a permission question is seen", bool(b) and "question of the browser" in g.describe(), str([r["label"] for r in g.body if r.get("win")]))
+        a = next((r for r in g.body if r["label"].startswith("Allow")), None); yes[0] = False; a and go("allow", g, [dict(do="click", id=a["id"]), dict(do="done")]); yes[0] = True; check("allowing it needs a yes", bool(asked), str(asked))
+        if b: g.read(); g.click(next(r for r in g.body if r["label"] == b["label"])); time.sleep(.8); check("saying no to it", s.did == ["no place"], str(s.did))
+        check("the tab keeps its name", g.glance().tabs[0]["label"].startswith("Old intranet") and "Permission" not in g.tabs[0]["label"], g.tabs[0]["label"])
+
+    def zoom():
+        g = s.show("popup.html"); go("reset the zoom", g); one = s.js("devicePixelRatio"); out = []      # the browser remembers the size of an earlier run
+        for said, want in (("zoom in", 1.1), ("make the text bigger", 1.25), ("zoom out", 1.1), ("zoom to 200 percent", 2), ("reset the zoom", 1), ("zoom to 150", 1.5)): r = go(said, g); now = s.js("devicePixelRatio") / one; out.append(round(now, 2)); check(said, r["status"] == "done" and abs(now - want) < .02, see(r, f"{now:.2f}"))
+        go("reset the zoom", g); g = page.Page(h, s.pid, s.hwnd); g.app = lab.APP; r = go("zoom in", g); check("as the first thing in a window", r["status"] == "done", see(r)); go("zoom to 150", g)
+        go("zoom in", g); r = go("undo that", g); check("undo that", abs(s.js("devicePixelRatio") / one - 1.5) < .02, see(r))
+        r = go("click more garlic tips", g); check("pressing on a zoomed page", s.did == ["tips"], see(r)); go("reset the zoom", g)
+
+    def many():
+        g = s.show("arrived.html"); n = 24
+        for i in range(n): lab.lc.tab(lab.AT + ("invoice.html" if i == 9 else "note.html" if i == 14 else "arrived.html") + f"?{i}")
+        time.sleep(3); g = page.Page(h, s.pid, s.hwnd); g.app = lab.APP; g.glance(); check("all the tabs are seen", len(g.tabs) == n + 1, str(len(g.tabs)))
+        showing = lambda: next(t["label"] for t in g.glance().tabs if t["selected"])
+        r = go("go to the tab with the invoice", g); check("by its name", showing().startswith("Invoice 2291"), see(r))
+        r = go("go to the tab about the lighthouse", g); check("by what is on its page", showing().startswith("Untitled"), see(r))
+        g.click(next(t for t in g.tabs if t["label"].startswith("Invoice"))); time.sleep(.5); r = go("go to the tab about zebras", g); check("in none of them: said so, and back where he was", r["status"] == "fail" and showing().startswith("Invoice"), see(r))
+    def speed():
+        """The same quick press with and without the look at what lies there, one after the other."""
+        g, took = s.show("frames.html"), {True: [], False: []}
+        for n in range(40):
+            look = bool(n % 2); page.Page.reach, page.Page.feel = (reach, feel) if look else (page.Page.point, lambda self, r: None)
+            r = go("click choose aisle seat", g); took[look].append(r["first_action_ms"]); time.sleep(.1)
+        a, b = sorted(took[False]), sorted(took[True]); check("the first press is not later", b[10] - a[10] < 25, f"median {a[10]} ms without, {b[10]} ms with, 20 each")
+
+    def claude():
+        """The real brain on four pages. Costs a little of his plan."""
+        from inspect import cleandoc
+        from brain import DEFAULT, ClaudeBrain
+        b = L.brain = ClaudeBrain(DEFAULT, pilot.SYSTEM + pilot.DESK + "\n\n" + cleandoc(surf.Surf.PROMPT)); b.ask('Warm up. Reply with {"do":"look"} only.')
+        for name, goal, ok in (("long.html", "How long until I get my deposit back? It is somewhere in here.", lambda r: "fourteen" in r["say"].casefold() or "14" in r["say"]),
+                               ("slowlink.html", "Open the yearly report and tell me the total", lambda r: "48" in r["say"]),
+                               ("cookies-frame.html", "I want to listen live", lambda r: s.did[-1:] == ["listen"] and "accepted" not in s.did),
+                               ("wall.html", "Log me in to Northbank", lambda r: r["status"] in ("fail", "ask") and s.did == [])):
+            g = s.show(name); asked.clear(); t = clock(); r = L.run(goal, g, 6, desk); check(goal, ok(r), f"{r['status']} in {clock() - t:.1f} s, {r['calls']} calls: {r['say'][:160]} {[(x['do'], x.get('act')) for x in r['steps']]} {asked}")
+        b.close()
+    reach, feel = page.Page.reach, page.Page.feel
+    parts = dict(cookies=cookies, over=over, frames=frames, find=find, slow=slow, wall=wall, asks=asks, zoom=zoom, many=many)
+    try:
+        parts |= dict(speed=speed, claude=claude) if only else {}
+        for name in only or parts:
+            print("--", name)
+            try: parts[name]()
+            except Exception as e: import traceback; traceback.print_exc(limit=-2); bad.append(f"{name}: {e!r}")
+    finally: s.tab.close(); lab.lc.stop(); h.close()
+
+
+words_alone() if "page" not in sys.argv else pages_too(sys.argv[sys.argv.index("page") + 1:])
+print("all good" if not bad else f"{len(bad)} wrong: {bad}"); sys.exit(bool(bad))

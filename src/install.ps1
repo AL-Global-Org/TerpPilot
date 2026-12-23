@@ -1,6 +1,6 @@
 <#
 Sets TerpPilot up. Everything goes into this folder (.venv, src/shell/node_modules, data/), except programs you say yes to and the speech
-models, which go where their own makers put them. Running it again repairs or changes a setup.
+models, which go where their own makers put them. Running it again repairs or changes a setup, and goes on where a cut-off one stopped.
 
   install.cmd                                            asks what you want
   install.cmd -Brain claude -Voice chatgpt -Yes          your Claude and ChatGPT plans, no questions
@@ -21,90 +21,167 @@ param(
     [switch]$Yes, [switch]$Shortcut, [switch]$Keep
 )
 $ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'        # its progress bar makes a download many times slower
 $Root = Split-Path -Parent $PSScriptRoot
-$Py = Join-Path $Root '.venv\Scripts\python.exe'
-Set-Location $Root
+$Venv = Join-Path $Root '.venv'
+$Py = Join-Path $Venv 'Scripts\python.exe'
+$Half = Join-Path $Venv 'unfinished'            # there while packages go in. Still there at the next start: that was cut off
+$User = $env:USERPROFILE                        # not $HOME, which is a network drive on some company PCs
+$Stopped = 'The security software on this PC stopped this step. TerpPilot does not work around that.'
 $env:PYTHONUTF8 = '1'
 
 function Say($text) { Write-Host ''; Write-Host "  $text" -ForegroundColor Green }
 function Note($text) { Write-Host "    $text" -ForegroundColor DarkGray }
+function Warn($text) { Write-Host "    $text" -ForegroundColor Yellow }
 function Stop-Here($text) { Write-Host ''; Write-Host "  $text" -ForegroundColor Yellow; Write-Host ''; exit 1 }
 function Ask-Yes($text) {
     if ($Yes) { return $true }
-    return (Read-Host "    $text [Y/n]") -notmatch '^\s*n'
+    if (-not [Console]::IsInputRedirected) { return (Read-Host "    $text [Y/n]") -notmatch '^\s*n' }
+    $said = [Console]::In.ReadLine()            # nobody there is a no
+    Write-Host "    $text [Y/n] $(if ($null -eq $said) { 'nobody is here to answer, so no' } else { $said })"
+    return $null -ne $said -and $said -notmatch '^\s*n'
+}
+function Get-Why($text) {       # what usually stands behind a failed download, and what to do about it
+    switch -Regex ($text) {
+        'No space left|ENOSPC|WinError 112|not enough space' { return 'The disk is full. Make room and run this again.' }
+        '\b407\b|ProxyError|Tunnel connection failed|ProxyNameResolution' { return 'The proxy of your network said no. Set the variable HTTPS_PROXY to its address (your IT knows it), open a new window and run this again.' }
+        'CERTIFICATE_VERIFY|SSLError|TrustFailure|SecureChannel' { return 'Something on the way opens the encrypted connection: a company network or an antivirus. Try another network, or ask whoever manages this PC.' }
+        'WinError 225|0x800700E1|contains a virus|potentially unwanted' { return $Stopped }
+        'WinError 206|WinError 3\]|Long Path' { return "The folder's name is too long for Windows. Move the folder to $User\TerpPilot and run install.cmd there." }
+        'WinError 5\]|WinError 32\]|PermissionError|being used by another' { return 'Another program holds a file in this folder, often an antivirus that is still looking at it. Wait a minute and run this again.' }
+        'NewConnectionError|getaddrinfo|timed out|ConnectionError|NameResolution|ConnectFailure|Timeout|ConnectionReset|IncompleteRead' { return 'The download did not get through. Check the internet connection and run this again: what is here already stays.' }
+        'from versions: none' { return 'pypi.org did not answer, or has nothing for this Python. Check the internet connection and run this again. If it stays like this, install Python 3.11 (64-bit), delete the folder .venv and try once more.' }
+        'No matching distribution|Microsoft Visual C\+\+' { return 'There is no ready-made package for this Python. Install Python 3.11 (64-bit) next to it, delete the folder .venv and run this again.' }
+    }
+    return 'The lines above say why. Run this again once that is solved: what is here already stays.'
 }
 function Update-Path {      # a program that was installed a moment ago is not on this window's path yet. Each folder once: cmd ignores a path that is too long
     $all = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), $env:Path) -join ';') -split ';'
     $env:Path = ($all | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') } | Select-Object -Unique) -join ';'
 }
-function Get-Program($id, $name) {
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $false }
-    if (-not (Ask-Yes "$name is missing. Install it with winget?")) { return $false }
-    winget install -e --id $id --accept-source-agreements --accept-package-agreements | Out-Host
+function Get-Program($id, $name, [string[]]$More) {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return }
+    if (-not (Ask-Yes "$name is missing. Install it with winget?")) { return }
+    winget install -e --id $id --accept-source-agreements --accept-package-agreements @More | Out-Host
+    if ($LASTEXITCODE -ne 0 -and $More) { winget install -e --id $id --accept-source-agreements --accept-package-agreements | Out-Host }
     Update-Path
-    return $true
 }
-function Find-Python {
-    foreach ($v in '3.11', '3.12', '3.13', '3.14') {
-        if (Get-Command py -ErrorAction SilentlyContinue) {
-            $exe = & py "-$v" -c 'import struct, sys; print(sys.executable if struct.calcsize(''P'') == 8 else str())' 2>$null
-            if ($LASTEXITCODE -eq 0 -and $exe) { return "$exe".Trim() }
-        }
-        $exe = Join-Path $env:LOCALAPPDATA ('Programs\Python\Python' + $v.Replace('.', '') + '\python.exe')
-        if (Test-Path $exe) { return $exe }
+function Get-File($url, $to) {
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ('terppilot-' + [Guid]::NewGuid().ToString('N'))         # it cannot write into a folder with [ ] in its name
+    try { Invoke-WebRequest -UseBasicParsing $url -OutFile $temp -ErrorAction Stop; Move-Item -LiteralPath $temp $to -Force -ErrorAction Stop; return $true }
+    catch {
+        Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue
+        Note "$url : $($_.Exception.Message)"; Warn (Get-Why "$($_.Exception.Status) $($_.Exception.Message)"); return $false }
+}
+function Start-Theirs($name, $url, $page, [string[]]$More) {     # somebody else's own installer: saved where you can read it, then run from there
+    $file = Join-Path $Root "data\installers\$name.ps1"
+    $null = New-Item -ItemType Directory -Force (Split-Path $file)
+    if (Get-File $url $file) {
+        Note "$url is saved as $file and runs from there. That can take a minute"
+        $script = "$(Get-Content -LiteralPath $file -Raw -ErrorAction SilentlyContinue)"
+        $known = @($More | Where-Object { $_ -and $script.Contains("[switch]`$$($_.TrimStart('-'))") })         # one that it does not know would stop it at once
+        $told = @(powershell -NoProfile -ExecutionPolicy Bypass -File $file @known *>&1 | ForEach-Object { "$_" })
+        $told | Set-Content -LiteralPath "$file.txt" -Encoding UTF8
+        if (-not (Test-Path -LiteralPath $file) -or (Get-Why ($told -join "`n")) -eq $Stopped) { Warn $Stopped }
+        $told | Select-Object -Last 12 | ForEach-Object { Note $_ }
     }
-    return $null
+    $script:Page = "The maker's own page shows other ways to get it: $page. Then run install.cmd -Keep."
+}
+function Find-Python {      # 64-bit, for Intel and AMD: the packages come for no other
+    $ask = 'import sys, sysconfig, ssl, ensurepip; print(sys.executable if (3, 11) <= sys.version_info[:2] <= (3, 14) and sysconfig.get_platform() == ''win-amd64'' else str())'
+    $env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'         # the newer "py" would install what it does not find, without asking
+    $places = @(foreach ($v in '3.11', '3.12', '3.13', '3.14') {
+            , @('py', "-$v")
+            foreach ($d in "$env:LOCALAPPDATA\Programs\Python", $env:ProgramFiles) { , @("$d\Python$($v.Replace('.', ''))\python.exe") }
+        }) + , @('python')
+    $was = [Console]::OutputEncoding
+    try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}        # or a user name with an accent comes back broken
+    try {
+        foreach ($p in $places) {
+            if (-not (Get-Command $p[0] -ErrorAction SilentlyContinue)) { continue }
+            $exe = "$(& $p[0] @($p | Select-Object -Skip 1) -c $ask 2>$null)".Trim()
+            if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path -LiteralPath $exe)) { return $exe }
+        }
+    }
+    finally { try { [Console]::OutputEncoding = $was } catch {} }
+}
+function Install-Packages([string[]]$What) {        # says what is big, so that nobody thinks it hangs, and everything if it fails
+    $all = New-Object 'Collections.Generic.List[string]'
+    $null = New-Item -ItemType File -Force $Half
+    & $Py -m pip install --disable-pip-version-check --progress-bar off @What 2>&1 | ForEach-Object {
+        $all.Add("$_")
+        if ("$_" -match '^\s*Downloading (\S+?)-\d\S* \((\d[\d.]* MB)\)') { Note "$($Matches[1]), $($Matches[2])" }
+    }
+    $ok = $LASTEXITCODE -eq 0
+    Remove-Item -LiteralPath $Half -ErrorAction SilentlyContinue
+    if ($ok) { return $true }
+    $all | Where-Object { $_ -match 'error' } | Select-Object -Last 6 | ForEach-Object { Note $_ }
+    $script:Why = Get-Why ($all -join "`n")
+    return $false
 }
 
 Write-Host ''
 Write-Host '  TerpPilot' -ForegroundColor Green -NoNewline; Write-Host '  Talk to your PC. It does the rest.'
 
-# ---- Python and its packages ----
-if (-not (Test-Path $Py)) {
+# ---- can it work here at all? ----
+if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Stop-Here 'Whoever manages this PC has limited PowerShell, and this cannot work with that. Ask them to allow this folder, or use another PC.' }
+if ([Environment]::OSVersion.Version.Build -lt 19041) { Stop-Here 'TerpPilot needs Windows 11, or at least Windows 10 version 2004. Run Windows Update first.' }
+if ($Root.StartsWith('\\')) { Stop-Here "This folder is on a network. Move it to this PC, for example to $User\TerpPilot, and run install.cmd there." }
+$room = 105                     # the longest file inside has about 150 letters, and Windows stops at 259
+if ($Root.Length -gt $room -and (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -ErrorAction SilentlyContinue).LongPathsEnabled -ne 1) {
+    Stop-Here "The name of this folder is too long for Windows ($($Root.Length) letters, $room fit). Move it to $User\TerpPilot, for example, and run install.cmd there."
+}
+$test = Join-Path $Root ('.can-write-' + $PID)
+try { [IO.File]::WriteAllText($test, ''); [IO.File]::Delete($test) }
+catch { Stop-Here "Nothing can be written into $Root. Move the folder to $User\TerpPilot and run install.cmd there. You do not need to be an administrator." }
+Set-Location -LiteralPath $Root
+$me = [Security.Principal.WindowsIdentity]::GetCurrent()
+if (([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {            # with somebody else's password? Then all of it would land in their account
+    $desk = Get-CimInstance Win32_Process -Filter "Name='explorer.exe' and SessionId=$((Get-Process -Id $PID).SessionId)" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $whose = if ($desk) { (Invoke-CimMethod $desk GetOwner -ErrorAction SilentlyContinue).User }
+    if ($whose -and $whose -ne $me.Name.Split('\')[-1]) { Stop-Here "This window runs as $($me.Name), but $whose is signed in to Windows and would not find it. Run install.cmd without 'as administrator': it does not need that." }
+}
+$busy = @(Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object { "$($_.Path)".StartsWith("$Venv\", 'OrdinalIgnoreCase') })
+if ($busy) {
+    $does = @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $busy.Id -contains $_.ProcessId -and $_.CommandLine -notmatch 'terppilot\.py' })
+    if ($does.CommandLine -match ' -m (pip|venv) |src\\(configure|doctor|accounts)\.py') { Stop-Here 'Setup is running in another window already. Let it finish there, or close that window and run this again.' }
+    if ($does) { Stop-Here 'TerpPilot is running. Right-click its icon next to the clock, choose Quit, then run this again.' }
+    Stop-Here 'Another app, such as Claude or Codex, is using TerpPilot at the moment. Close that app, then run this again.'
+}
+if ($env:OneDrive -and $Root.StartsWith("$env:OneDrive\", 'OrdinalIgnoreCase')) { Warn "OneDrive copies everything in this folder to the cloud, and thousands of files are coming. $User\TerpPilot is a better place for it." }
+if (-not (Test-Path -LiteralPath $Venv)) {
+    foreach ($d in @($Root, $User | ForEach-Object { [IO.Path]::GetPathRoot($_) } | Select-Object -Unique)) {
+        $free = (New-Object IO.DriveInfo $d).AvailableFreeSpace / 1GB
+        if ($free -lt 3) { Stop-Here ('It needs about 3 GB, and drive {0} has {1:0.0} GB left. Make room, then run this again.' -f $d, $free) }
+    }
+}
+
+# ---- a company's proxy stands in Windows' settings, where the programs below do not look ----
+try {
+    [Net.WebRequest]::DefaultWebProxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials
+    $way = "$([Net.WebRequest]::GetSystemWebProxy().GetProxy('https://pypi.org/'))".TrimEnd('/')
+    if ($way -and $way -ne 'https://pypi.org' -and -not $env:HTTPS_PROXY) {
+        $env:HTTPS_PROXY = $way; $env:HTTP_PROXY = $way
+        if (-not $env:NO_PROXY) { $env:NO_PROXY = 'localhost,127.0.0.1,::1' }
+        Note "This PC goes out through a proxy, $way, and so does this setup. Claude Code and Codex may need the variable HTTPS_PROXY set to it later on"
+    }
+}
+catch {}
+
+# ---- a Python of its own ----
+$good = $false
+if ((Test-Path -LiteralPath $Py) -and -not (Test-Path -LiteralPath $Half)) { $null = & $Py -c 'import pip' 2>$null; $good = $LASTEXITCODE -eq 0 }
+if (-not $good) {
     $found = Find-Python
-    if (-not $found) { $null = Get-Program 'Python.Python.3.11' 'Python 3.11'; $found = Find-Python }
-    if (-not $found) { Stop-Here 'Python 3.11 or newer (64-bit) is needed: https://www.python.org/downloads/. Install it, then run this again.' }
-    Say 'Making a Python of its own, in .venv'
-    & $found -m venv (Join-Path $Root '.venv')
-    if (-not (Test-Path $Py)) { Stop-Here 'That did not work. The lines above say why.' }
-}
-Say 'Python packages'
-& $Py -m pip install --disable-pip-version-check -q -r (Join-Path $Root 'requirements.txt')
-if ($LASTEXITCODE -ne 0) { Stop-Here 'A package could not be installed. The lines above say which. Check the internet connection and run this again.' }
-Note 'done'
-
-# ---- its hands ----
-$driver = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver\bin\cua-driver.exe'
-if (-not (Test-Path $driver)) {
-    Say 'Cua Driver: it does the clicking and typing (open source, by Cua)'
-    if (Ask-Yes 'Run its official installer from https://cua.ai/driver/install.ps1?') {
-        $told = Join-Path ([IO.Path]::GetTempPath()) 'terppilot-cua.txt'
-        powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://cua.ai/driver/install.ps1 | iex' *> $told
-        if (Test-Path $driver) {
-            Note 'done. By its own defaults it starts with Windows and sends Cua anonymous usage counts, never what is on your screen. To stop that:'
-            Note 'cua-driver telemetry disable    and    cua-driver autostart disable'
-        }
-        else { Get-Content $told -Tail 25 | Out-Host; Note "It is not there yet. All it said is in $told" }
-    }
+    if (-not $found) { Get-Program 'Python.Python.3.11' 'Python 3.11' @('--scope', 'user'); $found = Find-Python }
+    if (-not $found) { Stop-Here "Python 3.11 is needed, next to any other Python you have. Get the 'Windows installer (64-bit)' from https://www.python.org/downloads/release/python-3119/, click Install Now (no administrator needed), then run this again." }
+    if (Test-Path -LiteralPath $Venv) { Say 'Its own Python was cut off halfway, or the one it came from is gone. Making it again' } else { Say 'Making a Python of its own, in .venv' }
+    & $found -m venv --clear $Venv
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $Py)) { Stop-Here "That did not work. The lines above say why. If they say 'access denied': move the folder to $User\TerpPilot and try there. Windows protects some folders, such as Documents." }
 }
 
-# ---- its window ----
-$shell = Join-Path $Root 'src\shell'
-$have = Join-Path $shell 'node_modules\electron\dist\version'         # an update may ask for a newer one, for its security fixes
-$want = (Get-Content (Join-Path $shell 'package.json') -Raw | ConvertFrom-Json).devDependencies.electron
-if (-not (Test-Path (Join-Path $shell 'node_modules\electron\dist\electron.exe')) -or "$(Get-Content $have -ErrorAction SilentlyContinue)".Trim().TrimStart('v') -ne "$want".TrimStart('^', '~')) {
-    Say 'The window (Electron)'
-    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { $null = Get-Program 'OpenJS.NodeJS.LTS' 'Node.js' }
-    if (Get-Command npm -ErrorAction SilentlyContinue) {
-        Push-Location $shell
-        cmd /c 'npm install --no-fund --no-audit --loglevel=error && npx install-electron' | Out-Host
-        Pop-Location
-    }
-    if (Test-Path (Join-Path $shell 'node_modules\electron\dist\electron.exe')) { Note 'done' }
-    else { Note 'Skipped. TerpPilot will open in Edge instead: it works, but without drawing on the screen.' }
-}
-
-# ---- which parts ----
+# ---- which parts. First, so that all questions come before the long wait ----
+$configure = Join-Path $Root 'src\configure.py'
 if (-not $Keep) {
     Say 'What it runs on'
     $choice = @()
@@ -112,74 +189,145 @@ if (-not $Keep) {
         if ($p.Value) { $choice += "--$($p.Key)"; $choice += $p.Value }
     }
     if ($Yes) { $choice += '--yes' }
-    & $Py (Join-Path $Root 'src\configure.py') @choice
-    if ($LASTEXITCODE -ne 0) { Stop-Here 'Nothing was changed in data/setup.toml. Fix that and run this again: what is installed stays installed.' }
+    & $Py $configure @choice
+    if ($LASTEXITCODE -ne 0) { Stop-Here 'Nothing was changed in data/setup.toml. Do what stands above, then run this again: it goes on from here.' }
 }
-$uses = (& $Py (Join-Path $Root 'src\configure.py') --uses) -split '\s+'
+$uses = "$(& $Py $configure --uses)"
+if ($LASTEXITCODE -ne 0) { Stop-Here "$($uses.Trim()) Correct it, or run install.cmd without -Keep and choose again." }
+$uses = $uses -split '\s+'
 
-# ---- programs those parts need ----
-if ($uses -contains 'claude' -and -not (Test-Path "$HOME\.local\bin\claude.exe") -and -not (Get-Command claude -ErrorAction SilentlyContinue)) {
-    Say 'Claude Code: your Claude plan is reached through it'
-    if (Ask-Yes 'Run its official installer from https://claude.ai/install.ps1?') {
-        powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://claude.ai/install.ps1 | iex' | Out-Host
-        Update-Path
+# ---- what else is missing ----
+$driver = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver\bin\cua-driver.exe'
+$cua = -not (Test-Path -LiteralPath $driver)
+if ($cua) {
+    Say 'Cua Driver: it does the clicking and typing (open source, by Cua)'
+    $cua = Ask-Yes 'Run its official installer, https://cua.ai/driver/install.ps1?'
+    if (-not $cua) { Note 'Left out. Without it TerpPilot can talk, but not press or type anything.' }
+}
+$accounts = Join-Path $Root 'src\accounts.py'
+$plans = @{
+    claude  = @{ name = 'Claude'; app = 'Claude Code'; what = 'Claude Code: your Claude plan is reached through it'; from = 'https://claude.ai/install.ps1'; page = 'https://code.claude.com/docs/en/setup'
+        with = 'winget'; pack = 'install', '-e', '--id', 'Anthropic.ClaudeCode', '--accept-source-agreements', '--accept-package-agreements' }
+    chatgpt = @{ name = 'ChatGPT'; app = 'Codex'; what = 'Codex CLI: your ChatGPT plan and the live voice are reached through it'; from = 'https://chatgpt.com/codex/install.ps1'; page = 'https://learn.chatgpt.com/docs/codex/cli'
+        with = 'npm.cmd'; pack = 'install', '-g', '@openai/codex' }
+}
+$get = @()
+foreach ($who in 'claude', 'chatgpt') {
+    if ($uses -notcontains $who -or "$(& $Py $accounts $who)" -ne 'missing') { continue }
+    $p = $plans[$who]
+    Say $p.what
+    $p.easy = [bool](Get-Command $p.with -ErrorAction SilentlyContinue)
+    if (Ask-Yes $(if ($p.easy) { "Install it with $($p.with.Replace('.cmd', '')), $($p.pack | Where-Object { $_ -match '[./]' })?" } else { "Run its official installer, $($p.from)?" })) { $get += $who }
+    else { Note "Left out. TerpPilot cannot start without it: run install.cmd again for it, or to choose something else than $($p.name)." }
+}
+$card = $Gpu -eq 'on'
+if ($uses -contains 'ears') {
+    if ($Gpu -eq 'auto' -and (Test-Path -LiteralPath (Join-Path $Venv 'Lib\site-packages\nvidia'))) { $card = $true }          # as it was
+    elseif ($Gpu -eq 'auto' -and -not $Keep -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
+        $mb = 0; $null = [int]::TryParse("$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)".Trim(), [ref]$mb)
+        if ($uses -contains 'home' -and $mb -ge 6000 -and $mb -lt 14000) { Say 'Speech recognition'; Note "Your card has $([Math]::Round($mb / 1024)) GB, and the model needs all of it. So the processor does the hearing. -Gpu on changes that." }
+        elseif ($mb -ge 6000) { Say 'Speech recognition'; $card = Ask-Yes 'Hear with your NVIDIA card? More accurate, about 1.3 GB more to download and 2.5 GB of its memory' }
+    }
+    if (-not (Test-Path "$env:SystemRoot\System32\msvcp140_1.dll")) {        # speech recognition is built with it, and a new Windows does not have it
+        Say "Microsoft's Visual C++ runtime: speech recognition needs it"
+        Get-Program 'Microsoft.VCRedist.2015+.x64' "Microsoft's Visual C++ runtime"
+        if (-not (Test-Path "$env:SystemRoot\System32\msvcp140_1.dll")) { Warn 'Not there yet. If the check at the end cannot load speech recognition, install https://aka.ms/vs/17/release/vc_redist.x64.exe' }
     }
 }
-if ($uses -contains 'chatgpt' -and -not (Get-Command codex -ErrorAction SilentlyContinue)) {
-    Say 'Codex CLI: your ChatGPT plan and the live voice are reached through it'
-    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Note 'It needs Node.js, or get it from https://learn.chatgpt.com/docs/codex/cli' }
-    elseif (Ask-Yes 'Install it with npm install -g @openai/codex?') {
-        foreach ($wait in 0, 15, 45) {          # a version that came out a minute ago can be listed before it can be downloaded
-            if ($wait) { Note "That did not work. Once more in $wait seconds"; Start-Sleep $wait }
-            cmd /c 'npm install -g @openai/codex' | Out-Host
-            Update-Path
-            if (Get-Command codex -ErrorAction SilentlyContinue) { break }
+
+# ---- and now everything that takes time ----
+Say 'Python packages. The first time that is a few hundred MB, so it takes some minutes'
+if (-not (Install-Packages @('-r', (Join-Path $Root 'requirements.txt')))) { Stop-Here $Why }
+Note 'done'
+
+if ($cua) {
+    Say 'Cua Driver'
+    Start-Theirs 'cua-driver' 'https://cua.ai/driver/install.ps1' 'https://cua.ai/docs/cua-driver' @('-NoAutoStart', '-NoConnect', '-NoTest')         # TerpPilot starts it when it needs it, and nobody said yes to adding it to Claude Code, Codex and Cursor
+    if (Test-Path -LiteralPath $driver) {
+        Note 'done. By its own defaults it sends Cua anonymous usage counts, never what is on your screen. To stop that: cua-driver telemetry disable'
+    }
+    else { Warn "It is not there yet. $Page" }
+}
+
+# Its window. Straight from Electron's own releases, checked against the list next to it. ELECTRON_MIRROR is another place to get it from, as with npm
+$electron = Join-Path $Root 'src\shell\node_modules\electron'
+$want = "$((Get-Content -LiteralPath (Join-Path $Root 'src\shell\package.json') -Raw | ConvertFrom-Json).devDependencies.electron)".TrimStart('^', '~')
+$have = if (Test-Path -LiteralPath "$electron\dist\electron.exe") { "$(Get-Content -LiteralPath "$electron\dist\version" -ErrorAction SilentlyContinue)".Trim().TrimStart('v') }
+if ($have -ne $want) {          # an update may ask for a newer one, for its security fixes
+    Say 'The window (Electron, about 160 MB)'
+    $name = "electron-v$want-win32-x64.zip"
+    $from = "$(if ($env:ELECTRON_MIRROR) { $env:ELECTRON_MIRROR.TrimEnd('/') } else { 'https://github.com/electron/electron/releases/download' })/v$want"
+    Remove-Item -LiteralPath "$electron\new" -Recurse -Force -ErrorAction SilentlyContinue
+    $null = New-Item -ItemType Directory -Force "$electron\new"
+    try {
+        if ((Get-File "$from/SHASUMS256.txt" "$electron\new\sums.txt") -and (Get-File "$from/$name" "$electron\new\it.zip")) {
+            $sum = (Get-FileHash -LiteralPath "$electron\new\it.zip" -Algorithm SHA256).Hash
+            if (-not (Select-String -LiteralPath "$electron\new\sums.txt" -SimpleMatch "$sum *$name" -Quiet)) { throw 'What came is not what Electron published. Run this again.' }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory("$electron\new\it.zip", "$electron\new\dist")
+            if (Test-Path -LiteralPath "$electron\dist") { Remove-Item -LiteralPath "$electron\dist" -Recurse -Force -ErrorAction Stop }
+            Move-Item -LiteralPath "$electron\new\dist" "$electron\dist" -ErrorAction Stop
         }
     }
+    catch { Warn "$($_.Exception.Message)" }
+    Remove-Item -LiteralPath "$electron\new" -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath "$electron\dist\electron.exe") { Note 'done' }
+    else { Note 'Not there. TerpPilot opens in Edge instead: it works, but without drawing on the screen. install.cmd -Keep tries again.' }
 }
 
-# ---- signing in ----
-if (-not $Yes) {        # with -Yes nobody is there to do it. The app itself asks then, with a button
-    foreach ($who in 'claude', 'chatgpt') {
-        if ($uses -notcontains $who) { continue }
-        $name = @{ claude = 'Claude'; chatgpt = 'ChatGPT' }[$who]
-        if ("$(& $Py (Join-Path $Root 'src\accounts.py') $who)" -notin 'out', 'key') { continue }
-        Say "Your $name account"
-        if (Ask-Yes "Sign in to $name now? It opens your browser, and only $(@{ claude = 'Claude Code'; chatgpt = 'Codex' }[$who]) sees the sign-in") { & $Py (Join-Path $Root 'src\accounts.py') $who --sign-in }
-    }
+$env:CODEX_NON_INTERACTIVE = '1'        # or its installer asks whether to start Codex right away
+foreach ($who in $get) {
+    $p = $plans[$who]; $pack = $p.pack
+    Say $p.app
+    if ($p.easy) { & $p.with @pack | Out-Host; Update-Path }
+    if ("$(& $Py $accounts $who)" -ne 'missing') { Note 'done'; continue }
+    if ($p.easy -and -not (Ask-Yes "That did not work. Run its official installer, $($p.from), instead?")) { continue }
+    Start-Theirs $who $p.from $p.page
+    Update-Path
+    if ("$(& $Py $accounts $who)" -eq 'missing') { Warn "It is not there yet. $Page" } else { Note 'done' }
 }
 
-# ---- its ears ----
 if ($uses -contains 'ears') {
-    $card = $Gpu -eq 'on'
-    if ($Gpu -eq 'auto' -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
-        $mb = 0; $null = [int]::TryParse("$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)".Trim(), [ref]$mb)
-        $card = $mb -ge 6000 -and (Ask-Yes 'Hear with your NVIDIA card? More accurate, about 1.3 GB more to download and 2.5 GB of its memory')
-    }
-    if ($card) {
-        Say 'Libraries for speech recognition on your NVIDIA card'
-        & $Py -m pip install --disable-pip-version-check -q nvidia-cublas-cu12 'nvidia-cudnn-cu12>=9,<10'
-        $card = $LASTEXITCODE -eq 0
-        if ($card) { Note 'done' }
+    if ($card -and -not (Test-Path -LiteralPath (Join-Path $Venv 'Lib\site-packages\nvidia'))) {
+        Say 'Libraries for speech recognition on your NVIDIA card (about 1.3 GB)'
+        $card = Install-Packages @('nvidia-cublas-cu12', 'nvidia-cudnn-cu12>=9,<10')
+        if ($card) { Note 'done' } else { Warn $Why; Note 'Until then the processor does the hearing. install.cmd -Keep -Gpu on tries again.' }
     }
     Say 'Speech recognition models (from Hugging Face)'
-    if ($card) { & $Py (Join-Path $Root 'src\configure.py') --ears gpu } else { & $Py (Join-Path $Root 'src\configure.py') --ears cpu }
+    $more = if ($Gpu -ne 'auto') { , '--device' } else { @() }          # said outright, so it goes into the settings too
+    & $Py $configure --ears $(if ($card) { 'gpu' } else { 'cpu' }) @more
 }
 
+# ---- signing in, and the icon ----
+$start = Join-Path $Root 'src\start.py'
+if (-not $Yes) {        # with -Yes nobody is there to do it. The app itself asks then, with a button
+    foreach ($who in 'claude', 'chatgpt') {
+        if ($uses -notcontains $who -or "$(& $Py $accounts $who)" -notin 'out', 'key') { continue }
+        Say "Your $($plans[$who].name) account"
+        if (Ask-Yes "Sign in to $($plans[$who].name) now? It opens your browser, and only $($plans[$who].app) sees the sign-in") { & $Py $accounts $who --sign-in }
+    }
+    if (-not $Keep -and -not $Shortcut) { Write-Host ''; $Shortcut = Ask-Yes 'Put TerpPilot on your desktop?' }
+}
 if ($Shortcut) {
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'TerpPilot.lnk'))
-    $link.TargetPath = Join-Path $Root '.venv\Scripts\pythonw.exe'
-    $link.Arguments = '"' + (Join-Path $Root 'src\app.py') + '"'
-    $link.WorkingDirectory = $Root
-    $link.IconLocation = Join-Path $Root 'src\terppilot.ico'
-    $link.Save()
+    try {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'TerpPilot.lnk'))
+        $link.TargetPath = Join-Path $Venv 'Scripts\pythonw.exe'
+        $link.Arguments = '"' + $start + '"'
+        $link.WorkingDirectory = $Root
+        $link.IconLocation = Join-Path $Root 'src\terppilot.ico'
+        $link.Save()
+    }
+    catch { Warn 'The icon could not be put on your desktop. start.cmd in this folder starts TerpPilot too.' }
 }
 
 Say 'Health check'
 & $Py (Join-Path $Root 'src\doctor.py')
-$ok = $LASTEXITCODE -eq 0
+$ok = $LASTEXITCODE         # 0 all there, 2 only a sign-in is missing
 Write-Host ''
-if ($ok) { Write-Host '  Ready. Run start.cmd, then press Ctrl+Alt+L and talk.' -ForegroundColor Green }
-else { Write-Host '  Almost. Do what stands behind FIX above. A missing sign-in can wait: run start.cmd and click Sign in.' -ForegroundColor Yellow }
+if ($ok -eq 0) { Write-Host '  Ready. Start it with the icon or start.cmd, then press Ctrl+Alt+L and talk.' -ForegroundColor Green }
+elseif ($ok -eq 2) { Write-Host '  Ready, except for signing in. Start it with the icon or start.cmd, and click Sign in.' -ForegroundColor Green }
+else { Write-Host '  Almost. Do what stands behind FIX above. It can be repeated as often as you like.' -ForegroundColor Yellow }
+if ($ok -in 0, 2 -and -not $Yes -and -not $Keep) { Write-Host ''; if (Ask-Yes 'Start it now?') { Start-Process (Join-Path $Venv 'Scripts\pythonw.exe') "`"$start`"" -WorkingDirectory $Root } }
 Write-Host ''
-if (-not $ok) { exit 1 }
+if ($ok -notin 0, 2) { exit 1 }
+exit 0

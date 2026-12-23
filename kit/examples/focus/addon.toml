@@ -1,0 +1,39 @@
+name = "focus"
+about = "A focus timer that switches Windows' notifications off while it runs, puts them back afterwards, and says when the time is up."
+author = "TerpPilot"
+version = "1.0"
+
+# programs: the switch for notifications is a Windows setting (quiet.py). speak: it says when the time is up.
+may = ["programs", "speak"]
+
+[[try]]
+say = "Let me focus on the report for twenty five minutes."
+do = "focus"
+
+[[try]]
+say = "Start a pomodoro."
+do = "focus"
+
+[[try]]
+say = "How much focus time do I have left?"
+do = "focus"
+
+[[try]]
+say = "I need another ten minutes of focus."
+do = "focus"
+
+[[try]]
+say = "I'm done focusing, turn my notifications back on."
+do = "focus"
+
+[[try]]
+say = "Set a timer for ten minutes."
+do = ""
+
+[[try]]
+say = "Remind me to call Sam in an hour."
+do = ""
+
+[[try]]
+say = "Open the notification settings."
+do = ""

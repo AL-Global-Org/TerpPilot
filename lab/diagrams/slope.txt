@@ -1,0 +1,13 @@
+# they should see: the derivative is how steep the curve is at one point
+title A derivative is how steep it is, right here
+row
+  graph -1 4 -2 12: | x | y
+    fn blue: x^2 | y = x²
+    fn red dash: 4x - 4 | slope 4 at x = 2
+    dot 2 4 red: Here
+  zone try ruler blue: Try it on x²
+    card a: At x = 0 | slope 0, flat
+    card b: At x = 1 | slope 2
+    card c big: At x = 2 | slope 4
+    card d: Anywhere | slope 2x
+key Zoom in far enough and every curve is a straight line

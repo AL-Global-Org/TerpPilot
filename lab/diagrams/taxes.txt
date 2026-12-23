@@ -1,0 +1,16 @@
+# they should see: letter and call today, Blender gets a slot, desktop can wait
+title Tax letter first, then the sponsor call
+row
+  matrix: can wait > urgent | less important > important | Plan it | Do it today | Skip it for now | Quick, if at all
+    dot 90 90 red: Tax letter
+    dot 80 72 amber: Sponsor call
+    dot 22 68 blue: Learn Blender
+    dot 15 18 grey: Clean desktop
+  steps
+    card tax file-text red big: Tax letter | check the deadline now
+    card call phone amber: Sponsor call | today, at its set time
+    card blender box blue: Learn Blender | block a slot this week
+    card desk monitor grey: Clean desktop | only when all is done
+callout blender blue: never urgent, so give it a date
+callout desk: feels productive, changes little
+key Today: the letter and the call. The rest can wait.

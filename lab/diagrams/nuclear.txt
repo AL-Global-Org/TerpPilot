@@ -1,0 +1,23 @@
+# they should see: it is a steam engine, only the heat source is nuclear
+title A nuclear plant is a giant kettle
+sub A pressurized water reactor, the most common kind
+row
+  zone inside shield amber: Sealed containment
+    card core atom red big: Reactor core | splitting uranium makes heat | water at about 320 °C
+    card steam flame amber: Steam generator | boils separate, clean water
+  zone hall zap lime: Turbine hall
+    card turbine fan lime: Turbine | steam spins the blades
+    card gen zap lime: Generator | spin becomes electricity
+    card cond droplets blue: Condenser | steam turns back to water
+  col
+    icon grid house lime: Homes | about 1 GW per reactor
+    icon tower cloud blue: Cooling tower | carries spare heat away
+core => steam: hot water, under pressure
+steam => turbine: steam
+turbine => gen: spin
+gen => grid: power
+turbine -> cond: used steam
+cond --> steam: water, to boil again
+cond -> tower: warm water
+callout tower: that white cloud is only water
+key Split atoms, boil water, spin a turbine

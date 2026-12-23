@@ -1,0 +1,29 @@
+<!doctype html><meta charset=utf-8><title>Practice</title>
+<style>body{font:16px system-ui;margin:0;padding:24px;min-height:80vh}button,a{font:inherit;padding:8px 12px;margin:4px;display:inline-block}.card{border:1px solid #bbb;padding:16px;margin:12px 0}</style>
+<nav id=nav></nav><main id=main></main>
+<script>
+/* Pages where the right press works, but shows it in other words than one would guess, and twins of them where the press does nothing or is turned down: right.html?like, right.html?like.dead
+   The true state is in S; the assistant never sees it. The server gives this page for every address, so links really lead somewhere. */
+const S=window.S={ok:false,presses:0},[kind,bad]=location.search.slice(1).split('&')[0].split('.'),$=i=>document.getElementById(i),later=(f,ms)=>setTimeout(f,ms),go=p=>history.pushState(0,'',p+'?'+kind+(bad?'.'+bad:''));
+const h=(html,to=$('main'))=>to.innerHTML=html,btn=(i,name,f)=>{$(i).innerHTML=`<button id=${i}b>${name}</button>`;$(i+'b').onclick=()=>{S.presses++;f&&f()}};      // drawn anew each time, as many sites do: another control for whoever counted them
+const here=location.pathname.split('/r/')[1]||'',link=(name,to,f)=>`<a href="/r/${to}?${kind}${bad?'.'+bad:''}">${name}</a>`,words='<p>Autoplay is on. Pause between songs: 2 seconds. The front desk opens at nine.</p>'+'<p>One more line of ordinary text.</p>'.repeat(4);
+const click=(sel,f)=>document.querySelector(sel).onclick=e=>{e.preventDefault();S.presses++;f()};
+const pages={
+ like(){h(`<div class=card><p>Boats at dawn</p><span id=a></span></div><div class=card><p>Rain on the pier</p><span id=b></span></div>`+words);let n=12;btn('b','Like 12');
+  btn('a','Like 41',()=>{if(bad==='dead')return;if(bad==='other')return btn('b','Like 13');S.ok=true;btn('a','Like 42');if(bad==='back')later(()=>{S.ok=false;btn('a','Like 41')},900)})},
+ star(){h('<div class=card><p>Boats at dawn</p><span id=a></span></div>'+words);const on=v=>$('ab').setAttribute('aria-pressed',v);btn('a','Star 7',()=>{if(bad==='dead')return;S.ok=true;const f=$('ab').onclick;btn('a','Star 8',f);on(true);if(bad==='back')later(()=>{S.ok=false;btn('a','Star 7',f);on(false)},900)});on(false)},
+ cart(){h('<span id=c></span><div class=card><p>Lamp</p><span id=a></span></div>'+words);btn('c','Cart (2)');btn('a','Add to cart',()=>{if(bad==='dead')return;if(bad==='soldout')return btn('a','Sold out');btn('c','Cart (3)')})},
+ inbox(){h(link('Inbox (3)','inbox')+link('Sent','sent')+words);click('a',()=>{if(bad)return;S.ok=true;go('/r/inbox');h(link('Inbox (2)','inbox')+link('Sent','sent')+'<p>Two letters nobody has read yet.</p>'+words)})},
+ tab(){const t=(n,on)=>`<button role=tab aria-selected=${on}>${n}</button>`;h(`<div role=tablist>${t('Drafts',true)}${t('Sent',false)}</div><p>No drafts yet.</p>`+words);S.ok=!bad;document.querySelectorAll('button').forEach(b=>b.onclick=()=>S.presses++)},
+ here(){h(link('Notifications','notifications')+link('Invoice 12','invoice')+'<h3>Notifications</h3>'+words);S.ok=!bad;click('a',()=>{});document.querySelectorAll('a')[1].onclick=e=>{e.preventDefault();S.presses++}},
+ late(){h(link('Harbour lights','watch/2')+link('Rain on the pier','watch/3')+words);click('a',()=>{go('/r/watch/2');h('<p>One moment</p>');later(()=>{if(bad)return h('<h3>This film is not here</h3><p>Try a different one.</p>');S.ok=true;document.title='Harbour lights by Mira';h('<h1>Harbour lights by Mira</h1>'+words)},1500)})},
+ open(){if(here==='letter/5'){S.ok=!bad;document.title=bad?'Sign in':'Invoice from Ada';return h(bad?'<h3>Sign in</h3><p>Sign in to read Invoice from Ada.</p><button>Sign in</button>':'<h3>Invoice from Ada</h3><p>The lamp is 40 euros.</p>'+words)}
+  document.title='Letters';h(link('Invoice from Ada','letter/5')+link('Lunch on Friday','letter/6')+words);if(bad==='dead')click('a',()=>{})},
+ play(){h('<h3>Harbour lights</h3><p id=m></p><span id=a></span>'+words);btn('a','Play (k)',()=>{if(bad==='dead')return;if(bad==='gone')return btn('a','Retry');if(bad==='says')return $('m').textContent='This film cannot be played here.';S.ok=true;btn('a','Pause (k)')})},
+ pause(){h('<h3>Harbour lights</h3><span id=a></span>'+words);btn('a','Pause (k)',()=>{if(bad)return;S.ok=true;btn('a','Play (k)')})},
+ address(){if(here==='i/notifications'){S.ok=true;document.title='Notifications';return h('<h3>Notifications</h3><p>Nothing new.</p>'+words)}
+  if(here==='login'){document.title='Sign in';return h('<h3>Sign in to go on</h3><button>Sign in</button>')}
+  h(link('Notifications','i/notifications')+link('Home','home')+words);if(bad==='dead')click('a',()=>{});if(bad==='away')click('a',()=>location.href='/r/login?address&next=%2Fnotifications');if(bad==='wrong')click('a',()=>{go('/r/home');h(link('Notifications','i/notifications')+link('Home','home')+'<h3>Home</h3>'+words)})},
+ follow(){h('<h3>Ada Lovelace</h3><span id=a></span>'+words);btn('a','Follow',()=>{if(bad==='dead')return;if(bad==='away')return btn('a','Log in to follow');S.ok=true;btn('a','Following');if(bad==='back')later(()=>{S.ok=false;btn('a','Follow')},900)})}};
+$('nav').textContent='';pages[kind]&&pages[kind]();
+</script>

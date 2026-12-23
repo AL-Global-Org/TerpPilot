@@ -455,6 +455,13 @@ def clean(shape):
     return s
 
 
+def ringed(shapes):
+    """What else is put on a thing with a ring round it is told so, and leaves room for the ring. It stands in the shape, because marks are placed one by one, and again when the page moves."""
+    on = lambda s: s.get("on", s.get("to"))
+    rings = [on(s) for s in map(clean, shapes) if s and s["k"] == "ring" and on(s) is not None]
+    return [dict(raw, ringed=True) if rings and isinstance(raw, dict) and on(clean(raw) or {}) in rings else raw for raw in shapes]
+
+
 class Scene:
     """One drawing in the making: knows what is where, so that arrows find their boxes and words stay off each other."""
 
@@ -558,7 +565,7 @@ class Scene:
     def place(self, shapes, find=None, avoid=()):
         """Everything that can be read, in order. find(on) gives the rectangles in pixels of a control, or of words on the page."""
         out = []
-        for raw in shapes if isinstance(shapes, (list, tuple)) else [shapes]:
+        for raw in ringed(shapes if isinstance(shapes, (list, tuple)) else [shapes]):
             try:
                 s = clean(raw)
                 if s is None:
@@ -996,15 +1003,19 @@ class Scene:
             return None
         x0, y0, x1, y1 = box = min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects)
         w, h, cx, cy = x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2
+        out = [13 * e + min(w * .035, 14 * e), 10 * e + min(h * .06, 10 * e)]                          # how far a ring stands off
         dot, tone, text, parts = w < 4 and h < 4, s["tone"] or "lime", s.get("text"), []          # dot: a place, not a thing
         if k == "ring":
             if dot:
                 w = h = 56 * e
-            a, b = w / 2 + 13 * e + min(w * .035, 14 * e), h / 2 + 10 * e + min(h * .06, 10 * e)
+            a, b = w / 2 + out[0], h / 2 + out[1]
             power, line = 2.2 if w < 1.6 * h else 3 if w < 4 * h else 4, []       # around something wide a real oval would be huge
             for i in range(121):                                  # once around and a bit past, drifting outwards like a hand does
                 t, r = math.radians(-128 + 388 * i / 120), .985 + .055 * (i / 120) ** 2
                 line.append((cx + a * r * math.copysign(abs(math.cos(t)) ** (2 / power), math.cos(t)), cy + b * r * math.copysign(abs(math.sin(t)) ** (2 / power), math.sin(t))))
+            edge = 4 * e                                          # at the edge of the screen it is flat, not cut off. What is out of sight keeps its shape, for when he scrolls there
+            if x0 >= fx and y0 >= fy and x1 <= fx + fw and y1 <= fy + fh:
+                line = [(max(fx + edge, min(fx + fw - edge, x)), max(fy + edge, min(fy + fh - edge, y))) for x, y in line]
             parts, box = [self.ink([line], tone, 4.2, 430)], bounds(line)
         elif k in ("underline", "mark"):
             for n, r in enumerate(rects[:12]):
@@ -1032,13 +1043,15 @@ class Scene:
         elif k == "spot":
             p = 90 * e if dot else 12 * e
             box = (max(fx, x0 - p), max(fy, y0 - p), min(fx + fw, x1 + p), min(fy + fh, y1 + p))
-            parts = [dict(k="spot", x=round(box[0], 1), y=round(box[1], 1), w=round(box[2] - box[0], 1), h=round(box[3] - box[1], 1), r=round(min(14 * e, (box[3] - box[1]) / 2), 1), t=0, ms=220)]
+            parts = [dict(k="spot", x=round(box[0], 1), y=round(box[1], 1), w=round(box[2] - box[0], 1), h=round(box[3] - box[1], 1), r=round(min((30 if s.get("ringed") else 14) * e, (box[3] - box[1]) / 2, (box[2] - box[0]) / 2), 1), t=0, ms=220, **(dict(bare=True) if s.get("ringed") else {}))]
         else:                                                   # point: an arrow that flies in from the side with room
             far, best = 128 * e, None
+            gx, gy = (out[0] + 8 * e, out[1] + 8 * e) if s.get("ringed") else (9 * e, 9 * e)
+            way = {"down": 1, "up": -1}.get(str(s.get("way")).casefold()) if dot else None               # where to go, not a thing: straight there
             tw, th = (max(wide(r, 20 * e) for r in wrap(text, 20 * e, 420 * e)) + 28 * e, len(wrap(text, 20 * e, 420 * e)) * 25 * e + 18 * e) if text else (30 * e, 30 * e)
             for right in (cx < fx + fw * .62, cx >= fx + fw * .62):
                 for below in (cy < fy + fh * .7, cy >= fy + fh * .7):
-                    tip = (cx, cy) if dot else ((x1 + 9 * e) if right else (x0 - 9 * e), cy) if w < 420 * e else (cx, y1 + 9 * e if below else y0 - 9 * e)
+                    tip = (cx, cy) if dot else ((x1 + gx) if right else (x0 - gx), cy) if w < 420 * e else (cx, y1 + gy if below else y0 - gy)
                     tail = (tip[0] + (far if right else -far), tip[1] + (far * .62 if below else -far * .62))
                     mx, my = tail[0] + (.27 if right else -.27) * tw, tail[1] + (th / 2 + 6 * e if below else -th / 2 - 6 * e)
                     b = (mx - tw / 2, my - th / 2, mx + tw / 2, my + th / 2)
@@ -1046,8 +1059,10 @@ class Scene:
                     if best is None or bad < best[0] - .15:
                         best = (bad, right, below, tip, tail)
             _, right, below, tip, tail = best
+            if way:
+                below, tail = way < 0, (cx, cy - way * far * .8)
             self.e = e * 1.35                                   # a bolder pen than inside a diagram
-            parts = self.do_arrow({"k": "arrow", "tone": tone, "px": True, "from": tail, "to": tip, "bend": (18 if right == below else -18) * e})
+            parts = self.do_arrow({"k": "arrow", "tone": tone, "px": True, "from": tail, "to": tip, "bend": 0 if way else (18 if right == below else -18) * e})
             self.e = e
             box = bounds([tail, tip])
         if text:
@@ -1058,7 +1073,7 @@ class Scene:
             spots = [(box[2] + g + wd, (box[1] + box[3]) / 2), (left, box[3] + g + hd), (left, box[1] - g - hd), (box[0] - g - wd, (box[1] + box[3]) / 2), (mx, box[3] + g + hd), (mx, box[1] - g - hd),
                      (right_, box[3] + g + hd), (left, box[3] + g + 3.4 * hd), (left, box[1] - g - 3.4 * hd)][w > .5 * fw:]
             if k == "point":
-                spots = [(tail[0] + (wd * .55 if right else -wd * .55), tail[1] + (hd + 6 * e if below else -hd - 6 * e))]
+                spots = [(tail[0] + (0 if way else wd * .55 if right else -wd * .55), tail[1] + (hd + 6 * e if below else -hd - 6 * e))]
             off = lambda p: max(0, fx + 6 * e - p[0] + wd) + max(0, p[0] + wd - fx - fw + 6 * e) + max(0, fy + 6 * e - p[1] + hd) + max(0, p[1] + hd - fy - fh + 6 * e)
             cost = lambda p: 1e4 * off(p) + sum(overlap((p[0] - wd, p[1] - hd, p[0] + wd, p[1] + hd), o) for o in list(avoid) + self.words)
             x, y = min(spots, key=lambda p: (round(cost(p) / (wd * hd * .4)), spots.index(p)))

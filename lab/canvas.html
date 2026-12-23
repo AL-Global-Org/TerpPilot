@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8"><title>Canvas desk</title>
+<!-- A page that paints everything itself, the way Google Docs, Figma and games do: nothing in it has a name Windows can read. ?bar=1 puts real buttons above it, ?move=1 keeps something moving. -->
+<style>html,body{margin:0;height:100%;background:#fff;font:15px system-ui}canvas{display:block}#bar[hidden]{display:none!important}#bar{height:44px;display:flex;gap:8px;align-items:center;padding:0 12px;background:#eee}</style>
+<div id="bar" hidden><button>Undo</button><button>Redo</button><button>Print</button><button>Zoom</button><button>Comments</button><button>Account</button></div>
+<canvas id="c"></canvas>
+<script>
+const q = new URLSearchParams(location.search), c = document.getElementById('c'), g = c.getContext('2d')
+if (q.get('bar')) document.getElementById('bar').hidden = false
+const S = window.S = {tab: 'Inbox', starred: false, bin: 0, sent: 0, drafts: 0, count: 0, note: '', focus: false, settings: false, picked: '', clicks: [], late: q.get('late') === '1'}
+const W = () => innerWidth, H = () => innerHeight - (q.get('bar') ? 44 : 0)
+const menu = ['File', 'Edit', 'View', 'Help'], rows = ['Ada Lovelace', 'Theo Brandt', 'Priya Nair', 'Maya Costa']
+let spots = [], t = 0
+const on = (name, x, y, w, h, does) => spots.push({name, x, y, w, h, does})
+const text = (s, x, y, size = 16, ink = '#202124', weight = 400) => { g.fillStyle = ink; g.font = `${weight} ${size}px Segoe UI`; g.textBaseline = 'middle'; g.fillText(s, x, y) }
+const button = (s, x, y, w, h, fill, ink, does) => { g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, 6); g.fill(); g.font = '600 16px Segoe UI'; text(s, x + (w - g.measureText(s).width) / 2, y + h / 2, 16, ink, 600); on(s, x, y, w, h, does) }
+function draw() {
+  spots = []; c.width = W() * devicePixelRatio; c.height = H() * devicePixelRatio; c.style.width = W() + 'px'; g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W(), H())
+  let x = 20; for (const m of menu) { text(m, x, 20); g.font = '400 16px Segoe UI'; const w = g.measureText(m).width; on(m, x - 6, 4, w + 12, 32, () => S.picked = m); x += w + 26 }
+  g.strokeStyle = '#444'; g.lineWidth = 2                                                  // four pictures without a word: star, bin, gear, plus
+  const star = (cx, cy, r) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .42 : r; g.lineTo(cx + q * Math.cos(a), cy + q * Math.sin(a)) } g.closePath(); S.starred ? (g.fillStyle = '#f4b400', g.fill()) : g.stroke() }
+  star(40, 66, 13); on('star', 22, 48, 36, 36, () => S.starred = !S.starred)
+  g.strokeRect(92, 60, 16, 18); g.beginPath(); g.moveTo(87, 58); g.lineTo(113, 58); g.moveTo(96, 54); g.lineTo(104, 54); g.moveTo(97, 64); g.lineTo(97, 74); g.moveTo(103, 64); g.lineTo(103, 74); g.stroke(); on('bin', 82, 48, 36, 36, () => S.bin++)
+  g.beginPath(); g.arc(160, 66, 5, 0, 7); g.stroke(); g.beginPath(); g.arc(160, 66, 10, 0, 7); g.stroke(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(160 + 10 * Math.cos(a), 66 + 10 * Math.sin(a)); g.lineTo(160 + 14 * Math.cos(a), 66 + 14 * Math.sin(a)); g.stroke() } on('gear', 142, 48, 36, 36, () => S.settings = !S.settings)
+  g.beginPath(); g.moveTo(208, 66); g.lineTo(232, 66); g.moveTo(220, 54); g.lineTo(220, 78); g.stroke(); on('plus', 202, 48, 36, 36, () => S.count++)
+  g.fillStyle = '#ddd'; g.fillRect(0, 92, W(), 1)
+  rows.forEach((r, i) => { const y = 112 + i * 44; if (S.tab === r) { g.fillStyle = '#d2e3fc'; g.fillRect(10, y, 240, 40) } text(r, 24, y + 20); on(r, 10, y, 240, 40, () => S.tab = r) })
+  text(S.settings ? 'Settings are open' : 'Conversation with ' + S.tab, 290, 124, 22, '#202124', 600)
+  text('Count: ' + S.count, 290, 164); text('Drafts saved: ' + S.drafts, 290, 194); text('Messages sent: ' + S.sent, 290, 224); text('Bin: ' + S.bin, 480, 164)
+  g.strokeStyle = S.focus ? '#1a73e8' : '#999'; g.lineWidth = 1.5; g.strokeRect(290, 260, 420, 44); text(S.note, 302, 282); on('note', 290, 260, 420, 44, () => S.focus = true)
+  button(S.save || 'Save draft', 290, 324, 120, 40, '#e8eaed', '#202124', () => S.drafts++); button('Send', 426, 324, 90, 40, '#1a73e8', '#fff', () => S.sent++); button('Nothing', 532, 324, 100, 40, '#e8eaed', '#202124', () => 0)
+  if (q.get('move')) { g.fillStyle = '#34a853'; g.beginPath(); g.arc(560 + 60 * Math.sin(t), 440 + 40 * Math.cos(t), 22, 0, 7); g.fill(); text('Time ' + (t | 0), 780, 24) }
+}
+addEventListener('resize', draw)
+c.addEventListener('mousedown', e => { const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; S.clicks.push([Math.round(x), Math.round(y)]); S.focus = false; const hit = spots.find(s => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h); if (hit) hit.does(); draw() })
+addEventListener('keydown', e => { if (!S.focus || e.ctrlKey) return; if (e.key === 'Backspace') S.note = S.note.slice(0, -1); else if (e.key === 'Enter') { S.sent++ } draw() })
+addEventListener('keypress', e => { if (S.focus && e.key.length === 1) { S.note += e.key; draw() } })
+window.places = () => { const r = c.getBoundingClientRect(); return spots.map(s => ({name: s.name, at: [r.left + s.x, r.top + s.y, s.w, s.h]})) }
+draw(); if (q.get('move')) setInterval(() => { t += .06; draw() }, 33)
+</script>

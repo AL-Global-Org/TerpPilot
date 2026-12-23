@@ -44,6 +44,8 @@ class Host:
     def push(self, t, **d): self.seen.append((time.perf_counter(), t, d))
     def log(self, kind, **d): self.notes.append(d); print("   note:", d)
     def approve(self, what, item=""): self.asked.append(what); return False
+    @property
+    def terppilot(self): from pilot import TerpPilot; return TerpPilot(None, None, self.approve)       # what is asked about is decided there
 
 
 def lab(url, hands=None):
@@ -73,6 +75,7 @@ def lab(url, hands=None):
     for left in range(80):
         try: tab = lc.Tab(next(x for x in lc.pages() if url.split("/")[2] in x["url"])["webSocketDebuggerUrl"]); break
         except (OSError, StopIteration): time.sleep(.5)
+    else: raise RuntimeError(f"the test Chrome never showed {url}")
     if "excalidraw" in url:             # what an earlier run left on the board
         tab.js("localStorage.clear()"); tab.call("Page.reload"); time.sleep(4)
     g = page.Page(hands, p.pid, hwnd); g.app = "chrome.exe"; g.read()
@@ -107,12 +110,12 @@ def desktop():
     class Serve(http.server.BaseHTTPRequestHandler):
         def do_GET(self): self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(PAGE.encode())
         def log_message(self, *a): pass
-    threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 47746), Serve).serve_forever, daemon=True).start()
+    threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", lc.PORT + 1000), Serve).serve_forever, daemon=True).start()
     h = Hands("strokes"); h.call("set_agent_cursor_enabled", enabled=False)
     S, real = strokes.Strokes(Host()), []
     for name in ("move", "button"): setattr(strokes.Layer, name, staticmethod(lambda *a: real.append(a)))      # the only two ways to his mouse; Windows does not say on this desktop where it is
     try:
-        g, tab = lab("http://127.0.0.1:47746/", h)
+        g, tab = lab(f"http://127.0.0.1:{lc.PORT + 1000}/", h)
         js = lambda x: json.loads(tab.js(f"JSON.stringify({x})"))
         front = u.GetForegroundWindow()
         r, ms, began = run(S, {"do": "drag", "id": "Loudness", "slide": 70}, g); check("a plain slider to 70 percent", r is None and js("+range.value") in range(136, 145), f"{js('+range.value')} of 200, {ms} ms, moving after {began} | {r}")
@@ -197,6 +200,7 @@ def station():
 
         def part(e):                    # the rectangle each drawing takes up
             new = [q for q in e if q["id"] not in had]; had.update(q["id"] for q in e)
+            if not new: raise RuntimeError(f"nothing was drawn: {r}")
             parts.append((min(q["x"] for q in new), min(q["y"] for q in new), max(q["x"] + q["width"] for q in new), max(q["y"] + q["height"] for q in new)))
 
         def drawn(e): return {q["id"]: q for q in e}, {q["containerId"]: q["originalText"] for q in e if q["type"] == "text" and q.get("containerId")}
@@ -273,11 +277,11 @@ def apart(*more, file=None):
     k, u, s, p = aside.k, aside.u, aside.Startup(), aside.Made()
     u.CreateWindowStationW.restype = u.GetProcessWindowStation.restype = u.CreateDesktopW.restype = w.HANDLE; u.SetProcessWindowStation.argtypes = [w.HANDLE]
     u.CreateWindowStationW.argtypes, u.CreateDesktopW.argtypes, u.GetUserObjectInformationW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p], [w.LPCWSTR, c.c_void_p, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p], [w.HANDLE, c.c_int, c.c_void_p, w.DWORD, c.c_void_p]
-    old, new, name = u.GetProcessWindowStation(), u.CreateWindowStationW(None, 0, 0x2037F, None), c.create_unicode_buffer(200)
+    aside.alone(); old, new, name = u.GetProcessWindowStation(), u.CreateWindowStationW(None, 0, 0x2037F, None), c.create_unicode_buffer(200)
     u.GetUserObjectInformationW(new, 2, name, 400, None); u.SetProcessWindowStation(new); u.CreateDesktopW("Desk", None, None, 0, 0x10000000, None); u.SetProcessWindowStation(old)
     s.cb, s.desktop, log = c.sizeof(s), name.value + "\\Desk", OUT / "station.log"
     os.environ["TERPPILOT_LAB"] = "strokest"
-    subprocess.run([sys.executable, "-c", "import sys, time; sys.path[:0] = " + repr(sys.path[:2]) + "; import aside; aside.sweep(); time.sleep(1.5)"])       # a test Chrome that is still on its way out
+    subprocess.run([sys.executable, "-c", "import sys, time; sys.path[:0] = " + repr([str(Path(__file__).resolve().parent)]) + "; import aside; aside.sweep(); time.sleep(1.5)"])       # a test Chrome that is still on its way out
     if not k.CreateProcessW(None, c.create_unicode_buffer(subprocess.list2cmdline([sys.executable, "-u", file or __file__, "station", str(log), *more])), None, None, False, 0x08000000, None, None, c.byref(s), c.byref(p)): sys.exit(f"no station: {c.get_last_error()}")
     k.WaitForSingleObject(p.process, 180000); code = w.DWORD(); k.GetExitCodeProcess(p.process, c.byref(code)); print(log.read_text("utf-8")); return code.value
 

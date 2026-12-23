@@ -1,0 +1,27 @@
+<!doctype html><meta charset=utf-8><title></title>
+<style>body{font:15px Segoe UI,sans-serif;margin:24px;max-width:900px}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:5px 10px;text-align:left}
+.sheet td{padding:0;width:150px;height:26px}.sheet td.on{outline:2px solid #1a73e8}.sheet input{border:0;width:140px;height:24px;font:inherit}#ghost{position:absolute;border:2px solid #1a73e8;font:inherit;display:none}
+.spec{height:900px}</style><body><script>
+// Practice pages for work across windows: across.html#orders, #inputs (a sheet of boxes), #cells and #cells2 (sheets that are edited by clicking a cell and typing), #mail, #lens, #lens2.
+// S is what a test looks at; no page shows it.
+const S={sent:[],keys:0},hash=location.hash.slice(1),kind=hash=='cells2'?'cells':hash,el=(h)=>{const d=document.createElement('div');d.innerHTML=h;document.body.append(d);return d};
+const names=['Maya Ortiz','Theo Lindqvist','Priya Nair','Ada Moreau','Sam Oduya','Lena Fischer','Kofi Mensah','Ines Duarte','Yuki Tanaka','Omar Haddad'];
+const orders=[...Array(24)].map((_,i)=>[`TP-${40817+i*37}`,names[i%10],i%4==1?'Unpaid':'Paid',`$${(19.5+i*7.35).toFixed(2)}`]);
+if(kind=='orders'){document.title='Orders - Northwind Shop';el(`<h1>Orders</h1><p>24 orders this week.</p><button>Refresh</button><div style="height:260px"></div><table><tr><th>Order<th>Customer<th>Status<th>Total</tr>${orders.map(r=>`<tr>${r.map(x=>`<td>${x}`).join('')}`).join('')}</table>`)}
+if(kind=='inputs'||kind=='cells'){document.title=(hash=='cells2'?'Price list':kind=='cells'?'Stock ledger':'Returns log')+' - Sheets';const head=['Order number','Amount','Checked'];S.rows=[...Array(30)].map(()=>['','','']);S.rows[0]=['TP-40100','$5.00','yes'];
+ if(kind=='inputs'){el(`<h1>Returns log</h1><table class=sheet><tr>${head.map(h=>`<th>${h}`).join('')}</tr>${S.rows.map((r,i)=>`<tr>${r.map((x,j)=>`<td><input data-r=${i} data-c=${j} value="${x}">`).join('')}`).join('')}</table>`);
+  document.oninput=e=>{const d=e.target.dataset;S.rows[d.r][d.c]=e.target.value}}
+ else{// a cell is picked with a click, typing opens a box over it, Tab and Enter or a click elsewhere keep what was typed
+  el(`<h1>${document.title.split(" - ")[0]}</h1><div role=grid tabindex=0 id=g style="outline:0"><table class=sheet role=presentation><tr role=row>${['A','B','C'].map(h=>`<th role=columnheader>${h}`).join('')}</tr><tr role=row>${head.map((h,j)=>`<td role=gridcell>${h}`).join('')}</tr>${S.rows.map((r,i)=>`<tr role=row>${r.map((x,j)=>`<td role=gridcell data-r=${i} data-c=${j}>${x}`).join('')}`).join('')}</table></div>`);
+  const ghost=document.createElement('input');ghost.id='ghost';document.body.append(ghost);let at=null;const cell=(r,c)=>document.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+  const keep=()=>{if(ghost.style.display=='block'){S.rows[at[0]][at[1]]=ghost.value;cell(...at).textContent=ghost.value;ghost.style.display='none';ghost.value=''}};
+  const pick=(r,c)=>{keep();document.querySelector('td.on')?.classList.remove('on');const t=cell(r,c);if(!t)return;at=[r,c];t.classList.add('on');g.focus({preventScroll:true})};
+  g.onmousedown=e=>{const d=e.target.dataset;if(d.r)e.preventDefault(),pick(+d.r,+d.c)};
+  g.onkeydown=e=>{if(!at)return;if(e.key=='Tab')e.preventDefault(),pick(at[0],at[1]+1);else if(e.key=='Enter')pick(at[0]+1,at[1]);else if(e.key=='Delete')S.rows[at[0]][at[1]]=cell(...at).textContent=''};
+  g.onkeypress=e=>{if(!at||e.key=='Enter'||e.ctrlKey)return;const b=cell(...at).getBoundingClientRect();Object.assign(ghost.style,{display:'block',left:b.left+scrollX+'px',top:b.top+scrollY+'px',width:b.width-4+'px'});ghost.value='';ghost.focus({preventScroll:true})};
+  ghost.onkeydown=e=>{if(e.key=='Tab'||e.key=='Enter'){e.preventDefault();pick(at[0]+(e.key=='Enter'),at[1]+(e.key=='Tab'))}else if(e.key=='Escape')ghost.style.display='none',g.focus()}}}
+if(kind=='mail'){document.title='Inbox - Sam Vale - Postbox Mail';el(`<h1>Question about the ledger</h1><p>From Sam Vale</p><p>Hey, what were the amounts for March and April again? I need both for the form.</p><textarea aria-label="Reply" rows=8 cols=70></textarea><br><button id=s>Send</button>`);
+ s.onclick=()=>{S.sent.push(document.querySelector('textarea').value);document.querySelector('textarea').value=''}}
+if(kind.startsWith('lens')){const two=kind=='lens2';document.title=two?'Halden 35mm f1.8 - Camera Barn':'Halden 35mm f1.4 - Camera Barn';
+ el(`<h1>${document.title.split(' - ')[0]}</h1><p>In stock.</p><div class=spec></div><table>${(two?[['Weight','190 g'],['Price','$449'],['Filter','49 mm']]:[['Weight','524 g'],['Price','$1,199'],['Filter','67 mm']]).map(r=>`<tr><th>${r[0]}<td>${r[1]}`).join('')}</table><p>Ships from ${two?'Oslo':'Lisbon'}.</p>`)}
+</script>

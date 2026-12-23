@@ -10,10 +10,11 @@ contextBridge.exposeInMainWorld('shell', {
   avoid: box => tell('avoid', plain(box)),                      // physical pixels; nothing = go back
   typing: on => ipcRenderer.invoke('typing', !!on),             // true before a text box is used, false after it
   show: () => tell('show'), hide: () => tell('hide'),           // a drawing window, or the panel
+  front: () => tell('front'),                                   // over other windows that are always on top
   panel: page => tell('panel', String(page || '')),
   muted: on => tell('muted', !!on),                             // keeps the tray's tick right
   quit: () => tell('quit'),
-  on: f => { ipcRenderer.on('shell', (_, m) => f(m)) }          // {do:'mute'} from the tray, {do:'page', page}, {do:'avoid', on}
+  on: f => { ipcRenderer.on('shell', (_, m) => f(m)) }          // {do:'mute'} from the tray, {do:'page', page}, {do:'full', on}: a full screen app is on its screen
 })
 ipcRenderer.on('shell', (_, m) => { if (m.do === 'page' && m.page) location.hash = m.page })
 
@@ -23,7 +24,7 @@ addEventListener('DOMContentLoaded', () => {
   const look = () => {
     const rects = [...document.querySelectorAll('[data-solid]')].sort((a, b) => b.hasAttribute('data-drag') - a.hasAttribute('data-drag')).map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
       .map(r => ({ x: r.x, y: r.y, w: r.width, h: r.height }))
-    if (rects.length && JSON.stringify(rects) !== last) { last = JSON.stringify(rects); tell('rects', rects) }
+    if ((rects.length || last) && JSON.stringify(rects) !== last) { last = JSON.stringify(rects); tell('rects', rects) }
   }
   const sizes = new ResizeObserver(look)
   const watch = () => { document.querySelectorAll('[data-solid]').forEach(e => sizes.observe(e)); look() }

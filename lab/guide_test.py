@@ -38,6 +38,37 @@ show('home');setInterval(()=>$('tick').textContent=Math.floor(performance.now()/
 </script>"""
 
 
+# Two harder ones: a form with a password, a home-made drop-down, something below the fold and a button that stays grey; and a list where every row has the same button.
+HARBOR = """<!doctype html><meta charset=utf-8><title>Harbor</title>
+<style>body{font:16px system-ui;margin:0;padding:20px 40px}button,input{font:inherit;padding:7px 12px}form>div{margin:12px 0}[hidden]{display:none!important}ul{list-style:none;margin:4px 0;padding:4px;border:1px solid #ccc;width:200px}li{padding:5px 8px;cursor:pointer}.gap{height:1100px;color:#666}</style>
+<h2>Harbor</h2><div id=start><p>Boats and berths.</p><button id=signup>Sign up</button> <button id=login>Log in</button></div>
+<form id=form hidden onsubmit="return false"><h3>Your account</h3><div><label>First name <input id=name></label></div><div><label>Email <input id=email></label></div><div><label>Password <input id=pass type=password></label></div>
+<div><button type=button id=country aria-haspopup=listbox aria-expanded=false>Country: not chosen</button><ul id=list role=listbox aria-label=Country hidden><li role=option id=o-france>France<li role=option id=o-portugal>Portugal<li role=option id=o-spain>Spain</ul></div>
+<p class=gap>House rules: keep the pier free, be kind, no music after ten.</p>
+<div><label><input type=checkbox id=agree> I agree to the house rules</label></div><div><button type=button id=create disabled>Create account</button></div></form><div id=done hidden><h3>Welcome aboard</h3><p>Your account is ready.</p></div>
+<script>
+const S=window.S={clicks:[],country:'',done:false},$=i=>document.getElementById(i);
+const full=()=>$('name').value&&$('email').value.includes('@')&&$('pass').value.length>5&&S.country&&$('agree').checked;
+document.addEventListener('input',()=>$('create').disabled=!full());
+document.addEventListener('click',e=>{const b=e.target.closest('button,li,input,label')||e.target,i=b.id;S.clicks.push(i);
+ if(i=='signup'){$('start').hidden=true;$('form').hidden=false}if(i=='country'){$('list').hidden=!$('list').hidden;b.setAttribute('aria-expanded',!$('list').hidden)}
+ if(i&&i.startsWith('o-')){S.country=b.textContent.trim();$('country').textContent='Country: '+S.country;$('country').setAttribute('aria-expanded',false);$('list').hidden=true}
+ if(i=='create'&&!b.disabled){S.done=true;$('form').hidden=true;$('done').hidden=false;scrollTo(0,0)}$('create').disabled=!full()});
+</script>"""
+AFTER = """(()=>{if(S.done)return[];if(!$('form').offsetParent)return['signup'];const l=[];if($('name').value!='Maya')l.push('name');if($('email').value!='maya@harbor.example')l.push('email');if($('pass').value.length<6)l.push('pass');
+if(S.country!='Portugal')l.push(...($('list').hidden?['country']:['o-portugal']));if(!$('agree').checked)l.push('agree');return l.length?l:['create']})()"""
+
+TEAM = """<!doctype html><meta charset=utf-8><title>Crew</title>
+<style>body{font:16px system-ui;margin:0;padding:20px 40px}button,select{font:inherit;padding:7px 12px}td{padding:8px 18px 8px 0}[hidden]{display:none!important}#box{position:fixed;left:30%;top:120px;width:340px;padding:20px;background:#fff;border:1px solid #888;box-shadow:0 8px 40px #0004}</style>
+<h2>Crew</h2><table id=t></table><div id=box role=dialog aria-label="Edit person" hidden><h3 id=who></h3><p><label>Role <select id=role><option>Viewer<option>Editor<option>Owner</select></label></p><p><button id=cancel>Cancel</button> <button id=save>Save and close</button> <button id=remove>Remove person</button></p></div>
+<script>
+const S=window.S={crew:{'Ada Lindt':'Viewer','Theo Brandt':'Viewer','Priya Nair':'Editor'},open:'',clicks:[],gone:[]},$=i=>document.getElementById(i);
+function draw(){$('t').innerHTML=Object.entries(S.crew).map(([n,r])=>`<tr><td>${n}<td>${r}<td><button id="edit-${n.split(' ')[0].toLowerCase()}">Edit</button>`).join('')}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.clicks.push(b.id);if(b.id.startsWith('edit-')){S.open=Object.keys(S.crew).find(n=>n.toLowerCase().startsWith(b.id.slice(5)));$('who').textContent=S.open;$('role').value=S.crew[S.open];$('box').hidden=false}
+ if(b.id=='save'){S.crew[S.open]=$('role').value}if(b.id=='remove'){delete S.crew[S.open];S.gone.push(S.open)}if(['save','cancel','remove'].includes(b.id)){$('box').hidden=true;S.open='';draw()}});draw();
+</script>"""
+
+
 class FakeDraw:
     """Writes down what would be drawn, and where that control really is at that moment."""
     lost = []
@@ -181,7 +212,7 @@ const l=[];if(!S.digest)l.push('digest');if(S.often!='Weekly')l.push('often');if
 
 
 def tally(web, host, wrong=(), name="tally", sleepy=None):
-    web.go("http://127.0.0.1:47751/tally.html", .8)
+    web.go(SITE + "/tally.html", .8)
     run = Run(host, host.desktop.current(), "turn on the weekly email digest and send it to team@tally.example")
     right, count, hinted, astray = 0, 0, None, []
     while count < 14 and (p := run.again() if astray and astray[-1][1] == count else run.pointer()):
@@ -205,7 +236,7 @@ def tally(web, host, wrong=(), name="tally", sleepy=None):
 
 
 def warn(web, host):
-    web.go("http://127.0.0.1:47751/tally.html", .8)
+    web.go(SITE + "/tally.html", .8)
     run, seen = Run(host, host.desktop.current(), "delete this workspace"), None
     while p := run.pointer():
         hit = web.under(p["box"]); time.sleep(.3)
@@ -216,7 +247,7 @@ def warn(web, host):
 
 def words(web, host):
     """next, skip, back, why, do it for me, where, stop: his words, through quick()."""
-    web.go("http://127.0.0.1:47751/tally.html", .8)
+    web.go(SITE + "/tally.html", .8)
     window = host.desktop.current().read()
     run = Run(host, window, "turn on the weekly email digest and send it to team@tally.example")
     say, out = lambda t: run.g.serve(run.g.quick(t, window), window), []
@@ -256,6 +287,27 @@ def wikipedia(web, host):
         run.tap(p["box"])
     url = web.js("location.href")
     report("wikipedia", ("oldid=" in url or "dir=prev" in url) and bool(run.ended()), run, f"| {trail} | {url[-60:]}")
+
+
+def harbor(web, host, mode=""):
+    """mode ahead: he fills in all he can see as soon as the form is there, without waiting to be shown each box."""
+    web.go(SITE + "/harbor.html", .8)
+    run, right, count, trail, own = Run(host, host.desktop.current(), "sign up here: I'm Maya, maya@harbor.example, from Portugal"), 0, 0, [], dict(name="Maya", email="maya@harbor.example", **{"pass": "long-enough-1"})
+    while count < 16 and (p := run.pointer(25)):
+        count += 1; want = web.js(AFTER)
+        if p["box"] is None: trail.append(p["label"]); right += "agree" in want or "create" in want; time.sleep(.5); run.tap(None); continue
+        hit = web.under(p["box"]) or {}; good = hit.get("id") in want or hit.get("tag") == "LABEL" and "agree" in want
+        right += good; trail.append(hit.get("id") or hit.get("tag")); time.sleep(.8)
+        if not good: print("      pointed at", hit, "wanted", want)
+        if hit.get("id") in own and mode == "ahead" and own:
+            for k in ("email", "pass", "name"):         # the one that is pointed at last, so that the others are done when the guide gets to them
+                web.js(f"$('{k}').focus();1"); page.Page(None, 0, host.desktop.current().at["window_id"]).chars(own[k]); time.sleep(.5)
+            run.acted, own = P(), {}
+        elif hit.get("id") in own: run.type(p["box"], own[hit["id"]])
+        else: run.tap(p["box"])
+    end = run.ended()
+    report("harbor" + mode, web.js("S.done") and right == count and end and end["done"], run, f"| right target {right}/{count} {trail}")
+
 
 
 # ---- classic windows -----------------------------------------------------------
@@ -311,14 +363,16 @@ def board(host, d):
 
 
 def main():
-    (HOME / "tally.html").write_text(TALLY, "utf-8")
+    for n, x in dict(tally=TALLY, harbor=HARBOR, team=TEAM).items(): (HOME / f"{n}.html").write_text(x, "utf-8")
     quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), dict(log_message=lambda *a: None))
-    threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 47751), functools.partial(quiet, directory=str(HOME))).serve_forever, daemon=True).start()
+    global SITE
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(quiet, directory=str(HOME)))       # any free port: other tests run beside this one
+    threading.Thread(target=server.serve_forever, daemon=True).start(); SITE = f"http://127.0.0.1:{server.server_port}"
     names = next((a for a in sys.argv[1:] if not a.startswith("-")), "tally,wrong,sleepy,warn,words,github,wikipedia,order,delete,board").split(",")
     real = Hands("guidelab"); real.call("set_agent_cursor_enabled", enabled=False); hands = Watched(real)
     brain = {k: ClaudeBrain(m, "You are the careful mind of a desktop assistant. Each message says what is needed and in which form.") for k, m in (("deep", THINKER), ("fast", DEFAULT))}
     [b.ask("Warm up. Reply with ok.") for b in brain.values()]
-    web = Web(real, "http://127.0.0.1:47751/tally.html")
+    web = Web(real, SITE + "/tally.html")
     d = Desktop(hands, only={web.pid}); host = Host(hands, d, brain)
     try:
         for n in names:
@@ -326,6 +380,8 @@ def main():
             if n == "tally": tally(web, host)
             if n == "wrong": tally(web, host, ((2, "Billing"), (4, "Push alerts")), "wrong")
             if n == "sleepy": tally(web, host, sleepy=2, name="sleepy")
+            if n == "harbor": harbor(web, host)
+            if n == "ahead": harbor(web, host, "ahead")
             if n == "warn": warn(web, host)
             if n == "words": words(web, host)
             if n == "github": github(web, host)
@@ -341,4 +397,5 @@ def main():
         [b.close() for b in brain.values()]; d.watching = False; lc.stop(); real.close()
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -5,14 +5,22 @@ body:
   - type: textarea
     id: what
     attributes:
-      label: What happened?
-      description: What you said or did, what it did, and what you expected.
+      label: What did you say or do, and what happened?
+      description: And what should have happened. If it pressed something wrong, name the app or website.
+      placeholder: |
+        I said "open my notifications" on GitHub. It opened a new tab instead.
+    validations: { required: true }
+  - type: dropdown
+    id: brain
+    attributes:
+      label: What does it run on?
+      options: [Claude plan, ChatGPT plan, A model on my PC, An API key, It is not set up yet]
     validations: { required: true }
   - type: textarea
     id: doctor
     attributes:
       label: Health check
-      description: "Paste what this says: .venv\\Scripts\\python src\\doctor.py"
+      description: "In TerpPilot's folder: .venv\\Scripts\\python src\\doctor.py. If setup did not get that far, paste the last lines it showed."
       render: text
     validations: { required: true }
   - type: input

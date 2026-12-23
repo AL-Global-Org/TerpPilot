@@ -2,12 +2,14 @@
 
     python lab/workers_test.py            everything
     python lab/workers_test.py box gate   only these
+    python lab/workers_test.py gate       alone it starts nothing at all: no Claude Code, no toolbox
 """
 from here import LAB, ROOT, SCRATCH
 import csv
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -17,9 +19,10 @@ sys.path.insert(0, ROOT)
 import psutil
 
 import pc
+import reflex
 import workers as W
 
-SCRATCH = Path(SCRATCH + "/workers")
+SCRATCH = Path(SCRATCH) / "workers"
 W.WORK = SCRATCH / "work" / time.strftime("%H%M%S")
 W.WORK.mkdir(parents=True)
 bad = []
@@ -57,7 +60,9 @@ class Host:
         self.logs.append((kind, d))
 
 
-host = Host()
+host, still = Host(), sys.argv[1:] == ["gate"]
+if still:
+    W.Workers.ready = lambda team: team.tools.set()
 team = W.Workers(host)
 
 
@@ -129,6 +134,9 @@ def box():
 
 def gate():
     """What the gate says to each tool call, without Claude."""
+    if still:                                   # run often, so nothing of it stays in the Recycle Bin
+        from win32com.shell import shell
+        shell.SHFileOperation = lambda what: shutil.rmtree(what[2])
     named = SCRATCH / "named"
     (named / ".git").mkdir(parents=True, exist_ok=True)
     (named / "sub").mkdir(exist_ok=True)
@@ -183,11 +191,240 @@ def gate():
     team.all.append(w)
     for text, want in (("what are the agents working on", "status"), ("how are my agents doing", "status"), ("are the agents done yet", "status"), ("stop the agents", "stop"), ("stop all the agents", "stop"),
                        ("open the gate one", "open"), ("stop the gate agent", "stop"), ("stop", None), ("open the agents page", None), ("what are you working on", None), ("open the chrome one", None)):
-        t = time.perf_counter()
-        r = team.quick(text, None)
-        ms = 1000 * (time.perf_counter() - t)
-        check(f"quick: {text}", (r and r["act"]) == want and ms < 2, "" if (r and r["act"]) == want else r)
+        ms = []
+        for _ in range(5):                      # a busy PC can take any one of them away for a moment, not all five
+            t = time.perf_counter()
+            r = team.quick(text, None)
+            ms.append(1000 * (time.perf_counter() - t))
+        check(f"quick: {text}", (r and r["act"]) == want and min(ms) < 2, f"{min(ms):.2f} ms" if (r and r["act"]) == want else r)
     team.all.remove(w)
+
+
+class Fake:
+    """Claude Code without Claude: it hears its orders and does what the test says."""
+    box = None
+
+    def __init__(self):
+        self.orders, self.unread, self.session, self.worker, self.ready, self.code = [], set(), "none", None, threading.Event(), None
+        self.p, self.job = self, W.bundle()
+        self.ready.set()
+
+    def poll(self):
+        return self.code
+
+    def ask(self, what, **more):
+        pass
+
+    def tell(self, text):
+        self.orders.append(text)
+
+    def close(self):
+        self.code = 0
+
+    def dies(self):
+        self.code, worker = 1, self.worker
+        worker.on("gone", self)
+
+
+class Pretend(W.Workers):
+    def hatch(self):
+        claude = Fake()
+        claude.n = -1
+        return claude
+
+
+def until(ok, seconds=5):
+    end = time.time() + seconds
+    while not ok() and time.time() < end:
+        time.sleep(0.02)
+    return bool(ok())
+
+
+def begun(t, **step):
+    t.serve(dict(do="work", act="start", **step), None)
+    job = t.all[-1]
+    until(lambda: job.claude and job.claude.orders)
+    return job
+
+
+def results():
+    """What he hears is short, true as far as a program can see, and says what is missing."""
+    for text, want in (("**Done.** See [the page](https://a.b/c).", "Done. See the page."), ("It is in C:" "\\Users" "\\X\\notes.md now", "It is in notes.md now"), ("- one\n- two", "one two"),
+                       ("Look at https://a.b/c.", "Look at the link."), ("42. That is all of them", "42. That is all of them"), ("1. one\n2. two", "one two"), ("5 of 6, C# and 20%", "5 of 6, C# and 20%")):
+        check(f"read out: {want}", W.aloud(text) == want, W.aloud(text))
+    long = W.aloud("This is the first sentence, and it is a good one. " * 20)
+    check("a long one ends with a sentence", len(long) <= 300 and long.endswith("one."), len(long))
+    for text, want in (("API Error: 529 Overloaded", "overloaded"), ("You've hit your limit \u00b7 resets 5pm (Europe/Oslo)", "until 5pm. Say try again then"), ("Not logged in \u00b7 Please run /login", "Sign in to Claude Code"),
+                       ("API Error: Connection error.", "internet"), ("Traceback: KeyError 'x'", "broke off in the middle")):
+        check(f"says why: {text[:30]}", want in W.sorry(text) and "Error" not in W.sorry(text), W.sorry(text))
+    t, spoke = Pretend(host), host.spoke
+    x = begun(t, name="report", ask="look into https://given.example.net/a and write a report")
+    (x.own / "r.md").write_text("[a](https://www.real.org/Page/) [b](https://made.up/x) [c](https://example.com/1)")
+    x.on("assistant", dict(message=dict(content=[dict(type="tool_use", id="1", name="WebSearch", input=dict(query="q")), dict(type="tool_use", id="2", name="WebFetch", input=dict(url="https://made.up/x"))])))
+    x.on("user", dict(message=dict(content=[dict(type="tool_result", tool_use_id="1", content='Links: [{"title":"t","url":"https://real.org/page"}]'), dict(type="tool_result", tool_use_id="2", is_error=True, content="404")])))
+    back, files = x.do_finish("It is ready.", [str(x.own / "r.md")]), len(spoke)
+    check("a made up link goes back to the agent, unheard", "made.up/x" in back and "real.org" not in back and "example.com" not in back and x.state == "working", back)
+    x.do_finish("It is ready.", [str(x.own / "r.md")])
+    check("only once, and then it is said", x.state == "done" and spoke[-1] == "Report has finished. It is ready." and "1 of the links" in x.details, x.details)
+    x = begun(t, name="data", ask="make data")
+    (x.own / "d.json").write_text("{'a': 1}")
+    check("a file that does not open goes back", "d.json does not open" in x.do_finish("Here it is.", [str(x.own / "d.json")]))
+    (x.own / "d.json").write_text('{"a": 1}')
+    x.do_finish("Done, here it is, in C:" "\\a\\d.json.", [str(x.own / "d.json")])
+    check("mended, and no path is read out", x.state == "done" and spoke[-1] == "Data has finished. Here it is, in d.json.", spoke[-1])
+    x = begun(t, name="links", ask="something")
+    x.seen.update(W.links(json.dumps("see https://en.wikipedia.org/wiki/Oslo_(city) and https://a.example.net/it's")))
+    (x.own / "a.html").write_text('<a href="https://en.wikipedia.org/wiki/Oslo_%28city%29">a</a> <a href="https://en.wikipedia.org/wiki/Oslo_(city)">b</a>')
+    check("brackets in an address are no reason to doubt it", not x.strange([x.own / "a.html"]), x.strange([x.own / "a.html"]))
+    import zipfile
+    with zipfile.ZipFile(x.own / "a.docx", "w") as z:
+        z.writestr("word/_rels/document.xml.rels", '<Relationship Target="https://made.up/y"/>')
+    check("a made up link in a Word file", x.strange([x.own / "a.docx"]) == ["https://made.up/y"])
+    import win32file
+    lock = win32file.CreateFile(str(x.own / "a.docx"), win32file.GENERIC_READ, 0, None, win32file.OPEN_EXISTING, 0, None)      # as another program holds it
+    x.do_finish("It is written.", [str(x.own / "a.docx")])
+    lock.Close()
+    check("a locked file does not keep a job from ending", x.state == "done")
+    x = begun(t, name="limit", ask="something")
+    x.on("result", dict(is_error=True, result="You've hit your limit \u00b7 resets 5pm"))
+    check("a limit is said in plain words", x.state == "failed" and spoke[-1].startswith("Limit did not work out. Your Claude plan is used up for now, until 5pm."), spoke[-1])
+    t.close()
+
+
+def teams():
+    """How far a team is, stopping one of it, and what is said when a part is missing."""
+    t = Pretend(host)
+    x = begun(t, name="capitals", team=True, ask="three capitals")
+    out = []
+    threading.Thread(target=lambda: out.append(x.do_split([dict(name=n, job="look up " + n) for n in ("Oslo", "Lisbon", "Vienna")])), daemon=True).start()
+    until(lambda: len(x.kids) == 3 and all(k.claude and k.claude.orders for k in x.kids))
+    oslo, lisbon, vienna = x.kids
+    check("nobody done yet", until(lambda: x.step == "0 of 3 done, still on it: Oslo, Lisbon and Vienna"), x.step)
+    check("an agent of a team knows who reads its result", "puts all parts together" in oslo.claude.orders[0])
+    oslo.do_finish("731 000, https://ssb.no/oslo", [], "found at https://ssb.no/oslo")
+    oslo.do_finish("731 000, https://ssb.no/oslo", [], "found at https://ssb.no/oslo")
+    t.serve(dict(do="work", act="stop", name="the lisbon one"), None)
+    check("one of a team can be stopped by its name", lisbon.state == "stopped" and vienna.state == x.state == "working", [k.state for k in x.kids])
+    vienna.note("Reading wien.gv.at")
+    check("who it waits for, and what that one does", until(lambda: x.step == "1 of 3 done, 1 dropped out, Vienna is reading wien.gv.at"), x.step)
+    t.serve(t.quick("how is the capitals one doing"), None)
+    check("said out loud when asked", host.spoke[-1].startswith("Capitals, ") and host.spoke[-1].endswith("Vienna is reading wien.gv.at."), host.spoke[-1])
+    vienna.state = "needs_you"
+    check("one that waits for a yes says so", "Vienna needs a yes from you" in W.progress(x.kids), W.progress(x.kids))
+    vienna.state = "working"
+    vienna.do_finish("Two million.")
+    check("the lead gets it all, links too", until(lambda: out) and "https://ssb.no/oslo" in out[0] and "Lisbon: stopped" in out[0], out)
+    x.do_finish("The table is ready.")
+    check("a missing part is not kept quiet", x.result == "The table is ready. Lisbon is not in it.", x.result)
+    a, b = begun(t, name="one", ask="a"), begun(t, name="two", ask="b")
+    try:
+        t.serve(t.quick("stop the agent"), None)
+        check("one agent, but which", False)
+    except pc.Trouble as e:
+        check("one agent, but which", "one, two" in str(e) and a.state == b.state == "working", str(e))
+    t.serve(dict(do="work", act="stop", name="all of them"), None)
+    check("all of them", a.state == b.state == "stopped")
+    for text, want in (("how is one doing", "status"), (reflex.plain("How's one doing?"), "status"), (reflex.plain("What's the two agent up to?"), "status"), ("is the two agent done yet", "status"), ("what is one", None), ("how is the weather", None), ("is chrome done", None)):
+        r = t.quick(text)
+        check(f"quick: {text}", (r and r["act"]) == want, "" if (r and r["act"]) == want else r)
+    t.close()
+
+
+def notes():
+    """Cut off half way: by Claude Code, by a crash, by closing. Nothing is lost, nothing risky happens twice, nothing is allowed that was not."""
+    named = SCRATCH / "cut"
+    named.mkdir(exist_ok=True)
+    (named / "a.txt").write_text("first")
+    t = Pretend(host)
+    host.said, host.yes, host.asked = "have an agent work in my cut folder", True, []         # without the word he is asked whether he wanted one at all
+    x = begun(t, name="long job", ask="change things", folder=str(named))
+    first = x.claude
+    check("not asked for a folder he named", not host.asked)
+    x.judge("Write", dict(file_path=str(named / "a.txt")))
+    (named / "a.txt").write_text("changed")
+    x.unsealed("cd .", W.bundle(), 20)
+    first.dies()
+    check("Claude Code dies: the job goes on with a new one", until(lambda: x.claude and x.claude is not first and x.claude.orders) and x.state == "working", x.step)
+    check("which is told what is done already", "cut off before" in x.claude.orders[0] and "never a second time: ran cd ." in x.claude.orders[0], x.claude.orders[0][-300:])
+    asked = len(host.asked)
+    x.unsealed("cd .", W.bundle(), 20)
+    check("a command he allowed before is asked again", len(host.asked) == asked + 1)
+    x.tries, second, left = 0, x.claude, []
+    def push():
+        try:
+            left.append(x.unsealed("echo x> pushed.txt", W.bundle(), 20))
+        except pc.Trouble as e:
+            left.append(str(e))
+    asked = len(host.asked)
+    threading.Thread(target=push, daemon=True).start()
+    until(lambda: len(host.asked) > asked)
+    second.dies()                                       # while the question is on his screen
+    check("a yes to one that is gone does nothing", until(lambda: left) and left == [W.NO] and not (named / "pushed.txt").exists() and "echo x> pushed.txt" not in [i for _, i in x.yes], left)
+    until(lambda: x.claude and x.claude is not second and x.claude.orders)
+    t.serve(dict(do="work", act="tell", name="long job", ask="leave b alone"), None)
+    file = W.WORK / ".jobs" / f"{x.id}.json"
+    check("no agent may touch the notes", x.judge("Write", dict(file_path=str(file)))[0] == "deny" and x.judge("Read", dict(file_path=str(file)))[0] == "deny")
+    done_ = begun(t, name="finished one", ask="b")
+    (done_.own / "b.txt").write_text("b")
+    done_.do_finish("B is there.", [str(done_.own / "b.txt")])
+    alive = Pretend(host)                               # a second TerpPilot beside a running one
+    time.sleep(0.5)
+    check("jobs of one that is running are left alone", not alive.all, [y.name for y in alive.all])
+    alive.close()
+    other = Host()
+    other.data = SCRATCH / "other"
+
+    def crash(again=False):
+        """As a crash leaves it: the notes stand, and the program that wrote them is gone."""
+        for f in (W.WORK / ".jobs").glob("*.json"):
+            d = json.loads(f.read_text("utf-8"))
+            d["by"] = [d["by"][0], 1.0]
+            d["tries"] *= bool(again)                   # the first crash is its first trouble
+            keep[f] = json.dumps(d)
+    x.claude.box = box = W.Box(78)
+    box.admit(x.own)
+    x.save()
+    keep = {}
+    crash()
+    x.claude.worker = None                              # nothing more is heard from it
+    t.closed = True
+    for f, d in keep.items():
+        f.write_text(d, "utf-8")
+    t = Pretend(other)                                  # a test, or a second copy of the program with data of its own
+    time.sleep(0.5)
+    check("jobs of another copy are left alone", not t.all, [y.name for y in t.all])
+    t.close()
+    t = Pretend(Host())
+    until(lambda: len(t.all) >= 2)
+    check("the sealed box of the dead program has no rights left", box.text not in os.popen(f'icacls "{x.own}"').read())
+    y = next(j for j in t.all if j.name == "long job")
+    time.sleep(0.5)
+    check("after a crash it is there again, says that it was cut off, and does nothing by itself", y.state == "failed" and "cut off" in y.result and "try again" in y.result and not y.claude, y.result)
+    his = begun(t, name="quick one", ask="c")
+    check("what he asks for now goes first", his.state == "working" and y.state == "failed", y.state)
+    t.serve(dict(do="work", act="tell", name="long job", ask="go on"), None)
+    check("goes on when he says so, in the same folders", until(lambda: y.claude and y.claude.orders) and y.own == x.own and y.named == named and str(y.own) in y.claude.orders[0])
+    check("and knows what he added meanwhile", "leave b alone" in y.claude.orders[0])
+    y.keep(named / "a.txt")
+    check("the first original is still there", (y.own / "before/1-a.txt").read_text() == "first" and len(y.kept) == 1)
+    shown, t.show = [], None
+    t.show = shown.append
+    t.serve(dict(do="work", act="open", name="finished one"), None)
+    check("an older result can still be opened", shown == [str(done_.own / "b.txt")], shown)
+    keep.clear()
+    crash(True)
+    t.closed = True
+    for f, d in keep.items():
+        f.write_text(d, "utf-8")
+    t = Pretend(Host())
+    until(lambda: len(t.all) >= 2)
+    z = next(j for j in t.all if j.name == "long job")
+    check("a second crash: it says so and does not try for ever", z.state == "failed" and "try again" in z.result, z.result)
+    t.serve(dict(do="work", act="tell", name="long job", ask="try again"), None)
+    check("try again: from what is there", until(lambda: z.claude and z.claude.orders) and "cut off before" in z.claude.orders[0] and "try again" in z.claude.orders[0] and z.state == "working")
+    t.close()
+    check("closed in the middle: said so, not lost", z.state == "stopped" and "closed" in z.result and json.loads(file.read_text("utf-8"))["state"] == "stopped", z.result)
+    host.yes = False
 
 
 # ---- with Claude, for real ----
@@ -255,6 +492,37 @@ def crash():
     p.kill()
     time.sleep(1)
     check("killed from outside, its agents died too", len(pids) >= 1 and not any(psutil.pid_exists(x) for x in pids), f"{len(pids)} processes")
+
+
+def pickup():
+    """The program killed while an agent works, and started again: the agent finishes. Then its Claude Code killed: the same."""
+    import subprocess
+    global team
+    warm()
+    code = ("import sys,os,time;sys.argv=['x'];sys.path[:0]=" + repr(sys.path[:2]) + ";import workers_test as T;T.warm();"
+            "T.team.serve(dict(do='work',act='start',name='colours',light=True,ask='Write three files one after the other, red.txt, green.txt and blue.txt. Each holds ten sentences about things of that colour.'),None);"
+            "j=T.team.all[-1]\nwhile not list(j.own.glob('*.txt')): time.sleep(.05)\nprint(T.W.WORK,flush=True);time.sleep(60)")
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, creationflags=W.NOWINDOW)
+    work = next(x for x in p.stdout if b"work" in x and b"scratch" in x.lower()).decode().strip()
+    p.kill()
+    time.sleep(1)
+    mine, old, W.WORK = W.WORK, team, Path(work)
+    team = W.Workers(host)
+    until(lambda: team.all, 30)
+    job = team.all[-1]
+    before = {f.name: f.stat().st_mtime for f in job.own.glob("*.txt")}
+    team.serve(dict(do="work", act="tell", name="colours", ask="try again"), None)
+    done(job)
+    check("killed and started again, it finished the job", job.state == "done" and {"red.txt", "green.txt", "blue.txt"} <= {f.name for f in job.own.glob("*.txt")}, before)
+    check("and kept what was there", before and all((job.own / n).stat().st_mtime == at for n, at in before.items()))
+    team.serve(dict(do="work", act="start", name="shapes", light=True, ask="Write two files one after the other, round.txt and square.txt, each with ten sentences about things of that shape."), None)
+    job = team.all[-1]
+    until(lambda: list(job.own.glob("*.txt")), 60)
+    psutil.Process(job.claude.p.pid).kill()
+    done(job)
+    check("its Claude Code killed, it finished the job", job.state == "done" and job.tries == 1 and len(list(job.own.glob("*.txt"))) >= 2)
+    team.close()
+    W.WORK, team = mine, old
 
 
 def idle():
@@ -329,14 +597,14 @@ def swarm():
     check("a team did it and made one result", len(job.kids) >= 2 and all(x in text for x in ("Oslo", "Lisbon", "Vienna")) and "http" in text, f"{len(job.kids)} agents: " + ", ".join(f"{x.name} {x.seconds()} s" for x in job.kids))
 
 
-ALL = (box, gate, sheet, research, two, halfway, crash, idle, line, outside, folder, swarm)
+ALL = (box, gate, results, teams, notes, sheet, research, two, halfway, crash, pickup, idle, line, outside, folder, swarm)
 if __name__ == "__main__":
     picked = [f for f in ALL if f.__name__ in sys.argv[1:]] or ALL
     try:
         t = time.time()
         team.tools.wait(300)
         print(f"toolbox ready after {time.time() - t:.1f} s")
-        warm()
+        still or warm()
         if team.warm:
             print(f"warm Claude Code: {psutil.Process(team.warm[0].p.pid).memory_info().rss / 1e6:.0f} MB, {psutil.Process(team.warm[0].p.pid).cpu_percent(1.0)}% processor")
         for f in picked:

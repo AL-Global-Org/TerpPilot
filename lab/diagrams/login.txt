@@ -1,0 +1,16 @@
+# they should see: the app never sees your password
+title "Sign in with Google" never shares your password
+sequence
+  who you user: You
+  who app smartphone blue: The app
+  who g brand:google lime big: Google
+  you -> app: tap "Sign in with Google"
+  app -> g: who is this? (sends you over)
+  g -> you: password, please
+  you -> g: password + code
+  g --> app: a one-time code
+  app -> g: code + my own secret
+  g --> app: token: name and email only
+  app -> app: remembers you for 30 days
+callout app: it never sees your password
+key The app gets a pass, not your key

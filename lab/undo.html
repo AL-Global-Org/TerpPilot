@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><title>Undo lab</title>
+<style>body{font:16px system-ui;margin:16px;max-width:900px}label{display:block;margin:6px 0}#doc{border:1px solid #bbb;height:90px;overflow:auto;padding:8px}button{padding:8px 14px}</style>
+<label>Full name <input id=name></label><label>Phone <input id=phone oninput="value=value.replace(/\D/g,'').slice(0,4)"></label><label>City <input id=city value="Lisbon"></label><label>Note <textarea id=note rows=3></textarea></label>
+<div id=doc contenteditable role=textbox aria-multiline=true aria-label="Document"></div>
+<label><input type=checkbox id=news> Newsletter</label><label><input type=radio name=plan id=basic checked> Basic plan</label><label><input type=radio name=plan id=pro> Pro plan</label>
+<label>Size <select id=size><option>Small<option>Medium<option>Large</select></label><label>Zoom <input type=range id=zoom min=0 max=100 value=40></label>
+<button id=like aria-label="Like this">Like</button> <button id=save>Save draft</button> <button id=send>Send</button> <a href="#two" id=two>Page two</a><p id=out></p>
+<script>
+const $=i=>document.getElementById(i);window.S={saves:0,sent:[],likes:0};
+$('like').onclick=e=>{const on=e.target.textContent=='Like';S.likes+=on?1:-1;e.target.textContent=on?'Liked':'Like';e.target.setAttribute('aria-label',on?'Liked this':'Like this')};
+$('save').onclick=()=>{S.saves++;$('out').textContent='Saved '+S.saves+' times';$('save').textContent='Saved'};
+$('send').onclick=()=>{S.sent.push($('note').value);$('note').value='';$('out').textContent='Sent'};
+onhashchange=()=>{$('out').textContent=location.hash;document.title=location.hash?'Undo lab, page two':'Undo lab'};
+</script>

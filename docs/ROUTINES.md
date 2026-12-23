@@ -1,0 +1,38 @@
+# Routines and reminders
+
+Everything here is set up by saying it once. To see, run or remove what you have, click TerpPilot's icon next to the clock and open **Routines**.
+
+## Routines: a name for several things
+
+- "When I say stream mode, open OBS, open Discord and turn the volume to 30."
+- "Add mute Discord to stream mode." "Take OBS out of it."
+- "Remember what I just did as morning check."
+
+From then on, "stream mode" does all of it, one step after the other. Each step asks as it would if you had said it yourself.
+
+## Show it once
+
+"Watch me do this: send the weekly report to Sam." Do it yourself, then say "done". Later, "send the weekly report to Priya" does the same with the other name, and still asks before it sends.
+
+It notes clicks, typing and choices. It does not note right-clicks, drags, double-clicks, terminals or password managers.
+
+## Tell me when
+
+- "Tell me when the render is done." "Tell me when the download finishes."
+- "Let me know when Bitcoin is above 150 thousand." With the page open.
+- "As soon as it says Uploaded, open Twitch."
+- "When Sam writes, read it to me." "What are you watching?"
+
+Your words are turned into one exact condition: a text appears or goes away, a number passes a mark, a program ends, a file stops growing. From then on code watches for it, not a model, so waiting costs you nothing. The window has to stay open, and a page has to stay the one its browser window shows. If you ask for something that is so already, it tells you.
+
+## Timers and times
+
+- "Set a timer for ten minutes for the pasta." "How long is left?"
+- "Remind me at six to take the pizza out."
+- "Every weekday at nine, open my calendar."
+
+Timers and reminders ring even when TerpPilot is closed: Windows shows them. Things to **do** at a time, such as opening your calendar, happen only while TerpPilot is open. If one was missed, Windows says so, and it is not done late.
+
+## Memory
+
+"Remember that my dog is called Biscuit." It keeps what you tell it to remember, as plain text on your PC. Ask "what do you remember about me?", and take things back with "forget that my dog is called Biscuit".

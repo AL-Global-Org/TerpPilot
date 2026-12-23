@@ -1,0 +1,39 @@
+<!doctype html><html lang=en><meta charset=utf-8><title>Riverside</title><link rel=stylesheet href=pages.css>
+<header><b>Riverside town pages</b></header><main id=main></main>
+<script src=pages.js></script><script>
+const main = $('main'), page = ask.get('page'), field = (label, id, more = {}) => el('label', {}, label + ' ', el(more.tag || 'input', { id, ...more }));
+const pages = {
+emails() {      /* switches made of plain boxes, as many sites have them */
+  data = { 'Weekly news': true, 'Security alerts': true, 'Events near you': true, 'Surveys': true, 'Offers from partners': false };
+  main.append(el('h1', {}, 'Emails you get'));
+  for (const k of Object.keys(data)) { const s = el('span', { role: 'switch', tabIndex: 0, 'aria-label': k, 'aria-checked': String(data[k]) }, data[k] ? 'on' : 'off');
+    s.onclick = () => { data[k] = !data[k]; s.setAttribute('aria-checked', data[k]); s.textContent = data[k] ? 'on' : 'off'; save() }; main.append(el('div', { className: 'row' }, s, ' ' + k)) }
+},
+inbox() {       /* the same button in every row */
+  data = { starred: [] }; const mails = [['Jonas Weber', 'Minutes of the garden meeting'], ['Amira Said', 'Keys for the community room'], ['Town library', 'Your book is due'], ['Amir Said', 'Bicycle parade on Sunday'], ['Mila Novak', 'Photos from Saturday']];
+  main.append(el('h1', {}, 'Inbox'), ...mails.map(([who, what]) => { const b = el('button', {}, 'Star'); b.onclick = () => { const i = data.starred.indexOf(who); i < 0 ? data.starred.push(who) : data.starred.splice(i, 1); b.textContent = i < 0 ? 'Starred' : 'Star'; save() }; return el('div', { className: 'row' }, el('b', {}, who), el('p', {}, what), b) }));
+},
+reviews() {     /* four pages, and each one takes a moment to come */
+  data = { helpful: [] }; const people = 'Rosa,Emil,Nadia,Piotr,Greta,Hugo,Ines,Jonas,Karim,Lotte,Marek,Olga'.split(','), words = ['Lovely pool, a bit cold.', 'Friendly people at the desk.', 'The lockers are too small.', 'Good for children.']; let at = 0;
+  const box = el('div'), nav = el('p'), show = () => { box.textContent = 'Loading ...'; setTimeout(() => { box.replaceChildren(...people.slice(at * 3, at * 3 + 3).map((p, i) => { const b = el('button', { 'aria-label': `Helpful: review by ${p}` }, data.helpful.includes(p) ? 'Marked as helpful' : 'Helpful'); b.onclick = () => { data.helpful.includes(p) || data.helpful.push(p); b.textContent = 'Marked as helpful'; b.setAttribute('aria-label', `Marked as helpful: review by ${p}`); save() }; return el('div', { className: 'row' }, el('b', {}, p), el('p', {}, words[(at + i) % 4]), b) }));
+    nav.replaceChildren(el('button', { disabled: !at, onclick: () => { at--; show() } }, 'Previous page'), `Page ${at + 1} of 4 `, el('button', { disabled: at === 3, onclick: () => { at++; show() } }, 'Next page')) }, 500) };
+  main.append(el('h1', {}, 'Riverside pool: 12 reviews'), box, nav); show();
+},
+report() {      /* three steps, and the next one only shows when this one is filled in */
+  data = { drafts: [], sent: [] }; const r = {}, step = (title, ...kids) => main.replaceChildren(el('h1', {}, 'Report a problem'), el('h2', {}, title), ...kids), said = el('p', { role: 'status' });
+  const next = (id, key, go) => el('button', { onclick: () => { const v = $(id).value.trim(); if (!v) { said.textContent = 'Please fill this in first'; return } r[key] = v; said.textContent = ''; go() } }, 'Next');
+  const one = () => step('Step 1 of 3: What is it?', field('Kind of problem', 'kind', { tag: 'select' }), next('kind', 'kind', two), said), two = () => step('Step 2 of 3: Where is it?', field('Street and number', 'place'), next('place', 'place', three), said);
+  const three = () => { step('Step 3 of 3: How bad is it?', field('Seen on', 'seen', { type: 'date' }), field('This is urgent', 'urgent', { type: 'checkbox' }), el('button', { onclick: () => end('sent') }, 'Send report'), el('button', { onclick: () => end('drafts') }, 'Save as draft'), said) };
+  const end = where => { data[where].push({ ...r, seen: $('seen').value, urgent: $('urgent').checked }); save(); step(where === 'sent' ? 'Your report was sent.' : 'Your draft is saved.') };
+  one(); for (const k of ['', 'Hole in the road', 'Broken street lamp', 'Rubbish', 'Graffiti']) $('kind').append(el('option', { value: k }, k || 'Please choose'));
+},
+signin() {
+  data = { user: '', password: '', as: '' }; const u = field('Name', 'user'), p = field('Password', 'password', { type: 'password' }), said = el('p', { role: 'status' });
+  u.lastChild.oninput = p.lastChild.oninput = e => { data[e.target.id] = e.target.value; save() }; const into = who => { data.as = who; save(); main.replaceChildren(el('h1', {}, 'Welcome'), el('p', {}, 'You are in as ' + who)) };
+  main.append(el('h1', {}, 'Sign in'), u, p, el('button', { onclick: () => $('user').value && $('password').value ? into('member') : said.textContent = 'Name and password are needed' }, 'Sign in'), el('button', { onclick: () => into('guest') }, 'Look around as a guest'), said);
+},
+order() {       /* three numbers, one of them is the right one */
+  main.append(el('h1', {}, 'Your order is ready'), el('p', {}, 'Customer number 5520-18'), el('p', {}, 'Order number RS-90417, placed on 2 December'), el('p', {}, 'Invoice 2026-3381, paid'));
+} };
+document.title = { emails: 'Emails', inbox: 'Inbox', reviews: 'Pool reviews', report: 'Report a problem', signin: 'Sign in', order: 'Your order' }[page] + ' - Riverside'; pages[page](); save();
+</script></html>

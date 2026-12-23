@@ -6,7 +6,7 @@ from here import LAB, ROOT, SCRATCH
 import functools, http.server, io, math, struct, sys, tempfile, threading, time, wave
 from pathlib import Path
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
-import pc, native
+import pc, native        # native: real pixels, before a window opens
 good = []
 def check(name, f):
     s = time.perf_counter()

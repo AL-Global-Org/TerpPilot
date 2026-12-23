@@ -1,0 +1,57 @@
+"""What lies over a web page: a cookie notice, a letter somebody wants him to subscribe to, a box that says "Loading".
+Told from the words alone, so it works the same on every site and can be tested without a browser."""
+import re
+
+NOTICE = re.compile(r"\b(?:use|uses|using|store|stores|accept|our|these|of) cookies\b|\bcookies? (?:policy|notice|settings|preferences|consent|choices|to|help|on|and similar|sowie|pour|para)\b|\byour (?:privacy|cookie)|gdpr|\btracking technolog|"
+                    r"\bcookies (?:zu|verwenden|utiliz|usiamo|gebruik)|(?:verwenden|utilisons|utilizamos|usiamo|gebruiken|używamy)\b.{0,30}\bcookies", re.I)
+ONLY = r"(?:strictly |technically )?(?:necessary|essential|required|needed|functional)"
+# In this order: "Accept selected" saves a choice, "Accept only necessary" is a no.
+KINDS = [(kind, re.compile(rule, re.I)) for kind, rule in (
+    ("save", r"save\b|confirm\b|(?:accept|allow|use) (?:my |the )?(?:selected|selection|choices)|auswahl|enregistrer|guardar|salva\b|opslaan|zapisz"),
+    ("no", rf"(?:i )?(?:reject|decline|refuse|deny|disagree)\b|opt out|no,? thanks?\b|no$|(?:i )?(?:do not|don't) (?:accept|allow|agree|consent|sell)|continue without|(?:continue |proceed )?(?:with )?(?:use |accept |allow |keep )?only (?:the )?{ONLY}|"
+           rf"(?:use|accept|allow) {ONLY}|{ONLY}(?: cookies)? only|(?:alle(?: cookies)? )?ablehnen|nur (?:notwendige|erforderliche|essen[zt]ielle|technisch)|(?:tout |tous )?refuser|continuer sans|rechazar|solo (?:necesari|las necesari|necessar)|"
+           r"rifiuta|(?:alles )?(?:weiger|afwijzen)|rejeitar|recusar|odrzu"),
+    ("more", r"(?:cookies? |privacy |manage |more |show |view |change |your )*(?:manage|settings|preferences|options|choices|customi[sz]e|purposes|let me choose|cookie-einstellungen|einstellungen|personnaliser|param[ée]trer|configurar|personalizza|instellingen)\b"),
+    ("yes", r"(?:yes,? )?(?:i )?(?:accept|allow|agree|consent|got it|ok|okay|understand|enable all)\b|(?:alle(?: cookies)? )?akzeptieren|zustimmen|einverstanden|(?:tout )?accepter|aceptar|accett|accepteren|aceitar|akceptuj"),
+    ("close", r"(?:close|dismiss|x|[\u00d7\u2715\u2716]|schlie\u00dfen|fermer|cerrar|chiudi|sluiten)(?:$| (?:this |the )?(?:banner|notice|dialog|message|cookie))"))]
+CLOSE = re.compile(r"(?:close|dismiss|x|[\u00d7\u2715\u2716]|no,? thanks?|no,? thank you|not (?:now|today|interested)|maybe later|later|remind me later|skip(?: for now| this)?|continue reading|i'm not interested|"
+                   r"close (?:this |the )?(?:dialog|popup|pop-up|modal|window|banner|ad|overlay|message))[.!]?", re.I)
+WAITING = re.compile(r"(?:loading|please wait|one moment|just a (?:moment|second)|fetching|searching)\b[\w ,]{0,24}[.\u2026]*", re.I)
+HUMAN = re.compile(r"\bi(?:'m| am) not a robot\b|\b(?:verify|confirm|prove)(?: that)? you(?:'re| are) (?:a )?(?:human|not a robot)|\bcaptcha\b", re.I)
+PRESS = {"Button", "Hyperlink", "SplitButton"}
+NEEDED = re.compile(r"necessary|essential|required|always (?:on|active)|notwendig|erforderlich|n[ée]cessaire|necesari|necessari", re.I)
+
+
+def kind(label):
+    label = " ".join((label or "").replace("\u2019", "'").split())
+    return next((k for k, rule in KINDS if rule.match(label)), None) if len(label) <= 60 else None
+
+
+def notice(rows):
+    """The buttons of a cookie notice, by what they do: no, more, save, yes, close. Nothing if there is no notice.
+    A notice is words about cookies with a yes or a no right beside them; a recipe is not."""
+    does = {n: k for n, r in enumerate(rows) if r["role"] in PRESS and r.get("web", True) and r.get("enabled") is not False for k in [kind(r["label"])] if k}
+    for n, k in does.items():
+        if k not in ("yes", "no", "save"):
+            continue
+        near = range(max(0, n - 14), min(len(rows), n + 15))
+        if not NOTICE.search(" ".join(rows[i]["label"] for i in near if rows[i]["role"] not in ("Hyperlink", "Edit")) + " " + rows[n]["label"]):
+            continue
+        found = {}
+        for i in sorted((i for i in near if i in does), key=lambda i: abs(i - n)):
+            found.setdefault(does[i], rows[i])
+        return found
+    return None
+
+
+def closer(rows, box):
+    """The buttons that close what lies in this box, the plainest first. Nothing if he has typed something in there."""
+    within = [r for r in rows if len(r.get("at") or ()) == 4 and box[0] <= (r["at"][0] + r["at"][2]) / 2 <= box[2] and box[1] <= (r["at"][1] + r["at"][3]) / 2 <= box[3]]
+    if any(r["role"] == "Edit" and r.get("value") and r["label"] != r["value"] for r in within):
+        return []
+    return [r for r in within if r["role"] in PRESS and r.get("enabled") is not False and CLOSE.fullmatch(" ".join(r["label"].replace("\u2019", "'").split()))]
+
+
+def waiting(rows):
+    """How many places on the page only say that something is on its way."""
+    return sum(r["role"] == "Text" and bool(WAITING.fullmatch(r["label"])) for r in rows)

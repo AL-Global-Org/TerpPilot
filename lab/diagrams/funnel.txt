@@ -1,0 +1,16 @@
+# they should see: the thumbnail loses most people
+title Where a video loses its viewers
+sub Example channel, one video
+row
+  funnel
+    level seen: 100,000 saw the thumbnail
+    level click: 5,000 clicked | 5% click rate
+    level stay: 2,500 stayed past 30 s | half leave in the intro
+    level end: 900 watched to the end
+    level sub: 60 subscribed | 1 in 1,700 who saw it
+  zone fix wrench lime: Fix it from the top
+    card thumb image big: Thumbnail | 5% to 7% is 2,000 more clicks
+    card hook zap: First 30 s | show the result first
+    card ask bell: Ask once | right after the best moment
+callout click: the biggest leak
+key Fix the top first, everything below grows with it

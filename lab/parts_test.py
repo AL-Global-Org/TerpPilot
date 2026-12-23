@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import brain, chatgpt, parts
+import brain, parts
 good = bad = 0
 
 
@@ -137,6 +137,10 @@ def pretend():
     why = raises(Exception, lambda: b.ask("Long")); check("stop ends an answer at once", time.time() - start < 3 and b.gone() and why, (why, time.time() - start)); P.plan.clear()
     P.plan.update(say=["a "] * 200, slow=.05); b = local(); threading.Timer(.4, b.drop).start(); start = time.time(); r = b.ask("Long"); P.plan.clear()
     check("an answer nobody waits for is cut short, and the question stays", time.time() - start < 1.5 and 0 < len(r["text"]) < 60 and not b.gone() and [m["role"] for m in b.talk] == ["system", "user", "assistant"], (time.time() - start, r, b.talk))
+    P.plan.update(say=["click 3\n"] + ["MANGO is the word. "] * 5000); c = local(); start = time.time(); why = raises(brain.Down, lambda: c.ask("Loop"))
+    check("a model that goes in circles is stopped", "repeating itself" in why and time.time() - start < 3 and len(c.talk) == 1, (why, time.time() - start))
+    P.plan.update(say=["a", "b"] * 100, slow=.05); c.most = .5; check("and one that takes for ever", "too long" in raises(brain.Down, lambda: c.ask("Long"))); P.plan.clear()
+    check("rows of a table or a list are not circles", not brain.circles("\n".join(f"click {i}" for i in range(200))) and not brain.circles("-" * 900))
     b.drop(); check("and the next answer is whole", b.ask("Next")["text"] == "Hello." and len(P.got[-1][2]["messages"]) == 4, b.talk)
     client = anthropic.Anthropic(api_key="x" * 9, base_url=at, max_retries=0)
     a = brain.AnthropicBrain("claude-sonnet-5-6", "Rules.", client=client); heard = []
@@ -185,7 +189,41 @@ def slips():
         check(f"steps are found whole: {name}", got == want, got)
     s = Steps(); got = s.add('Click it {"do": click the row}\n{"do": "click", id: 3}\n' + line(b) + "\n") + s.end()
     check("a step that cannot be read is never left out in silence", got[0]["do"].startswith("unreadable") and got[-1] == b, got)
+    short_ones(Steps)
     check("and nonsense stays nonsense", raises(ValueError, lambda: json.loads(mend('{"do": click the button'))))
+
+
+def short_ones(Steps):
+    """`click 5` is four tokens, {"do":"click","id":5} is ten. Both are read, and what is not quite either is never left out in silence."""
+    from steps import brief
+    want = [dict(do="click", id=5), dict(do="set", id=8, value='Ada "the first" Lovelace'), dict(do="set", id=9, value="a\nb", add=True), dict(do="menu", path=["File", "Save as..."]),
+            dict(do="key", keys="ctrl+shift+s"), dict(do="scroll", way="down"), dict(do="scroll", way="up", id=12), dict(do="scroll", to="release \"notes\""), dict(do="type", text="click 7"), dict(do="point", target="the red dot"), dict(do="look"),
+            dict(do="pc", act="volume", to=30), dict(do="timer", minutes=10, **{"for": "pasta"}), dict(do="tab", window=2, id=14, say="Here."), dict(do="tab", id=3), dict(do="go", url="https://x.com/a b", say="Here."),
+            dict(do="open", app="Spotify"), dict(do="window", window=2, say="Here."), dict(do="ask", say="Which one, 5 or 6?"), dict(do="fail", say="No."), dict(do="answer", say='It says "done".'), dict(do="think", needs="web"),
+            dict(do="done", expect=[dict(shows="Ada, 2"), dict(gone="Bo"), dict(id=13, selected=True), dict(id=4, selected=False), dict(id=8, value="x"), dict(changed=5), dict(address="/watch")], say="Added."),
+            dict(do="done", expect=[], say="Ok."), dict(do="done", expect=[]), dict(do="done", expect=[dict(shows="A", id=14)], say="ok")]
+    wrote = "\n".join(map(brief, want))
+    for size in (1, 5, 10000):
+        s = Steps(); got = [x for i in range(0, len(wrote), size) for x in s.add(wrote[i:i + size])] + s.end()
+        if got != want: break
+    check("short steps come back as they were written", got == want, [(g, x) for g, x in zip(got, want) if g != x][:2])
+    check("and most of them are short", sum(line[0] == "{" for line in wrote.split("\n")) == 2, wrote)
+    a, b, c = dict(do="click", id=3), dict(do="set", id=8, value="Ada"), dict(do="done", expect=[dict(shows="Ada")], say="ok")
+    for name, wrote, want in [
+        ("mixed with JSON", 'click 3\n{"do":"set","id":8,"value":"Ada"}\ndone shows "Ada" "ok"', [a, b, c]), ("in a code block, with words", 'Sure.\n```\nclick 3\nset 8 "Ada"\ndone shows "Ada" say "ok"\n```\nThat is all.', [a, b, c]),
+        ("written a little differently", 'click [3]\nset 8 = Ada\ndone [{"shows":"Ada"}] "ok"', [a, b, c]), ("a line break inside the quotes", 'set 8 "one\ntwo"\nclick 3', [dict(do="set", id=8, value="one\ntwo"), a]),
+        ("words that only look like a step", "Click the button, then look around.\nDone with that.\nclick 3", [a])]:
+        for size in (1, 7, 1000):
+            s = Steps(); got = [x for i in range(0, len(wrote), size) for x in s.add(wrote[i:i + size])] + s.end()
+            if got != want: break
+        check(f"short steps: {name}", got == want, got)
+    for wrong in ("click the row", 'set 8 "Ada', "set the name to Ada", "key all of them", "done and dusted", 'click 3 and 4'):
+        s = Steps(); got = s.add(wrong + "\n" + "click 7\n") + s.end()
+        check(f"not a step, and said so: {wrong}", got and str(got[0]["do"]).startswith("unreadable"), got)
+    s = Steps(); check("half a number is not a number yet", s.add("click 1") == [] and s.add("2\n") == [dict(do="click", id=12)])
+    s = Steps(); check("a whole object runs before the line is over", s.add('{"do":"click","id":3}') == [a] and s.add("\n") + s.end() == [])
+    b = brain.OpenBrain("m", "rules", "http://127.0.0.1:9/v1"); b.talk += [dict(role="user", content="q"), dict(role="assistant", content='Sure! {"do":"click", "id":3}')]; b.wrote("click 3")
+    check("it only ever sees its answers written properly", b.talk[-1]["content"] == "click 3" and b.talk[-2]["content"] == "q")
 
 
 def recover():
@@ -239,5 +277,37 @@ if "live" in sys.argv:
     live(sys.argv[2].split(","))
 else:
     rules(); pretend(); slips(); recover()
+# ---- a menu in a window that Windows does not let come to the front -------
+def menus(path, layers, fails=()):
+    """layers: what can be read before each press. Gives what was pressed, and whether it went well."""
+    import types, pilot as L
+    pressed, depth = [], [0]
+    class Win:
+        at, snapshot, rows = dict(pid=1, window_id=1), "s", {}
+        def read(w):
+            w.rows = {n: dict(role=x[0], label=x[1], enabled=len(x) < 3) for n, x in enumerate(layers[min(depth[0], len(layers) - 1)])}; return w
+    win = Win()
+    def call(what, element_token=None, **k):
+        pressed.append(win.rows[int(element_token.split(":")[1])]["label"]); depth[0] += 1; return dict(ok=pressed[-1] not in fails, ms=1, data={}, text="")
+    me = types.SimpleNamespace(hands=types.SimpleNamespace(call=call)); return pressed, bool(L.TerpPilot.menu_by_name(me, win, path))
+M, B = "MenuItem", "Button"
+for name, got, want in (
+        ("one entry after the other", menus(["File", "Export"], [[(M, "File"), (M, "Edit")], [(M, "File"), (M, "Export..."), (M, "Exit")]]), (["File", "Export..."], True)),
+        ("two of the same name: neither", menus(["File"], [[(M, "File"), (M, "File")]]), ([], False)),
+        ("something like it is not it", menus(["File", "Export"], [[(M, "File")], [(M, "Export and delete"), (M, "Import")]]), (["File"], False)),
+        ("a button of that name is no menu", menus(["Delete"], [[(B, "Delete")]]), ([], False)),
+        ("what is greyed out stays unpressed", menus(["Edit"], [[(M, "Edit", "grey")]]), ([], False)),
+        ("it stops at the first that fails", menus(["File", "Export"], [[(M, "File")], [(M, "Export")]], fails=("File",)), (["File"], False))):
+    check(f"menu by name: {name}", got == want, got)
+
+# ---- a model at home reads ahead for the planner only, a service for every part -------
+import brain as _b
+class _Asked(_b.OpenBrain):
+    def __init__(s, slow): s.rules, s.slow, s.asked = "x" * 9000, slow, []
+    def ask(s, text, *a, **k): s.asked.append(text); return dict(text="ok", final="ok")
+for slow, ask, want in ((True, None, 0), (True, "Warm up. Reply with the step look only.", 1), (False, None, 1)):
+    one = _Asked(slow); back = one.warm(ask) if ask else one.warm()
+    check(f"read ahead: {'at home' if slow else 'service'}, {'planner' if ask else 'another part'}", len(one.asked) == want and back is one, one.asked)
+
 print(f"{good}/{good + bad}")
 sys.exit(bad > 0)

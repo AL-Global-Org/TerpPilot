@@ -1,0 +1,13 @@
+# they should see: blue light bounces around the air, red goes straight through
+title Why the sky is blue
+row
+  icon sun sun amber: Sunlight | all colours mixed
+  zone air wind blue: Air, full of tiny molecules
+    card blue sparkles blue big: Blue light | short waves, about 450 nm | scatters about 4 times more
+    card red move-right red: Red light | long waves, about 650 nm | mostly passes straight through
+  icon eye eye: Your eye | looking up, away from the sun
+sun -> blue, red
+blue => eye: arrives from every side
+callout blue: violet scatters more, but eyes see it poorly
+callout red: at sunset, this is what's left
+key Blue bounces all over the sky, so you see it everywhere

@@ -1,0 +1,13 @@
+# they should see: seven small steps, and the grind decides the taste
+title Pull a good espresso at home
+sub About two minutes from bean to cup
+steps
+  card heat thermometer red: Heat up | 93 °C, cup too
+  card weigh scale blue: Weigh | 18 g of beans
+  card grind settings blue big: Grind fine | like table salt
+  card tamp arrow-down-to-line blue: Tamp | flat and firm
+  card lock lock blue: Lock in | right away
+  card pull timer amber: Pull | 36 g in 28 seconds
+  card taste coffee lime: Taste | then change one thing
+callout grind: sour? finer. bitter? coarser.
+key Same dose, same time, only move the grind

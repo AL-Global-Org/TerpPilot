@@ -1,0 +1,110 @@
+"""Names from the screen: which are taken, what may never be changed, and how long looking takes.
+
+    python lab/likely_test.py                                   no model, no window
+    TERPPILOT_LAB=likely python lab/aside.py lab/likely_test.py windows      real practice windows, and the whole way from sound to words
+"""
+from here import LAB, ROOT, SCRATCH
+import os, sys, threading, time
+from types import SimpleNamespace as Fake
+sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
+from likely import Around, Likely, phrases
+bad = 0
+
+
+def check(what, good, note=""):
+    global bad; bad += not good; print("PASS" if good else "FAIL", what, note if not good else "")
+
+
+class Willing:
+    """Would put any name anywhere, and was sure of next to nothing: what is still left alone is safe from the matching itself."""
+    slow = False
+    def weigh(self, said): self.n = getattr(self, "n", 0) + 1; return 50.0 * self.n, [.99 if w.strip(",.") in ("Add", "this", "please", "lamp") else .1 for w in said]
+    def rare(self, word): return 2
+    def pieces(self, name): return 9
+
+
+def plain():
+    desk = ["Priya Nair - Standing mat x3 [Low]", "Brass gears", "Khruangbin", "Send", "Yes", "Delete order", "The team had practised the sequence with Ana Weiss for years and nobody slept much", "R0091", "12", "x3"]
+    got = phrases(desk)
+    check("names and labels are taken", {"Priya Nair", "Priya", "Nair", "brass gears", "Khruangbin", "Ana Weiss"} <= set(got), got)
+    check("prose, numbers, a yes and a send are not", not {"sequence", "nobody", "12", "x3", "Yes", "Send", "Delete order", "R0091"} & set(got), got)
+    see = Likely(["Priya Nair", "brass gears", "Khruangbin"])
+    for heard, name in (("pre and air", "Priya Nair"), ("CrewinBin", "Khruangbin"), ("brass skiers", "brass gears")):
+        text = see.mend(f"Add this for {heard}, please", Willing()); check(f"{heard} is {name}", text == f"Add this for {name}, please", text)
+    trap = ["Yess", "Nope Sendy", "Nome", "Know", "Weight", "Stopp", "Doit", "Goa Head", "Cancelo", "Sent", "Yesenia", "Nova", "Wade", "Ate", "Tate", "Fore", "Leaf", "Dew",
+            "Mina", "Ann", "Everett", "Strolling", "Kent", "Paws", "Enoch", "Goodby", "Bee", "Beck", "Dunn", "Theron", "Publish", "Uninstall"]
+    for said in ("Yes.", "Yes, do it.", "No.", "No, leave it.", "Stop.", "Wait.", "Cancel.", "Go ahead.", "Send it.", "Don't send it.", "Never mind.", "Hold on.", "Stop everything.", "Stop scrolling.", "Pause.", "That's enough.", "Right there.",
+                 "Goodbye.", "Be quiet.", "I'm back.", "Done.", "Can't do that.", "No\u2014leave it.", "Please polish this."):
+        got = Likely(trap).mend(said, Willing()); check(f"untouched whatever is on the screen: {said}", got == said, got)
+    check("a sentence the model was sure of is left alone", see.mend("for pre and air", Willing(), 0) == "for pre and air")
+    check("an empty screen changes nothing", Likely([]).mend("Add Priya", Willing()) == "Add Priya"); check("nothing heard", Likely(desk).mend("", Willing()) == "")
+
+    shut = []; desk = Fake(front=7, names=lambda front: ["Priya Nair", "Khruangbin"]); a = Around(desk, lambda: ["Biscuit"], lambda: shut)
+    a.look(); time.sleep(.1)
+    check("his own words come first", a.likely.names[0] == "Biscuit"); b = Around(desk, lambda: [f"Note {chr(65 + n % 26)}{'aeiou'[n % 5]}l{chr(97 + n // 26)}n Berg" for n in range(400)]); b.look(); time.sleep(.2); check("many notes do not push the screen out", "Khruangbin" in b.likely.names)
+    check("while a yes is waited for, nothing is changed", (shut.append(1), a.mend("for pre and air", Willing(), 1))[1] == "for pre and air"); shut.clear()
+    desk.front = 8; check("another window is in front: its names are not known yet", a.mend("for pre and air", Willing(), 1) == "for pre and air"); desk.front = 7
+    check("a name from the screen", a.mend("Add a lamp for pre and air", Willing(), 1) == "Add a lamp for Priya Nair")
+    check("the voice service's words get the same name", a.agree("Add a lamp for Prya Nare.") == "Add a lamp for Priya Nair.", a.agree("Add a lamp for Prya Nare."))
+    check("but nothing that was heard the same here", a.agree("Add a lamp for the lamb") == "Add a lamp for the lamb"); check("and no yes or no", a.agree("No.") == "No."); a.meant = [(time.monotonic(), "Ann")]; check("nor a stop", a.agree("Hold on.") == "Hold on.", a.agree("Hold on."))
+    desk.names = lambda front: 1 / 0; a.when = 0; a.look(); time.sleep(.1); check("a window that cannot be read costs nothing", a.mend("for pre and air", Willing(), 1) == "for pre and air")
+
+    # inside the call: the voice service heard the same sentence without knowing the screen, and may not put its words over the right ones
+    sys.path.insert(0, LAB + "/voice"); from pathlib import Path; import app, tempfile
+    s = app.Session.__new__(app.Session); s.log = lambda *a, **k: None; s.alone, s.pending, s.terppilot, s.head, s.lane = False, None, Fake(halted=False), None, threading.RLock()
+    s.jobs, s.active, s.state, s.epoch, s.host = app.queue.Queue(), None, "live", 1, Fake(doing=lambda t: False); s.forget(); s.ears = Fake(talking=False)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as d:
+        s.data = Path(d); s.notes = app.pc.Notes(s.data / "memory.md"); check("no list of his own yet", s.own_words() == [])
+        (s.data / "words.txt").write_text("# names\nZsofia\n\nRespan\n", "utf-8"); s.notes.add("My dog is called Biscuit"); check("his list, then what he asked to be remembered", s.own_words() == ["Zsofia", "Respan", "My dog is called Biscuit"], s.own_words())
+    desk = Fake(front=7, names=lambda front: ["Priya Nair"]); s.names = Around(desk); s.names.look(); time.sleep(.1); text = s.names.mend("Add a lamp for pre and air", Willing(), 1)
+    s.head = head = app.Head(text); s.better("Add a lamp for Prya Nare."); check("the voice service's spelling does not go over it", head.text == "Add a lamp for Priya Nair", head.text)
+    s.better("Add a lamp for Priya Nair, and two chairs."); check("but what it has more than the ears does", "two chairs" in head.text, head.text)
+
+
+def windows():
+    import http.server
+    import numpy as np, wave
+    import desk, ears, lab_chrome, native
+    from desktop import Desktop
+    from hands import Hands
+    from pathlib import Path
+    many = "".join(f"<tr><td>Order {n}<td>{a} {b}<td><button>Open {a}</button></tr>" for n, (a, b) in enumerate((a, b) for a in "Anouk Tadeo Xiomara Dmitri Caoimhe Zsofia Imani Leif Joao Khruangbin".split() for b in "Devereux Rios Calloway Halvorsen Okonkwo Vasquez Lindqvist".split()))
+    html = f"<!doctype html><meta charset=utf-8><title>Orders - Nimbus</title><h1>Orders</h1><input aria-label=Search value='Saoirse Byrne'><input type=password aria-label=Code value='hunterseven'><table>{many}</table>".encode()
+
+    class Serve(http.server.BaseHTTPRequestHandler):
+        def do_GET(self): self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(html)
+        def log_message(self, *a): pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Serve); threading.Thread(target=server.serve_forever, daemon=True).start()
+    hands, mine = Hands("terppilot-likely"), desk.Desk("likely")
+    try:
+        p, chrome = lab_chrome.start(hands, f"http://127.0.0.1:{server.server_port}/")
+        d = Desktop(hands, only={mine.pid, p.pid}); d.watching = False; form = next(h for h, pid, _ in native.titles() if pid == mine.pid); time.sleep(1)
+        for what, hwnd, want in (("a web page", chrome, ("Xiomara", "Saoirse Byrne")), ("a Windows form", form, ("Priya Nair", "standing mat"))):
+            took = []
+            for _ in range(8):
+                t = time.perf_counter(); seen = d.names(hwnd); mid = time.perf_counter(); see = Likely(seen); took.append((1000 * (mid - t), 1000 * (time.perf_counter() - mid))); time.sleep(.05)
+            check(f"{what}: its names are known", all(any(w.casefold() == n.casefold() for n in see.names) for w in want), see.names[:40])
+            check(f"{what}: what is in the password box is not", not any("hunterseven" in x or "•" in x for x in seen))
+            print(f"     {what}: first look {took[0][0]:.0f} ms, then {sorted(t[0] for t in took[1:])[3]:.0f} ms, sorting {len(see.names)} names {sorted(t[1] for t in took)[4]:.0f} ms")
+        check("the other window's title is known too", any("Nimbus" in x for x in d.names(form)))
+        # from sound to words, fed as a microphone would
+        model = ears.load(); path = Path(SCRATCH + "/names/Zira"); lines = dict(x.split("\t") for x in (path / "lines.txt").read_text("utf-8").splitlines()) if path.exists() else {}
+        clips = [n for n, text in lines.items() if text.startswith(("Add four walnut", "Priya actually", "Open the order for Theo", "Does Maya", "Set the monitor"))]
+        d.front = form
+        for way in ("without", "with"):
+            got = []; e = ears.Ears(lambda text, began, ended: got.append((text, 1000 * (time.perf_counter() - ended))), model); e.up.wait(10); e.names = Around(d) if way == "with" else None
+            for n in clips:
+                with wave.open(str(path / f"{n}.wav")) as f: a = np.frombuffer(f.readframes(f.getnframes()), np.int16)
+                loud = np.where(np.abs(a) > 330)[0]; a = np.concatenate((np.zeros(16000, np.int16), a[loud[0]:loud[-1]], np.zeros(9600, np.int16)))
+                start = time.perf_counter()
+                for i in range(0, len(a), 512):
+                    e.feed(a[i:i + 512].tobytes()); time.sleep(max(0, start + (i + 512) / 16000 - time.perf_counter()))
+                time.sleep(.3)
+            print(f"     {way}: ", "; ".join(f"{t} ({ms:.0f} ms)" for t, ms in got)); heard = " ".join(t for t, _ in got)
+        check("a sentence with names, from the sound to the words", not clips or "Priya Nair" in heard and "Maya Ortiz" in heard and "Theo Lindqvist" in heard, heard)
+    finally:
+        lab_chrome.stop(); mine.close(); server.shutdown()
+
+
+(windows if "windows" in sys.argv else plain)()
+print("good" if not bad else f"{bad} not good", flush=True); os._exit(bool(bad))

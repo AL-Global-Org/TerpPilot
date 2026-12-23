@@ -1,8 +1,18 @@
 # What you can say
 
-You don't have to learn these. Say it your way, and say more than one thing at once if you like: "open Hacker News and tell me the top story". This page is here to show what is possible.
+You don't have to learn these. Say it your way, and say more than one thing at once if you like: "open Hacker News and tell me the top story". This page is here to show what is possible. New here? Start with [ten things to say first](FIRST.md).
 
-**Ctrl+Alt+L** starts and ends a call. **Escape twice** stops everything, anywhere.
+## The keys
+
+| | |
+|---|---|
+| **Ctrl+Alt+L** | Starts a call and ends it |
+| **Ctrl+Alt+K** | Type instead of talking. Enter sends, Escape closes, arrow up brings back what you asked before |
+| Hold **Ctrl+Alt+D** | Speak, let go, and it is typed where your cursor is. No call needed. Tap it to keep going, tap again to end |
+| **Ctrl+Alt+K**, then **Alt+Y** or **Alt+N** | Goes to a question that is waiting, and answers yes or no |
+| **Escape twice** | Stops everything, anywhere |
+
+If another program has one of these already, TerpPilot takes the next: Ctrl+Alt+J for a call, Ctrl+Alt+H to type, Ctrl+Alt+G to dictate. The dictation key can be changed in Settings.
 
 ## At once, without an AI model
 
@@ -22,43 +32,89 @@ A site that is already open is shown, not opened a second time. Two buttons with
 
 ## It plans the steps
 
+More about this: [Working in your apps](APPS.md).
+
 - "Add an order for Ada, two brass gears, high priority, gift wrapped."
 - "Write a post that says good morning, but don't send it."
 - "Duplicate Maya's order, then change the copy to a floor lamp."
 - "What is this page about?" "What does this error mean?"
 
-Sending, posting, buying and deleting wait for your yes. Say it, or click it.
+Sending, posting, buying and deleting wait for your yes. Say it, or click it. [What else asks](SAFETY.md).
 
-**Change your mind any time.** "No wait, make that four." "Stop." "Undo that."
+**Change your mind any time.** "No wait, make that four." "Stop."
+
+**Take it back.** "Undo that" puts back all of your last request: text, files, windows, sound, drawings. Also "undo the last three", "undo everything" and "undo the rename". [What it cannot take back](APPS.md#undo).
+
+**A whole list at once.** If it is something that needs your yes, you see every item first, and the yes counts for those only.
+
+- "Like every post about cats on this page."
+- "Unsubscribe from all of these except my bank."
+- "Put the rows I copied into this form."
+
+**Across two windows.**
+
+- "Copy the order numbers and totals from this page into the spreadsheet."
+- "Compare these two tabs."
+- "Reply to this mail with the March figures from the ledger."
+
+**Spreadsheets and documents.** "Put a total under column C." "Sort by date." "Make this row bold." "Write a heading and two paragraphs about our move."
+
+**Files in other apps.** "Attach the newest screenshot." "Save this as budget on my desktop." "Open the download when it is there."
+
+**Drag and drop.** "Put the film card under Doing." "Find my latest screenshot and drop it on this page."
+
+## It gets around on the web
+
+- "No cookies." It declines the cookie notice.
+- "Find refund policy on this page." "Zoom in." "Go to the tab with the invoice."
+- "Sum this page up." "Explain the part I marked." "What changed since I last looked?"
+- "What is this error and how do I fix it?"
 
 ## It draws and shows
+
+More: [Drawing and teaching](DRAW.md).
 
 - "Draw me a diagram of how a rocket gets to orbit."
 - "Circle the subscribe button."
 - "Explain how a candlestick chart works, draw it."
 - "Show me how to turn on dark mode here." It points at one step at a time and waits for you.
+- "Where is the export button?"
 - "Erase that."
 
 ## It gets others to work
 
+More: [Agents: yours, and its own](TEAM.md).
+
 - "Have an agent compare these three laptops while I keep working."
 - "How are the agents doing?" "Tell the laptop one to leave out anything over two thousand."
 - "Ask Codex what broke the build." It writes to the Claude, Codex or Antigravity app you have open and reads you the answer.
+- "Ask Claude and Codex what we should charge, and tell me where they disagree."
+- "Give Codex what Claude just said." "Who is waiting for me?" "Read me the rest."
 
 ## It remembers
 
+More: [Routines and reminders](ROUTINES.md).
+
 - "How long is left on the timer?" "Remind me at six to take the pizza out."
 - "Tell me when the render is done." "Let me know when Bitcoin is above 150 thousand."
+- "As soon as it says Uploaded, open Twitch." It watches the window and acts within a second.
 - "When I say stream mode, open OBS, open Discord and turn the volume to 30."
+- "When Sam writes, read it to me." "What are you watching?"
 - "Every weekday at nine, open my calendar." Only while TerpPilot is running.
-- "Remember that my dog is called Biscuit."
+- "Watch me do this: send the weekly report to Sam." Do it once, say "done". Later: "Send the weekly report to Priya."
+- "Remember that my dog is called Biscuit." "What do you know about me?"
 
 ## Files, windows and clips
 
-- "Find the PDF I downloaded yesterday."
+More: [Windows, files and clips](PC.md).
+
+- "Find the PDF I downloaded yesterday." "Find the document about the lease."
+- "Clean up my downloads." You see the plan first. "Put my downloads back."
+- "Save this layout as my streaming setup." "Put up my streaming setup."
 - "Take a screenshot of this window."
 - "Switch the sound to my headphones."
 - "Cut the first ten seconds off my last recording and add subtitles." Needs [ffmpeg](https://ffmpeg.org).
+- "Make three short vertical clips of the best parts with small white subtitles."
 - "Read this page to me."
 
 ## How it listens
@@ -68,6 +124,17 @@ Sending, posting, buying and deleting wait for your yes. Say it, or click it.
 | "Quiet mode." | keeps working and stops talking. "You can talk again" ends it |
 | "Hold on a second." | ignores everything until "I'm back" |
 | "Type everything I say." | writes down your words where the cursor is, until "done" |
+| "What can you do?" | names a few things that fit the window in front. "Skip the tips" ends the first hints |
 | "Goodbye." | hangs up |
+
+**Other languages.** Settings, Language: English, Spanish, German, French, Portuguese, Italian, or Detect. Then "Abre YouTube y baja un poco" and "Mach die Musik leiser" work too. Some PCs need another speech model for it, and Settings says so. No native speaker has checked it yet. The settings page and the words on the bar stay English, and so does "type everything I say".
+
+## What it may know
+
+More: [Privacy](PRIVACY.md).
+
+- "Never look at Chase." "What's private?"
+- "What leaves this PC?" "What do you have on me?"
+- "Forget the last ten minutes." "Delete everything you have on me."
 
 Something went wrong? Say so: "That was wrong, you should have clicked home." It writes that down with what it had just done, in `data/feedback.md` on your PC.

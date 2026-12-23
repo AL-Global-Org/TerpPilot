@@ -1,0 +1,18 @@
+# they should see: it took all of history to reach one billion, then twelve years for one more
+title The eighth billion took only 12 years
+row
+  chart line blue: People on Earth, billions
+    1800 1
+    1927 2
+    1960 3
+    1974 4
+    1987 5
+    1999 6
+    2011 7
+    2022 8 *
+  zone why sprout lime: Why so fast?
+    card farm wheat: More food | fertiliser, better seeds
+    card med syringe big: Fewer children die | vaccines, clean water
+    card old heart-pulse: Longer lives | about 73 years now
+callout med: this is the big one
+key We did not have more babies. More of them lived.

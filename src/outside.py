@@ -6,7 +6,11 @@ What holds for all of them:
   on the same card, with their name on it. There is no way to answer that card from here.
 - He comes first. The moment he wants something, what they are doing ends, and it is not started again by itself.
 - They never see TerpPilot's own windows, what it knows about him, or a password manager.
+- They take turns, and a check that only waits lets the others work. Two sessions of the same program are two programs.
 """
+import difflib
+import inspect
+import itertools
 import json
 import queue
 import re
@@ -15,7 +19,11 @@ import threading
 import time
 
 import brain as brains
+import effects
 import pilot
+import native
+import privacy
+import words
 from pilot import DESK, GOING, SYSTEM, TerpPilot, Stop, wording
 
 VERBS = {"look", "act", "check", "task"}
@@ -24,34 +32,137 @@ PRIVATE = re.compile(r"1password|bitwarden|keepass|lastpass|dashlane|proton ?pas
 # Where another agent asks its own user for permission. An agent must not press that button for itself.
 AGENTS = re.compile(r"claude|codex|cursor|antigravity|chatgpt|copilot|windsurf|grok|devin|terp ?code|^code\.exe|gemini", re.I)
 AGENT_SITES = re.compile(r"//(?:[\w-]+\.)*(?:claude\.ai|claude\.com|chatgpt\.com|grok\.com|devin\.ai|gemini\.google\.com|github\.com/settings)\b", re.I)
-FIRM = re.compile(r"\b(allow|approve|accept|agree|always|yes|confirm|grant|trust|enable|disable|unlock|turn (?:on|off)|sign (?:in|up)|log ?in|continue with|connect)\b", re.I)
+FIRM = effects.GIVES
 GUEST = """
 
 These goals do not come from the user but from another program on this PC. It cannot talk to the user, and neither can you: ask means asking that program.
 - Do what the goal says and nothing beyond it. "say" goes back to that program: the result it asked for, in one or two sentences, and nothing else you happen to see.
 - Not available: think, remember, forget, feedback, undo, timer, sound and media. What needs thought is that program's own job, so answer with what the window shows."""
-WAITING = 6             # requests in line, from everybody together
+WAITING, EACH = 9, 4    # requests in line, from everybody together and from one program. app.py has 12 threads for them, so a "stop" always gets one
+WHOLE = 4000            # a window with less text than this is always told in full; of a longer one, a program that remembers is told what is new
+NEEDS = dict(set="value", type="text", key="keys", menu="path", point="target", open="app", go="url", tab="id", window="window", pc="act")
+FILLED = {"Edit", "ComboBox", "Slider", "Spinner", "Document"}
+
+
+class Later(Exception):
+    """This request only waits for something, and somebody else has work to do. It goes on after that."""
+
+
+def flat(x):
+    return " ".join(str(x or "").split()).casefold()
+
+
+def quoted(x, n=80):
+    return json.dumps(str(x)[:n], ensure_ascii=False)
 
 
 def name(who):
     """How a program is called on his screen. It says so itself, so it can not call itself him, or TerpPilot."""
-    who = " ".join(re.sub(r"[^\w .+-]", " ", str(who or "")).split())[:24]
+    who = " ".join(re.sub(r"[^\w .+-]", " ", words.plain(who)).split())[:24]
     return who if who and not re.search(r"(?i)\b(?:terp|terppilot|terp ?pilot|terp|user|you|me|owner|windows|system)\b", who) else "Another program"
 
 
+def seconds(d):
+    try:
+        return max(0.0, min(float(d.get("seconds") or 0), 20))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+# ---- controls by their name -------------------------------------------------
+def called(row):
+    return row.get("label") or row.get("hint") or ""
+
+
+def named(rows, step):
+    """The controls a program can mean by a name: those with exactly that name, or else those that have it as whole words. Never a password box."""
+    want, role = flat(step["name"]), flat(step.get("role"))
+    there = {i: flat(called(r)) for i, r in rows.items() if not r.get("is_password") and r["role"] != "TitleBar" and role in ("", flat(r["role"])) and (step.get("do") != "set" or r["role"] in FILLED)}
+    hits = [i for i, t in there.items() if t == want] or [i for i, t in there.items() if re.search(rf"(?<!\w){re.escape(want)}(?!\w)", t)]
+    for better in (lambda r: r["role"] != "Text", lambda r: r.get("enabled") is not False):       # not the words next to a button, and not its greyed out twin
+        hits = [i for i in hits if better(rows[i])] or hits
+    return hits
+
+
+def telling(window, i):
+    """What a control says right now."""
+    r = window.rows[i]
+    out, value = dict(id=i, role=r["role"], name=called(r)[:160]), r.get("value")
+    if r["role"] in FILLED and r.get("el") is not None:
+        value = window.value_of(r)              # all of it; the row has only the beginning
+    if (value not in (None, "") or r["role"] in FILLED) and not r.get("is_password"):
+        out["value"] = str(value or "")
+    if r.get("selected") is not None:
+        out["selected"] = bool(r["selected"])
+    if r.get("enabled") is False:
+        out["enabled"] = False
+    return out
+
+
+def cut(x, most):
+    """A long text by its beginning and its end. What is left out is said."""
+    return x if not isinstance(x, str) or len(x) <= most else f"{x[:most // 2]} ... ({len(x) - most // 2 * 2} more characters) ... {x[-(most // 2):]}"
+
+
+def sight(window):
+    """How a window is right now. The description cuts long texts short, so what changed at the end of one is only in the text."""
+    return window.describe(), window.text
+
+
+def holds(window, d, before=None):
+    """Are these words there, or gone, in the window or in the control with that name? With neither: is the control there, or is anything different from before?"""
+    if not d.get("name"):
+        asked = [{k: str(d[k])} for k in ("shows", "gone") if d.get(k)]
+        return all(map(window.holds, asked)) if asked else before is None or sight(window) != before
+    controls = [telling(window, i) for i in named(window.rows, d if d.get("role") else dict(name=d["name"]))]
+    says = flat(" ".join(f"{t['name']} {t.get('value', '')}" for t in controls))
+    return (not d.get("shows") or flat(d["shows"]) in says) and flat(d["gone"]) not in says if d.get("gone") else bool(controls) and flat(d.get("shows")) in says
+
+
+# ---- requests -----------------------------------------------------------------
 class Job(queue.Queue):
     """One request. The work thread treats it like the way back of a typed request: what comes of it is put in."""
 
     def __init__(self, who, verb, ask):
         super().__init__()
         self.who, self.verb, self.ask, self.id = who, verb, ask, secrets.token_hex(4)
+        self.me, self.call = owner(who, ask), str(ask.get("call") or "")
         self.text = str(ask.get("goal") or "") if verb == "task" else "; ".join(str(s.get("do")) for s in ask.get("steps") or []) if verb == "act" else verb
         self.state, self.result, self.done, self.halted, self.at = "in line", None, threading.Event(), False, time.time()
+        self.turn, self.until, self.before = threading.Event(), None, None      # its turn is over; a check: until when, and how the window was
+        self.ran, self.news, self.told, self.wants = [], [], threading.Condition(), ""
 
     def put(self, r):
         if not self.done.is_set():
             self.result, self.state = r, r["status"]
             self.done.set()
+            self.turn.set()
+            with self.told:
+                self.told.notify_all()
+
+    def tell(self, text):
+        """Something happened that the program can hear about while it waits."""
+        with self.told:
+            self.news.append(text)
+            self.told.notify_all()
+
+    def hear(self, wait, heard=None):
+        """Until it is over. With `heard`, also until there is more news than that."""
+        with self.told:
+            self.told.wait_for(lambda: self.done.is_set() or heard is not None and len(self.news) > heard, wait)
+
+    def step(self, step, ok, name=None, **_):
+        """A step ran, or did not."""
+        self.ran.append((step, ok, name))
+        if ok:
+            what = name or next((step[k] for k in ("target", "keys", "app", "url", "act", "way", "path") if step.get(k)), "")
+            n = sum(ok for _, ok, _ in self.ran)
+            self.tell(f"{n}{' of ' + str(len(self.ask['steps'])) if self.verb == 'act' else ''}: {step['do']} {quoted(what) if what else ''}".strip())
+
+
+def owner(who, ask):
+    """Whose request it is. Two sessions of Claude Code have the same name, but not the same windows in mind."""
+    return f"{who} {str(ask['client'])[:40]}" if ask.get("client") else who
 
 
 class Jobs(queue.Queue):
@@ -65,80 +176,149 @@ class Jobs(queue.Queue):
 
 
 class Given:
-    """Stands where the brain stands, but only hands on the steps that the other program wrote."""
-    long, name, kill = 10 ** 9, "steps", staticmethod(lambda: None)
+    """Stands where the brain stands, but only hands on the steps that the other program wrote.
+    A control given by its name is looked up when its step is due, in the window as it is by then."""
+    long, name, given, kill = 10 ** 9, "steps", True, staticmethod(lambda: None)
 
     def __init__(self, steps, seen, job):
-        self.steps, self.seen, self.job, self.first = list(steps), seen, job, True
+        self.steps, self.seen, self.job = list(steps), seen, job
+        self.went, self.ran, self.before, self.over = False, False, None, False     # opened something else; ran any step; how the window was at first; has it been read since the last step
 
     def ask(self, text, on_text=None, picture=None):
         trouble = re.match(r"Problem: (.*?)\. The steps after it did not run\.\n", text, re.S)
-        out, first, self.first = [], self.first, False
-        if trouble:
-            out = [dict(do="fail", say=trouble[1])]
-        for s in [] if out else list(self.steps):
-            if s.get("id") is not None and s["do"] not in GOING:
-                why = self.moved(s["id"]) if first else "the ids belong to the window from before; look at the new one first"
-                if why:
-                    out = [dict(do="fail", say=why)]
+        out, why, moved = [], trouble and trouble[1], False
+        if self.before is None and self.window():
+            self.before = sight(self.window())
+        while self.steps and not why and not self.job.halted:
+            s = self.steps[0]
+            if out and (s["do"] == "wait" or s.get("add")):
+                break                           # first what comes before it
+            if s["do"] == "wait":
+                why = self.wait(s)
+            elif s.get("id") is not None and s["do"] not in GOING:
+                why = self.moved(s["id"])
+                out = [] if why else out        # then none of them run, not even the ones before it
+            elif s["do"] in ("click", "set"):
+                if moved:
+                    break                       # what runs before it can change the window: look again first
+                id, why = self.find(s, 0 if out else 3 if self.ran else .5)
+                if why and out:                 # perhaps it is there once the ones before it have run
+                    why = None
                     break
-            out.append(s)
-            self.steps.pop(0)
-            if s["do"] in GOING:                # opens something else, so what comes after it is a round of its own
+                s = dict({k: v for k, v in s.items() if k not in ("name", "role")}, id=id)
+            if why:
                 break
-        else:
-            out = out or [dict(do="answer", say="")]
-            if out[-1]["do"] not in ("answer", "fail"):
-                out.append(dict(do="look"))
+            self.steps.pop(0)
+            self.ran = True
+            if s["do"] != "wait":
+                out.append(s)
+                moved = moved or s["do"] != "set"
+            if s["do"] in GOING:                # opens something else, so what comes after it is a round of its own
+                self.went = True
+                break
+        self.over = not out
+        if not out:
+            out = [dict(do="fail", say=why) if why else dict(do="answer", say="")]
+        elif out[-1]["do"] not in GOING:
+            out.append(dict(do="look"))
         on_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in out))
 
     def moved(self, id):
         """Is that id still the control it was when the other program looked?"""
-        was, now = self.seen.get(id), self.window().rows.get(id)
+        if self.went:
+            return "the ids belong to the window from before; give the name of the control, or look at the new window first"
+        was, now = self.seen.get(id), self.window() and self.window().rows.get(id)
         if was is None:
             return f"there was no control with id {id} when you looked; look first"
         if now is None or wording(now) != was:
-            return "the window changed since you looked, so nothing was done; look again"
+            return "the window changed since you looked, so that step was not done; look again"
+
+    def until(self, wait, test):
+        """Read the window until the test holds, the time is over or he said stop. Gives why it cannot be read, if so."""
+        end = time.perf_counter() + wait
+        try:
+            while not test() and time.perf_counter() < end and not self.job.halted:
+                time.sleep(.1)
+                self.window().read()
+        except Stop:
+            return "the window is closed, or cannot be read any more"
+
+    def find(self, s, wait):
+        """The id of the one control with that name, or why there is none. What a click brings up can take a moment."""
+        w, hits = self.window(), []
+        if w is None:
+            return None, "there is no window in front; open an app first"
+
+        def there():
+            hits[:] = named(w.rows, s)
+            return len(hits) == 1 and w.rows[hits[0]].get("enabled") is not False
+        why = self.until(wait, there)
+        if why or len(hits) == 1:               # a greyed out one is told by the step itself
+            return hits[0] if hits else None, why
+        told = lambda i: f"{w.rows[i]['role']} {quoted(called(w.rows[i]))} (id {i})"
+        if hits:
+            return None, f"{len(hits)} controls fit {quoted(s['name'])}: {', '.join(map(told, hits[:6]))}{' and more' if len(hits) > 6 else ''}. Use the id"
+        labels = {flat(called(r)): i for i, r in w.rows.items() if called(r) and not r.get("is_password") and (s["do"] != "set" or r["role"] in FILLED)}
+        near = difflib.get_close_matches(flat(s["name"]), labels, 3, .6) + [t for t in labels if set(flat(s["name"]).split()) & set(t.split())]
+        return None, f"there is no {'field' if s['do'] == 'set' else 'control'} {quoted(s['name'])}" + (f"; there is {', '.join(told(labels[t]) for t in list(dict.fromkeys(near))[:3])}" if near else "")
+
+    def wait(self, s):
+        """Wait in the middle of the steps. Gives why it was in vain."""
+        w = self.window()
+        if w is None:
+            return "there is no window in front to wait for"
+        was, yes = sight(w), []
+
+        def there():
+            yes[:] = [1] if holds(w, s, was) else []
+            return yes
+        why = self.until(seconds(s) or 5, there)
+        wanted = [f"{quoted(s[k])} {how}" for k, how in (("shows", "did not come up"), ("gone", "did not go away")) if s.get(k)] or s.get("name") and [f"there is no control {quoted(s['name'])}"]
+        return why or (None if yes or not wanted else "waited, but " + " and ".join(wanted))        # with nothing asked for it only gives the window time
 
 
 class Outside:
     def __init__(self, session):
-        self.s, self.seen, self.known, self.waiting = session, {}, {}, queue.Queue()
-        self.now, self.brain, self.goals, self.lock = None, None, 0, threading.Lock()
+        self.s, self.seen, self.known, self.line, self.turns = session, {}, {}, [], {}
+        self.now, self.brain, self.goals, self.lock = None, None, 0, threading.Condition()
         session.jobs.first = self.make_way
         threading.Thread(target=self.feed, daemon=True).start()
 
     # ---- the door ---------------------------------------------------------
     def ask(self, d):
-        """One call from another program. Gives an answer after `wait` seconds at the latest; a longer job is asked about again by its number."""
+        """One call from another program. Gives an answer after `wait` seconds at the latest; a longer job is asked about again by its number.
+        With `heard`, a count of the news it had, it also gives one as soon as there is more."""
         who, verb = name(d.get("who")), str(d.get("verb"))
         try:
             wait = max(0.0, min(float(d.get("wait", 45)), 55))
         except (TypeError, ValueError):
             wait = 45.0
+        me, heard = owner(who, d), d["heard"] if isinstance(d.get("heard"), int) else None
         if verb == "stop":
-            return self.stop(who)
+            return self.stop(me, str(d.get("call") or ""))
         if verb == "check" and d.get("job"):
             job = self.known.get(str(d["job"]))
-            if job is None or job.who != who:
+            if job is None or job.me != me:
                 return dict(status="fail", say="There is no such job.")
-            job.done.wait(wait)
-            return self.tell(job)
-        wrong = self.wrong(verb, d)
-        if wrong:
-            return dict(status="fail", say=wrong)
-        job = Job(who, verb, d)
-        with self.lock:
-            if sum(not j.done.is_set() for j in self.known.values()) >= WAITING:
-                return dict(status="busy", say="Too much is waiting already. Try again later.")
-            self.known[job.id] = job
-            for old in [k for k, j in self.known.items() if j.done.is_set() and time.time() - j.at > 1800]:
-                del self.known[old]
-        self.waiting.put(job)
-        job.done.wait(wait)
-        return self.tell(job)
+        else:
+            wrong = self.wrong(verb, d)
+            if wrong:
+                return dict(status="fail", say=wrong)
+            job = Job(who, verb, d)
+            with self.lock:
+                busy = [j for j in self.known.values() if not j.done.is_set()]
+                if len(busy) >= WAITING or sum(j.me == me for j in busy) >= EACH:
+                    return dict(status="busy", say="Too much is waiting already. Try again later.")
+                self.known[job.id] = job
+                for old in [k for k, j in self.known.items() if j.done.is_set() and time.time() - j.at > 1800]:
+                    del self.known[old]
+                self.line.append(job)
+                self.lock.notify_all()
+        job.hear(wait, heard)
+        return self.tell(job, heard)
 
     def wrong(self, verb, d):
+        """What can be said before anything runs."""
         if verb not in VERBS:
             return "The verbs are look, act, check, stop and task."
         if verb == "task" and not (isinstance(d.get("goal"), str) and 0 < len(d["goal"].strip()) <= 4000):
@@ -146,18 +326,39 @@ class Outside:
         if verb == "act":
             steps = d.get("steps")
             if not isinstance(steps, list) or not 0 < len(steps) <= 20 or not all(isinstance(s, dict) for s in steps):
-                return "act needs a list of 1 to 20 steps."
-            return next((why for s in steps if (why := self.barred(s))), None)
+                return 'act needs a list of 1 to 20 steps, such as [{"do":"click","name":"Save"}].'
+            for s in steps:                     # some models write a number as text
+                s.update({k: int(s[k]) for k in ("id", "window") if isinstance(s.get(k), str) and re.fullmatch(r"[0-9]{1,9}", s[k])})
+                s.pop("say", None)              # to the planner that means "and this was all", and the steps after it would be dropped
+            return next((f"Nothing ran, because of step {n}: {why}." for n, s in enumerate(steps, 1) if (why := s.get("do") != "wait" and self.barred(s) or self.lacks(s))), None)
 
-    def tell(self, job):
+    @staticmethod
+    def lacks(s):
+        """What is missing in a step."""
+        do, id = s["do"], s.get("id")
+        if id is not None and type(id) is not int:
+            return f'{do} needs a number as "id"; the words on a control go into "name"'
+        if do in ("click", "set") and id is None and not (isinstance(s.get("name"), str) and s["name"].strip()):
+            return f'{do} needs "name", the words on the control, or its "id" from the last look'
+        if s.get(NEEDS.get(do, "do")) in (None, [], "" if do != "set" else None):
+            return f'{do} needs "{NEEDS[do]}"'
+        if do == "menu" and not isinstance(s["path"], list):
+            return 'menu needs its "path" as a list, such as ["File","Export"]'
+        if do == "scroll" and s.get("way", "down") not in ("up", "down", "top", "bottom"):
+            return "scroll goes up, down, top or bottom"
+
+    def tell(self, job, heard=None):
+        news = dict(news=job.news[heard:], heard=len(job.news)) if heard is not None else {}
         if job.done.is_set():
-            return job.result
-        return dict(status=job.state, job=job.id, say=dict([("in line", "Something else comes first."), ("waiting for the user", "The user has to say yes or no on their own screen. Nobody else can.")]).get(job.state, "Still at it.")
-                    + f' Ask again with check and job "{job.id}".')
+            return dict(job.result, **news)
+        now = self.now
+        say = dict([("in line", f"{now.who} comes first." if now and now.me != job.me else "Something else comes first."),
+                    ("waiting for the user", f"The user has to say yes or no on their own screen{': ' + job.wants if job.wants else ''}. Nobody else can.")]).get(job.state, "Still at it." + (f" So far {job.news[-1]}." if job.news else ""))
+        return dict(status=job.state, job=job.id, say=f'{say} Ask again with check and job "{job.id}".', **news)
 
-    def stop(self, who):
-        """A program ends what it asked for itself, nothing else."""
-        mine = [j for j in self.known.values() if j.who == who and not j.done.is_set()]
+    def stop(self, me, call=""):
+        """A program ends what it asked for itself, nothing else. With `call`, only that one request."""
+        mine = [j for j in list(self.known.values()) if j.me == me and not j.done.is_set() and call in ("", j.call, j.id)]
         for j in mine:
             self.end(j)
         return dict(status="done", say=f"Stopped {len(mine)}." if mine else "Nothing of yours was running.")
@@ -180,28 +381,43 @@ class Outside:
     # ---- one after the other, and never in his way ------------------------
     def feed(self):
         s = self.s
-        while True:
-            job = self.waiting.get()
+        for n in itertools.count(1):
+            with self.lock:
+                while not self.line:
+                    self.lock.wait()
+                job = min(self.line, key=lambda j: self.turns.get(j.me, 0))     # whoever had the PC longest ago
+                self.line.remove(job)
             while not job.done.is_set() and not self.free(job.verb in ("look", "check")):
                 time.sleep(.05)
             if job.done.is_set():
                 continue
             self.now = job
+            self.turns.pop(job.me, None)
+            self.turns[job.me] = n
+            if len(self.turns) > 40:
+                self.turns.pop(next(iter(self.turns)))
+            job.turn.clear()
             s.jobs.put((s.epoch, job.text, [], job))
-            job.done.wait()
+            job.turn.wait()
             self.now = None
 
     def free(self, only_looks):
         s = self.s
         if s.terppilot is None or s.active or s.pending or s.trying or not s.jobs.empty():
             return False
-        return only_looks or s.state != "live" or not (s.ears.talking or s.speaking or s.playing) and time.perf_counter() - s.wrote > 1.5
+        return only_looks or not s.dictation.on and (s.state != "live" or not (s.ears.talking or s.speaking or s.playing) and time.perf_counter() - s.wrote > 1.5)
 
     def visit(self, job):
         """On the work thread, in place of a request of his. His planner is set aside meanwhile, with all it knows."""
         s, own, more, start = self.s, self.s.terppilot, self.s.desktop.more, time.perf_counter()
-        g = TerpPilot(s.hands, None, lambda what, chosen: self.approve(job, what, chosen), s.on_step)
-        g.host, g.roll, g.clear, g.services, g.guest = s.host, own.roll, own.clear, own.services, self
+
+        def seen(kind, **f):
+            s.on_step(kind, **f)
+            if kind == "step":
+                job.step(**f)
+        g = TerpPilot(s.hands, None, lambda what, chosen: self.approve(job, what, chosen), seen)
+        g.host, g.roll, g.clear, g.services, g.guest, g.past = s.host, own.roll, own.clear, own.services, self, own.past      # one list, so "undo that" is about whatever changed last
+        g.gone = lambda epoch=s.job[0]: epoch != s.epoch         # as it was when the job was handed in
         shown = f"{job.who}: {job.text}"[:300]
         s.desktop.more, job.state = None, "running"
         if job.verb in ("act", "task"):
@@ -209,16 +425,22 @@ class Outside:
             s.push(t="working", text=shown)
         try:
             r = getattr(self, job.verb)(job, g)
+        except Later:
+            s.desktop.more, job.state = more, "in line"
+            with self.lock:
+                self.line.append(job)
+            return job.turn.set()
         except Stop as e:
             r = dict(status="fail", say=str(e))
         except Exception as e:
             s.log("note", text=f"outside: {e!r}"[:300])
             r = dict(status="error", say=brains.plainly(e) if isinstance(e, (brains.Down, brains.Refused)) else "Something broke inside TerpPilot.")
         s.terppilot, s.desktop.more, s.active = own, more, None
+        g.halted, g.guest, g.approve, g.emit, g.goal = False, None, own.approve, own.emit, ""       # the way back runs with these hands too, and then it is him who asked
         took = round(1000 * (time.perf_counter() - start))
         if job.halted or r["status"] == "stopped":
             n = len(g.steps) if job.verb in ("act", "task") else 0
-            r = dict(status="stopped", say="The user needed the PC, or stopped this. " + (f"{n} step{'s' * (n != 1)} had already run. Look before you go on." if n else "Nothing was changed."))
+            r = dict(status="stopped", say="The user needed the PC, or stopped this. " + (f"{n} step{'s' * (n != 1)} had already run. Look before you go on." if n else "Nothing was changed."), **(dict(steps=self.proof(job)) if n else {}))
         if job.verb in ("act", "task"):         # the program is told what to do next, he only what happened
             ran = f"{r.get('ran', 0)} step{'s' * (r.get('ran', 0) != 1)} done"
             s.push(t="result", status=r["status"], text=f"{job.who}: {dict(done=ran if job.verb == 'act' else '', stopped='stopped').get(r['status']) or r['say'] or 'done'}"[:300], ms=took)
@@ -226,7 +448,8 @@ class Outside:
         job.put(r)
 
     def approve(self, job, what, chosen):
-        job.state = "waiting for the user"
+        job.state, job.wants = "waiting for the user", str(what)[:200]
+        job.tell(f"waiting for the user's own yes: {job.wants}")
         try:
             return not job.halted and self.s.approve(what, chosen, job.who)
         finally:
@@ -240,98 +463,191 @@ class Outside:
             if path.exists() and path.stat().st_size > 2_000_000:
                 path.replace(path.with_suffix(".old.jsonl"))
             with open(path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), who=job.who, verb=job.verb, asked=job.text[:300], status=r["status"], ms=took), ensure_ascii=False) + "\n")
+                f.write(json.dumps(dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), who=job.who, verb=job.verb, asked=privacy.scrub(job.text)[:300], status=r["status"], ms=took), ensure_ascii=False) + "\n")
         except OSError as e:
             self.s.log("note", text=f"agents.jsonl: {e}")
 
     # ---- what they may do -------------------------------------------------
     def barred(self, step):
         """Why another program may not use this step, or nothing."""
-        do = step.get("do")
+        do = str(step.get("do"))
+        if do == "open" and PRIVATE.search(str(step.get("app"))) or do in ("window", "tab") and any(
+                PRIVATE.search(f"{x['app_name']} {x['title']}") for x in self.s.desktop.windows() if self.s.desktop.numbers[x["window_id"]] == step.get("window")):
+            return "that window is private"
         if do in pilot.ACTIONS or do in GOING:
             return None
         if do == "pc":
             return None if str(step.get("act")).replace("_", " ") in FRAMES else f"other programs may not use {step.get('act')!r}"
-        owner = self.s.host.owner(do)
-        return None if owner and do in getattr(owner, "OPEN", ()) else f"other programs may not use the step {do!r}"
+        host = self.s.host.owner(do)
+        return None if host and do in getattr(host, "OPEN", ()) else f"other programs have no step {do!r}, only {', '.join(sorted(pilot.ACTIONS | GOING | {'pc', 'wait'}))}"
 
     def risk(self, step, window):
         """What he is asked on top of what he would be asked for his own requests."""
         do, row = step["do"], window.rows.get(step.get("id")) or {}
-        label = row.get("label") or step.get("target") or step.get("keys") or ""
+        self.shown(window)
+        label = " ".join(x for x in (pilot.called(row), row.get("seen") and words.plain(row.get("value")), words.plain(step.get("target"))) if x) or words.plain(step.get("keys"))
         if do != "scroll" and (AGENTS.search(window.app or "") or AGENT_SITES.search(getattr(window, "url", "") or "")):
             return f'{dict(click="Press", key="Press", point="Press").get(do, "Type")} "{pilot.whole(step.get("value") or step.get("text") or label)}" in {window.app or "another agent"}'
-        if do in ("click", "point") and row.get("role") not in ("Text", "Edit") and len(label) <= 80 and FIRM.search(label):
-            return label
+        few = 4 if row.get("role") == "Text" and not row.get("seen") else 80        # in a picture of a window its buttons are text as well
+        names = {label, str(row.get("label") or step.get("target") or "")}
+        if do in ("click", "point") and (row.get("role") != "Edit" or row.get("seen")) and any(len(x) <= 80 and len(x.split()) <= few and FIRM.search(x) for x in names):
+            return pilot.whole(label, 160)
+        if do == "set" and row.get("role") == "ComboBox" and any(FIRM.search(x) for x in words.readings(str(step["value"]).replace("&", ""))):
+            return f"{pilot.whole(words.plain(step['value']), 80)}: {label}"
+        if do == "menu" and step.get("id") is not None:
+            path = [step["path"]] if isinstance(step["path"], str) else [str(x) for x in step["path"]]
+            if any(FIRM.search(x) for x in words.readings(" ".join(path).replace("&", ""))):
+                return f'{pilot.whole(words.plain(" > ".join(path)), 160)}: {label}'
         return None
+
+    @staticmethod
+    def shown(window):
+        """The window, unless it is none of their business. A step before this one can have led there."""
+        if PRIVATE.search(f"{window.app} {getattr(window, 'title', '')}"):
+            raise Stop("that window is private")
+        return window
+
+    def windows(self):
+        """The windows other programs may know about."""
+        return [x for x in self.s.desktop.windows() if not PRIVATE.search(f"{x['app_name']} {x['title']}")]
 
     def window(self, job, last=True):
         """The window a request is about: the one it names, the one this program looked at last, or the one in front."""
         d, want = self.s.desktop, job.ask.get("window")
         if want is None:
-            found = last and job.who in self.seen and self.seen[job.who][0] or d.current()
-        elif isinstance(want, int) or str(want).isdigit():
-            found = d.view(int(want))
+            found = last and job.me in self.seen and self.seen[job.me][0] or d.current()
         else:
-            hits = [x for x in d.windows() if str(want).casefold() in f"{x['app_name']} {x['title']}".casefold()]
+            there, text = self.windows(), flat(want)
+            hits = [x for x in there if str(d.numbers[x["window_id"]]) == text] if text.isdigit() else \
+                [x for x in there if text == flat(x["title"])] or [x for x in there if text in flat(f"{x['app_name']} {x['title']}")]
             if len(hits) != 1:
-                raise Stop(f"{len(hits) or 'no'} windows fit {str(want)[:60]!r}; use its number")
+                listed = "; ".join(f"{d.numbers[x['window_id']]} {quoted(x['title'], 60)} ({x['app_name']})" for x in (hits or there)[:12])
+                raise Stop(f"{len(hits) or 'no'} windows fit {str(want)[:60]!r}; " + (f"use its number: {listed}" if hits else f"open are {listed or 'none'}"))
             found = d.at(hits[0])
         if found is None:
             raise Stop("no window is open in front")
         if not pilot.native.u.IsWindow(pilot.native.w.HWND(found.at["window_id"])):
             raise Stop("that window is closed; look again")
-        if not d.allowed(found.at["pid"]) or PRIVATE.search(f"{found.app} {getattr(found, 'title', '')}"):
+        if not d.allowed(found.at["pid"]):
             raise Stop("that window is private")
-        return found
+        return self.shown(found)
 
-    def view(self, job, window):
-        """What a window shows, and remembered, so its ids are only good for as long as they mean the same."""
-        self.seen[job.who] = (window, {i: wording(r) for i, r in window.rows.items()})
-        return window.describe()
+    def view(self, job, window, whole=False):
+        """What a window shows, and remembered, so its ids are only good for as long as they mean the same.
+        A program that says it remembers as well gets only what is new in a long one."""
+        (now, text), last = sight(self.shown(window)), self.seen.pop(job.me, None)
+        self.seen[job.me] = window, {i: wording(r) for i, r in window.rows.items()}, (now, text)
+        if len(self.seen) > 40:
+            self.seen.pop(next(iter(self.seen)))
+        if whole or not job.ask.get("remembers") or len(now) <= WHOLE or not last or last[0].at != window.at or not last[2]:
+            return now
+        return pilot.changes(last[2][0], now) or now
 
     # ---- the verbs --------------------------------------------------------
     def look(self, job, g):
-        w = self.window(job, last=False).read()
-        if PRIVATE.search(f"{w.app} {w.title}"):
-            raise Stop("that window is private")
-        listed = [x for x in self.s.desktop.describe(w).splitlines() if not PRIVATE.search(x)]
-        r = dict(status="done", say="", view=self.view(job, w) + "\n" + "\n".join(listed))
-        if job.ask.get("picture"):
-            shot = self.s.hands.call("get_window_state", **w.at, include_accessibility_tree=False, max_image_dimension=1500)
-            r["picture"] = shot["image"] if shot["ok"] else None
+        w = self.window(job, last=False)
+        w.sees = True
+        w.look()
+        view, find, say = self.view(job, w, True), flat(job.ask.get("find")), ""
+        if find:                                # only the lines with these words, in any order
+            self.seen[job.me] = (*self.seen[job.me][:2], None)      # so the program has not seen all of it
+            lines = [x for x in view.splitlines()[1:] if not x.startswith("Other text: ")] + [json.dumps(x, ensure_ascii=False) for x in w.labels]
+            hits = [x for x in dict.fromkeys(lines) if all(q in flat(x) for q in find.split())]
+            view, say = "\n".join(view.splitlines()[:1] + hits[:80]), "" if hits else "Nothing in view has these words. Scrolling can bring up more."
+        else:
+            view += "\n" + "\n".join(x for x in self.s.desktop.describe(w).splitlines() if not PRIVATE.search(x))
+        r = dict(status="done", say=say, view=view)
+        if job.ask.get("picture") and w.painted and w.bare():       # with the numbers of what has no words
+            r["picture"] = w.sight.drawn(w.painted)
+        elif job.ask.get("picture"):
+            if w.painted:
+                w.sight.given = None            # places in the picture of the whole window are not places in the painted part
+            r["picture"] = native.photo(self.s.hands, w.at)
         return r
 
     def act(self, job, g):
-        w, seen = self.window(job), self.seen.get(job.who, (None, {}))
+        w, seen, d, steps = self.window(job), self.seen.get(job.me, (None, {})), self.s.desktop, job.ask["steps"]
         if seen[0] is None or seen[0].at != w.at:
             seen = (w, {})
-        steps = job.ask["steps"]
-        g.brain = Given(steps, seen[1], job)
-        g.brain.window = lambda: g.window
-        r = g.run(job.text, w, sum(s["do"] in GOING for s in steps) + 3, self.s.desktop)
-        n = len(g.steps)
-        done = r["status"] in ("answer", "done")
-        out = dict(status="done" if done else r["status"], ran=n, say=f"{n} step{'s' * (n != 1)} ran. Whether that is what you wanted, the view below shows." if done else f"{r['say']} ({n} of {len(steps)} steps ran)")
+        had = {x["window_id"] for x in d.windows()}
+        came = lambda: [dict(window=d.numbers[x["window_id"]], app=x["app_name"], title=x["title"][:100]) for x in self.windows()
+                        if x["window_id"] not in had and x["window_id"] != g.window.at["window_id"]]
+        g.brain = brain = Given(steps, seen[1], job)
+        brain.window = lambda: g.window
+        r = g.run(job.text, w, 2 * len(steps) + 3, d)
+        if job.halted:                          # he is waiting
+            return dict(status="stopped")
+        n, done, now, new = len(g.steps), r["status"] in ("answer", "done"), None, []
         try:                                    # how it is now, which saves the next look
             if g.window is not None:
-                hasattr(g.window, "tap") and g.window.settle()
-                out["view"] = self.view(job, g.window.read())
-        except Stop:
-            self.seen.pop(job.who, None)        # it closed
+                if not brain.over or not done:
+                    hasattr(g.window, "tap") and g.window.settle()
+                    g.window.look()
+                now, new = sight(g.window), came()
+                until = time.perf_counter() + (.8 if done and n and g.steps[-1]["do"] in ("click", "key", "menu", "point") else 0)
+                while now == brain.before and not new and time.perf_counter() < until and not job.halted:         # some apps take a moment to react
+                    time.sleep(.1)
+                    now, new = sight(g.window.look()), came()
+        except Stop:                            # it closed
+            self.seen.pop(job.me, None)
+            now, new = None, came()
+        say = f"{n} step{'s' * (n != 1)} ran." if done else f"{r['say']} ({n} of {len(steps)} steps ran)"
+        if now is None:
+            say += " That window is closed now."
+        elif n and now == brain.before and not new:
+            say += " Nothing in the window changed."
+        out = dict(status="done" if done else r["status"], ran=n, say=say, steps=self.proof(job, now is not None and g.window))
+        if new:
+            out["opened"] = new
+        if now is not None:
+            out["view"] = self.view(job, g.window)
+        return out
+
+    def proof(self, job, window=None):
+        """The steps that ran, and what the control of each says now: read from the window, not taken from what was asked for."""
+        out, alike = [], lambda a, b: re.sub(r"\d+", "", a or "") == re.sub(r"\d+", "", b or "")
+        same = max((i for i, (s, *_) in enumerate(job.ran, 1) if s["do"] in GOING), default=0)      # from here on it was this window
+        for i, (s, ok, name) in enumerate(job.ran):
+            row = {k: v for k, v in s.items() if k in ("do", "id", "keys", "url", "app", "way", "path", "target", "window", "act")}
+            if name:
+                row["name"] = str(name)[:160]
+            if not ok:
+                row["failed"] = True
+            elif window and i >= same and s["do"] in ("click", "set"):
+                here = window.rows.get(s["id"])
+                kept = name or all(t["do"] == "set" for t, *_ in job.ran[i:])       # without a name nothing tells whether the rows moved after a click
+                same_one = here and (here.get("el") is not None or kept and alike(here.get("label"), name))         # on a page an id is never given to anything else
+                hits = [s["id"]] if same_one else [k for k, r in window.rows.items() if name and alike(r.get("label"), name)]
+                if len(hits) == 1:
+                    says = telling(window, hits[0])
+                    row["now"] = {k: cut(v, 300) for k, v in says.items() if k in ("value", "selected", "enabled") or k == "name" and name and v != name[:160]}
+                    want, has = flat(s.get("value")), flat(says.get("value"))
+                    if s["do"] == "set" and "value" in says and (want not in has if s.get("add") else want != has):
+                        row["differs"] = True   # the app made something else of it
+                elif name and not hits:
+                    row["gone"] = True
+            out.append(row)
         return out
 
     def check(self, job, g):
-        """Does the window show this? Waits a little for it, and touches nothing."""
-        w, until = self.window(job), time.perf_counter() + max(0.0, min(float(job.ask.get("seconds") or 0), 20))
-        want = dict(shows=str(job.ask["shows"])) if job.ask.get("shows") else dict(gone=str(job.ask["gone"])) if job.ask.get("gone") else None
+        """Does the window, or one control in it, show this? Or did anything change? Waits a little for it, and touches nothing."""
+        w, d, last = self.window(job), job.ask, self.seen.get(job.me)
+        wants, wait = any(d.get(k) for k in ("shows", "gone", "name")), seconds(d)
+        job.until = job.until or time.perf_counter() + wait
+        if not wants and wait and job.before is None:           # different from what the program knows, so nothing is missed in between
+            job.before = last and last[0].at == w.at and last[2] or sight(w.read())
         while True:
-            w.read()
-            holds = want is None or w.holds(want)
-            if holds or job.halted or time.perf_counter() > until:
+            w.look()
+            yes = holds(w, d, job.before)
+            if yes or job.halted or time.perf_counter() > job.until:
                 break
+            if self.line:                       # somebody has real work
+                raise Later
             time.sleep(.15)
-        return dict(status="done", holds=holds, say="" if want is None else "Yes." if holds else "No.", view=self.view(job, w))
+        r = dict(status="done", holds=yes, say=("Yes." if yes else "No.") if wants else ("Something changed." if yes else "Nothing changed.") if wait else "")
+        if d.get("name"):
+            r["controls"] = [{k: cut(v, 4000) for k, v in telling(w, i).items()} for i in named(w.rows, dict(name=d["name"]))[:6]]
+        return dict(r, view=self.view(job, w))
 
     def task(self, job, g):
         """A whole goal in plain words. It gets a planner of its own, that knows nothing from his conversations."""
@@ -341,7 +657,7 @@ class Outside:
                 old, self.brain, self.goals = self.brain, None, 0
                 if old:
                     old.kill()
-                extra = [pilot.cleandoc(a.PROMPT) for a in self.s.host.addons.values() if getattr(a, "OPEN", None)]
+                extra = [inspect.cleandoc(a.PROMPT) for a in self.s.host.addons.values() if getattr(a, "OPEN", None)]
                 self.brain = brains.make("brain", "\n\n".join([SYSTEM + DESK] + extra) + GUEST)
             g.brain, self.goals = self.brain, self.goals + 1
             r = g.run(job.text, w, 8, self.s.desktop)
@@ -350,8 +666,10 @@ class Outside:
             self.goals = 99                     # a broken session never gets a second question
             if again or not r["untouched"] or job.halted or not brains.lost(self.brain, r["broke"]):
                 break
-        return dict(status=dict(answer="done", unproven="unverified").get(r["status"], r["status"]), ran=len(g.steps), say=r["say"],
-                    steps=[{k: v for k, v in s.items() if k in ("do", "id", "name", "keys", "url", "app", "way", "path")} for s in g.steps])
+        if g.window is not None:                # its answer can be about a window it went to
+            self.shown(g.window)
+        shows = [x for x in r.get("proof") or [] if isinstance(x, dict)]        # what the window was seen to show at the end
+        return dict(status=dict(answer="done", unproven="unverified").get(r["status"], r["status"]), ran=len(g.steps), say=r["say"], steps=self.proof(job), **(dict(proof=shows) if shows else {}))
 
     def close(self):
         if self.brain:

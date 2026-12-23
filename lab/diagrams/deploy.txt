@@ -1,0 +1,27 @@
+# they should see: a bad build never reaches users because three gates stand in the way
+title How code gets to a million users without breaking
+row
+  icon dev user-round blue: Developer
+  zone check shield-check violet: Before anyone sees it
+    card git brand:github: Pull request | a human reads it
+    card test flask-conical: Tests | 1,200 in 4 min
+    ask ok: All green?
+  zone ship rocket teal: Rollout
+    card reg container: Image registry | every version kept
+    card canary bird amber: Canary | 1% of traffic, 15 min
+    card prod server lime big: Production | the other 99%
+  col
+    icon users users lime: Users
+    data mon chart-line blue: Metrics | errors, speed
+dev => git: 1 pushes a branch
+git => test: 2
+test => ok: 3
+ok -> dev: no, fix it
+ok => reg: 4 yes
+reg => canary: 5
+canary => prod: 6 no errors
+prod => users: 7
+prod -> mon: every request
+mon --> canary: too many errors: roll back
+callout canary: a bad build hurts 1 in 100, for minutes
+key Small steps, a gate at each one, always a way back

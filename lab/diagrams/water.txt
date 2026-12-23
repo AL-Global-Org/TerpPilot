@@ -1,0 +1,11 @@
+# they should see: the same water goes round, driven by the sun
+title The water you drink is older than the dinosaurs
+sub It just keeps going round
+cycle sun amber: Driven by the sun
+  card up waves blue: Evaporation | sea turns into vapour
+  card cloud cloud grey: Condensation | vapour cools into clouds
+  card rain cloud-rain blue: Rain and snow | falls back down
+  card flow mountain teal: Rivers | run back to the sea
+  card ground droplets teal: Groundwater | can wait thousands of years
+callout up: most of it comes from the oceans
+key No new water, just the same drops again

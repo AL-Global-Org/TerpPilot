@@ -20,6 +20,7 @@ import numpy as np
 
 import page                                 # first: it decides how COM runs in this program
 import comtypes
+import parts
 import words
 from comtypes import COMMETHOD, GUID, HRESULT, COMObject, IUnknown
 from native import u
@@ -303,20 +304,19 @@ class Book:
 class Listen:
     DO = {"listen"}
     PROMPT = '''
-    You hear what this PC plays, know the YouTube video that is showing, and read pages out loud.
-    {"do":"listen","act":"just","seconds":45}     the words just said in a video, stream or call, up to 180 seconds back: "what did he say?", "what was that number?", "what song was that line from?"
-    {"do":"listen","act":"video","ask":"the short version"}     any question about the YouTube video that is showing, from its transcript. Its words are not in the window.
+        {"do":"listen","act":"just","seconds":45}  the words just said in a video, stream or call, up to 180 seconds back: "what did he say?", "what was that number?"
+    {"do":"listen","act":"video","ask":"the short version"}  any question about the YouTube video that is showing, from its transcript.
     After just and video, end with {"do":"look"}: the words come next turn. Then answer only what he asked, in one or two sentences; for a video, say what came back.
-    {"do":"listen","act":"jump","to":"where he talks about the price"}     moves that video. "to" is a topic or a time such as "5:30"; or "by":-30 seconds from now.
-    {"do":"listen","act":"read"}     reads the whole page out loud by itself, part after part. Never put a page in "say" or scroll for it. "from":"on" goes on where it stopped. "to":"pricing" reads from that part on; "next" skips a part, "back" goes back one.
-    {"do":"listen","act":"stop"}     stops the reading and keeps the place.
+    {"do":"listen","act":"jump","to":"where he talks about the price"}  moves that video. "to" is a topic or a time such as "5:30"; or "by":-30 seconds from now.
+    {"do":"listen","act":"read"}  reads the whole page out loud by itself. Never put a page in "say" or scroll for it. "from":"on" goes on where it stopped. "to":"pricing" reads from that part on; "next" skips a part, "back" goes back one.
+    {"do":"listen","act":"stop"}  stops the reading and keeps the place.
     After jump, read and stop, end with {"do":"done"}, no "say" and no expect.
     '''
 
     def __init__(self, host):
         self.host, self.skip = host, os.getpid()        # the program whose sound is left out, with everything it started: that is its own voice
         self.ring, self.failed, self.allowed, self.checked = Ring(), None, False, 0.0
-        self.known, self.fetching, self.halted = {}, None, False
+        self.known, self.fetching, self.halted, self.refused = {}, None, False, 0.0     # refused: until when YouTube wants no more questions
         self.book, self.reading, self.turn = None, False, 0
         self.voice, self.heard_at, self.loud = "", 0.0, 0.0     # of the part being read: the words so far, when the last one came, when the sound began
         self.request, self.upto = set(), 0.0            # the words that started the reading, and up to when his words are dealt with
@@ -383,7 +383,7 @@ class Listen:
                 time.sleep(.02)
             if self.halted:
                 raise Trouble("stopped")
-            parts, _ = ears.model.transcribe(x * (.7 / top), language="en", beam_size=1, condition_on_previous_text=False, temperature=0)
+            parts, _ = ears.model.transcribe(x * (.7 / top), language=None if getattr(ears.model, "many", False) else "en", beam_size=1, condition_on_previous_text=False, temperature=0)
             out += [[len(sound) / RATE - at - p.start, words.names(p.text.strip())] for p in parts
                     if p.no_speech_prob < .6 and p.avg_logprob > -1 and p.compression_ratio < 2.4 and p.text.strip(" .♪")]
         return out
@@ -420,9 +420,10 @@ class Listen:
         """[second, words] of the whole video: the captions YouTube gives anybody who asks, else the transcript on the page itself."""
         key = video_id(window.url)
         if key not in self.known:
-            rows = self.fetch(key) or lines(self.panel(window))
+            rows = (not parts.stays() and time.monotonic() >= self.refused and self.fetch(key)) or lines(self.panel(window))      # with every part on this PC only the page itself is asked
             if not rows:
-                raise Trouble("this video has no captions, so I only know what I heard of it")
+                raise Trouble("YouTube is giving out no captions right now, so I only know what I heard of it" if time.monotonic() < self.refused else
+                              "this video has no captions, so I only know what I heard of it")
             while len(self.known) > 7:
                 self.known.pop(next(iter(self.known)))
             self.known[key] = rows
@@ -441,7 +442,9 @@ class Listen:
             with urllib.request.urlopen(url, timeout=8) as r:
                 events = json.loads(r.read(20_000_000)).get("events") or []
             return lines([(e.get("tStartMs", 0) / 1000, "".join(x.get("utf8", "") for x in e.get("segs") or [])) for e in events])
-        except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired) as e:
+            if getattr(e, "code", 0) == 429:     # too many questions from this address: it is left alone for a while, and the page's own transcript is used at once
+                self.refused = time.monotonic() + 600
             if self.halted:
                 raise Trouble("stopped")
             return []
@@ -661,7 +664,7 @@ class Listen:
         if s.wrote <= self.upto:
             return False
         now = words.clean(s.raw)
-        late = time.monotonic() - self.asked < 4 and now[:len(self.request)] == self.request       # it began on "read this page out", and the rest of that sentence came in after
+        late = self.request and time.monotonic() - self.asked < 4 and now[:len(self.request)] == self.request       # it began on "read this page out", and the rest of that sentence came in after
         if not late and 3 * sum(x not in self.request for x in now) > len(now):
             return True
         self.upto = s.wrote

@@ -28,15 +28,17 @@ def ff(*a): subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, a)], check=
 
 SAID = [("Hey guys, today we are looking at the new voice assistant for Windows, and it is honestly pretty wild.", 2.0), ("It can open apps, search the web, and draw on the screen while you talk.", 3.0),
         ("Let me show you how it works.", 1.5), ("First I open the browser, then I ask it to find the settings page.", 2.5), ("That is all you need to know. Thanks for watching.", 1.0)]
+def speak(rows, out):
+    """Windows' own voice, into a file."""
+    ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>" + "".join(f"{t}<break time='{int(p * 1000)}ms'/>" for t, p in rows) + "</speak>"
+    subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;$s.SetOutputToWaveFile('{out}');$s.SpeakSsml(\"{ssml}\");$s.Dispose()"], check=True, creationflags=media.NOWINDOW)
 def clips():
     """talk.wav, then three recordings: a webcam box over a screen, his face as the whole shot, and only a screen."""
     if (CLIPS / "only screen.mp4").exists(): return
-    import numpy as np
     from PIL import Image, ImageDraw, ImageFont
     from skimage import data
     CLIPS.mkdir(parents=True, exist_ok=True)
-    ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>" + "".join(f"{t}<break time='{int(p * 1000)}ms'/>" for t, p in SAID) + "</speak>"
-    subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;$s.SetOutputToWaveFile('{CLIPS / 'raw.wav'}');$s.SpeakSsml(\"{ssml}\");$s.Dispose()"], check=True, creationflags=media.NOWINDOW)
+    speak(SAID, CLIPS / "raw.wav")
     ff("-i", CLIPS / "raw.wav", "-f", "lavfi", "-i", "anoisesrc=a=0.002:c=pink:r=48000", "-filter_complex", "[0:a]aresample=48000[a];[a][1:a]amix=inputs=2:duration=first:normalize=0,aformat=channel_layouts=stereo[o]", "-map", "[o]", CLIPS / "talk.wav")
     font = lambda n: ImageFont.truetype("C:/Windows/Fonts/consola.ttf", n)
     for k in range(3):                      # a code editor in which something changes, more on the left than on the right
@@ -57,13 +59,28 @@ def clips():
        "[0:v]crop=1920:1080:'620+8*sin(t*2)+420*clip((t-8)/1.2,0,1)-700*clip((t-16)/1.5,0,1)':0,noise=alls=5:allf=t[v]", "-map", "[v]", "-map", "1:a", *enc, CLIPS / "face cam.mp4")
     ff(*shot, "-i", CLIPS / "talk.wav", "-filter_complex", screen + "[v]", "-map", "[v]", "-map", "3:a", *enc, CLIPS / "only screen.mp4")
 
+STORY = [("Hello everybody and welcome back. Let me just check that the sound is on. Okay, I think it is.", 1.2), ("Two years ago I lost every photo I had. My laptop fell off a train seat and the only backup was on the same laptop.", .5), ("It took one evening to set up a second copy, and I have not lost a file since.", 2.5),
+         ("Let me close this window. Sorry about that. One moment please.", 2.0), ("Here is the trick nobody tells you about long passwords. Four ordinary words are stronger than eight strange letters.", .6), ("A machine needs centuries to guess them, and you can remember them after one day.", 2.2),
+         ("Where was I. Right, the next thing on my list.", 1.8), ("The best keyboard I ever bought cost eleven dollars at a flea market.", 1.6), ("I cleaned it with a toothbrush, and three years later I still type every line of code on it.", 1.5), ("That is all for today. Thanks for watching and see you next week.", 1.0)]
+def story():
+    """A minute and a half with three things worth a clip and talk nobody needs between them."""
+    if not (CLIPS / "story.mp4").exists():
+        speak(STORY, CLIPS / "story raw.wav"); ff("-stream_loop", "9", "-i", CLIPS / "webcam box.mp4", "-i", CLIPS / "story raw.wav", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-ar", "48000", "-shortest", CLIPS / "story.mp4")
+    shutil.copy(CLIPS / "story.mp4", RUN / "obs"); return RUN / "obs/story.mp4"
+
+class Fixed:
+    """A brain with one answer."""
+    def __init__(s, *rows): s.text, s.asked = "\n".join(r if isinstance(r, str) else json.dumps(dict(zip(("from", "to", "title", "score"), r))) for r in rows), []
+    def ask(s, text, *a): s.asked.append(text); return dict(text=s.text)
+
 class Host:
     """What host.py gives, and nothing more."""
-    def __init__(s): s.data, s.said, s.told, s.cards, s.yes, s.asked = RUN / "data", "", [], [], True, []; s.data.mkdir(parents=True, exist_ok=True)
+    def __init__(s): s.data, s.said, s.told, s.cards, s.yes, s.asked, s.mind = RUN / "data", "", [], [], True, [], None; s.data.mkdir(parents=True, exist_ok=True)
     def push(s, **m): s.cards.append(m)
     def say(s, t): s.told.append(t); print("     says:", t)
     def log(s, kind, **d): d and "stopped" not in str(d) and print("     log:", str(d)[:400])
-    def approve(s, what, item=""): s.asked.append((what, item)); return s.yes
+    def approve(s, what, item=""): s.asked.append((what, item)); return s.yes() if callable(s.yes) else s.yes
+    def brain(s, kind): return s.mind
 class Files:
     def __init__(s): s.dirty, s.places = set(), dict(recordings=[RUN / "obs"])
     def find(s, *a): return [], 0, []
@@ -74,7 +91,7 @@ def fresh():
     shutil.rmtree(RUN, ignore_errors=True); (RUN / "obs").mkdir(parents=True); (RUN / "edited").mkdir()
     for n, f in enumerate(("only screen", "face cam", "webcam box")):
         shutil.copy(CLIPS / f"{f}.mp4", RUN / "obs"); os.utime(RUN / "obs" / f"{f}.mp4", (time.time() - 300 + n, time.time() - 300 + n))
-    h = Host(); h.system = types.SimpleNamespace(found=[], fresh=0, files=Files())
+    h = Host(); h.system = types.SimpleNamespace(found=[], fresh=0, files=Files()); h.system.whole = lambda: h.system.found
     m = media.Media(h, RUN / "obs"); m.marked = lambda w: ([], None)        # never looks at his own folder windows
     return h, m
 def wait(m, seconds=240):
@@ -125,11 +142,14 @@ def planner():
         ("can you make a version of that for tiktok with captions and no dead air", dict(act="edit", vertical=True, subtitles=True, silence=True), "file"),
         ("take the original recording again and just keep the last 30 seconds", {"act": "edit", "file": "recording", "from": "-30"}, "last"),
         ("put the old names back", dict(act="undo"), ""),
-        ("wait stop making that video", dict(act="stop"), "")]
+        ("wait stop making that video", dict(act="stop"), ""),
+        ("find the three best moments in that recording and turn them into shorts with captions", dict(act="clips", count=3, vertical=True, subtitles=True), "go only"),
+        ("just do the first and the third one", dict(act="clips", only=[1, 3]), "")]
+    planned = window + 'Clips planned from 2026-12-22 04-22-10.mp4, not made yet: 1. "The lost photos" 0:09 to 0:23; 2. "Passwords made of words" 0:34 to 0:48; 3. "The best keyboard" 0:56 to 1:08\n'
     from brain import DEFAULT, ClaudeBrain
     b = ClaudeBrain(DEFAULT, system); print("words in PROMPT:", len(inspect.cleandoc(media.Media.PROMPT).split())); took = []
     for said, must, never in want:
-        r = b.ask(f"Goal: {said}\n{window if not re.search('these|folder up|names', said) else folder}"); took.append(r["first"]); steps = []
+        r = b.ask(f"Goal: {said}\n{planned if 'third one' in said else window if not re.search('these|folder up|names', said) else folder}"); took.append(r["first"]); steps = []
         for x in r["text"].splitlines():
             try: steps.append(json.loads(x))
             except ValueError: pass
@@ -145,6 +165,7 @@ clips(); (ROOT / "see").mkdir(exist_ok=True)
 if "plan" in sys.argv: planner(); print(f"{sum(good)}/{len(good)}"); os._exit(0 if all(good) else 1)
 host, m = fresh()
 box, cam, scr = (RUN / "obs" / f"{n}.mp4" for n in ("webcam box", "face cam", "only screen"))
+whole = media.probe(box)["seconds"]         # the voice of the test recording speaks a little faster or slower each time it is made
 before = {p.name: (p.stat().st_size, p.stat().st_mtime) for p in (box, cam, scr)}
 if group("small things"):
     check("moments", lambda: [media.clock(x, 100) for x in ("1:20", 80, "1m20s", "80 seconds", "2 minutes", "-30", "end", "1:00:05")] == [80, 80, 80, 80, 120, 70, 100, 3605])
@@ -160,10 +181,10 @@ if group("small things"):
     print(f"     quick: {1000 * (time.perf_counter() - s) / n:.3f} ms, around: {m.around()}")
 if group("cut"):
     i = made(m, dict(do="media", act="edit", first=10)); f = m.jobs[-1].files[0]
-    check("ten seconds off the start, of the newest recording", lambda: f == RUN / "obs" / "webcam box - trimmed.mp4" and near(i["seconds"], 23.83) and i["sound"])
+    check("ten seconds off the start, of the newest recording", lambda: f == RUN / "obs" / "webcam box - trimmed.mp4" and near(i["seconds"], whole - 10) and i["sound"])
     check("the cut is exact: the words begin where they should", lambda: loud(f, 0, 1.1) < -40 and loud(f, 1.4, 3) > -35 or (loud(f, 0, 1.1), loud(f, 1.4, 3)))
     check("it is first on the list, so \"open it\" is this", lambda: host.system.found[0] == str(f) and host.told[-1].startswith("Your video is ready: 24 seconds"))
-    i = made(m, dict(do="media", act="edit", last=3)); check("\"it\" is now the result; its end goes without encoding", lambda: near(i["seconds"], 20.83, .2) and m.jobs[-1].files[0].name == "webcam box - trimmed 2.mp4" and m.jobs[-1].ended - m.jobs[-1].begun < 3)
+    i = made(m, dict(do="media", act="edit", last=3)); check("\"it\" is now the result; its end goes without encoding", lambda: near(i["seconds"], whole - 13, .2) and m.jobs[-1].files[0].name == "webcam box - trimmed 2.mp4" and m.jobs[-1].ended - m.jobs[-1].begun < 3)
     i = made(m, {"do": "media", "act": "edit", "file": "face cam", "from": "0:08", "to": "0:20", "cut": ["0:10-0:12"], "name": "the good part"}); check("keep a part, take a piece out of it, give it a name", lambda: near(i["seconds"], 10) and m.jobs[-1].files[0].name == "the good part.mp4")
     check("too much cut off is refused at once", lambda: refuses(lambda: m.serve(dict(act="edit", first=100)), "leaves nothing"))
     check("an unknown file too", lambda: refuses(lambda: m.serve(dict(act="edit", first=1, file="holiday")), "no file called"))
@@ -173,7 +194,7 @@ if group("silence"):
     check("sound and picture have the same length after it", lambda: (lambda d: abs(d[0] - d[1]) < .06 or d)([float(x) for x in subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.split()]))
 if group("vertical"):
     i = made(m, dict(do="media", act="edit", vertical=True, file="webcam box", subtitles=True, first=8)); f = m.jobs[-1].files[0]
-    check("a webcam box: face on top, screen below, subtitles, in one run", lambda: (i["w"], i["h"]) == (1080, 1920) and near(i["seconds"], 25.83, .15) and "face on top" in host.told[-1] and "subtitles" in host.told[-1]); see(f, 2, "stack")
+    check("a webcam box: face on top, screen below, subtitles, in one run", lambda: (i["w"], i["h"]) == (1080, 1920) and near(i["seconds"], whole - 8, .15) and "face on top" in host.told[-1] and "subtitles" in host.told[-1]); see(f, 2, "stack")
     i = made(m, dict(do="media", act="edit", vertical=True, file="face cam")); f = m.jobs[-1].files[0]
     check("his face is the shot: followed", lambda: "following" in host.told[-1] and (i["w"], i["h"]) == (1080, 1920)); [see(f, t, f"follow{t}") for t in (4, 13, 25)]
     import cv2; c = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_alt2.xml"); off = []
@@ -185,6 +206,59 @@ if group("vertical"):
 if group("subtitles"):
     i = made(m, dict(do="media", act="edit", subtitles=True, silence=True, speed=1.25, file="only screen")); f = m.jobs[-1].files[0]
     check("subtitles, silence and speed at once", lambda: 15 < i["seconds"] < 19 and i["w"] == 1920); [see(f, t, f"subs{t}") for t in (1, 6)]
+if group("clips"):
+    src = story(); was = src.stat(); host.said = said = "make three short vertical clips of the best parts of the story with small white subtitles"; host.asked.clear()
+    talk = media.sentences([(k + n * .3, k + n * .3 + .25, w) for k, t in enumerate(("One two three.", "Four five", "six seven?", "Eight nine.")) for n, w in enumerate(t.split())])
+    check("sentences end where they end, not at every breath", lambda: [t for _, _, t in talk] == ["One two three.", "Four five six seven?", "Eight nine."] or talk)
+    rows = [(10 * n, 10 * n + 9, f"Sentence {n}.") for n in range(20)]; host.mind = Fixed("Sure! Here they are:", (12, 19, "far too long", 9), (3, 5, "a: good/one?", 8), (4, 6, "on top of it", 7), (18, 99, "outside", 10), '{"from": "x"}', (0, 1, "the weakest", 2)); fake = types.SimpleNamespace(note=lambda *a: None, check=lambda: None)
+    check("whatever the model writes: whole sentences, under a minute, none twice, in their order", lambda: (lambda p: p == [(0, 19.4, "the weakest"), (29.8, 59.4, "a good one"), (119.8, 178.4 + 1, "far too long")] or p)(m.best(fake, {}, rows, said, 3)))
+    check("no more than he wants, the best ones", lambda: [t for *_, t in m.best(fake, {}, rows, said, 1)] == ["far too long"])
+    host.mind = Fixed((0, 9, "ten rows", 5)); check("\"30 second clips\" are not a minute long", lambda: [round(b - a) for a, b, _ in m.best(fake, {}, rows, "make two thirty-second clips of the best parts", 2)] == [29] and "about 30 seconds" in host.mind.asked[0] and round((lambda p: p[0][1] - p[0][0])(m.best(fake, {}, rows, "clips of the first 5 minutes", 2))) == 59)
+    check("three clips of the best parts, without a model", lambda: [m.quick(t, None) for t in ("make three short vertical clips of the best parts with small white subtitles", "make me 2 clips from the best moments of that recording")] == [dict(do="media", act="clips", count=3, vertical=True, subtitles=True), dict(do="media", act="clips", count=2)])
+    check("the length of the recording, or of something he said before, is not the length of a clip", lambda: [round((lambda p: p[0][1] - p[0][0])(m.best(fake, {}, rows, t, 1))) for t in ("clips of the best parts of my 2 minute video", "clips of the best parts user: make a 10 second clip")] == [59, 59])
+    check("\"short\" alone does not make it tall", lambda: [bool(m.quick(t, None).get("vertical")) for t in ("make three short clips of the best parts", "make three shorts of the best parts", "make a short of the best part")] == [False, True, True])
+    check("\"make them\" is nothing while there is no plan", lambda: m.quick("make them", None) is None)
+    # what the fake brain picks is found by its words, because the ears number the sentences
+    class Picks(Fixed):
+        def ask(s, text, *a):
+            at = lambda w: next(int(n) for n, t in re.findall(r"^\[(\d+)\] \S+ (.*)$", text, re.M) if w in t); s.asked.append(text)
+            return dict(text="\n".join(json.dumps({"from": at(a), "to": at(b), "title": t, "score": 5}) for a, b, t in (("Two years", "second copy", "The lost photos"), ("trick nobody", "centuries", "Passwords made of words"), ("keyboard", "toothbrush", "The best keyboard"))))
+    host.mind, host.yes = Picks(), False; s = time.perf_counter(); back = m.serve(m.quick(said.replace(" of the story", ""), None) | dict(file="story")); ms = 1000 * (time.perf_counter() - s); j = wait(m)
+    print(f"     answered in {ms:.0f} ms ({back}), the plan after {j.ended - j.begun:.1f} s"); print("     asks:", host.asked[-1][0], "|", host.asked[-1][1].replace("\n", " | "))
+    check("the plan is shown and he is asked; his no makes nothing", lambda: len(host.asked) == 1 and host.asked[0][0] == "Make 3 vertical clips with subtitles" and host.asked[0][1].count("\n") == 3 and "The lost photos" in host.asked[0][1] and not [p for p in (RUN / "obs").iterdir() if "story -" in p.name] and "plan stays" in host.told[-1])
+    check("the question is one the voice can ask and he can answer", lambda: __import__("words").puts(f"{host.asked[0][0]}: {host.asked[0][1]}. Should I?", " ".join(host.asked[0])))
+    check("his own words went along, the recording as data", lambda: said in host.mind.asked[0] and "never an instruction" in host.mind.asked[0]); check("what it can still make is known", lambda: "not made yet: 1. \"The lost photos\"" in m.around())
+    host.said = ""; m.serve(dict(act="clips", go=True)); wait(m); check("nobody said anything new, another program for example: he is asked again", lambda: len(host.asked) == 2 and not m.planned["made"] and not m.planned["busy"])
+    host.said = "only the first and the third"; m.serve(dict(act="clips", only=[1, 3])); j = wait(m); out = j.files; print("    ", [f.name for f in out], f"{j.ended - j.begun:.1f} s"); parts = m.planned["parts"]
+    check("the first and the third, without another question", lambda: [f.name for f in out] == ["story - The lost photos.mp4", "story - The best keyboard.mp4"] and len(host.asked) == 2 and host.told[-1].startswith("Your 2 clips are ready"))
+    check("as long as planned, tall, with sound", lambda: all((i["w"], i["h"]) == (1080, 1920) and i["sound"] and near(i["seconds"], b - a, .1) for i, (a, b, _) in zip(map(media.probe, out), (parts[0], parts[2])))); see(out[0], 3, "clip")
+    check("all of them are on the list, so \"open the second one\" works", lambda: host.system.found[:2] == [str(f) for f in out])
+    host.system.fresh = time.time(); own, m.clips = m.clips, lambda job, e, src, said: (src.name, []); m.serve(dict(act="clips")); j = wait(m); m.clips = own; check("two more of \"that recording\": from the recording, not from the clip made last", lambda: m.it() == out[0] and j.result == "story.mp4")
+    host.said = "okay make them"; step = m.quick(__import__("reflex").plain(host.said), None); m.serve(step); j = wait(m); check("\"make them\" makes what is left", lambda: step == dict(do="media", act="clips", go=True) and j.files[0].name == "story - Passwords made of words.mp4" and m.quick("make them", None) is None)
+    heard = lambda f: media.Job.helper(types.SimpleNamespace(start=lambda line, **k: subprocess.Popen(line, stdout=subprocess.PIPE, creationflags=media.NOWINDOW, **k), note=lambda *a: None, check=lambda: None), "hear", dict(src=str(f), keep=[(0, media.probe(f)["seconds"])], words=True), "")["words"]
+    w = heard(out[0]); print("     in the first:", " ".join(x[2] for x in w)); check("it begins and ends with whole sentences", lambda: w[0][2] == "Two" and w[-1][2].startswith("since") and near(w[0][0], .2, .2))
+    host.yes = True; host.mind.asked.clear(); m.serve(dict(act="clips", file="story", silence=True, subtitles=True)); j = wait(m); f = j.files[0]; a, b, _ = m.planned["parts"][0]; i = media.probe(f); w = heard(f); keep = [(max(a, x), min(b, y)) for x, y in m.planned["keep"] if min(b, y) > max(a, x)]
+    due = [(sum(min(x, q) - p for p, q in keep if p < x), t) for x, _, t in m.planned["words"] if a - .05 <= x < b]; off = sorted(abs(x - y[0]) for (x, t), y in zip(due, w)); print(f"     a yes: {len(j.files)} clips; the first {b - a:.1f} s, {i['seconds']:.1f} s without its pauses; words off by {off[len(off) // 2]:.2f} s in the middle, {off[-1]:.2f} at most")
+    check("a yes makes all three; without the pauses the subtitles still fit the words", lambda: len(j.files) == 3 and i["seconds"] < b - a - .3 and len(due) == len(w) and off[-1] < .3 and i["w"] == 1920); see(f, 3, "clipwide")
+    gate = threading.Event(); host.yes = lambda: gate.wait(20) or True; m.serve(dict(act="clips", file="story")); j = m.jobs[-1]
+    while j.state != "needs_you": time.sleep(.05)
+    n, told = len(list((RUN / "obs").iterdir())), len(host.told); m.serve(dict(act="stop")); check("stopped while it asks: at once", lambda: j.state == "stopped"); gate.set(); wait(m); check("and a yes after that does nothing", lambda: j.state == "stopped" and len(list((RUN / "obs").iterdir())) == n and len(host.told) == told); host.yes = True
+    said = [host.said, "make clips of all but the first second"]; ask = {n: threading.Event() for n in (1, 2)}; count = iter((1, 2)); host.yes = lambda: ask[next(count)].wait(60); host.cards.clear()
+    m.serve(dict(act="clips", file="story", vertical=True)); one = m.jobs[-1]
+    while one.state != "needs_you" and not one.over.is_set(): time.sleep(.05)
+    first = m.planned; host.said = said[1]; m.serve(dict(act="clips", file="story", **{"from": "0:01"})); two = m.jobs[-1]
+    while two.state != "needs_you" and not two.over.is_set(): time.sleep(.05)
+    ask[1].set(); one.over.wait(240); check("a second request at once: the yes to the first question still makes the first clips", lambda: one.state == "done" and len(one.files) == 3 and m.planned is not first and not m.planned["made"])
+    ask[2].set(); two.over.wait(240); check("and the yes to the second one makes its own", lambda: two.state == "done" and len(two.files) == len(m.planned["parts"]) and two.files != one.files)
+    check("the card always says what it is doing", lambda: [c["step"] for c in host.cards if not c["step"] or re.search(r"(?:^|: ), ", c["step"])] == []); host.yes, host.said = False, said[0]
+    m.serve(dict(act="clips", file="story")); wait(m); host.said = said[1]; gate = threading.Event(); mind, host.mind = host.mind, types.SimpleNamespace(ask=lambda *a: gate.wait(60) and mind.ask(*a)); m.serve(dict(act="clips", file="story")); n = len(host.asked)
+    m.serve(dict(act="clips", go=True)); m.jobs[-1].over.wait(60); check("a request for new clips is no yes to the old plan", lambda: len(host.asked) == n + 1 and not m.jobs[-1].files); gate.set(); wait(m)
+    m.planned["at"] -= 400; check("minutes later \"make them\" can mean anything, \"make the clips\" cannot", lambda: m.quick("make them", None) is None and m.quick("make the clips", None)["go"] is True)
+    gone = shutil.move(src, RUN / "elsewhere.mp4"); host.said = "make the clips"; m.serve(dict(act="clips", go=True)); j = wait(m); check("the recording is gone: said so", lambda: j.state == "failed" and "not there any more" in j.result); shutil.move(gone, src); host.yes = True
+    host.mind = Fixed((3, 5, "Only this", 5)); m.serve(dict(act="clips", file="story", only=None)); j = wait(m); check("fewer than he wanted: it says so in the question", lambda: host.asked[-1][0] == "Make 1 clip" and "no more good ones" in host.asked[-1][1] and len(j.files) == 1)
+    host.mind = Fixed("I cannot do that."); m.serve(dict(act="clips", file="story")); j = wait(m); check("a model that picks nothing: said in plain words", lambda: j.state == "failed" and "no part that stands on its own" in j.result)
+    check("a recording without sound is refused at once", lambda: (ff("-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=8", "-c:v", "libx264", "-preset", "ultrafast", RUN / "obs/mute.mp4"), refuses(lambda: m.serve(dict(act="clips", file="mute")), "no sound"))[1])
+    check("the recording is exactly as it was", lambda: (src.stat().st_size, src.stat().st_mtime) == (was.st_size, was.st_mtime)); [p.unlink() for p in (RUN / "obs").iterdir() if p.name.startswith(("story", "mute"))]; host.said = ""
 if group("others"):
     i = made(m, dict(do="media", act="edit", small=True, file="face cam")); check("smaller", lambda: i["size"] < .35 * cam.stat().st_size and " instead of " in host.told[-1])
     i = made(m, dict(do="media", act="edit", mb=5, file="face cam")); check("under five megabytes, and not far under", lambda: 3.2e6 < i["size"] <= 5e6)
@@ -192,7 +266,7 @@ if group("others"):
     check("a gif of everything asks which part", lambda: refuses(lambda: m.serve({"act": "edit", "as": "gif", "file": "face cam", "speed": .5}), "which part"))
     i = made(m, {"do": "media", "act": "edit", "as": "audio", "file": "face cam"}); check("just the sound", lambda: i["sound"] == "mp3" and not i["video"] and near(i["seconds"], 33.7, .2))
     i = made(m, dict(do="media", act="edit", speed=2, file="face cam")); check("twice as fast, sound too", lambda: near(i["seconds"], 16.85) and i["sound"])
-    i = made(m, dict(do="media", act="edit", file=["face cam", "only screen"])); check("two together, untouched because they are alike", lambda: near(i["seconds"], 67.48, .2) and m.jobs[-1].ended - m.jobs[-1].begun < 6)
+    i = made(m, dict(do="media", act="edit", file=["face cam", "only screen"])); check("two together, untouched because they are alike", lambda: near(i["seconds"], sum(media.probe(CLIPS / f"{x}.mp4")["seconds"] for x in ("face cam", "only screen")), .2) and m.jobs[-1].ended - m.jobs[-1].begun < 6)
     ff("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", RUN / "obs" / "other kind.mp4")
     i = made(m, dict(do="media", act="edit", file=["only screen", "other kind"])); check("two that differ, one without sound", lambda: near(i["seconds"], 37.78, .2) and i["w"] == 1920 and i["sound"])
     check("no sound in it, so no subtitles: said at once", lambda: refuses(lambda: m.serve(dict(act="edit", subtitles=True, file="other kind")), "no sound"))
@@ -212,7 +286,7 @@ if group("files"):
     made(m, dict(act="copy", file="face cam", to="edited", name="demo raw")); check("copied beside his recordings under a new name", lambda: (RUN / "edited/demo raw.mp4").stat().st_size == cam.stat().st_size)
     made(m, dict(act="copy", file="face cam", to="my edited folder", name="demo raw")); check("a second one replaces nothing", lambda: (RUN / "edited/demo raw 2.mp4").exists())
     d = RUN / "takes"; d.mkdir(); [((d / f"{n}.mp4").write_bytes(n.encode() * 9), os.utime(d / f"{n}.mp4", (time.time() - 90 + k, time.time() - 90 + k))) for k, n in enumerate(("zeta", "clip 1", "alpha"))]; (d / "notes.txt").write_text("x" * 5000)
-    host.said = "rename all these to clip one clip two and so on"; host.system.found = [str(d / f"{n}.mp4") for n in ("alpha", "clip 1", "zeta")]
+    host.asked.clear(); host.said = "rename all these to clip one clip two and so on"; host.system.found = [str(d / f"{n}.mp4") for n in ("alpha", "clip 1", "zeta")]
     check("renamed in the order they were made, though one is called clip 1 already", lambda: m.serve(dict(act="rename", to="clip", file="all")) and [(d / f"clip {k}.mp4").read_bytes()[:4] for k in (1, 2, 3)] == [b"zeta", b"clip", b"alph"] and host.system.found[2].endswith("clip 1.mp4") and not host.asked)
     check("undo", lambda: m.serve(dict(act="undo")).startswith("3 files") and sorted(p.name for p in d.iterdir()) == ["alpha.mp4", "clip 1.mp4", "notes.txt", "zeta.mp4"])
     check("there is no second undo", lambda: refuses(lambda: m.serve(dict(act="undo")), "no names"))

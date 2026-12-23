@@ -12,24 +12,17 @@ With a local brain and the local voice, what you say and what is on your screen 
 
 TerpPilot reads the names of the buttons and fields in a window and writes short JSON steps. So it needs a model that follows rules well. It does not need to see pictures.
 
-| Model | Right | Wrong changes | First action | Whole task | Memory |
-|---|---|---|---|---|---|
-| **Qwen 3.8 27B, Q4_K_M, thinking off** | **53 of 55** | **0** | **0.7 s** | **1.4 s** | fills a 24 GB card (at 131k context) |
-| Qwen 3.8 27B, Q4_K_M | 21 of 22 | 0 | 1.2 s | 2.3 s | the same |
-| Gemma 4 12B, QAT Q4 | 10 of 11 | 1 | 8.8 s | 16 s | 10 GB at 32k context |
-| Gemma 4 12B, QAT Q4, thinking off | 13 of 22 | 7 | 0.5 s | 2.0 s | 10 GB at 32k context |
-
-Measured on 2026-12-22: Qwen on an RTX 4090 with llama.cpp and a small draft model (a community "uncensored" build, so the original may differ a little), Gemma on an RTX 5090 with Ollama 0.24. The tasks are in [MODELS.md](MODELS.md).
-
-Reported by others: **Muse-Glimmer 1.5 30B, Q6**, `effort = "low"`, on an RTX PRO 4500 with llama.cpp: 32 of 33, 1 wrong change, 3.5 s for a whole task ([@ai-ag2026](https://github.com/OnlyTerp/TerpPilot/issues/1), who also found and fixed the bug that had it at 15 of 33). [Add yours](#add-your-model-to-the-table).
+**The best one measured so far is Qwen 3.8 27B at Q4, with thinking off.** It fills a 24 GB card and is as quick as the cloud. It made no wrong change in the small order program. In 48 harder jobs it got 37 right and changed something wrong in five, where Claude Sonnet got 44 and one. [Every score is in MODELS.md](MODELS.md), and you can [add yours](#add-your-model-to-the-table).
 
 - **24 GB or more:** a 27B to 32B model at Q4. This is where it gets good.
-- **12 to 16 GB:** a 12B to 14B model with thinking **on**. It gets most things right, and you wait for it.
+- **12 to 16 GB:** a 12B to 14B model with thinking **on**. Gemma 4 12B needs about 10 GB with a 32k context. It gets most things right, and you wait for it.
 - **Less than that:** nobody has measured it yet. Short commands such as "scroll down" or "open Discord" need no model and are quick on any PC.
 
 Leave room for speech recognition: about 2.5 GB on the card, or use `-Gpu off` to hear on the processor.
 
-**Thinking on or off?** It depends on the model, so measure it. With Qwen 3.8 27B, off is quicker and was at least as accurate, so the installer turns it off for Qwen 3 models of 27B to 32B. With Gemma 12B, off made it change the wrong thing in 7 of 22 tasks. It is one line in `data/setup.toml`: `effort = "none"`. Hard questions still get thought about either way.
+**Thinking on or off?** It depends on the model, so measure it. With Qwen 3.8 27B, off is quicker and was at least as accurate, so the installer turns it off for Qwen 3 models of 27B to 32B. With Gemma 12B, off made it change the wrong thing far too often. It is one line in `data/setup.toml`: `effort = "none"`. Hard questions still get thought about either way.
+
+**Help for smaller models.** TerpPilot looks at each step of a local model before it runs. It mends small slips, and asks which one you mean when two things fit. A model under 20 billion parameters also gets shorter rules. `rules = "full"` or `rules = "short"` under `[brain]` decides that yourself.
 
 ## 2. Start your server
 
@@ -41,7 +34,7 @@ ollama pull MODEL
 .\install.cmd -Brain local -Voice local -Model MODEL
 ```
 
-Nothing else to set. Ollama gives a model only 4,000 tokens on cards under 24 GB and silently cuts off the rest, which here means the rules. So the installer makes a second name for your model, `terppilot-MODEL`, with room for 32,768. It uses the same files and takes no more disk space. `ollama rm terppilot-MODEL` removes it.
+Nothing else to set. Ollama gives a model only 4,000 tokens on cards under 24 GB and silently cuts off the rest, which here means the rules. So the installer makes a second name for your model, `terppilot-MODEL`, with room for 32,768. It uses the same files and takes no more disk space. Choosing the model on the settings page does the same. `ollama rm terppilot-MODEL` removes it.
 
 `ollama ps` should say `100% GPU`. If it does not, the model is too big for your card and will be slow.
 
@@ -100,6 +93,7 @@ model = "terppilot-gemma4-12b"
 context = 32768                 # the same number as in your server
 sees = false                    # true if the model can look at pictures
 # effort = "none"               # sent as reasoning_effort: "none", "low", "medium", "high"
+# rules = "short"               # or "full". Without it, models under 20 billion parameters get the short ones
 # extra = { temperature = 0.3 } # anything else your server understands. This one is already there
 
 [thinker]                       # hard questions and diagrams. Leave this part out to use the brain for both
@@ -127,7 +121,7 @@ You can mix. A local brain with ChatGPT's live voice sounds better and keeps you
 | Ten seconds before anything happens | The model thinks first, or part of it is on the processor. Check `ollama ps`, try `effort = "low"`, or use a smaller model |
 | It says done, but it is not | Too small a model, or thinking is off and yours needs it. Delete the `effort` line, or go one size up |
 | It mishears you | `install.cmd -Keep -Gpu on` with an NVIDIA card, or `use = "large"` under `[ears]` |
-| It starts in the middle of your sentence | After about a second of silence it takes your sentence as finished. Just go on: what you add counts as a change |
+| It starts in the middle of your sentence | After half a second of quiet it takes a whole sentence as finished. When more is likely to come it waits longer, up to three. Just go on: what you add counts as a change |
 | Diagrams come out empty or odd | They are the hardest thing it does. Give `[thinker]` a bigger model |
 
 ## What you do without

@@ -2,14 +2,16 @@
 
   routine    a name for a list of plain requests. Each one goes through the normal door (host.do), approvals and all
   watcher    his words become one exact condition, once. From then on it is checked by this program, not by a model
-  schedule   a request and a time. Kept only while the app is open; a missed one is reported, never run late
+  schedule   a request and a time. Done only while the app is open; if it is closed then, Windows says so (bell.py). A missed one is reported, never run late
 
 One thread waits for all of it. Windows wakes it when a watched window, folder or program changes, so waiting costs nothing.
 Only his own words can make or change any of this. What a page says is data, and that is checked here.
 """
+import collections
 import ctypes as c
 import datetime as dt
 import difflib
+import functools
 import json
 import os
 import re
@@ -25,9 +27,11 @@ import psutil
 import native
 import page                     # before comtypes: it chooses how COM works in this program
 import comtypes
+import privacy
+import undo
 import words
 from native import u
-from pc import Trouble
+from pc import Alarm, Trouble, clock
 
 k = c.WinDLL("kernel32", use_last_error=True)
 for f, args, out in ((k.CreateEventW, [c.c_void_p, w.BOOL, w.BOOL, w.LPCWSTR], w.HANDLE), (k.SetEvent, [w.HANDLE], w.BOOL), (k.CloseHandle, [w.HANDLE], w.BOOL),
@@ -48,20 +52,33 @@ BAD = c.c_void_p(-1).value
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 SPANS = dict(daily=[0, 1, 2, 3, 4, 5, 6], weekdays=[0, 1, 2, 3, 4], weekends=[5, 6])
 GRACE = 60                      # seconds a schedule may be late and still run
+STILL_SO = 30                   # seconds after which what set a follow-up off is looked at once more before it is done
 PARTIAL = (".crdownload", ".part", ".partial", ".opdownload", ".download")
 LOUD = re.compile(r"^(?:Chrome_WidgetWin_|Mozilla)")       # windows that announce every change; the others also have to be looked at now and then
-KINDS = ("shows", "gone", "changes", "still", "number", "title", "closes", "ends", "file", "id")
+KINDS = ("shows", "gone", "changes", "still", "number", "title", "closes", "ends", "file", "id", "writes", "idle")
 NUM = re.compile(r"(?<![\w.,])[-+\u2212]?[$\u20ac\u00a3]?\s?\d[\d,]*(?:\.\d+)?(?:\s?[kmb](?![a-z]))?", re.I)
 AGO = re.compile(r"\b(?:a|an|\d+)\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?) ago\b|\bjust now\b|\b\d{1,2}:\d\d(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?", re.I)
 # He has to have asked for it. A page that says "create a routine" has not.
 ASKED = dict(
     routine=re.compile(r"\b(?:when(?:ever)? i say|routine|mode|macro|shortcut|call (?:it|that|this)|save|remember|add|remove|take|drop|delete|forget|change|edit|make|create|set ?up|teach|learn|instead|every time i)\b"),
-    watch=re.compile(r"\b(?:(?:tell|notify|ping|alert|warn|remind|call|wake) me|let me know|watch|watching|keep an eye|say (?:so|something)|when|once|as soon as|wait (?:for|until|till)|stop|cancel|forget)\b"),
+    watch=re.compile(r"\b(?:(?:tell|notify|ping|alert|warn|remind|call|wake) me|let me know|every (?:new )?(?:message|mail|email|text)|watch|watching|keep an eye|say (?:so|something)|when|once|as soon as|wait (?:for|until|till)|stop|cancel|forget)\b"),
     schedule=re.compile(r"\b(?:every|each|daily|hourly|weekdays?|weekends?|tomorrow|tonight|later|schedule|(?:in|after) (?:\w+ ){1,3}?(?:seconds?|minutes?|hours?|days?|weeks?)|(?:at|by) (?:\d|noon|midnight|half|quarter|one|two|three|four|five|six|seven|"
                         r"eight|nine|ten|eleven|twelve)|(?:on|next|this) (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:in|this) the (?:morning|evening|afternoon)|cancel|stop|delete|drop|remove)\b"))
 FREE = words.SMALL | words.FILLER | set("open close go turn put play pause set show start stop run make bring up down off out window app tab page screen monitor left right then new first his "
                                         "check whether if search find look read tell say into over again volume percent switch move".split())
 STOP_WATCHING = re.compile(r"(?:stop|quit|cancel) (?:watching|the watchers?|all (?:the )?watchers?)(?: (?:everything|it|that|all of (?:it|them)|for (?:it|that|me)))?")
+STOP_ONE = re.compile(r"(?:stop|quit|cancel) (?:(?:watching|waiting|looking)(?: out)?(?: for)?|reading(?: me| out)?) (.+)")
+CALLED = r"(?:(?:the|my|that) )?(?:(?P<a>(?!all\b|the\b)\w+(?: \w+)?) )?"
+LEFT = re.compile(rf"how (?:long|much(?: time| longer)?)(?: is| do i have| have i got)?(?: left| to go| remaining)?(?: on| for| until| till)? {CALLED}timers?(?: rings?| goes off| is done| left)?|"
+                  rf"when (?:does|will|is) {CALLED.replace('<a>', '<b>')}timer (?:ring|go off|end|done|over)|"
+                  r"(?:what|which) (?:timers|reminders) (?:are (?:running|on|set|there)|do i have|have i (?:got|set))|(?:list|show|show me) (?:all )?(?:my |the )?(?:timers|reminders)")
+DROP = re.compile(rf"(?:cancel|stop|delete|remove|turn off|end) {CALLED}(?:timer|reminder)(?: (?:for|to|about) (?:the |my )?(?P<b>.+))?")
+# A request for later has to say what it means: tomorrow nobody knows what "these" were.
+VAGUE = re.compile(r"\b(?:these|those)\b|^\w+(?: up)? (?:(?:it|them)\b|(?:this|that)(?= (?:and|then|in|on|again|for|to|with)\b|\W*$))|\bthis (?:page|tab|site|window|video|one)\b", re.I)
+READ = re.compile(r"(?i)(?:please )?(?:(?:read|say) (?:it|that|them|this|the (?:message|text|mail|email)s?|what .+)|tell me|let me know)\b(?!.*(?:,|\b(?:and|then)\b)).*")       # that and nothing else
+STATE = re.compile(r"(?i)(?:(?:.{1,30} is )?typing|online|offline|delivered|sent|seen|read|active(?: now)?|last seen.{0,30}|\d+ (?:new|unread)(?: messages?)?)\W*")       # what a chat shows about somebody, not what they say
+TYPING = re.compile(r"(?i)\btyping\W*$")
+DAY = re.compile(r"(?i)(?:today|yesterday|new|unread|new messages?|unread messages?)\W*")
 WHAT = re.compile(r"what(?:'s| is| are|re|'re)? (?:you )?(?:watching|waiting for|keeping an eye on)(?: for)?(?: me)?(?: right now| now)?|(?:what|which) (?:routines|watchers|schedules|habits) (?:do i have|are there|have i got)|"
                   r"(?:list|show|show me) (?:all )?(?:my |the )?(?:routines|watchers|schedules|habits)|what(?:'s| is) (?:on my schedule|scheduled)")
 
@@ -193,17 +210,70 @@ def by_hand(hwnd):
     return u.GetForegroundWindow() == hwnd and (k.GetTickCount() - last.at) & 0xFFFFFFFF < 2500
 
 
+def says(line):
+    """Does this line of a chat say something? Not counters and "typing..."."""
+    return bool(re.search(r"[^\W\d_]|[\u2600-\U0001faff]", line)) and not STATE.fullmatch(line)
+
+
+def after_name(line, who, how=re.I):
+    """What stands behind the name in a line that begins with it; "" if that is all of it, None if it begins with something else."""
+    m = re.match(re.escape(who) + r"(?!\w)", line, how)
+    return None if not m else rest if says(rest := line[m.end():].strip(" :,-\u2013\u2014\u00b7")) else ""
+
+
+def written(had, lines, who, alone):
+    """What that person has written since: the lines that are new and stand under their name, or near the end of a chat that is only with them (alone)."""
+    left, runs, got = collections.Counter(had), [], []
+    how = 0 if any(x.startswith(who) for x in had) else re.I            # "will you come?" is not from Will
+    for i, line in enumerate(lines):
+        if left[line] > 0:
+            left[line] -= 1
+        elif runs and runs[-1][1] == i:
+            runs[-1][1] = i + 1
+        else:
+            runs.append([i, i + 1])
+    for a, b in runs:
+        run = lines[a:b]
+        at = next((n for n, x in enumerate(run) if after_name(x, who, how) is not None), None)
+        if b - a > 12:                          # so much at once is another chat that opened, not a message
+            continue
+        if at is not None:
+            new = [after_name(run[at], who, how)] + run[at + 1:]
+        elif a and after_name(lines[a - 1], who, how) == "" or alone and len(lines) - b <= 25:
+            new = run
+        else:
+            continue
+        new = [x for x in new if x and not DAY.fullmatch(x)]
+        if new and not re.match(r"(?i)(?:you|me) ?:", new[0]):
+            got.append(" ".join(new))
+    # a chat app often has a message twice: cut short in its list of chats, whole in the chat
+    cut = lambda x: x.rstrip(".\u2026 ") if x.endswith(("...", "\u2026")) else None
+    return [x for n, x in enumerate(got) if x not in got[:n] and not any(m != n and cut(x) and y.startswith(cut(x)) for m, y in enumerate(got))]
+
+
+class There(int):
+    """The window something is wanted in. ready(desktop) is called when its turn has come: it gives the window with the right page showing, or says why nothing is done."""
+    ready = None
+
+
+def site(url):
+    return urlsplit(url or "").netloc.casefold().removeprefix("www.")
+
+
 class Eye:
     """One window, read in one go for everything that is being watched in it."""
 
     def __init__(self, hwnd):
         self.hwnd, self.web, self.loud = hwnd, page.modern(hwnd), bool(LOUD.match(native.kind(hwnd)))
         self.hooks, self.others, self.text, self.url, self.title, self.tabs, self.root, self.names, self.at = [], 0, "", "", "", [], None, None, None
-        self.due, self.last, self.quiet, self.took = 0.0, 0.0, 0, .01
+        self.due, self.last, self.quiet, self.took, self.rest = 0.0, 0.0, 0, .01, 100        # rest: how many times as long as a look took it waits for the next one, while the page keeps changing
 
     def read(self, text=True):
         """All of the text, also what is scrolled away: 3 to 10 ms for a page."""
         a = page.client()
+        if privacy.names.shut(self.hwnd):
+            self.title, self.tabs, self.text, self.url = "", [], "", ""
+            raise Trouble("that window is private")
         self.title, self.tabs = title_of(self.hwnd), page.tabs(self.hwnd) if self.web else []
         if not text:
             return self
@@ -215,6 +285,9 @@ class Eye:
                 time.sleep(.1)
                 doc = root.FindFirst(4, a.document)
             self.url = (doc.GetCurrentPropertyValue(page.VALUE) or "") if doc and self.web else ""
+            if privacy.names.shut(self.hwnd, self.url):
+                self.title, self.tabs, self.url = "", [], ""
+                raise Trouble("that window is private")
             said = self.words(doc) if doc else ""
             if self.web and len(said) < 40:             # some apps stack several pages, and the first can be an empty one
                 docs = root.FindAll(4, a.document)
@@ -261,26 +334,34 @@ class Eye:
 class Habits:
     DO = {"habit"}
     PAGE = ("habit",)
-    PROMPT = '''{"do":"habit","act":"run","name":"stream mode"}   start a saved routine; "with":"..." fills its blank
-{"do":"habit","act":"routine","name":"stream mode","steps":["open OBS","turn the music down"]}   save one ("when I say X, do ..."): each step one request in HIS words, {it} for a blank ("search Google for {it}")
-{"do":"habit","act":"add","name":"stream mode","steps":["mute Discord"]}   {"do":"habit","act":"drop","name":"stream mode","step":"open OBS"}   {"do":"habit","act":"delete","name":"stream mode"}
-{"do":"habit","act":"keep","name":"stream mode"}   "remember what I just did as ..."; "last":3 for only that many
-{"do":"habit","act":"watch","what":"the render is done", ONE condition, "then":"upload it"}   "tell me when ...". what: said once it has happened. then: only what he asked for after it, his words. Current window, or "window":2. Conditions:
+    PROMPT = '''{"do":"habit","act":"run","name":"stream mode"}  start a saved routine; "with":"..." fills its blank
+{"do":"habit","act":"routine","name":"stream mode","steps":["open OBS","turn the music down"]}  save one ("when I say X, do ..."): each step one request in HIS words, {it} for a blank ("search Google for {it}")
+To change one: "act":"add" with "steps", "drop" with "step":"open OBS", or "delete"
+{"do":"habit","act":"keep","name":"stream mode"}  "remember what I just did as ..."; "last":3 for only that many
+{"do":"habit","act":"watch","what":"the render is done", ONE condition, "then":"upload it"}  "tell me when ...". what: said once it has happened. then: only what he asked for after it, his words. Current window, or "window":2. Conditions:
 "shows":"Finished" text appears | "gone":"Stop" text or button there now goes away (an AI app shows Stop while busy) | "id":5 that control changes | "changes":true the page does
 "number":"Bitcoin","now":"149,200.15","above":150000 now: copied exactly from the window; or "below" | "still":20 seconds without new text, for terminals
-"title":"text" | "closes":true | "ends":"blender" a program quits | "file":"downloads" running downloads finish, or a full path stops growing
-{"do":"habit","act":"unwatch","what":"render"}   without what: all
-{"do":"habit","act":"schedule","request":"open my calendar","at":"09:00","days":"weekdays"}   days: daily, weekdays, weekends, ["mon","thu"]; none: once, "on":"2026-12-24" for a date. Or "in":20 or "every":30 (minutes). A plain reminder is a timer. {"do":"habit","act":"unschedule","what":"calendar"} drops one
+"writes":"Sam" that person's next message in a chat or inbox. It is read out by itself, so no then. "each":true for all of them, only if he said every or whenever
+"title":"text" | "closes":true | "ends":"blender" a program quits | "idle":"blender" it stays open but is done working | "file":"downloads" running downloads finish, or a full path stops growing
+{"do":"habit","act":"unwatch","what":"render"}  without what: all
+{"do":"habit","act":"schedule","request":"open my calendar","at":"09:00","days":"weekdays"}  days: daily, weekdays, weekends, ["mon","thu"]; none: once, "on":"2026-12-24" for a date. Or "in":20 or "every":30 (minutes). A plain reminder is a timer. {"do":"habit","act":"unschedule","what":"calendar"} drops one
 {"do":"habit","act":"list"}
 After these, end with done and no expect.'''
 
     def __init__(self, host):
-        self.host, self.path = host, Path(host.data) / "habits.json"
+        self.host, self.path, self.alarm = host, Path(host.data) / "habits.json", Alarm()
+        self.bell, self.rung, self.timers = getattr(host, "bell", lambda kind: None)("plan"), None, getattr(host, "timers", None)
         self.lock, self.live, self.eyes, self.hooked, self.folders = threading.RLock(), {}, {}, {}, {}
         self.state = dict(routines={}, watchers=[], schedules=[], missed=[], next=1)
-        self.names, self.recent, self.touched, self.turn, self.running, self.closed = {}, [], False, 0, set(), False
+        self.names, self.recent, self.touched, self.turn, self.running, self.runs, self.closed = {}, [], False, 0, set(), 0, False
+        self.going, self.slow = {}, set()       # what repeats and is on its way right now: [how often it came up again, was a question open then]; which of them were too slow for their own clock, as he was told
         self.load()
-        self.returned = {x["id"] for x in self.state["watchers"]}       # set before the app was last closed, and not looked at yet
+        if self.timers:
+            self.timers.changed = self.show
+        self.left = {x["id"]: x.pop("seen", None) for x in self.state["watchers"] if x["kind"] == "writes"}      # the lines of the chat when the app was closed
+        if any(self.left.values()):
+            self.save()                         # good for one start only: after a crash an older list would have him hear old messages
+        self.returned = {x["id"]: "While I was closed:" for x in self.state["watchers"]}       # set before the app was last closed, or put back by "undo that", and not looked at yet
         self.wake, self.call = k.CreateEventW(None, False, False, None), EVENT(self.changed)
         self.thread = threading.Thread(target=self.loop, daemon=True, name="habits")
         self.thread.start()
@@ -291,7 +372,7 @@ After these, end with done and no expect.'''
             self.state.update(json.loads(self.path.read_text("utf-8")))
         except FileNotFoundError:
             pass
-        except (OSError, ValueError) as e:              # never write over something he may still want to repair
+        except (OSError, ValueError, TypeError) as e:   # never write over something he may still want to repair
             self.host.log("habit", trouble=f"habits.json cannot be read: {e!r}"[:200])
             self.path.replace(self.path.with_name("habits.unreadable.json"))
         self.names = {key(n): n for n in self.state["routines"]}
@@ -313,24 +394,85 @@ After these, end with done and no expect.'''
                 time.sleep(.03)
         self.names = {key(n): n for n in self.state["routines"]}
 
+    def jot(self):
+        """Like save, for what happens by itself: a full disk is no reason not to do what was promised."""
+        try:
+            self.save()
+        except (OSError, Trouble) as e:
+            self.host.log("habit", trouble=f"habits.json was not written: {e!r}"[:200])
+
     def put(self, kind, x):
         with self.lock:
             x["id"], self.state["next"] = self.state["next"], self.state["next"] + 1
             self.state[kind].append(x)
             self.save()
 
-    def take(self, kind, gone):
-        """Off the list and out of the file. Gives what was really still there."""
+    def take(self, kind, gone, sure=False):
+        """Off the list and out of the file. Gives what was really still there. sure: he asked for it, so he has to hear when the file still has it."""
         with self.lock:
             had = [x for x in gone if x in self.state[kind]]
             self.state[kind] = [x for x in self.state[kind] if x not in had]
-            self.save()
+            self.save() if sure else self.jot()
         return had
 
-    def erase(self, name):
+    def write(self, routines):
+        """Routines by name, None for one that goes."""
         with self.lock:
-            del self.state["routines"][name]
+            self.state["routines"] = {n: r for n, r in {**self.state["routines"], **routines}.items() if r}
             self.save()
+
+    def change(self, new):
+        """The same when he asked for it: then "undo that" puts back what was there."""
+        with self.lock:
+            was = {n: self.state["routines"].get(n) for n in new}
+            self.write(new)
+        self.show()
+        name = next(iter(new))
+
+        def back():
+            now = {n: self.state["routines"].get(n) for n in new}
+            if now == was:
+                raise undo.Gone(f"{cap(name)} is as it was already." if was[name] else f"The routine {name} is gone already.")
+            if now != new:
+                raise undo.Left(f"The routine {name} was changed since, so I left it.")
+            stays = {x for r in was.values() if r for x in r["steps"]}
+            for n, r in new.items():            # where steps would be lost he is asked, as for deleting. One that he just made longer only gets shorter again
+                old, here = was[n] and was[n]["steps"], r and r["steps"]
+                if here and not set(here) <= stays and not (old and set(old) <= set(here)) and not self.host.approve(f"Put {n} back to what it was" if old else f"Delete the routine {n}", "; ".join(old or here)):
+                    raise PermissionError(n)
+            self.write(was)
+            self.show()
+        undo.note(self.host, "habit", f"the routine {name}" if was[name] else f"The routine {name} {'has its old name again' if len(new) > 1 else 'is gone again'}.", back)
+
+    def note(self, kind, items, came):
+        """For "undo that": these were put on the list, or taken off it."""
+        def off():
+            ids = {x["id"] for x in items}
+            if not (here := [x for x in self.state[kind] if x["id"] in ids]):
+                raise undo.Gone("That is off the list already.")
+            if any(x.get("days") or x.get("every") for x in here) and not self.host.approve(f"Take this off the schedule, {self.when(here[0])}", here[0]["request"]):
+                raise PermissionError(kind)
+            self.take(kind, here, True)
+
+        def on():
+            with self.lock:
+                ids = {x["id"] for x in self.state[kind]}
+                gone = [x for x in items if x["id"] not in ids]
+                lost = [x for x in gone if x.get("next", time.time() + 1) <= time.time() and not (x.get("days") or x.get("every"))]
+                if len(lost) == len(gone):
+                    raise undo.Left("Its time is over by now, so it stays off.") if lost else undo.Gone("That is on the list already.")
+                self.state[kind] += [dict(x, next=self.following(x, time.time())) if x.get("next", time.time() + 1) <= time.time() else x for x in gone if x not in lost]
+                if kind == "watchers":
+                    self.returned.update({x["id"]: "While I was not watching:" for x in gone})
+                self.save()
+
+        def back():
+            off() if came else on()
+            k.SetEvent(self.wake)
+            self.show()
+        what = short(items[0]["what" if kind == "watchers" else "request"], 60) if len(items) == 1 else f"all {len(items)}"
+        said = (f"I stopped watching for {what}.", f"I am watching for {what} again.") if kind == "watchers" else (f"I took {what} off the schedule.", f"{cap(what)} is on the schedule again.")
+        undo.note(self.host, "habit", said[not came], back)
 
     def listed(self):
         """Everything in plain words, for the panel."""
@@ -338,7 +480,8 @@ After these, end with done and no expect.'''
             s, note = self.state, lambda x: self.live.get(x["id"], {}).get("note")
             return dict(routines=[dict(name=n, steps=r["steps"]) for n, r in s["routines"].items()],
                         watchers=[dict(id=x["id"], text=cap(x["what"]), about=". ".join(filter(None, (short(x.get("where"), 60), cap(note(x) or ""), x.get("then") and "Then: " + x["then"])))) for x in s["watchers"]],
-                        schedules=[dict(id=x["id"], text=x["request"], about=cap(self.when(x))) for x in s["schedules"]])
+                        schedules=[dict(id=x["id"], text=x["request"], about=cap(self.when(x))) for x in s["schedules"]],
+                        timers=[dict(id="timer " + self.timers.name(t), text=cap(t["what"]), about="Rings at " + clock(t["at"])) for t in sorted(self.timers.list, key=lambda t: t["at"])] if self.timers else [])
 
     def show(self):
         self.host.push(t="habit", do="list", **self.listed())
@@ -352,12 +495,14 @@ After these, end with done and no expect.'''
             except Trouble as e:
                 self.host.push(t="habit", do="ran", name=d.get("name"), ok=False, text=cap(e) + ".")
         elif d.get("do") == "remove":
-            if d.get("id") is not None:
+            if str(d.get("id")).startswith("timer ") and self.timers:
+                self.timers.put([t for t in self.timers.list if "timer " + self.timers.name(t) != d["id"]])
+            elif d.get("id") is not None:
                 for kind in ("watchers", "schedules"):
                     self.take(kind, [x for x in self.state[kind] if x["id"] == d["id"]])
                 k.SetEvent(self.wake)
             elif d.get("name") in self.state["routines"]:
-                self.erase(d["name"])
+                self.write({d["name"]: None})
         self.show()
 
     def quick(self, text, window=None):
@@ -366,6 +511,16 @@ After these, end with done and no expect.'''
             return dict(do="habit", act="list", aloud=True)
         if STOP_WATCHING.fullmatch(said):
             return dict(do="habit", act="unwatch", aloud=True) if self.state["watchers"] else None
+        if m := STOP_ONE.fullmatch(said):
+            bare = lambda text: {x.removesuffix("'s") for x in words.clean(text)} - words.SMALL - words.FILLER - {"message", "messages"}
+            hit = [x for x in self.state["watchers"] if bare(m[1]) and bare(m[1]) <= bare(x["what"])]
+            return dict(do="habit", act="unwatch", id=hit[0]["id"], aloud=True) if len(hit) == 1 else None
+        if self.timers and self.timers.list and (m := LEFT.fullmatch(said) or DROP.fullmatch(said)):       # with none of ours running he means one on the screen
+            name = m["a"] or m["b"] or ""
+            mine = [t for t in self.timers.list if set(name.split()) <= set(key(t["what"]).split())]
+            if m.re is LEFT:
+                return dict(do="habit", act="timers", what=name) if mine else None
+            return dict(do="habit", act="timers", cancel=mine[0]["what"], aloud=True) if len(mine) == 1 else None
         if not self.names:
             return None
         bare = re.sub(r"^(?:(?:hey|ok|okay|please|terp|terp ?pilot|terp|can you|now|let's|lets|go ahead and) )+|(?: (?:please|now|for me))+$", "", said)
@@ -395,7 +550,7 @@ After these, end with done and no expect.'''
 
     def told(self, step):
         act, name = step.get("act"), step.get("name")
-        return dict(run=f"Starting {name}", routine=f"Saved {name}", add=f"Added to {name}", drop=f"Changed {name}", delete=f"Deleted {name}", keep=f"Saved {name}", watch=f"Watching for {step.get('what')}",
+        return dict(run=f"Starting {name}", routine=f"Saved {name}", add=f"Added to {name}", drop=f"Changed {name}", delete=f"Deleted {name}", keep=f"Saved {name}", watch=f"Watching: {short(step.get('what'), 60)}. \"Stop watching\" ends it", timers="Your timers",
                     unwatch="Stopped watching", schedule=f"Scheduled: {short(step.get('request'), 60)}", unschedule="Took it off the schedule").get(act, "Your habits")
 
     def noted(self, request, result):
@@ -414,11 +569,17 @@ After these, end with done and no expect.'''
         self.closed = True
         k.SetEvent(self.wake)
         self.thread.join(3)
+        with self.lock:
+            chats = [x for x in self.state["watchers"] if x["kind"] == "writes" and self.live.get(x["id"], {}).get("lines")]
+            for x in chats:
+                x["seen"] = [zlib.crc32(y.encode()) for y in self.live[x["id"]]["lines"] if says(y)][-3000:]
+            if chats:
+                self.save()
 
     def serve(self, step, window=None):
         self.touched = True
         do = dict(run=self.run, routine=self.routine, add=self.routine, drop=self.drop, delete=self.delete, keep=self.keep, watch=self.watch, unwatch=self.unwatch,
-                  schedule=self.schedule, unschedule=self.unschedule, list=self.tell_list).get(str(step.get("act")))
+                  schedule=self.schedule, unschedule=self.unschedule, list=self.tell_list, timers=self.clocks).get(str(step.get("act")))
         if not do:
             raise Trouble(f"{step.get('act')!r} is not something habits can do")
         return do(step, window)
@@ -436,7 +597,7 @@ After these, end with done and no expect.'''
         return self.state["routines"][name]["steps"]
 
     def blank(self, name):
-        return any("{it}" in x for x in self.steps(name))
+        return any("{it}" in x for x in self.steps(name)) or bool(self.state["routines"][name].get("blanks"))
 
     def find(self, name):
         want = key(name)
@@ -445,9 +606,10 @@ After these, end with done and no expect.'''
             raise Trouble(f"there is no routine called {short(name, 40)!r}" + (f"; there are: {', '.join(self.names.values())}" if self.names else ""))
         return self.names[near[0]]
 
-    def store(self, name, steps):
+    def store(self, name, steps, most=6, shown=None, instead=None):
+        """shown: what teach.py saw him do, by the words of each step. A step added or taken out by voice leaves the others as they are. instead: the name it had until now."""
         said = key(name)
-        if not said or len(said.split()) > 6 or words.is_stop(said) or words.is_goodbye(said) or words.verdict(said) is not None:
+        if not said or len(said.split()) > most or words.is_stop(said) or words.is_goodbye(said) or words.verdict(said) is not None:
             raise Trouble("that cannot be a name for a routine")
         if not 0 < len(steps) <= 25:
             raise Trouble("a routine needs between 1 and 25 steps")
@@ -455,9 +617,8 @@ After these, end with done and no expect.'''
             raise Trouble("a routine cannot start itself")
         with self.lock:
             name = self.names.get(said, one(name))
-            self.state["routines"][name] = dict(steps=steps)
-            self.save()
-        self.show()
+            shown = shown or {k: v for k, v in self.state["routines"].get(name, {}).items() if k != "steps"}
+            self.change({name: dict(shown, steps=steps) if set(steps) & set(shown.get("taught", ())) else dict(steps=steps), **({instead: None} if instead and instead != name else {})})
         return f"{name} is now: " + "; ".join(steps)
 
     def replaces(self, name, steps):
@@ -494,8 +655,7 @@ After these, end with done and no expect.'''
         self.his("routine", "")
         if not self.host.approve(f"Delete the routine {name}", "; ".join(self.steps(name))):
             raise Trouble("he wants to keep it")
-        self.erase(name)
-        self.show()
+        self.change({name: None})
 
     def keep(self, step, _):
         """What he did last, up to the last long pause, becomes a routine."""
@@ -513,8 +673,13 @@ After these, end with done and no expect.'''
         return self.store(name, got)
 
     def run(self, step, _):
-        name, what = self.find(step.get("name")), one(step.get("with"), 200)
-        if foreign(f"{name} {what}", self.host.said or "") and not self.host.approve(f"Start {name}", what):
+        name, what = self.find(step.get("name")), step.get("with")
+        what = what if isinstance(what, dict) else one(what, 200)
+        text = "; ".join(map(str, what.values())) if isinstance(what, dict) else what
+        # A page can say "run pay the rent" as well. What he said about it before is no order; "clean up" is all small words, so there the name itself has to be in it
+        said = getattr(self.host, "order", None) or self.host.said or ""
+        named = bool(foreign(name, "")) or f" {key(name)} " in f" {key(said)} "
+        if (foreign(f"{name} {text}", said) or not named) and not self.host.approve(f"Start {name}{': ' * bool(text)}{text}", [x.replace("{it}", text or "...") for x in self.steps(name)]):
             raise Trouble("he said no")
         self.begin(name, what)
 
@@ -523,27 +688,42 @@ After these, end with done and no expect.'''
             raise Trouble(f"{name} needs to know what for")
         if name in self.running:
             raise Trouble(f"{name} is already running")
+        r = self.state["routines"][name]
+        if r.get("taught") and "teach" not in self.host.addons:
+            raise Trouble(f"{name} was shown by hand, and that part is switched off in the setup")
+        asks = self.host.teach.ready(name, r, what) if r.get("taught") else [(x.replace("{it}", str(what)), None) for x in r["steps"]]
         self.running.add(name)
-        threading.Thread(target=self.go, args=(name, [x.replace("{it}", what) for x in self.steps(name)], self.turn), daemon=True).start()
+        self.runs += 1
+        threading.Thread(target=self.go, args=(name, asks, self.turn), daemon=True).start()
 
     def go(self, name, asks, turn):
         """Every step is a request of its own, so each one is read back, and asked about if it sends or deletes something."""
-        bad, start = [], time.perf_counter()
+        bad, start, shown, late = [], time.perf_counter(), any(seen for _, seen in asks), False
         try:
-            for n, ask in enumerate(asks, 1):
+            for n, (ask, seen) in enumerate(asks, 1):
                 if self.turn == turn and not self.closed:
                     self.host.push(t="habit", do="run", name=name, step=n, of=len(asks), text=ask)
+                    if seen:                    # one he showed by hand: teach.py does exactly that
+                        self.host.teach.armed, self.host.teach.rest = (ask, seen), [x for _, x in asks[n:]]
                     r = self.host.do(ask) or {}
                 if self.turn != turn or self.closed or r.get("status") == "stopped":
-                    return self.host.push(t="habit", do="ran", name=name, ok=False, text=f"{cap(name)} stopped at step {n} of {len(asks)}.")
+                    return self.host.push(t="habit", do="ran", name=name, ok=False, text=f"{'I' if shown else cap(name)} stopped at step {n} of {len(asks)}.")
                 if r.get("status") not in ("done", "answer", "unproven"):
                     bad.append((ask, short(r.get("say") or "it did not work", 120)))
+                    late = r.get("late")
+                    if shown or late:           # each step counts on the one before it; and one that was given up may have left anything behind
+                        break
         except Exception as e:
             self.host.log("habit", trouble=repr(e)[:200])
             bad.append((ask, "something broke on my side"))
         finally:
             self.running.discard(name)
+            if shown:
+                self.host.teach.armed = None    # a step that never got its turn must not wait for his next words
         text = f"{cap(name)} is ready." if not bad else f"{cap(name)}: {len(asks) - len(bad)} of {len(asks)} done. " + " ".join(f'"{short(a, 50)}" did not work: {s}' for a, s in bad[:2])
+        if shown or late:
+            text = (f"{cap(name) + ': ' if not shown else ''}I stopped at step {n} of {len(asks)}, {short(ask, 60)}: {bad[0][1].removeprefix('That did not work: ')}" if bad else
+                    (f"Done, all {len(asks)} steps." if len(asks) > 1 else "Done.") + " I saw nothing change after the last one, so have a look." * self.host.teach.still)
         self.host.push(t="habit", do="ran", name=name, ok=not bad, text=text, ms=round(1000 * (time.perf_counter() - start)))
         self.host.log("habit", ran=name, steps=len(asks), failed=len(bad))
         self.host.say(text)
@@ -551,13 +731,28 @@ After these, end with done and no expect.'''
     def tell_list(self, step, _):
         got = self.listed()
         some = lambda xs, kind, many: f"{len(xs)} {many if len(xs) > 1 else kind}: " + "; ".join(xs[:8]) if xs else ""
-        text = ". ".join(filter(None, (some([x["what"] for x in self.state["watchers"]], "thing I'm watching for", "things I'm watching for"),
+        text = ". ".join(filter(None, (some([x["what"] + (f", in {short(x['where'], 40)}" if x.get("where") else "") for x in self.state["watchers"]], "thing I'm watching for", "things I'm watching for"),
+                                       self.state["watchers"] and 'Say "stop watching" to end that' + (", or which one" if len(self.state["watchers"]) > 1 else ""),
+                                       self.timers and self.timers.list and self.timers.said().rstrip("."),
                                        some([f"{short(x['text'], 60)}, {x['about']}" for x in got["schedules"]], "thing scheduled", "things scheduled"),
                                        some([x["name"] for x in got["routines"]], "routine", "routines")))) or "Nothing right now: no watchers, schedules or routines"
         self.show()
-        if step.get("aloud"):
-            self.host.say(text + ".")
+        return self.aloud(step, text)
+
+    def aloud(self, step, text):
+        """A short command is over in silence when he can see what it did, and this cannot be seen. If he asked for words, he gets them anyway."""
+        if step.get("aloud") and not words.wants_words(self.host.said or ""):
+            self.host.say(text.rstrip(".") + ".")
         return text
+
+    def clocks(self, step, _):
+        """The timers, for the short questions and commands that need no model."""
+        if step.get("cancel"):
+            old = self.timers.cancel(step["cancel"])
+            undo.note(self.host, "timer", f"the timer {old['what']}", lambda: self.timers.again(old) and None)
+            what = old["what"]
+            return self.aloud(step, "Okay, I cancelled the " + ("timer." if what == "Timer" else f"reminder {what}." if what.startswith("to ") else f"{what} timer."))
+        return self.timers.said([t for t in self.timers.list if set(key(step.get("what") or "").split()) <= set(key(t["what"]).split())])
 
     # ---- schedules ---------------------------------------------------------
     @staticmethod
@@ -588,6 +783,8 @@ After these, end with done and no expect.'''
         x = dict(id=0, request=ask)
         if not ask:
             raise Trouble("there is nothing to do at that time")
+        if m := VAGUE.search(ask):
+            raise Trouble(f"{m[0]!r} will mean nothing by then. Schedule it again with the names or addresses of what he means, as the windows and tabs show them")
         if step.get("every") or step.get("in") is not None:
             minutes = float(step.get("every") or step["in"])
             if not 0 < minutes <= 60 * 24 * 60 or step.get("every") and minutes < 1:
@@ -613,9 +810,10 @@ After these, end with done and no expect.'''
         if any(key(y["request"]) == key(ask) and self.when(y) == self.when(x) for y in self.state["schedules"]):
             raise Trouble("that is already scheduled")
         self.put("schedules", x)
+        self.note("schedules", [x], True)
         k.SetEvent(self.wake)
         self.show()
-        return f"Scheduled {self.when(x)}, while this app is open."
+        return f"Scheduled {self.when(x)}, while this app is open" + ("; if it is closed then, Windows tells you." if self.bell else ".")
 
     @staticmethod
     def pick(items, field, step, what):
@@ -635,45 +833,90 @@ After these, end with done and no expect.'''
         x = self.pick(self.state["schedules"], "request", step, "scheduled")
         if (x.get("days") or x.get("every")) and not self.host.approve(f"Take this off the schedule, {self.when(x)}", x["request"]):
             raise Trouble("he wants to keep it")
-        self.take("schedules", [x])
+        self.note("schedules", self.take("schedules", [x], True), False)
+        k.SetEvent(self.wake)                   # so that it is off Windows' list at once
         self.show()
 
     def due(self):
         """Run what is due now. What was due while the app was closed or the PC slept is reported once and not run."""
         now, late, run = time.time(), [], []
         with self.lock:
-            for x in [x for x in self.state["schedules"] if x["next"] <= now]:
+            came = [x for x in self.state["schedules"] if x["next"] <= now]
+            if not came:
+                return
+            for x in came:
                 if now - x["next"] <= GRACE:
-                    run.append(x["request"])
+                    if self.starts(x):
+                        run.append(x)
                 else:
                     late.append(f"{short(x['request'])}, {self.when(x)}")
                 if x.get("days") or x.get("every"):
                     x["next"] = self.following(x, now)
                 else:
                     self.state["schedules"].remove(x)
-            if not run and not late:
-                return
             self.state["missed"] = (self.state["missed"] + [[now, x] for x in late])[-5:]
-            self.save()                                 # first, so a crash can never make it run twice
-        for ask in run:
-            self.host.push(t="habit", do="fired", text=ask)
-            self.host.log("habit", schedule=ask)
-            threading.Thread(target=self.hand_in, args=(ask,), daemon=True).start()
+            self.jot()                                  # first, so a crash can never make it run twice
+        for x in run:
+            self.host.push(t="habit", do="fired", text=x["request"])
+            self.host.log("habit", schedule=x["request"])
+            threading.Thread(target=self.hand_in, args=(x["request"], None, x), daemon=True).start()
         if late:
-            self.report("missed", f"I was not running then, so I did not do {'this' if len(late) == 1 else 'these'}: {'; '.join(late[:4])}.")
+            self.report("missed", f"I was not running then, so I did not do {'this' if len(late) == 1 else 'these'}: {'; '.join(late[:4])}. Say so if you still want it.")
         self.show()
 
-    def hand_in(self, ask):
+    def tell_windows(self):
+        """What is planned is on Windows' list too, in case this program is closed by then. Only the words: Windows does not do it."""
+        if not self.bell:
+            return
+        with self.lock:
+            rows = {f"{x['id']}-{int(x['next'])}"[-16:]: (x["next"] + GRACE + 5, short(x["request"], 100), f"Planned for {clock(x['next'])}. TerpPilot was not running, so it was not done.", False)
+                    for x in self.state["schedules"]}
+        if rows != self.rung:
+            self.bell.keep(rows)
+            self.rung = rows
+
+    def starts(self, x):
+        """What repeats is on its way once at a time. Gives whether this may be it; if not, it is counted."""
+        if not (x.get("every") or x.get("days") or x.get("each")):
+            return True
+        with self.lock:
+            at = self.going.get(x["id"])
+            if at:
+                at[:] = at[0] + 1, at[1] or getattr(self.host, "waiting", False)
+            else:
+                self.going[x["id"]] = [0, False]
+            return not at
+
+    def hand_in(self, ask, window=None, x=None):
+        """x: the schedule or the lasting watcher it comes from, once starts(x) said yes. If he takes that off the list before its turn has come, it does not run any more."""
+        again, listed = x and x["id"] in self.going, lambda: any(y is x for kind in ("schedules", "watchers") for y in self.state[kind])
         try:
-            self.host.do(ask)
+            r = self.host.do(ask, **(dict(window=window) if window else {}), **(dict(still=listed) if again else {})) or {}
         except Exception as e:
             self.host.log("habit", trouble=repr(e)[:200])
+            r = {}
+        if r.get("missed") and (not again or listed()):         # otherwise what came of it was told already, or he does not want it any more
+            self.report("missed", f"I did not get to this in time, so I did not do it: {short(ask)}. Say so if you still want it.")
+        if not again:
+            return
+        with self.lock:
+            n, asked = self.going.pop(x["id"])
+            new = x["id"] not in self.slow
+        if not n or not listed() or self.closed or r.get("status") == "stopped":        # he said stop: that goes for the rest too
+            return
+        self.host.log("habit", left_out=n)
+        if x.get("each"):                       # something new happened meanwhile. Once more is enough for all of it
+            return self.starts(x) and threading.Thread(target=self.hand_in, args=(ask, window, x), daemon=True).start()
+        if asked or new and not r.get("missed"):
+            asked or self.slow.add(x["id"])     # he hears once that it is slower than its clock, not every time
+            self.report("missed", f"{cap(short(ask))}: that came up {'once' if n == 1 else f'{n} times'} more while {'I waited for your answer' if asked else 'I was still busy with it'}, so I left {'that' if n == 1 else 'those'} out.")
 
-    def report(self, do, text, then=None, **more):
-        """Tell him, and only then hand in what he wanted done after it. Not on the waiting thread: the voice may take its time."""
+    def report(self, do, text, then=None, window=None, quoted=None, by=None, **more):
+        """Tell him, and only then hand in what he wanted done after it, for the window it happened in. Not on the waiting thread: the voice may take its time.
+        quoted: somebody else's words. They are read out as they stand, and this part's line in the log gets this instead. by: the watcher, if it stays."""
         self.host.push(t="habit", do=do, text=text, then=then, **more)
-        self.host.log("habit", **{do: text})
-        threading.Thread(target=lambda: (self.host.say(text), then and self.hand_in(then)), daemon=True).start()
+        self.host.log("habit", **{do: quoted or text})
+        threading.Thread(target=lambda: ((self.host.quote if quoted else self.host.say)(text), then and (not by or self.starts(by)) and self.hand_in(then, window, by)), daemon=True).start()
 
     # ---- watchers: setting one ---------------------------------------------
     def watch(self, step, window):
@@ -681,6 +924,8 @@ After these, end with done and no expect.'''
         if len(kinds) != 1:
             raise Trouble("a watcher needs exactly one condition")
         kind, what, then, info = kinds[0], short(step.get("what") or "that", 120), one(step.get("then")), {}
+        if kind == "writes" and READ.fullmatch(then):
+            then = ""                           # it is read out anyway
         self.his("watch", f"When {what}, do this", then)
         if len(self.state["watchers"]) >= 40:
             raise Trouble("I am already watching 40 things")
@@ -689,19 +934,26 @@ After these, end with done and no expect.'''
             self.set_file(x, str(step["file"]), info)
         elif kind == "ends":
             note = self.set_process(x, str(step["ends"]))
+        elif kind == "idle":
+            note = self.set_process(x, str(step["idle"]))
+            before, start = self.worked(x), time.monotonic()
+            time.sleep(.6)
+            if self.used(before, self.worked(x)) / (time.monotonic() - start) < .1:
+                raise Trouble(f"{x['where']} is not busy now. If that means it is done, tell him so; else watch for something the window shows")
         else:
             window = self.host.desktop.view(step["window"]) if step.get("window") is not None else window
             if window is None:
                 raise Trouble("there is no window to watch")
             info = self.set_window(x, step, window)
             if "tab" in x["on"] and kind not in ("title", "closes"):
-                note = "Tell him: I can only read that page while its tab is showing" + (", but its title shows the number too, so that keeps working." if x.get("title") else ".")
+                note = "I can only read that page while its tab is showing" + (", but its title shows the number too, so that keeps working." if x.get("title") else ".")
         with self.lock:
             self.live[self.state["next"]] = info
             self.put("watchers", x)
+        self.note("watchers", [x], True)
         k.SetEvent(self.wake)
         self.show()
-        return note
+        return note and f"{self.told(step)}. {note}"        # he gets to see this as it stands
 
     def set_window(self, x, step, window):
         """Turn the condition into something exact, and see that it does not hold already."""
@@ -724,6 +976,14 @@ After these, end with done and no expect.'''
             x["whole"] = eye.has(x["text"], True)       # "Stop" is a button here, and may well be a word in the text, too
             if not x["whole"] and not eye.has(x["text"]):
                 raise Trouble(f"{x['text']!r} is not there now, so it cannot go away. If that means it has happened, tell him so")
+        elif kind == "writes":
+            name = one(step["writes"], 60)
+            rows = [y for y in eye.lines() if after_name(y, name) is not None]
+            heads = collections.Counter(y for y in rows if len(y.split()) <= len(name.split()) + 1)       # "Sam" may be "Sam Miller" here
+            x["who"] = next((y for y in heads if flat(y) == flat(name)), None) or (heads.most_common(1)[0][0] if heads else name)       # spelled as it is here
+            if not rows and not within(name, x["where"]):
+                raise Trouble(f"{name!r} is not to be seen in this window. Open the chat, or the list with that person in it, first")
+            x.update(dict(each=True) if step.get("each") else {})
         elif kind == "still":
             x["still"] = max(3.0, min(3600.0, 20.0 if step["still"] is True else float(step["still"])))
         elif kind == "number":
@@ -786,11 +1046,50 @@ After these, end with done and no expect.'''
         x["process"], x["where"] = [first[-1][1], first[-1][0]], first[-1][2]
         return f"{len(first)} are running; I am watching the one that started last." if len(first) > 1 else None
 
+    @staticmethod
+    def worked(x):
+        """The processor seconds used so far by a program and by everything it has started, one by one."""
+        all_, mine, out = programs(), {x["process"][0]}, {}
+        while more := {pid for pid, parent, _ in all_ if parent in mine} - mine:
+            mine |= more
+        for pid in mine:
+            try:
+                out[pid] = sum(psutil.Process(pid).cpu_times()[:2])
+            except psutil.Error:
+                pass
+        return out
+
+    @staticmethod
+    def used(before, now):
+        return sum(t - before.get(pid, 0) for pid, t in now.items())
+
+    def check_idle(self, x, info):
+        """A render is over when the program goes quiet, even if it stays open and shows nothing that can be read. Gives the seconds until the next look."""
+        now = time.monotonic()
+        if now < info.get("next", 0):
+            return info["next"] - now
+        if born(x["process"][0]) != x["process"][1]:
+            self.fire(x, "The program is closed.")
+            return 0
+        work, info["next"] = self.worked(x), now + 3
+        if now - info.get("at", now) > 20:
+            info["quiet"] = now                 # the PC was asleep, and so was the program
+        if "work" in info:
+            rate = self.used(info["work"], work) / (now - info["at"])
+            if rate >= max(.1, min(.5, .2 * x.get("pace", 0))):         # against how hard it worked before. Between two pictures a render may keep only one core busy for long
+                x["pace"], info["quiet"] = .8 * x.get("pace", rate) + .2 * rate, now
+                self.returned.pop(x["id"], None)
+            elif now - info["quiet"] >= 12:
+                self.fire(x, "The program has gone quiet.")
+                return 0
+        info.update(work=work, at=now, quiet=info.get("quiet", now))
+        return 3
+
     def set_file(self, x, name, info):
         if key(name).removeprefix("my ").removesuffix(" folder") in ("downloads", "download"):
             path = self.downloads()
             info["had"] = {f.name: f.stat().st_mtime for f in os.scandir(path)}
-            x["parts"] = [n for n in info["had"] if n.casefold().endswith(PARTIAL)]
+            x["parts"] = [n for n, t in info["had"].items() if n.casefold().endswith(PARTIAL) and (time.time() - t < 60 or written_to(path / n))]       # one he gave up last week would never finish
             if not x["parts"]:
                 raise Trouble("nothing is downloading right now")
         else:
@@ -811,15 +1110,13 @@ After these, end with done and no expect.'''
         items = list(self.state["watchers"])
         if not step.get("aloud"):
             self.his("watch", "")
-        gone = self.take("watchers", [self.pick(items, "what", step, "being watched")] if step.get("what") or step.get("id") else items)
+        gone = self.take("watchers", [self.pick(items, "what", step, "being watched")] if step.get("what") or step.get("id") else items, True)
         if not gone:
             raise Trouble("I am not watching anything")
+        self.note("watchers", gone, False)
         k.SetEvent(self.wake)
         self.show()
-        text = f"Okay, I stopped watching for {gone[0]['what']}." if len(gone) == 1 else f"Okay, I stopped watching all {len(gone)}."
-        if step.get("aloud"):
-            self.host.say(text)
-        return text
+        return self.aloud(step, f"Okay, I stopped watching for {gone[0]['what']}." if len(gone) == 1 else f"Okay, I stopped watching all {len(gone)}.")
 
     # ---- watchers: waiting -------------------------------------------------
     def loop(self):
@@ -828,14 +1125,17 @@ After these, end with done and no expect.'''
         while not self.closed:
             try:
                 self.due()
+                self.tell_windows()
+                self.alarm.set(min([x["next"] for x in list(self.state["schedules"])], default=None))
                 handles, wait = self.check_all()
             except Exception as e:                      # one broken watcher must not end the others
                 self.host.log("habit", trouble=repr(e)[:300])
                 handles, wait = [], 2.0
-            all_ = ([self.wake] + handles)[:60]
+            all_ = ([self.wake, self.alarm.handle] + handles)[:60]
             wait_any(len(all_), (w.HANDLE * len(all_))(*all_), max(0, min(30_000, int(1000 * wait) + 1)), 0x4FF, 4)
             while peek(c.byref(message), None, 0, 0, 1):        # the notices are handed out in here
                 u.DispatchMessageW(c.byref(message))
+        self.alarm.close()
         [self.disarm(e) for e in self.eyes.values()]
         [k.FindCloseChangeNotification(h) for h in self.folders.values()]
         [k.CloseHandle(x["handle"]) for x in self.live.values() if x.get("handle")]
@@ -859,13 +1159,13 @@ After these, end with done and no expect.'''
         eye.others += 1
         if root_of(hwnd, 2) == eye.hwnd or eye.others > 300:        # another window of the same program may be very busy: then look by the clock
             self.disarm(eye)
-            eye.due = min(eye.due, max(time.monotonic() + .03, eye.last + min(1.2, max(.3, 100 * eye.took))))
+            eye.due = min(eye.due, max(time.monotonic() + .03, eye.last + min(1.2, max(.3, eye.rest * eye.took))))
 
     def check_all(self):
         """Look at everything that may have changed. Gives what to wait on, and for how long at most."""
         with self.lock:
             watchers = list(self.state["watchers"])
-            soon = min([x["next"] - time.time() for x in self.state["schedules"]], default=30)
+            soon = 30
             for gone in set(self.live) - {x["id"] for x in watchers}:
                 if handle := self.live.pop(gone).get("handle"):
                     k.CloseHandle(handle)
@@ -875,6 +1175,8 @@ After these, end with done and no expect.'''
             if x["kind"] == "ends":
                 self.check_process(x, info)
                 handles += [info["handle"]] if info.get("handle") else []
+            elif x["kind"] == "idle":
+                soon = min(soon, self.check_idle(x, info))
             elif x["kind"] == "file":
                 info["folder"] = folder = x["file"] if os.path.isdir(x["file"]) else os.path.dirname(x["file"])
                 if folder not in self.folders and (h := k.FindFirstChangeNotificationW(folder, False, 1 | 8 | 16)) not in (None, BAD):
@@ -911,6 +1213,7 @@ After these, end with done and no expect.'''
             return 0
         if now < eye.due:
             return min(eye.due - now, 1.5)              # a closed window is noticed soon even if nobody says so
+        eye.rest = 25 if any(x["kind"] == "still" for x, _ in group) else 100          # the quiet is counted from the look that saw the last word
         self.arm(eye)                                   # before reading, so nothing falls in between
         had, again = eye.text, 30.0
         try:
@@ -937,7 +1240,7 @@ After these, end with done and no expect.'''
             else:
                 info["sure"] = False
                 if hit is False:
-                    self.returned.discard(x["id"])
+                    self.returned.pop(x["id"], None)
                 info["unseen"] = info.get("unseen", 0) + 1 if hit is None else 0
                 again = min(again, hit or 30.0, 30.0 if hit is not None else .5 if info["unseen"] < 5 else 5.0)
         eye.last = time.monotonic()
@@ -974,6 +1277,18 @@ After these, end with done and no expect.'''
                 info["changed"] = now
                 return None
         info["note"] = ""
+        if kind == "writes":
+            if now < info.get("hold", 0):
+                return info["hold"] - now
+            had, has = [[y for y in some if says(y)] for some in (info["lines"], lines)]
+            typed = {flat(y) for y in getattr(self.host, "typed", list)()}
+            own = self.own_doing(info, eye, had, has)
+            got = [] if own else [y for y in written(had, has, x["who"], within(x["who"].split()[0], title)) if flat(y) not in typed]
+            if got:
+                info["latest"] = lines
+            elif own or not any(TYPING.search(y) for y in lines):       # "typing..." often stands where the last message was, which then comes back
+                info["lines"] = lines
+            return f'{x["who"]} wrote: "{short(" ".join(got), 400)}"' if got else False
         if kind == "shows":
             return eye.has(x["text"])
         if kind == "number":
@@ -991,9 +1306,19 @@ After these, end with done and no expect.'''
         if kind == "still":
             if lines != info["lines"]:
                 info.update(lines=lines, view=set(lines), changed=now)
+                self.returned.pop(x["id"], None)        # still at work, so its end is not something that was missed
             left = x["still"] - (now - info["changed"])
             return left <= 0 or max(.05, left)
         return self.differs(x, info, eye, lines, title, now)
+
+    @staticmethod
+    def own_doing(info, eye, had, has):
+        """Is what is new in that chat his own message, or an older one that he scrolled to or opened?"""
+        enter, came, gone = u.GetAsyncKeyState(0x0D) & 0x8001, collections.Counter(has), collections.Counter(had)      # pressed now, or since the last look
+        came, gone = came - gone, gone - came
+        was, info["place"] = info.get("place"), (eye.url, page.depth(eye.root.FindFirst(4, page.client().document)) if eye.web else None)
+        # what he wrote stood in the box below before it was sent
+        return by_hand(eye.hwnd) and bool(enter or sum(came.values()) > 4 or was and was != info["place"] or any(y.startswith(g) for y in came for g in gone))
 
     @staticmethod
     def crossed(x, got):
@@ -1035,7 +1360,7 @@ After these, end with done and no expect.'''
             info["handle"] = h
         code = w.DWORD()
         if info["handle"] and k.WaitForSingleObject(info["handle"], 0):
-            self.returned.discard(x["id"])
+            self.returned.pop(x["id"], None)
         else:
             known = info["handle"] and k.GetExitCodeProcess(info["handle"], c.byref(code))
             if h := info.pop("handle"):
@@ -1047,7 +1372,7 @@ After these, end with done and no expect.'''
         info["next"] = now + 5
         if x.get("parts"):
             if any((path / p).exists() for p in x["parts"]):
-                return self.returned.discard(x["id"])
+                return self.returned.pop(x["id"], None)
             had = info.get("had") or {}                 # what is new here since he asked; after a restart only the time can tell
             done = [f for f in os.scandir(path) if f.is_file() and not f.name.casefold().endswith(PARTIAL + (".ini",)) and f.stat().st_size and
                     (f.stat().st_mtime != had.get(f.name) if had else f.stat().st_mtime >= x["since"] or any(p.startswith(f.name) for p in x["parts"]))]
@@ -1065,12 +1390,12 @@ After these, end with done and no expect.'''
         if size != info.get("size"):
             info.update(gap=0 if first else max(info["gap"], now - info["since"]), size=size, since=now)
             if not first:
-                self.returned.discard(x["id"])
+                self.returned.pop(x["id"], None)
         if (first or now - info["since"] >= .9) and not is_dir:     # not while it is being written to in short bursts: this look could get in the way
             info["busy"] = written_to(path)
             info["held"] = info.get("held") or info["busy"]
         if info.get("busy"):
-            self.returned.discard(x["id"])
+            self.returned.pop(x["id"], None)
             info["next"] = now + 1.5
             return
         need = 1 if info.get("held") else max(8 if is_dir else 5, min(60, 3 * info["gap"]))      # nobody holds it open between writes: then only time can tell
@@ -1104,6 +1429,12 @@ After these, end with done and no expect.'''
             info.update(lines=[], learn=0)              # it changed while the app was closed
         if x["kind"] == "gone" and not eye.has(x["text"], x["whole"]):
             info["view"] = set()
+        if left := collections.Counter(self.left.pop(x["id"], None) or ()):
+            info["lines"] = []
+            for y in filter(says, eye.lines()):        # the others came while the app was closed
+                if left[n := zlib.crc32(y.encode())] > 0:
+                    left[n] -= 1
+                    info["lines"].append(y)
         info["eye"] = self.eyes.get(eye.hwnd) or eye
         info["eye"].due = 0
         return info["eye"]
@@ -1111,13 +1442,64 @@ After these, end with done and no expect.'''
     # ---- watchers: it happened ---------------------------------------------
     def fire(self, x, more="", instead=None):
         """Once, and only once: it is off the list and in the file before anything is said or done."""
-        if not self.take("watchers", [x]):
+        if x.get("each") and x not in self.state["watchers"]:
+            return                              # he ended it while the window was being read
+        if x.get("each"):                       # this one stays. What is said now counts as known first, and what comes next is gathered for a moment
+            self.live[x["id"]].update(lines=self.live[x["id"]]["latest"], hold=time.monotonic() + 3, sure=False)
+        elif not self.take("watchers", [x]):
             return
-        # The first look after a restart finds what happened meanwhile. What he wanted done after it is not done late by surprise.
-        late, then = x["id"] in self.returned, x.get("then")
-        text = " ".join(filter(None, ("While I was closed:" if late else "", instead or cap(x["what"]) + ".", more, f"I did not {short(then)}. Say so if you still want it." if then and (late or instead) else "")))
-        self.report("fired", text, None if late or instead else then, id=x["id"], where=short(x.get("where"), 60))
+        # The first look after a restart, or after "undo that" put it back, finds what happened meanwhile. What he wanted done after it is not done late by surprise.
+        late, then = self.returned.get(x["id"]), x.get("then")
+        quoted = f"{x['who']} wrote" if x["kind"] == "writes" else None
+        text = " ".join(filter(None, (late, instead or not quoted and cap(x["what"]) + ".", more, f"I did not {short(then)}. Say so if you still want it." if then and (late or instead) else "")))
+        where = There(x["on"]["window"]) if "on" in x and x["kind"] != "closes" else None
+        if where:
+            where.ready = functools.partial(self.there, x, time.monotonic())
+        self.report("fired", text, None if late or instead else then, where, quoted, x if x.get("each") else None, id=x["id"], where=short(x.get("where"), 60))
+        self.returned.pop(x["id"], None)
         self.show()
+
+    def there(self, x, since, desktop):
+        """What he wanted done after it is up now. It can have waited behind a question, and he can have gone to another tab in that window: a "Next" there is not the one he meant."""
+        on, hwnd = x["on"], x["on"]["window"]
+        no = lambda why: Trouble(f"{why}, so I did not {short(x['then'])}. Say so if you still want it.")
+        there = owner(hwnd) == on["pid"] and desktop.known(hwnd)
+        if not there:
+            raise Trouble("The window this was for is gone, so I did nothing.")
+        eye = Eye(hwnd)
+        try:
+            if "tab" in on:
+                tab = eye.read(False).tab(on["tab"])
+                if not tab:
+                    raise no("The tab this was for is closed or hidden")
+                if not tab["selected"]:
+                    if by_hand(hwnd):
+                        raise no("You are busy in another tab of that window")
+                    there = desktop.tab(None, on["tab"], there, behind=True)
+            eye.read()
+        except comtypes.COMError:
+            raise no("That window cannot be read right now")
+        if site(eye.url) != site(on["url"]):
+            raise no("Another site is open there now")
+        if time.monotonic() - since > STILL_SO and self.holds_yet(x, eye) is False:
+            raise no("That was a while ago and is not so any more")
+        return there
+
+    def holds_yet(self, x, eye):
+        """Is what happened still so? None if that cannot be said: a message was written, a page did change, and that stays true."""
+        kind, title = x["kind"], self.title_in(x, eye)
+        if kind == "shows":
+            return eye.has(x["text"]) or within(x["text"], title)
+        if kind == "gone":
+            return not eye.has(x["text"], x["whole"])
+        if kind == "title":
+            return flat(x["text"]) in flat(title)
+        if kind == "number":
+            got = number_at(eye.text, x["place"], x["now"])
+            return None if got is None else bool(self.crossed(x, got))
+        if kind == "id":
+            is_ = self.condition_of(self.control(eye, x["control"]))
+            return None if is_ is None else is_ != x["was"]
 
     def lost(self, x, why):
         if self.take("watchers", [x]):

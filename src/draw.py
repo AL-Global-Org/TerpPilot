@@ -20,6 +20,7 @@ import native
 import pc
 import diagram
 import scene
+import script
 import sheet
 from pilot import Stop
 from strokes import Draft, asked
@@ -177,13 +178,13 @@ class Draw:
     DO = {"draw"}
     PAGE = ("draw ready", "draw done", "draw empty")            # what ui/overlay.html tells: host.clicked(d) passes it to clicked()
     PROMPT = '''
-    You can draw over everything on the user's screen. A thing to draw or to mark goes straight onto the screen:
-    {"do":"draw","shapes":[{"k":"ring","on":5}]}    on something in the window. k: ring (circle it), underline, mark (highlighter), cross (cross out), tick, point (arrow to it), spot (dim the rest), badge with "n":1. on: a control's id, or words exactly as they stand in the window. Optional "text":"short note", "tone":"lime|white|amber|red|blue|violet".
-    {"do":"draw","shapes":[{"k":"arrow","from":[450,550],"to":[960,50]}]}    anywhere. k: arrow, line, box, ellipse, free with "points", text with "text","size":"l|xl|xxl|fill" ("fill" goes right across the screen: for big, huge or "across the screen"), in the middle unless you give "x","y". Numbers run from 0 to 1000 across and down the screen. "weight":"bold" when he says big or thick, "heavy" for huge.
-    {"do":"draw","picture":"a cat"}    any real thing to draw: an artist draws it. Optional "x","y","w","h" for where.
-    {"do":"draw","diagram":"how a rocket gets to orbit"}    a whole diagram, flowchart, timeline, comparison, mind map or roadmap: an expert lays it out on a board and draws it. Say what it is about in his words, with every fact from the talk or the window that belongs in it. {"do":"draw","change":"make it simpler"} changes the one that is up.
-    {"do":"draw","shapes":[{"k":"flow","nodes":[["a","Browser"],["b","Server"]],"edges":[["a","b","asks"]]}]}    only for two or three boxes. Also {"k":"chart","type":"bar|line|pie","data":[["Mon",4]],"title":"..."} and {"k":"math","tex":"..."}
-    {"do":"draw","explain":"how attention works in a transformer","title":"How attention works"}    only when they want to understand something ("explain", "show me how it works"), never for a thing to draw: a teacher draws and talks. explain is the question in one line, title 2 to 6 words. Add "about":"screen" when it is about what is in the window.
+    A thing to draw or to mark goes straight onto the user's screen, over everything:
+    {"do":"draw","shapes":[{"k":"ring","on":5}]}  on something in the window. k: ring (circle it), underline, mark (highlighter), cross (cross out), tick, point (arrow to it), spot (dim the rest), badge with "n":1. on: a control's id, or words exactly as they stand in the window. Optional "text":"short note", "tone":"lime|white|amber|red|blue|violet".
+    {"do":"draw","shapes":[{"k":"arrow","from":[450,550],"to":[960,50]}]}  anywhere. k: arrow, line, box, ellipse, free with "points", text with "text","size":"l|xl|xxl|fill" ("fill" for huge or "across the screen"), in the middle unless you give "x","y". Numbers run from 0 to 1000 across and down the screen. "weight":"bold" when he says big or thick, "heavy" for huge.
+    {"do":"draw","picture":"a cat"}  any real thing to draw. Optional "x","y","w","h" for where.
+    {"do":"draw","diagram":"how a rocket gets to orbit"}  a whole diagram, flowchart, timeline, comparison, mind map or roadmap, on a board. Say what it is about in his words, with every fact from the talk or the window that belongs in it. {"do":"draw","change":"make it simpler"} changes the one that is up.
+    {"do":"draw","shapes":[{"k":"flow","nodes":[["a","Browser"],["b","Server"]],"edges":[["a","b","asks"]]}]}  only for two or three boxes. Also {"k":"chart","type":"bar|line|pie","data":[["Mon",4]],"title":"..."} and {"k":"math","tex":"..."}
+    {"do":"draw","explain":"how attention works in a transformer","title":"How attention works"}  only when they want to understand something ("explain", "show me how it works"), never for a thing to draw. explain: the question in one line, title: 2 to 6 words. Add "about":"screen" when it is about what is in the window.
     {"do":"draw","undo":true}  {"do":"draw","clear":true}  {"do":"draw","tone":"red"} (recolours the last one)
     After draw, end with done and no expect. After explain, done has no "say".'''
 
@@ -250,18 +251,59 @@ class Draw:
         with self.lock:
             self.batch += 1
             batch, pen = self.batch, scene.Scene(dict(screen=(0, 0, W, H)), s, board=True)
-        plate = lambda: self.put([dict(id="board", k="board", under=True, parts=[pen.plate(x, y, bw, bh)])], at, batch=batch)
+        draft.batch = batch
+
+        def onto(groups):
+            """On the board, but never after a stop: that is looked at and drawn in one go."""
+            with self.lock:
+                self.going(draft)
+                return self.put(groups, at, batch=batch)
+        plate = lambda: onto([dict(id="board", k="board", under=True, parts=[pen.plate(x, y, bw, bh)])])
         self.wait(draft.titled if not change else draft.over, draft, plate if not change else None)
-        head, down = [], 0
+        head, subs, down, there = [], [], y + pad, {}             # the words that stand on top, where the room under them begins, and the things on the board: which drawing each of them is
 
         def headline(title, sub=""):                    # always as large and in the same place, so it can be there first
+            nonlocal head, subs, down
             es = diagram.excalidraw(diagram.make(f"title {title}" + (f"\nsub {sub}" if sub else "")), "t", True)
             a, b, c_, d = sheet.around(es)
-            return es, (mid - k * (a + c_) / 2, y + pad - k * b), y + pad + k * (d - b)
+            new = es if not head else [e for e in es if e["stage"] > -2] if sub != head[1] else []
+            if head and new:                            # a second try may have another line there
+                self.drop([m for m in self.made if m["id"] in subs])
+            if new:
+                subs = onto(sheet.groups(new, mid - k * (a + c_) / 2, y + pad - k * b, k)[0])
+            head, down = [title, sub], y + pad + k * (d - b)
+
+        def lay(picture, most, first=0):
+            """The things where they belong: what is there already glides to its new place, what is new gets drawn."""
+            body = [e for e in diagram.excalidraw(picture, "d", True) if e["stage"] >= 1]
+            a, b, c_, d = sheet.around(body)
+            free = y + bh - pad - (down + 34 * s)
+            j = min((bw - 2 * pad) / (c_ - a), free / (d - b), most * s)
+            place = mid - j * (a + c_) / 2, down + 34 * s + (free - j * (d - b)) / 2 - j * b, j
+            groups, long = sheet.things(body, *place, there, first)
+            ids = onto(groups)
+            with self.lock:                             # a second try may have fewer of them
+                gone = [m for m in self.made if m["id"] in set(there.values()) - set(ids)]
+            if gone:
+                self.drop(gone)
+            there.clear()
+            there.update((g["thing"], i) for g, i in zip(groups, ids))
+            return body, place, long
         if not change and draft.title:
-            es, spot, down = headline(draft.title)
-            head = [e["text"] for e in es if e["type"] == "text"]
-            self.put(sheet.groups(es, *spot, k)[0], at, batch=batch)
+            headline(draft.title)
+        done = 0
+        while head and not draft.over.is_set():         # things appear while the rest is still being thought up
+            self.wait(draft.over, draft, seconds=.3)
+            now = script.so_far(draft.text)
+            if len(now) > done and not draft.over.is_set():
+                done = len(now)
+                try:
+                    picture = diagram.make(now)
+                    if any(1 <= p["stage"] < 90 for p in picture.parts):
+                        headline(draft.title, picture.extra["sub"])
+                        lay(picture, 1.2)
+                except Exception:                       # half a script need not make sense yet; a stop is seen by the next wait
+                    pass
         self.wait(draft.over, draft)
         if not draft.picture:
             self.host.log("note", text=f"diagram: {draft.why}")
@@ -272,24 +314,16 @@ class Draw:
         if change:
             self.clear(keep=draft)
             plate()
-        es = diagram.excalidraw(draft.picture, "d", True)
-        top, body = [e for e in es if e["stage"] < 1], [e for e in es if e["stage"] >= 1]
         extra = draft.picture.extra
-        if extra["title"]:
-            full, spot, down = headline(extra["title"], extra["sub"])
-            self.put(sheet.groups([e for e in full if not head or e["stage"] > -2], *spot, k)[0], at, batch=batch)
-        else:
-            down = y + pad
-            body = es
-        a, b, c_, d = sheet.around(body)
-        free = y + bh - pad - (down + 34 * s)
-        j = min((bw - 2 * pad) / (c_ - a), free / (d - b), 1.75 * s)
-        groups, long = sheet.groups(body, mid - j * (a + c_) / 2, down + 34 * s + (free - j * (d - b)) / 2 - j * b, j, first=0 if head else 350)
-        self.put(groups, at, batch=batch)
+        if extra["title"] or extra["sub"]:
+            headline(extra["title"] or extra["sub"], extra["sub"] if extra["title"] else "")
+        body, place, long = lay(draft.picture, 1.75, 0 if there or not change else 350)
+        rest, long = sheet.groups([e for e in body if e["stage"] >= 90], *place, first=max(long, 280 if there else 0))
+        onto(rest)
         self.script = dict(script=draft.text, title=extra["title"] or what, batch=batch)
         self.wait(None, draft, seconds=long / 1000 + .3)
         self.host.shown = time.time() + 3
-        self.host.log("diagram", topic=(what or change)[:80], pieces=len(groups), where="screen")
+        self.host.log("diagram", topic=(what or change)[:80], pieces=len(there) + len(rest), where="screen")
 
     def wait(self, event, draft, begin=None, seconds=60):
         """Until that has happened, or he says stop: then nothing of it stays."""
@@ -298,8 +332,12 @@ class Draw:
         end = time.time() + seconds
         while time.time() < end and not (event and event.wait(.03)):
             event or time.sleep(.03)
-            if self.sheet is not draft or "stopped" in draft.why:
-                raise Stop("you said stop")
+            self.going(draft)
+        self.going(draft)                                       # a stop ends the thinking as well, and that is not a bad diagram
+
+    def going(self, draft):
+        if self.sheet is not draft or "stopped" in draft.why:
+            raise Stop("you said stop")
 
     def make_way(self, step):
         """A lesson that has been told leaves when he asks for something that is not about it."""
@@ -361,7 +399,7 @@ class Draw:
         if marks:
             find = self.finder(window, at, glued, missing)
             pen = scene.Scene(view, at["scale"])
-            for s in marks:             # one by one, so that each knows what it is on
+            for n, s in enumerate(scene.ringed(marks), 1):             # one by one, so that each knows what it is on
                 glued.clear()
                 groups = pen.place([s], find, self.avoid(window, at))
                 if kind(s) in scene.NODES | {"text", "path", "free"} and groups and scene.name_of(s) == "screen" and s.get("by") is None:       # beside what is drawn already, not over it
@@ -371,7 +409,7 @@ class Draw:
                         g.update(dx=round(x - x0, 1), dy=round(y - y0, 1))
                 for g in groups:
                     g.update(bare=True, raw=s, glue=glued.get("it") or self.stick(window, g, s, at), show="off" not in glued)
-                    out += self.put([g], at, wait=wait and s is marks[-1])
+                    out += self.put([g], at, wait=wait and n == len(marks))
         self.follow()
         return out, missing
 
@@ -383,15 +421,15 @@ class Draw:
             seq = self.seq
             for n, g in enumerate(groups):
                 self.n += 1
-                item = dict(id=f"{self.n}", name=g["id"], k=g.get("k"), screen=at["id"], batch=batch or self.batch, glue=g.get("glue"), raw=g.get("raw"), dx=g.get("dx", 0), dy=g.get("dy", 0), show=g.get("show", True), parts=g["parts"],
+                item = dict(id=g.get("same") or f"{self.n}", name=g["id"], k=g.get("k"), screen=at["id"], batch=batch or self.batch, glue=g.get("glue"), raw=g.get("raw"), dx=g.get("dx", 0), dy=g.get("dy", 0), show=g.get("show", True), parts=g["parts"],
                             words=" ".join(p["v"] for p in g["parts"] if p["k"] == "text"), under=bool(g.get("under")), bare=bool(g.get("bare")), **more)
-                self.made.append(item)
+                self.made = [m for m in self.made if m["id"] != item["id"]] + [item]
                 sent.append(dict(self.wire(item), at=g.get("at", start + gap * n)))
             if wait:
                 self.acks[seq] = threading.Event()
             self.drawn_at = time.time()
         self.host.shell("show-overlay", screen=at["id"])        # the page tells when it is empty again, and the window goes away
-        self.host.push(t="draw", op="add", screen=at["id"], seq=seq, still=still, groups=sent)
+        self.host.push(t="draw", op="add", screen=at["id"], seq=seq, still=still, glide=any(g.get("same") for g in groups), groups=sent)
         if wait and not self.acks[seq].wait(2):
             self.acks.pop(seq, None)
             with self.lock:
@@ -471,15 +509,20 @@ class Draw:
 
     def erase(self, what=None):
         """One thing by its name or words, or everything the last request drew."""
+        ended = None
         with self.lock:
             if what in (None, True, "last", "that", "it"):
                 items = [m for m in self.made if m["batch"] == max((m["batch"] for m in self.made), default=0)]
+                if items and items[0]["batch"] == getattr(self.sheet, "batch", None):       # a diagram that is still growing does not come back
+                    ended, self.sheet = self.sheet, None
             elif what == "*":
                 return self.clear()
             else:
                 items = [m for m in self.made if m["name"] == str(what)][-1:] or [m for m in self.made if flat(what) in flat(m["words"] + " " + str((m["raw"] or {}).get("on", "")))]
         if not items:
             raise pc.Trouble("there is no such drawing on the screen")
+        if ended and not ended.over.is_set():
+            ended.stop()
         for x in (self.lesson, self.art):
             if x and x.batch == items[0]["batch"]:
                 x.stop()
@@ -879,8 +922,7 @@ class Lesson:
         try:
             picture, marks = None, ""
             if self.window is not None:
-                r = self.host.hands.call("get_window_state", **self.window.at, include_accessibility_tree=False, max_image_dimension=1500)
-                picture = r.get("image") if r["ok"] else None
+                picture = native.photo(self.host.hands, self.window.at)
                 if not picture:
                     raise RuntimeError("the window could not be seen")
                 self.seen = size_of(picture)

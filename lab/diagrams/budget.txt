@@ -1,0 +1,18 @@
+# they should see: rent and food take most of it, saving is what is left unless it goes first
+title Where $4,000 a month goes
+sub An example budget
+row
+  chart: Dollars a month
+    Rent 1400 *
+    Food 650
+    Car 520
+    Insurance 380
+    Fun 350
+    Phone and internet 180
+    Subscriptions 120
+    Saving 400 lime
+  zone plan piggy-bank lime: Pay yourself first
+    card auto calendar-check big: On payday | $400 moves by itself
+    card cut scissors: Cut one thing | Car: $520 to $300
+    stat $2,640: more after a year
+key Save first, spend what is left

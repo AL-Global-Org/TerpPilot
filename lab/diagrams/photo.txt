@@ -1,0 +1,10 @@
+# they should see: a leaf turns light, air and water into sugar and oxygen
+title A leaf is a sugar factory that runs on light
+hub leaf leaf lime: The leaf | green cells do the work
+  card sun sun amber in: Sunlight | the energy
+  card water droplet blue in: Water | up from the roots
+  card co2 cloud grey in: CO₂ | in through tiny holes
+  card sugar candy pink: Sugar | food, wood, everything
+  card o2 wind teal: Oxygen | what you breathe
+callout o2: a waste product, lucky for us
+key Light in, sugar out, oxygen on the side

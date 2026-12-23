@@ -2,7 +2,9 @@
 
 It has the same few methods as the live voice in voice.py, so the rest of the program does not care which one it has. What he says comes
 from ears.py straight to the session, so here is only the talking. The call window plays the sound, because only then can it keep the
-microphone from hearing it.
+microphone from hearing it. It also goes quiet by itself the moment he talks, and waits to be told whether that was anything (hush) or a cough (go_on).
+
+A more natural voice is used as soon as it is there: Kokoro or Piper, a package and a file in data/voices. setup.example.toml says which.
 """
 import base64
 import queue
@@ -10,9 +12,16 @@ import re
 import struct
 import threading
 
-import parts
+import numpy as np
 
-ONECORE = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices"
+import aloud
+import parts
+import tongue
+
+ONECORE = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore"
+BEST = ("natural", "eva", "mark")               # the ones that sound least like a machine, best first
+VOICES = parts.HERE.parent / "data" / "voices"
+ASKS = re.compile(r"(?s)\bShould I\b.*\?$")       # a question that waits for his yes, see question() in app.py: read out in full
 OFF = "The voice is off in the setup. Type to me instead."
 
 
@@ -28,7 +37,7 @@ class Silent:
 
     def nothing(self, *_):
         """No connection to make, nothing to tell anybody, nothing to close."""
-    connect = renew = say = know = hang_up = close = hush = spoke = nothing
+    connect = renew = say = know = hang_up = close = hush = go_on = spoke = nothing
 
     def switched(self):
         return False
@@ -41,10 +50,11 @@ class LocalVoice(Silent):
     """Talks sentence by sentence, so it starts at once however long the answer is."""
     kind = "local"
 
-    def __init__(self, on_event, push):
+    def __init__(self, on_event, push, name=""):
         self.on_event, self.push, self.live, self.n = on_event, push, False, 0
-        self.lines, self.lock, self.saying = queue.Queue(), threading.Lock(), []      # saying: [number, text, has it begun] of what is on its way or being said
-        self.name = parts.now()["voice"].get("name", "")
+        self.lines, self.lock, self.saying = queue.Queue(), threading.RLock(), []      # saying: [number, text, has it begun] of what is on its way or being said
+        self.name = name
+        self.least, self.ahead = 0, dict(text="", at=0, cut=False)
         threading.Thread(target=self.talk, daemon=True).start()
 
     def start(self, sdp, voice=None, items=()):
@@ -54,25 +64,73 @@ class LocalVoice(Silent):
 
     def say(self, text):
         text = text.removeprefix("[read] ").strip()
-        if not self.live or not text:
+        with self.lock:
+            a = self.ahead
+            if a["at"] and text.startswith(a["text"].strip()):      # the end of what was said while it was being written
+                self.ahead = dict(text="", at=0, cut=False)
+                text = "" if a["cut"] else text[len(a["text"][:a["at"]].strip()):]
+            self.put(text, whole=bool(ASKS.search(text)) or tongue.asks(text))
+
+    def flow(self):
+        """For an answer that is still being written: gives what to call with each bit of it. Every finished sentence is said already, and say() with all of it adds the rest."""
+        self.ahead = a = dict(text="", at=0, cut=False)
+
+        def add(bit):
+            a["text"] += bit
+            ends = [m.end() for m in re.finditer(r"[.!?…][\"'”’)]*\s", a["text"]) if not aloud.SHORT.search(a["text"][:m.start() + 1].rsplit("\n", 1)[-1])]
+            with self.lock:                     # he may cut it off this very moment
+                if ends and ends[-1] > a["at"] and not a["cut"] and a["text"][:ends[-1]].count("```") % 2 == 0:
+                    new, a["at"] = a["text"][a["at"]:ends[-1]], ends[-1]
+                    self.put(new)
+        return add
+
+    def put(self, text, whole=False):
+        if not self.live:
             return
-        for line in sentences(text):
-            with self.lock:
-                self.n += 1
-                n = self.n
-                self.saying.append([n, line, False])
-            self.lines.put((n, line))
+        with self.lock:                         # all of it or nothing: a hush in between would leave its end
+            for line in aloud.pieces(text, least=self.least, whole=whole):
+                if aloud.tidy(line):
+                    self.n += 1
+                    self.saying.append([self.n, line, False])
+                    self.lines.put((self.n, line, whole))
 
     def talk(self):
-        engine = None
+        engine = spare = None
+        try:                                    # both take a moment the first time, so not when he is waiting for an answer
+            engine = choose(lambda why: self.on_event("note", why))
+            self.least = engine.least
+            engine.wav("Ready.")
+        except Exception:                       # then it is tried again, and told, when there is something to say
+            pass
         while True:
-            n, line = self.lines.get()
-            if not any(s[0] == n for s in self.saying):         # hushed meanwhile
+            n, line, whole = self.lines.get()
+            with self.lock:
+                before = next((self.saying[i - 1][1] if i else "" for i, s in enumerate(self.saying) if s[0] == n), None)
+            if before is None:                  # hushed meanwhile
                 continue
             try:
-                engine = engine or Engine(self.name)
-                self.push(t="speak", n=n, wav=base64.b64encode(engine.wav(line)).decode())
+                engine = engine or Engine(parts.now()["voice"].get("name", ""))
+                mine = engine
+                if not mine.speaks(tongue.code) and isinstance(mine, (Kokoro, Piper)):         # it has one language. Windows may have a voice for his
+                    mine = spare = spare or Engine()
+                if not mine.speaks(tongue.code):                # and an English one cannot be understood: he reads it
+                    self.push(t="saying", text=" ".join(s[1] for s in list(self.saying)))
+                    self.spoke(n, True)
+                    continue
+                try:
+                    wav = mine.wav(line, whole)
+                except Exception as e:
+                    if mine is not engine or isinstance(engine, Engine):
+                        raise
+                    self.on_event("note", f"{engine.title} failed, so Windows' own voice talks now: {e!r}"[:300])
+                    engine, self.least = Engine(), 0
+                    wav = engine.wav(line, whole)
+                gap = 0 if not before else .3 if before[-1] in ".!?\"'”" else .12        # for a breath, and the rest was cut off the sound
+                with self.lock:                 # nothing of it may arrive after the word to stop
+                    if any(s[0] == n for s in self.saying):
+                        self.push(t="speak", n=n, gap=gap, wav=base64.b64encode(wav).decode())
             except Exception as e:
+                engine = None                   # a new one for the next sentence
                 self.on_event("note", f"could not say that: {e!r}"[:300])
                 self.spoke(n, True)
 
@@ -91,13 +149,20 @@ class LocalVoice(Silent):
     def hush(self):
         """He talks, so it does not."""
         with self.lock:
-            was, self.saying = self.saying, []
+            was, self.saying, self.ahead["cut"] = self.saying, [], True
+            if was:
+                self.push(t="speak", stop=True)
         if was:                                 # what it had begun to say counts as said
-            self.push(t="speak", stop=True)
             text = " ".join(s[1] for s in was if s[2])
             if text:
                 self.on_event("said", dict(text=text, final=True))
         return bool(was)
+
+    def go_on(self):
+        """The window went quiet because somebody seemed to talk. It was a cough."""
+        with self.lock:
+            if self.saying:
+                self.push(t="speak", go=True)
 
     def hang_up(self):
         self.live = False
@@ -105,54 +170,144 @@ class LocalVoice(Silent):
     close = hang_up
 
 
-def sentences(text):
-    """In pieces that sound right on their own: whole sentences, and never a scrap of two words by itself."""
-    out = []
-    for s in re.split(r"(?<=[.!?:;])\s+", " ".join(text.split())):
-        if out and (len(out[-1]) < 25 or len(s) < 12):
-            out[-1] += " " + s
-        else:
-            out.append(s)
-    return out
+# ---- the voices -----------------------------------------------------------
+class Reader:
+    """What every voice has: sound(text) gives (16 bit samples, how many a second). least: the fewest letters that sound right by themselves."""
+    title, english, language, least = "", True, "en", 0
+
+    def speaks(self, code):
+        return self.language == code
+
+    def wav(self, line, whole=False):
+        """One piece, ready to play, without the silence round it: Windows' voices add a tenth of a second in front and .7 behind."""
+        sound, rate = self.sound(aloud.spoken(line, whole) if self.english else aloud.tidy(line))
+        loud = np.flatnonzero(np.abs(sound.astype(np.int32)) > 150)
+        if len(loud):
+            sound = sound[max(0, loud[0] - rate // 80):loud[-1] + rate // 16]
+        data = sound.astype("<i2").tobytes()
+        return b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, 2 * rate, 2, 16) + b"data" + struct.pack("<I", len(data)) + data
 
 
-class Engine:
+class Engine(Reader):
     """Windows' speech. It belongs to the thread that made it."""
 
-    def __init__(self, name=""):
+    def __init__(self, name="", speed=112):
         import comtypes
         import comtypes.client
         comtypes.CoInitialize()
         self.new = comtypes.client.CreateObject
         self.voice = self.new("SAPI.SpVoice")
         known = self.voice.GetVoices()
-        found = [known.Item(i) for i in range(known.Count)]
-        try:                                    # the newer ones, that Windows keeps in a place of their own
-            more = self.new("SAPI.SpObjectTokenCategory")
-            more.SetId(ONECORE)
-            more = more.EnumerateTokens()
-            found = [more.Item(i) for i in range(more.Count)] + found
-        except comtypes.COMError:
-            pass
-        self.names = [v.GetDescription() for v in found]
-        wanted = [v for v, n in zip(found, self.names) if name and name.lower() in n.lower()] or [v for v, n in zip(found, self.names) if "english" in n.lower()]
-        if wanted:
-            self.voice.Voice = wanted[0]
-        self.voice.Rate = 1
+        old, found = [known.Item(i) for i in range(known.Count)], []
+        for place in ("CortanaVoices", "Voices"):       # the newer ones, that Windows keeps in places of their own. Cortana is gone, her voice still comes with Windows
+            try:
+                more = self.new("SAPI.SpObjectTokenCategory")
+                more.SetId(f"{ONECORE}\\{place}")
+                more = more.EnumerateTokens()
+                found += [more.Item(i) for i in range(more.Count)]
+            except comtypes.COMError:
+                pass
+        self.found = found + old
+        self.names = [v.GetDescription() for v in self.found]
+        self.name, self.code = name, None
+        self.speaks("en")
+        self.voice.Rate = max(-10, min(10, round(10 * np.log(speed / 100) / np.log(3))))       # ten steps are three times as fast
 
-    def wav(self, text):
+    def speaks(self, code):
+        """Takes the best voice for that language, or the one he named. False if this PC has none."""
+        import comtypes
+        if code == self.code:
+            return self.able
+        rank = lambda v: next((i for i, b in enumerate(BEST) if re.search(rf"\b{b}\b", v[1].lower())), len(BEST))
+        every = list(zip(self.found, self.names))
+        fits = sorted((v for v in every if ("english" in v[1].lower() if code == "en" else tongue.ALL[code]["windows"] in tongue.spoken(v[0].GetAttribute("Language")))), key=rank)
+        named = [v for v in (every if code == "en" else fits) if self.name and self.name.lower() in v[1].lower()]
+        self.code, self.able = code, code == "en"
+        for v, title in named + fits:
+            try:
+                self.voice.Voice = v
+                self.sound("a")
+                self.title, self.able = title, True
+                break
+            except comtypes.COMError:           # listed, but its files are gone
+                pass
+        self.english = "english" in self.title.lower()
+        return self.able
+
+    def sound(self, text):
         out = self.new("SAPI.SpMemoryStream")
         out.Format.Type = 22                    # 22 kHz, 16 bit, one channel
         self.voice.AudioOutputStream = out
         self.voice.Speak(text, 16)              # as plain text: nothing in it is a command for the voice
-        sound = bytes(bytearray(out.GetData()))
-        return b"RIFF" + struct.pack("<I", 36 + len(sound)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 22050, 44100, 2, 16) + b"data" + struct.pack("<I", len(sound)) + sound
+        return np.frombuffer(bytes(bytearray(out.GetData())), "<i2"), 22050
 
 
-def make(on_event, push):
-    """The voice that the setup asks for."""
-    use = parts.now()["voice"]["use"]
+class Kokoro(Reader):
+    """The package kokoro-onnx, with kokoro-*.onnx and voices-*.bin in data/voices."""
+    least = 25
+    TONGUES = dict(a="en-us", b="en-gb", e="es", f="fr-fr", h="hi", i="it", j="ja", p="pt-br", z="cmn")
+
+    def __init__(self, name="", speed=100):
+        model, voices = (next(iter(sorted(VOICES.glob(x))), None) for x in ("kokoro-*.onnx", "voices-*.bin"))
+        if not model or not voices:
+            raise FileNotFoundError("Kokoro needs kokoro-v1.0.onnx and voices-v1.0.bin in data/voices")
+        from kokoro_onnx import Kokoro as Made
+        self.made, self.speed = Made(str(model), str(voices)), speed / 100
+        have = self.made.get_voices()
+        if name and name not in have:
+            raise LookupError(f"Kokoro has no voice called {name}")
+        self.name = name or ("af_heart" if "af_heart" in have else have[0])
+        self.title, self.english = f"Kokoro, {self.name}", self.name[0] in "ab"
+        self.language = self.TONGUES.get(self.name[0], "en")[:2]
+
+    def sound(self, text):
+        sound, rate = self.made.create(text, voice=self.name, speed=self.speed, lang=self.TONGUES.get(self.name[0], "en-us"))
+        return (np.clip(sound, -1, 1) * 32767).astype(np.int16), rate
+
+
+class Piper(Reader):
+    """The package piper-tts, with a voice from its list in data/voices: NAME.onnx and NAME.onnx.json."""
+    least = 12
+
+    def __init__(self, name="", speed=100):
+        have = [p for p in sorted(VOICES.glob("*.onnx")) if p.with_name(p.name + ".json").is_file()]
+        at = next((p for p in have if name.lower() in p.stem.lower()), None)
+        if not at:
+            raise LookupError(f"Piper has no voice called {name}") if have else FileNotFoundError("Piper needs a voice in data/voices: NAME.onnx and NAME.onnx.json")
+        try:
+            from piper_tts import PiperVoice, SynthesisConfig
+        except ImportError:                     # it was called that before 1.9
+            from piper import PiperVoice, SynthesisConfig
+        self.made, self.how = PiperVoice.load(str(at)), SynthesisConfig(length_scale=100 / speed) if speed != 100 else None
+        self.title, self.english = f"Piper, {at.stem}", at.stem.startswith("en")
+        self.language = at.stem[:2]
+
+    def sound(self, text):
+        got = list(self.made.synthesize(text, syn_config=self.how))
+        return np.concatenate([np.frombuffer(c.audio_int16_bytes, "<i2") for c in got]), got[0].sample_rate
+
+
+def choose(tell=lambda why: None):
+    """The voice that the setup names, or the best one that is on this PC."""
+    s = parts.now()["voice"]
+    use, name, speed = s.get("engine", "auto"), s.get("name", ""), {"speed": s["speed"]} if "speed" in s else {}
+    for kind in (Kokoro, Piper):
+        if use in ("auto", kind.__name__.lower()):
+            try:
+                return kind(name, **speed)
+            except (FileNotFoundError, LookupError, ImportError) as e:
+                if use != "auto" or isinstance(e, ImportError):       # its files are there, so somebody wanted it
+                    tell(f"Windows' own voice talks, because {e}"[:300])
+            except Exception as e:
+                tell(f"Windows' own voice talks, because {kind.__name__} did not start: {e!r}"[:300])
+    return Engine(name if use in ("auto", "windows") else "", **speed)
+
+
+def make(on_event, push, want=None):
+    """The voice that the setup asks for. want: another [voice] table than the one in force."""
+    want = want or parts.now()["voice"]
+    use = want["use"]
     if use == "chatgpt":
         from voice import Voice
         return Voice(on_event)
-    return dict(local=LocalVoice, none=Silent)[use](on_event, push)
+    return LocalVoice(on_event, push, want.get("name", "")) if use == "local" else Silent()

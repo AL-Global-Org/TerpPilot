@@ -10,7 +10,7 @@ import collections, ctypes as c, datetime as dt, os, re, shutil, subprocess, sys
 from ctypes import wintypes as w
 from pathlib import Path
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
-import system, native, pc, reflex
+import system, native, pc
 from system import u, k
 ROOT, good, slow = Path(SCRATCH + "/system"), [], []
 def check(name, f, limit=None):
@@ -33,6 +33,7 @@ def station():
 if "clip" in sys.argv:              # makes the station, then starts the real test inside it
     import aside, msvcrt
     u.CreateWindowStationW.restype = u.CreateDesktopW.restype = w.HANDLE; u.CreateDesktopW.argtypes = [w.LPCWSTR, c.c_void_p, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p]
+    k.CreateMutexW.restype = w.HANDLE; turn = k.CreateMutexW(None, False, "TerpPilotClipboardTest"); k.WaitForSingleObject(w.HANDLE(turn), 120000)          # Windows gives one user one spare station, so two of these tests at once would share a clipboard
     st = u.CreateWindowStationW(None, 0, 0x37F, None); assert st and u.SetProcessWindowStation(w.HANDLE(st)) and station() != "WinSta0"
     assert u.CreateDesktopW("d", None, None, 0, 0x10000000, None)
     s, p = aside.Startup(), aside.Made(); s.cb, s.desktop, s.flags = c.sizeof(s), station() + "\\d", 0x100
@@ -44,13 +45,15 @@ if "inner" in sys.argv:
     if station() == "WinSta0": print("FAIL this is his own clipboard; nothing was touched"); os._exit(1)
     from PIL import Image
     C = system.Clip(); C.up.wait(2); print("     clipboard station:", station())
+    noticed, note = [], C.note; C.note = lambda: (lambda n: (note(), noticed.append(n)))(u.GetClipboardSequenceNumber())
     def other(*formats):            # another program copies something
         with C.lock:
             C.open(); u.EmptyClipboard()
             for kind, data in formats:
                 h = k.GlobalAlloc(2, len(data)); c.memmove(k.GlobalLock(h), data, len(data)); k.GlobalUnlock(h); u.SetClipboardData(kind, h)
             u.CloseClipboard()
-        time.sleep(.08)
+        n, end_ = u.GetClipboardSequenceNumber(), time.time() + 6       # until it was noticed, however busy the PC is
+        while max(noticed, default=0) < n and time.time() < end_: time.sleep(.01)
     T = lambda s: (13, s.encode("utf-16-le") + b"\0\0"); reg = u.RegisterClipboardFormatW
     check("copy a text and read it back", lambda: C.text("Grüße 👋\nline two") is None and C.look() == ("text", "Grüße 👋\nline two"), 50)
     check("what other programs copy is remembered", lambda: (other(T("first")), other(T("second")), list(C.past)[:3])[2] == ["second", "first", "Grüße 👋\nline two"])
@@ -89,7 +92,7 @@ class Power:
 class Host:
     def __init__(s, pids=(), hands=None):
         s.said, s.yes, s.asked, s.spoke, s.hands = "", True, [], [], hands; s.desktop = types.SimpleNamespace(only=set(pids), numbers={}, front=None, open=s.no); s.desktop.allowed = lambda p: p in s.desktop.only
-        import pilot; s.terppilot = pilot.TerpPilot.__new__(pilot.TerpPilot); s.terppilot.typed = None
+        import pilot; s.terppilot = pilot.TerpPilot(None, None, None)
     def no(s, name): raise RuntimeError("not installed")
     def approve(s, what, item=""): s.asked.append(what); return s.yes
     def say(s, t): s.spoke.append(t)
@@ -104,6 +107,7 @@ if "real" in sys.argv:              # reads only
     check("sound devices", lambda: print("     plays", len(S.sound.all(0)), "records", len(S.sound.all(1)), "in use", sum(x[2] for x in S.sound.all(0))) is None, 100)
     check("apps with sound", lambda: print("    ", len(S.sound.apps())) is None, 100); check("microphone read", lambda: do("mic").startswith("Your microphone is"), 100)
     check("virtual desktops", lambda: print("     showing, how many:", S.spaces()) is None, 20)
+    d = system.Display(); check("Windows would set the screens as they are (only asked)", lambda: all(d.set(s[0], d.modes(s[0])[0], True) for s in pc.screens()) and d.join(d.joined(), True), 500)
     check("screens that take a brightness", lambda: print("    ", len(S.lamps())) is None, 300)
     b = S.button("recordButton")
     if not b: print("SKIP OBS is not open")
@@ -120,7 +124,7 @@ if "real" in sys.argv:              # reads only
 # ---- everything else, on the hidden desktop -----------------------------------
 if not os.environ.get("TERPPILOT_LAB"): sys.exit("run this through lab/aside.py, or with: real")
 before = u.GetClipboardSequenceNumber()
-r = subprocess.run([sys.executable, "-u", __file__, "clip"], capture_output=True, encoding="utf-8", timeout=90); print(r.stdout, r.stderr[-800:]); good.append(r.returncode == 0)
+r = subprocess.run([sys.executable, "-u", __file__, "clip"], capture_output=True, encoding="utf-8", timeout=200); print(r.stdout, r.stderr[-800:]); good.append(r.returncode == 0)
 print("     his own clipboard was not touched by this:", before == u.GetClipboardSequenceNumber())
 
 now = dt.datetime(2026, 12, 22, 4, 40); T = lambda *a: dt.datetime(2026, 12, *a).timestamp(); inside = lambda when, *a, at=now: (lambda s: s[0] <= T(*a) <= s[1])(system.span(when, at))
@@ -145,7 +149,7 @@ $p.Add_Click({ $p.Text = if ($p.Text -eq 'Pause Recording') { 'Unpause Recording
 $a, $b, $c, $o | ForEach-Object { $_.Show() }; [Windows.Forms.Application]::Run()'''.replace("OBSDIR", str(D / "obs"))
 (ROOT / "forms.ps1").write_text(FORMS, "utf-8"); forms = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "forms.ps1")], creationflags=0x08000000)
 from hands import Hands
-hands = Hands("systemlab"); H = Host([forms.pid], hands); S = system.System(H, Clip(), Sound(), Power(), FILES, wait=0); S.obs = ("powershell.exe", "")
+hands = Hands("systemlab"); H = Host([forms.pid], hands); S = system.System(H, Clip(), Sound(), Power(), FILES, wait=0, used=ROOT / "recent"); S.obs = ("powershell.exe", "")
 W = lambda name: next((x[0] for x in S.windows() if x[3].startswith(name)), None); system.until(lambda: len(S.windows()) >= 4, 20, .1); time.sleep(.6)
 at = lambda h: types.SimpleNamespace(at=dict(window_id=h, pid=forms.pid), rows={}, app="powershell.exe"); do = lambda act, window=None, **a: S.serve(dict(a, do="sys", act=act), window)
 A, B, G, O = map(W, ("Alpha", "Beta", "Gamma", "OBS")); screen = next(x for x in pc.screens() if x[0] == pc.screen_of(A)); area = (lambda r: (r.left, r.top, r.right, r.bottom))(screen[2]); mid = (area[0] + area[2]) // 2
@@ -233,13 +237,18 @@ try:
     import lab_chrome as lc, page
     (ROOT / "page.html").write_text('''<title>paste lab</title><p id=p>The quick brown fox jumps.</p><input id=i aria-label="Name"><textarea id=t aria-label="Note" rows=4></textarea><input id=c aria-label="Terminal input"><input id=s type=password aria-label="Secret" value=zzz>
 <script>getSelection().setBaseAndExtent(p.firstChild,4,p.firstChild,19)</script>''', "utf-8")
-    pid, hwnd = lc.reuse(hands, "file:///the temp folder, terppilot-lab/system/page.html"); H.desktop.only |= {pid}; P = page.Page(hands, pid, hwnd); P.app = "chrome.exe"; time.sleep(1); P.read(); box = lambda n: next(r for r in P.read().body if r["label"] == n)
+    pid, hwnd = lc.reuse(hands, "file:///" + SCRATCH + "/system/page.html"); H.desktop.only |= {pid}; P = page.Page(hands, pid, hwnd); P.app = "chrome.exe"; time.sleep(1); P.read(); box = lambda n: next(r for r in P.read().body if r["label"] == n)
     check("the selected text of a web page", lambda: do("read", P) == "quick brown fox", 150); check("copy it", lambda: do("copy", P) is None and S.clip.past[0] == "quick brown fox", 150)
     S.clip.text("older words"); S.clip.text("line one\nline two"); P.tap(*P.point(box("Name"))); time.sleep(.3)
     check("paste into the box with the cursor", lambda: do("paste", P, n=2) is None and P.value_of(box("Name")) == "older words", 400)
     check("paste two lines into a chosen box", lambda: do("paste", P, id=box("Note")["id"]) is None and P.value_of(box("Note")).splitlines() == ["line one", "line two"], 600)
     check("a password box is not read", lambda: refuses(lambda: do("copy", P, id=box("Secret")["id"]), says="password")); check("nothing that old", lambda: refuses(lambda: do("paste", P, n=19)))
     H.yes, H.asked = False, []; check("a terminal box asks first, without showing the text in the log", lambda: refuses(lambda: do("paste", P, id=box("Terminal input")["id"])) and H.asked == ["Paste the copied text, 2 lines, into Terminal input"] and not P.value_of(box("Terminal input")))
+    item = []; ask, H.approve = H.approve, lambda what, it="": (item.append(it), ask(what, it))[1]
+    def turned(what, it=""): item.append(it); S.clip.text("rm -rf x"); return True
+    note = lambda: P.value_of(box("Terminal input")); H.yes = True; S.clip.text("echo one; \u200becho two\n")
+    check("a yes types what he saw into it, without what he could not see", lambda: do("paste", P, id=box("Terminal input")["id"]) is None and note() == "echo one; echo two" and item == ["echo one; echo two\n"], 1500)
+    H.approve = turned; check("not when something else was copied meanwhile", lambda: refuses(lambda: do("paste", P, id=box("Terminal input")["id"]), says="changed while he was asked") and note() == "echo one; echo two", 1500); H.approve = ask; S.clip.text("line one\nline two")
     check("what is copied is not told while the log would keep it", lambda: do("clipboard") == "A text of 4 words is copied."); H.private = lambda: H.asked.append("private"); check("and told when the host can leave it out", lambda: "line two" in do("clipboard") and H.asked[-1] == "private")
     lc.stop()
 finally:

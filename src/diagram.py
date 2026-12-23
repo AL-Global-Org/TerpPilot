@@ -6,15 +6,18 @@
 The model decides what the picture says and which form it takes. Sizes, gaps, alignment, colours, icons and arrows are decided here,
 so nothing can overlap, run out of its box or cross a word.
 """
+import ast
 import math
 import random
 import re
 
-from geometry import apart, cover, cross, curve, edge_of, grow, hits, inside, lead, middle, soft_corners, solid, thin, together
+from geometry import apart, cover, cross, curve, edge_of, grow, hits, inside, lead, middle, soft_corners, solid, steady, thin, together
 from script import BOXES, HOLDERS, Node, icon, read, stock
 
 FONTS = dict(hand=("Excalifont", 5, 1.25), clean=("Nunito", 6, 1.35), loud=("Lilita One", 7, 1.15), code=("Comic Shanns", 8, 1.25))
 TITLE, SUB, ZONE, LABEL, DETAIL, SMALL = 46, 23, 24, 22, 17.5, 17
+DATES = re.compile(r"[\d'’]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|(?:q|week|day|year|month|age)[ _]?\d", re.I)
+SLICES = ["blue", "teal", "violet", "amber", "pink", "orange", "red", "grey"]
 
 
 # ---- letters ----------------------------------------------------------------
@@ -62,6 +65,31 @@ class Words:
         return dict(k="text", x=x, y=y, w=self.w, h=self.h, rows=self.rows, size=self.size, tone=self.tone, font=self.font, align=align, **more)
 
 
+def formula(text):
+    """A curve such as "2x^2 - sin(x)" as something that can be asked for its height: only numbers, x and a few functions, nothing else is ever run."""
+    text = re.sub(r"^\s*(?:y|[a-z]\s*\(x\))\s*=", "", text.casefold()).replace("^", "**").replace("²", "**2").replace("³", "**3").replace("−", "-").replace("·", "*").replace("×", "*").replace("π", "pi").replace("√", "sqrt").replace("log10", "lg")
+    text = re.sub(r"(\d|\))\s*(?=[a-z(])", r"\1*", re.sub(r"\bx(?:\s*(?=\()|\s+(?=[a-z]))", "x*", text))
+    can = dict(lg=math.log10, sin=math.sin, cos=math.cos, tan=math.tan, sqrt=math.sqrt, exp=math.exp, log=math.log, ln=math.log, abs=abs, pi=math.pi, e=math.e)
+    try:
+        tree = ast.parse(text.strip(), mode="eval")
+        ok = all(isinstance(q, (ast.Expression, ast.BinOp, ast.UnaryOp, ast.operator, ast.unaryop, ast.Load)) or isinstance(q, ast.Constant) and type(q.value) in (int, float) or isinstance(q, ast.Name) and (q.id == "x" or q.id in can)
+                 or isinstance(q, ast.Call) and isinstance(q.func, ast.Name) and callable(can.get(q.func.id)) and not q.keywords for q in ast.walk(tree))
+        for q in ast.walk(tree):
+            if isinstance(q, ast.Constant):
+                q.value = float(q.value)                        # 9**9**9 as whole numbers would never end
+        run = compile(tree, "formula", "eval") if ok else None
+    except (SyntaxError, ValueError, TypeError, RecursionError):
+        return None
+
+    def at(x):
+        try:
+            y = eval(run, {"__builtins__": {}}, dict(can, x=x))
+            return float(y) if isinstance(y, (int, float)) and math.isfinite(y) else None
+        except (ArithmeticError, ValueError, TypeError):
+            return None
+    return at if run and any(at(v) is not None for v in (-2.3, -.7, .4, 1.6, 3.1)) else None
+
+
 # ---- how big ----------------------------------------------------------------
 class Sizes:
     """size_<kind>(n) gives n its natural width and height."""
@@ -75,16 +103,18 @@ class Sizes:
         for i in range(len(kids) - 1):
             over = [e for e in self.arrows if e["a"] in home and e["b"] in home and min(home[e["a"]], home[e["b"]]) <= i < max(home[e["a"]], home[e["b"]])]
             near = [e for e in over if abs(home[e["a"]] - home[e["b"]]) == 1] or over
+            loop = max([self.label(e).w + 34 for e in self.arrows if flat and e["text"] and e["a"] in home and home[e["a"]] == home.get(e["b"]) == i + 1 and kids[i + 1].kind == "zone"
+                     and not any({p.id, q.id} == {e["a"], e["b"]} for p, q in zip(kids[i + 1].kids, kids[i + 1].kids[1:]))], default=0)       # an arrow around something in the group needs room for its words beside it
             if not over and {kids[i].kind, kids[i + 1].kind} <= {"yes", "no", "item"}:
                 out.append(13)
                 continue
             if not over:
                 held = kids[i].kind in HOLDERS or kids[i + 1].kind in HOLDERS
-                out.append(38 if held else 26)
+                out.append((38 if held else 26) + loop)
                 continue
-            need = max([(t.w if flat else t.h) + (32 if flat else 46) * bool(e["n"]) for e in near for t in [self.label(e)] if t.rows], default=0)
+            need = max([(t.w if flat else t.h) + (32 if flat else 46) * bool(e["n"]) for e in near for t in [self.label(e)] if t.rows or e["n"]], default=0)
             fan = flat and need and len({e["b"] for e in over if not e["text"]}) > 1
-            out.append(max(76 if flat else 60, need + (58 if flat else 36)) + 8 * min(3, len({e["a"] for e in over}) - 1) + 60 * bool(fan))
+            out.append(max(76 if flat else 60, need + (58 if flat else 36)) + 8 * min(3, len({e["a"] for e in over}) - 1) + 60 * bool(fan) + loop)
         return out
 
     def label(self, e):
@@ -95,14 +125,17 @@ class Sizes:
             self.measure(k)
         getattr(self, "size_" + n.kind, self.size_card if n.kind in BOXES else self.size_box)(n)
 
-    def even(self, kids, flat):
-        """Things of one kind side by side get one size, unless one of them is meant to stand out."""
+    def even(self, kids, flat, loose=1.75):
+        """Things of one kind side by side get one size, unless one of them is meant to stand out. Below each other all are equally wide."""
         same = [k for k in kids if k.kind in ("card", "data", "node", "who", "at") and not k.big and "plain" not in k.flags]
         for f in ("w", "h") if len(same) > 1 else ():
             most, least = max(getattr(k, f) for k in same), min(getattr(k, f) for k in same)
-            if most < 1.75 * least or f == ("h" if flat else "w"):
+            if most < loose * least or f == ("h" if flat else "w"):
                 for k in same:
                     setattr(k, f, most)
+        stack = [k for k in kids if k.kind in ("card", "data") and "plain" not in k.flags] if not flat else []
+        for k in stack:
+            k.w = max(o.w for o in stack)
 
     def size_box(self, n):
         kids, pad = n.kids, 26 if n.kind == "zone" else 0
@@ -111,6 +144,9 @@ class Sizes:
         n.pad, n.under = pad, pad + (n.head.h + 14 if n.head else 0) + (n.note.h + 4 if n.note else 0)
         flat = self.across(n)
         self.even(kids, flat)
+        for k in kids:
+            if k.kind == "art" and flat:
+                self.size_art(k, max([340] + [o.h for o in kids if o is not k]))
         n.gap = self.gaps(n, kids, flat)
         w = sum(k.w for k in kids) + sum(n.gap) if flat else max([k.w for k in kids], default=120)
         h = max([k.h for k in kids], default=30) if flat else sum(k.h for k in kids) + sum(n.gap)
@@ -150,6 +186,11 @@ class Sizes:
                 k.kids = k.kids or [Node("item", title=t) for t in k.lines]
                 k.lines = []
                 self.measure(k)
+        for row in zip(*(k.kids for k in n.kids)):              # what is compared stands at the same height
+            if len({k.kind for k in row} - {"yes", "no", "item"}) <= 1 and row[0].kind not in HOLDERS:
+                most = max(k.h for k in row)
+                for k, z in zip(row, n.kids):
+                    z.h, k.h = z.h + most - k.h, most
         w, h = max([k.w for k in n.kids], default=100), max([k.h for k in n.kids], default=100)
         for k in n.kids:
             k.w, k.h = w, h
@@ -158,8 +199,8 @@ class Sizes:
 
     def size_steps(self, n):
         many = len(n.kids)
-        n.many = max(1, many if many <= 5 else math.ceil(many / 2) if many <= 10 else 5)
-        self.even(n.kids, True)
+        n.many = 1 if self.other and n is not self.top else max(1, many if many <= 5 else math.ceil(many / 2) if many <= 10 else 5)
+        self.even(n.kids, True, 2.6)
         n.cw, n.ch = max([k.w for k in n.kids], default=100), max([k.h for k in n.kids], default=60)
         n.step = max([66] + [self.label(e).w + 48 for e in self.arrows if e["text"] and any(k.id == e["a"] for k in n.kids)])
         rows = math.ceil(many / n.many)
@@ -237,21 +278,28 @@ class Sizes:
         n.when = Words(" ".join(n.words), 25, 400, self.tone(n, "blue"))
         self.size_card(n)
 
-    def size_art(self, n):
+    def size_art(self, n, high=340):
         v = [float(t) for t in n.words if re.fullmatch(r"[\d.]+", t)]
         from scene import svg
         pts = [p for k in n.kids if k.kind == "path" for line in svg(k.title) for p in line]
         n.ox, n.oy = (min(a for a, _ in pts), min(b for _, b in pts)) if pts else (0, 0)
         n.aw, n.ah = (max(a for a, _ in pts) - n.ox, max(b for _, b in pts) - n.oy) if pts else (v + [320, 240])[:2] if len(v) >= 2 else (320, 240)
-        n.lead = [0, 0, 0, 0]
+        n.k = max(.4, min(2.2, high / (n.ah or 1), 620 / (n.aw or 1)))          # it is made of lines, so it can be any size
+        n.aw, n.ah, n.lead = n.aw * n.k, n.ah * n.k, [0, 0, 0, 0]
         for t in n.kids:
             if t.kind == "tag":
-                t.text = Words([t.title] + t.lines, 19, 170, self.tone(t), align="left")
-                p = [float(v) for v in t.words if re.fullmatch(r"-?[\d.]+", v)] + [n.aw / 2, n.ah / 2]
-                t.px, t.py = p[0] - n.ox, p[1] - n.oy
-                t.side = next((f for f in ("left", "right", "above", "below") if f in t.flags), "right" if t.px >= n.aw / 2 else "left")
-                i = ("left", "right", "above", "below").index(t.side)
-                n.lead[i] = max(n.lead[i], (t.text.w if i < 2 else t.text.h) + 46)
+                t.side = next((f for f in ("in", "left", "right", "above", "below") if f in t.flags), None)
+                align = dict(left="right", right="left").get(t.side, "center") if t.side else None
+                t.text, t.more = Words(t.title, 24 if t.side == "in" else 20, 180, self.tone(t), align=align or "left"), Words(t.lines, 16.5, 180, "mute", align=align or "left")
+                p = [float(v) for v in t.words if re.fullmatch(r"-?[\d.]+", v)]
+                t.px, t.py = ((p[0] - n.ox) * n.k, (p[1] - n.oy) * n.k) if len(p) > 1 else (n.aw / 2, n.ah / 2)
+                if not t.side:
+                    t.side = "right" if t.px >= n.aw / 2 else "left"
+                    t.text.align = t.more.align = "left" if t.side == "right" else "right"
+                t.w, t.h = max(t.text.w, t.more.w), t.text.h + t.more.h
+                if t.side != "in":
+                    i = ("left", "right", "above", "below").index(t.side)
+                    n.lead[i] = max(n.lead[i], (t.w if i < 2 else t.h) + 46)
         n.w, n.h = n.aw + n.lead[0] + n.lead[1], n.ah + n.lead[2] + n.lead[3] + (34 if n.title else 0)
 
     # forms
@@ -274,23 +322,24 @@ class Sizes:
         return [(n.rx * math.cos(math.radians(n.start + 360 * i / many)), n.ry * math.sin(math.radians(n.start + 360 * i / many))) for i in range(many)]
 
     def size_cycle(self, n):
-        self.even(n.kids, True)
-        n.text, n.more, n.start = Words(n.title, 28, 210), Words(n.lines, DETAIL, 210, "mute"), -90
-        n.mark = 56 if n.icon and icon(n.icon) else 0
+        self.even(n.kids, True, 2.6)
+        n.text, n.more, n.start = Words(n.title, 32, 250), Words(n.lines, 19, 250, "mute"), -90
+        n.mark = 76 if n.icon and icon(n.icon) else 0
         w, h = max(n.text.w, n.more.w, n.mark), n.text.h + n.more.h + n.mark
-        self.spread(n, (-w / 2, -h / 2, w / 2, h / 2), 56, 44, 1.3)
+        self.spread(n, (-w / 2, -h / 2, w / 2, h / 2), 56, 44, 1.5)
 
     def size_hub(self, n):
         many = len(n.kids)
         n.core = Node("card", n.id + "_core", n.title, n.lines, n.icon, n.tone or "lime", {"big"})
         self.size_card(n.core)
-        self.even(n.kids, True)
+        self.even(n.kids, True, 2.6)
         n.start = -45 if many == 4 else -90 if many % 2 else -90 + 180 / max(1, many)
         c = n.core
         self.spread(n, (-c.w / 2, -c.h / 2, c.w / 2, c.h / 2), 26, 62, 1.65)
 
     def size_timeline(self, n):
         n.two = len(n.kids) > 4
+        self.even(n.kids, True, 2.6)
         slot = max([max(k.w, k.when.w) for k in n.kids], default=100)
         n.slot = max((slot + 28) * (.62 if n.two else 1), max([k.when.w for k in n.kids], default=0) + 26)
         high = max([k.h for i, k in enumerate(n.kids) if n.two and i % 2 == 0], default=0)
@@ -303,7 +352,7 @@ class Sizes:
         n.root.kids, n.rows = n.kids, {}
         leaves = lambda k: sum(leaves(c) for c in k.kids) if k.kids else 1
         depth = lambda k: 1 + max([depth(c) for c in k.kids], default=0)
-        n.flat = leaves(n.root) > 7 or depth(n.root) > 3
+        n.flat = (leaves(n.root) > 7 or depth(n.root) > 3) != self.other
 
         def level(k, d):
             k.up = not n.flat
@@ -316,7 +365,7 @@ class Sizes:
         for r in n.rows.values():
             for f in ("w", "h"):
                 most = max(getattr(k, f) for k in r)
-                if f == j or most < 1.4 * min(getattr(k, f) for k in r):
+                if f == j or most < 1.9 * min(getattr(k, f) for k in r):
                     for k in r:
                         setattr(k, f, most)
         n.apart = 18 if n.flat else 28
@@ -339,7 +388,7 @@ class Sizes:
         n.sends = [s for s in n.sends if all(self.who(v) in names for v in s.words)]
         for s in n.sends:
             s.a, s.b = (names[self.who(v)] for v in s.words)
-            s.text = Words(s.title, 18, 230)
+            s.text = Words(s.title, 19.5, 250)
         n.between, y, n.ys = [], (n.cast[0].h if n.cast else 0) + 34, []
         for i in range(max(0, len(n.cast) - 1)):
             need = max([s.text.w + 78 for s in n.sends if {s.a, s.b} == {i, i + 1}] + [s.text.w + 60 for s in n.sends if s.a == s.b == i], default=0)
@@ -349,6 +398,9 @@ class Sizes:
             n.ys.append(y)
             y += 14
         n.w, n.h = sum(k.w for k in n.cast) + sum(n.between), y + 22
+        if n.between and len(self.top.kids) == 1 and n.w < 1.45 * n.h:          # alone on the board it takes the room there is
+            more = min(1.45 * n.h - n.w, .7 * n.w) / len(n.between)
+            n.between, n.w = [g + more for g in n.between], n.w + more * len(n.between)
 
     def size_funnel(self, n):
         for k in n.kids:
@@ -361,14 +413,30 @@ class Sizes:
 
     def size_matrix(self, n):
         ends = [[t.strip() for t in re.split(r"\s*(?:>|→| to )\s*", t)] for t in [n.title] + n.lines]
-        n.axis = [(e + ["", ""])[:2] for e in ends + [["", ""], ["", ""]]][:2]
-        n.w, n.h = 700, 520
+        n.axis = [(e + ["", ""])[:2] for e in ends[:2] + [["", ""], ["", ""]]][:2]
+        n.names = [Words(t, 25, 330, f) for t, f in zip(n.lines[1:5], ("blue", "lime", "grey", "amber"))]
+        n.w, n.h = 900, 540
 
     def size_chart(self, n):
         n.head = Words(n.title, LABEL, 420, align="left") if n.title else None
         n.vals = [k for k in n.kids if k.kind == "value"]
-        slot = min(140, max([78] + [wide(v.title, 17) + 14 for v in n.vals]))
-        n.w, n.h = 460 if "line" in n.flags else max(320, slot * len(n.vals)), 250 + (n.head.h + 14 if n.head else 0)
+        when, top = n.vals and all(DATES.match(v.title) for v in n.vals), n.head.h + 14 if n.head else 0
+        long = len(n.vals) > 5 or any(wide(v.title, 17) > 110 for v in n.vals)
+        n.way = next((f for f in ("pie", "line") if f in n.flags), "along" if long and not when else "up")       # names that are long or many are read better below each other
+        n.names = [Words(v.title, 18.5 if n.way != "up" else 17, 170) for v in n.vals]
+        side = max([t.w for t in n.names], default=60)
+        if n.way == "pie":
+            n.r = 165
+            n.head, n.w, n.h = Words(n.title, LABEL, 150) if n.title else None, 2 * n.r + 2 * (max(side, 80) + 60), 2 * n.r + 60
+        elif n.way == "along":
+            n.w, n.h = side + 14 + 400 + 90, sum(max(44, t.h + 14) for t in n.names) + top
+        else:
+            slot = min(140, max([78] + [wide(v.title, 17) + 14 for v in n.vals]))
+            n.w, n.h = 540 if n.way == "line" else max(320, slot * len(n.vals)), 280 + top
+
+    def size_graph(self, n):
+        n.head = Words(n.title, LABEL, 480, align="left") if n.title else None
+        n.w, n.h = 560, 420 + (n.head.h + 10 if n.head else 0)
 
 
 # ---- where ------------------------------------------------------------------
@@ -395,25 +463,29 @@ class Places:
         if n.kind == "zone" and n.head and not flat:
             loose = 0 if lists or len(n.kids) < 2 else min(46, extra / (len(n.kids) - 1))
             n.gap, at = [g + loose for g in n.gap], y + (0 if lists else (extra - loose * (len(n.kids) - 1)) / 2)
-        tall = max([k.h for k in n.kids if k.kind == "zone"], default=0)
+        tall, fills = max([k.h for k in n.kids if k.kind == "zone"], default=0), max([k.w for k in n.kids if k.kind in ("card", "data") and "plain" not in k.flags], default=0) if n.kind == "zone" and not flat else 0
         for k, g in zip(n.kids, n.gap + [0]):
             if flat:
-                high = tall if k.kind == "zone" and k.h > .6 * tall else k.h
+                high = tall if k.kind == "zone" and k.h > .6 * tall else max(k.h, min(h, .85 * k.w)) if k.kind in ("chart", "graph") and "pie" not in k.flags else k.h
                 self.place(k, at, y + (h - high) / 2, k.w + more * wide_(k), high)
                 at += k.w + g
             else:
-                each = w if wide_(k) else k.w
+                each = w if wide_(k) or k.w == fills > w / 1.7 else k.w
                 self.place(k, x + (0 if k.kind in ("yes", "no", "item") else (w - each) / 2), at, each, k.h)
                 at += k.h + g
-        for k in n.kids:
-            if k.kind not in BOXES or not any(o.kids for o in n.kids):
-                continue
-            near = [self.by[e[t]] for e in self.arrows for s, t in (("a", "b"), ("b", "a")) if e[s] == k.id]
-            near = [o for o in near if any(o is q for z in n.kids if z.kids for q in z.all())]
-            if near and flat:
-                self.place(k, k.x, min(max(y, (min(o.y for o in near) + max(o.y + o.h for o in near) - k.h) / 2), y + h - k.h), k.w, k.h)
-            elif near:
-                self.place(k, min(max(x, (min(o.x for o in near) + max(o.x + o.w for o in near) - k.w) / 2), x + w - k.w), k.y, k.w, k.h)
+        i, home = 1 if flat else 0, {q.id: k for k in n.kids for q in k.all() if q.id}       # what is tied to something in a group stands level with it, and what is tied to that as well
+        free = [k for k in n.kids if k.kind in BOXES or k.kind == ("col" if flat else "row")]
+        fixed = [k for k in n.kids if k not in free and k.kids]
+        for _ in range(2):
+            new = []
+            for k in free:
+                ties = [(self.by[e[s]], self.by[e[t]]) for e in self.arrows for s, t in (("a", "b"), ("b", "a")) if home.get(e[s]) is k and home.get(e[t]) in fixed]
+                if ties:
+                    mine, theirs = ((min(q.box[i] for q in some) + max(q.box[i + 2] for q in some)) / 2 for some in zip(*ties))
+                    at, low, high = k.box[i] + theirs - mine, (x, y)[i], (x + w - k.w, y + h - k.h)[i]
+                    self.place(k, *((min(max(low, at), high) if j == i else k.box[j]) for j in (0, 1)), k.w, k.h)
+                    new.append(k)
+            fixed, free = fixed + new, [k for k in free if k not in new]
 
     def place_band(self, n):
         space = n.w - n.over.side - 52
@@ -542,8 +614,8 @@ class Pens:
             self.own()
         (getattr(self, "draw_" + n.kind, None) or (self.draw_box if n.kind in HOLDERS or n.kind not in BOXES else self.draw_card))(n)
         self.group = was
-        if n.kind not in ("list", "art", "matrix", "chart", "funnel", "pyramid", "tree", "sequence"):
-            for k in n.kids:
+        if n.kind not in ("list", "art", "matrix", "chart", "funnel", "pyramid", "tree", "sequence", "graph"):
+            for k in n.kids[::-1] if "back" in n.flags else n.kids:            # in the order they were written
                 self.draw(k)
 
     def draw_box(self, n):
@@ -702,6 +774,7 @@ class Pens:
         for t in (n.text, n.more):
             if t.rows:
                 self.add(**t.at(n.cx - t.w / 2, at + n.mark + (n.text.h if t is n.more else 0)))
+        self.solid.append((n.cx - .7 * n.rx, n.cy - .55 * n.ry, n.cx + .7 * n.rx, n.cy + .55 * n.ry))         # the middle belongs to what goes round: remarks stay outside
         for i, k in enumerate(kids if many > 1 else ()):
             to, step = kids[(i + 1) % many], 360 / many
             way = [point(-90 + step * (i + t / 60)) for t in range(61)]
@@ -741,7 +814,7 @@ class Pens:
                 else:
                     a, b, m = (k.x + k.w / 2, k.y + k.h), (c.x + c.w / 2, c.y), k.y + k.h + 32
                     pts = [a, (a[0], m), (b[0], m), b]
-                self.line(soft_corners(pts), stroke=(self.tone(c), 4 if self.tone(c) != "ink" else 3), sw=2.5, group=None)
+                self.line(soft_corners(pts), stroke=(self.tone(c), 4 if self.tone(c) != "ink" else 3), sw=2.5, group=None, link=True)
                 link(c)
         link(n.root)
         for row in n.rows.values():
@@ -768,7 +841,7 @@ class Pens:
                 continue
             side = 1 if x1 > x0 else -1
             self.arrow([(x0 + 4 * side, y), (x1 - 5 * side, y)], dash="dash" in s.flags, stroke=(tone, 4))
-            self.badge(s.number or i + 1, x0, y, tone if tone != "ink" else "blue", 14)
+            self.badge(s.number or i + 1, x0, y, tone, 14)
             stops = sorted([x0, x1] + [c.x + c.w / 2 for c in n.cast if min(x0, x1) < c.x + c.w / 2 < max(x0, x1)], reverse=x1 < x0)
             a, b = next(((p, q) for p, q in zip(stops, stops[1:]) if abs(q - p) > s.text.w + 40), (x0, x1))
             self.add(**s.text.at(min(a, b) + 16 * (x1 > x0) * (a == x0), y - s.text.h - 5, abs(b - a) - 16 * (a == x0)))
@@ -778,13 +851,13 @@ class Pens:
         order = ["blue", "teal", "lime", "amber", "orange", "red", "violet"]
         size = lambda t: n.most * (.34 + .66 * (t if up else 1 - t))
         for i, k in enumerate(n.kids):
-            y, tone = n.y + i * (n.one + 8), k.tone or n.tone or order[i % len(order)]
+            y, tone = n.y + i * (n.one + 8), k.tone or n.tone or ("lime" if k.big else order[i % len(order)] if up else "lime" if i == many - 1 and not any(o.big for o in n.kids) else "blue")
             a, b = 24 if up and i == 0 else size(i / many), size((i + 1) / many)
             self.stage += 1
             self.own()
             k.x, k.y, k.w, k.h = cx - max(a, b) / 2, y, max(a, b), n.one
-            self.hold(k, (cx - (a + b) / 4, y, n.x + n.w if k.more.rows else cx + (a + b) / 4, y + n.one))
-            self.line([(cx - a / 2, y), (cx + a / 2, y), (cx + b / 2, y + n.one), (cx - b / 2, y + n.one)], closed=True, stroke=(tone, 4), fill=(tone, 1))
+            self.hold(k, (cx - (a + b) / 4, y, cx + (a + b) / 4, y + n.one))
+            self.line([(cx - a / 2, y), (cx + a / 2, y), (cx + b / 2, y + n.one), (cx - b / 2, y + n.one)], closed=True, stroke=(tone, 4), fill=(tone, 1 if up or k.big or tone != "blue" else 0), sw=3.5 if k.big else 2)
             self.add(**k.text.at(cx - k.text.w / 2, y + (n.one - k.text.h) / 2 + 8 * (up and i == 0)))
             if k.more.rows:
                 x = n.x + n.most + 56
@@ -799,6 +872,11 @@ class Pens:
         self.group = f"mx{n.id}"
         for a, b, tone in ((0, 0, "blue"), (1, 0, "lime"), (0, 1, "grey"), (1, 1, "amber")):
             self.rect(x + a * w / 2 + 3, y + b * h / 2 + 3, w / 2 - 6, h / 2 - 6, stroke=None, fill=(tone, 0))
+        spot = lambda k: ([float(t.rstrip("%")) for t in k.words if re.fullmatch(r"-?[\d.]+%?", t)] + [50, 50])[:2]
+        taken = [grow((x + a / 100 * w, y + h - b / 100 * h) * 2, 24) for k in n.kids if k.kind == "dot" for a, b in [spot(k)]]
+        for i, t in enumerate(n.names):          # the name of each part, in its outer corner or in the one where nothing is
+            b, ends = y + (16 if i < 2 else h - 16 - t.h), [x + 22, x + w / 2 - 22 - t.w] if i % 2 == 0 else [x + w - 22 - t.w, x + w / 2 + 22]
+            self.add(**t.at(min(ends, key=lambda a: sum(cover((a, b, a + t.w, b + t.h), o) for o in taken)), b))
         self.arrow([(x, y + h), (x + w, y + h)], group=self.group)
         self.arrow([(x, y + h), (x, y)], group=self.group)
         (l, r), (d, u) = n.axis
@@ -811,9 +889,9 @@ class Pens:
         for k in n.kids:
             if k.kind != "dot":
                 continue
-            v = [float(t.rstrip("%")) for t in k.words if re.fullmatch(r"-?[\d.]+%?", t)] + [50, 50]
-            px, py, tone = x + v[0] / 100 * w, y + h - v[1] / 100 * h, k.tone or "blue"
-            t, s = Words([k.title] + k.lines, 26 if k.big else 20, 190), 17 if k.icon else 9
+            v = spot(k)
+            px, py, tone = x + v[0] / 100 * w, y + h - v[1] / 100 * h, k.tone or ("lime" if k.big else "blue")
+            t, s = Words([k.title] + k.lines, 27 if k.big else 20, 210), 17 if k.icon else 13 if k.big else 9
             self.stage += 1
             self.own()
             if k.icon:
@@ -822,50 +900,192 @@ class Pens:
                 self.round(px, py, s, stroke=(tone, 4), fill=(tone, 3), sw=2)
             spots = [(px + s + 8, py - t.h / 2), (px - s - 8 - t.w, py - t.h / 2), (px - t.w / 2, py + s + 4), (px - t.w / 2, py - s - 4 - t.h)]
             out = lambda a, b: a < x or b < y or a + t.w > x + w or b + t.h > y + h
-            a, b = min(spots, key=lambda p: sum(cover((*p, p[0] + t.w, p[1] + t.h), o) for o in self.words) + 9e3 * out(*p))
+            cut = lambda a, b: a < x + w / 2 < a + t.w or b < y + h / 2 < b + t.h
+            a, b = min(spots, key=lambda p: sum(cover((*p, p[0] + t.w, p[1] + t.h), o) for o in self.words) + 9e3 * out(*p) + 900 * cut(*p))
             self.add(**t.at(a, b))
             self.anchors[k.id] = min(px - s, a), min(py - s, b), max(px + s, a + t.w), max(py + s, b + t.h)
             self.solid.append(self.anchors[k.id])
 
     def draw_chart(self, n):
-        x, y, w, h, vals = n.x, n.y, n.w, n.h, n.vals
+        x, y, w, h = n.x, n.y, n.w, n.h
         self.group = f"ch{n.id}"
         self.hold(n, frame=self.tied(n))
-        if n.head:
+        if n.head and n.way == "pie":
+            self.add(**n.head.at(x + w / 2 - n.head.w / 2, y + h / 2 - n.head.h / 2))
+        elif n.head:
             self.add(**n.head.at(x, y))
             y, h = y + n.head.h + 14, h - n.head.h - 14
-        if not vals:
-            return
-        tone, floor = self.tone(n) if self.tone(n) != "ink" else "blue", y + h - 30
+        if n.vals:
+            star = any("star" in v.flags for v in n.vals)
+            for i, v in enumerate(n.vals):
+                v.hot, v.say = "star" in v.flags or not star and (n.way != "line" or i == len(n.vals) - 1), f"{v.words[2]}{v.words[0]:,.10g}{v.words[1]}"
+            getattr(self, "chart_" + n.way)(n, x, y, w, h, self.tone(n) if self.tone(n) != "ink" else "blue")
+
+    def bar(self, x, y, w, h, tone, hot):
+        self.stage += .01                       # one bar after the other
+        self.rect(x, y, w, h, stroke=(tone, 4 if hot else 3), fill=(tone, 1), soft=False, rough=1 if min(w, h) > 12 else 0)
+
+    def chart_up(self, n, x, y, w, h, tone):
+        deep = max(t.h for t in n.names) + 8
+        floor, low = y + h - deep, min(0, min(v.words[0] for v in n.vals))
+        span, tall, slot = (max(0, max(v.words[0] for v in n.vals)) - low) or 1, h - deep - 32, w / len(n.vals)
+        zero = floor + low / span * tall        # a loss hangs down from here
+        self.line([(x, zero), (x + w, zero)], stroke=("ink", 3), sw=2)
+        for i, (v, name) in enumerate(zip(n.vals, n.names)):
+            high, each, c, mid = max(4, abs(v.words[0]) / span * tall), min(76, slot * .62), v.tone or (tone if v.hot else "grey"), x + slot * (i + .5)
+            top = zero - high if v.words[0] >= 0 else zero
+            self.bar(mid - each / 2, top, each, high, c, v.hot)
+            t = Words(v.say, 23 if v.hot else 18, 120, c if v.hot else "mute")
+            self.add(**t.at(mid - t.w / 2, top - t.h - 3))
+            self.add(**name.at(mid - name.w / 2, floor + 7))
+
+    def chart_along(self, n, x, y, w, h, tone):
+        side, low, each = max(t.w for t in n.names) + 14, min(0, min(v.words[0] for v in n.vals)), h / len(n.vals)
+        span = (max(0, max(v.words[0] for v in n.vals)) - low) or 1
+        zero = x + side - low / span * (w - side - 96)          # a loss goes to the left from here
+        for i, (v, name) in enumerate(zip(n.vals, n.names)):
+            c, mid, thick = v.tone or (tone if v.hot else "grey"), y + each * (i + .5), min(38, .62 * each)
+            long = max(5, abs(v.words[0]) / span * (w - side - 96))
+            self.add(**name.at(x + side - 14 - name.w, mid - name.h / 2, align="right"))
+            self.bar(zero if v.words[0] >= 0 else zero - long, mid - thick / 2, long, thick, c, v.hot)
+            t = Words(v.say, 23 if v.hot else 18, 160, c if v.hot else "mute")
+            self.add(**t.at(zero + (long if v.words[0] >= 0 else 0) + 10, mid - t.h / 2))
+        self.line([(zero, y), (zero, y + h)], stroke=("ink", 3), sw=2)
+
+    def chart_line(self, n, x, y, w, h, tone):
+        vals, floor = n.vals, y + h - 30
         least, most = min(v.words[0] for v in vals), max(v.words[0] for v in vals)
-        low = least - .4 * (most - least) if "line" in n.flags and least > .3 * most else min(0, least)
-        span, tall = (max(v.words[0] for v in vals) - low) or 1, h - 62
-        say = lambda v: f"{v.words[2]}{v.words[0]:,.10g}{v.words[1]}"
-        star = any("star" in v.flags for v in vals)
+        low = least - .4 * (most - least) if least > .3 * most else min(0, least)
+        span, tall = (most - low) or 1, h - 72
+        when = [float(v.title.replace(",", "")) for v in vals] if all(re.fullmatch(r"\d[\d,]*(?:\.\d+)?", v.title) for v in vals) else []
+        if len(when) < 2 or when != sorted(set(when)):
+            when = list(range(len(vals)))                       # years and other numbers stand as far apart as they are, or the line would lie
+        far = (when[-1] - when[0]) or 1
+        pts = [(x + 26 + (w - 52) * (t - when[0]) / far, floor - 10 - (v.words[0] - low) / span * (tall - 10)) for t, v in zip(when, vals)]
         self.line([(x, floor), (x + w, floor)], stroke=("ink", 3), sw=2)
-        if "line" in n.flags:
-            pts = [(x + 26 + (w - 52) * i / max(1, len(vals) - 1), floor - 10 - (v.words[0] - low) / span * (tall - 10)) for i, v in enumerate(vals)]
-            self.line([(pts[0][0], floor), *curve(pts), (pts[-1][0], floor)], closed=True, stroke=None, fill=(tone, 0), rough=0)
-            self.line(curve(pts), stroke=(tone, 4), sw=3.5, rough=0)
-            for i, (p, v) in enumerate(zip(pts, vals)):
-                hot = "star" in v.flags or not star and i == len(vals) - 1
-                self.round(*p, 9 if hot else 6, stroke=(tone, 4), fill=(tone, 3) if hot else ("paper", 0), sw=2)
-                t = Words(v.title, 16, 90, "mute")
-                if len(vals) < 9 or i % 2 == 0:
-                    self.add(**t.at(p[0] - t.w / 2, floor + 7))
-                if hot:
-                    t = Words(say(v), 23, 200, tone)
-                    self.add(**t.at(p[0] - t.w / 2, p[1] - t.h - 12))
-            return
-        slot = w / len(vals)
-        for i, v in enumerate(vals):
-            high, each, hot = max(4, (v.words[0] - low) / span * tall), min(64, slot * .62), "star" in v.flags or not star
-            c, mid = v.tone or (tone if hot else "grey"), x + slot * (i + .5)
-            self.rect(mid - each / 2, floor - high, each, high, stroke=(c, 4 if hot else 3), fill=(c, 1), soft=False)
-            t = Words(say(v), 21 if hot else 18, 120, c if hot else "mute")
-            self.add(**t.at(mid - t.w / 2, floor - high - t.h - 3))
-            t = Words(v.title, 17, slot - 4, "mute")
-            self.add(**t.at(mid - t.w / 2, floor + 7))
+        self.line([(pts[0][0], floor), *steady(pts), (pts[-1][0], floor)], closed=True, stroke=None, fill=(tone, 0), rough=0)
+        self.line(steady(pts), stroke=(tone, 4), sw=3.5, rough=0)
+        taken = []
+
+        def write(t, a, b):
+            """Only where no other number stands already."""
+            box = (a - t.w / 2, b, a + t.w / 2, b + t.h)
+            if not any(cover(grow(box, 4), o) for o in taken):
+                taken.append(box)
+                self.add(**t.at(box[0], b))
+        for p, v, name in sorted(zip(pts, vals, n.names), key=lambda t: (not t[1].hot, t[1] is not vals[0], -t[0][0])):      # what matters first
+            self.round(*p, 9 if v.hot else 6, stroke=(tone, 4), fill=(tone, 3) if v.hot else ("paper", 0), sw=2)
+            t = Words(v.say, 25 if v.hot else 17, 200, tone if v.hot else "mute")
+            write(name, p[0], floor + 7)
+            write(t, p[0] - (0 if v.hot else min(12, p[0] - x)), p[1] - t.h - 12)
+
+    def chart_pie(self, n, x, y, w, h, tone):
+        whole, at, r, last = sum(abs(v.words[0]) for v in n.vals) or 1, -90, n.r, {}
+        cx, cy, spare = x + w / 2, y + h / 2, iter([t for t in SLICES if t not in {v.tone for v in n.vals}] + SLICES * 9)
+        for v, name in zip(n.vals, n.names):
+            part = abs(v.words[0]) / whole
+            c, turn, mid = v.tone or next(spare), 360 * part, math.radians(at + 180 * part)
+            out = 12 if "star" in v.flags else 0        # the one that matters is pulled out a little
+            ox, oy = cx + out * math.cos(mid), cy + out * math.sin(mid)
+            way = [math.radians(at + turn * k / max(3, round(turn / 5))) for k in range(max(3, round(turn / 5)) + 1)]
+            self.stage += .01
+            self.line([(ox + r * math.cos(a), oy + r * math.sin(a)) for a in way] + [(ox + .55 * r * math.cos(a), oy + .55 * r * math.sin(a)) for a in way[::-1]], closed=True, stroke=(c, 4), fill=(c, 1), sw=2.5, rough=.5)
+            t = Words(f"{v.say}" if v.words[1] == "%" else f"{v.say}%" if abs(whole - 100) < 1.5 else f"{v.say} · {100 * part:.0f}%", 17, 170, "mute")
+            wide_, high, right = max(name.w, t.w), name.h + t.h, math.cos(mid) > 0
+            px, py = cx + (r + out + 16) * math.cos(mid) - (0 if right else wide_), cy + (r + out + 16) * math.sin(mid) + (math.sin(mid) - 1) / 2 * high
+            if right in last:                   # down on the right side, up on the left
+                py = max(py, last[right] + 8) if right else min(py, last[right] - high - 8)
+            last[right], tip = py + (high if right else 0), (px - 6 if right else px + wide_ + 6, py + high / 2)
+            edge = (ox + (r + 5) * math.cos(mid), oy + (r + 5) * math.sin(mid))
+            if math.dist(edge, tip) > 34:       # it had to move away: a thin line says whose it is
+                self.line([edge, tip], stroke=(c, 3), sw=1.5, rough=0)
+            name.tone = c
+            self.add(**name.at(px, py, wide_))
+            self.add(**t.at(px, py + name.h, wide_))
+            at += turn
+
+    def draw_graph(self, n):
+        """Curves of formulas, exactly where they run."""
+        num = [float(t) for t in n.words if re.fullmatch(r"-?\d+(?:\.\d+)?", t)]
+        x0, x1 = num[:2] if len(num) > 1 and num[1] > num[0] else (-5, 5)
+        runs = [(k, [(a, f(a)) for a in (x0 + (x1 - x0) * i / 240 for i in range(241))]) for k in n.kids if k.kind == "fn" for f in [formula(k.title)] if f]
+        dots = [(k, *[float(v) for v in k.words if re.fullmatch(r"-?\d+(?:\.\d+)?", v)][:2]) for k in n.kids if k.kind == "dot"]
+        dots = [d for d in dots if len(d) == 3]
+        seen = sorted([b for _, run in runs for _, b in run if b is not None] + [0.0]) + [d[2] for d in dots]
+        y0, y1 = num[2:4] if len(num) > 3 and num[3] > num[2] else (min(seen), max(seen))
+        if len(num) < 4 and (y1 - y0) > 12 * (seen[int(.9 * len(seen)) - 1] - seen[int(.1 * len(seen))] or 1):       # 1/x runs away: show where it lives
+            y0, y1 = seen[int(.08 * len(seen))], seen[int(.92 * len(seen)) - 1]
+        y0, y1 = (y0, y1) if y1 > y0 else (y0 - 1, y1 + 1)
+        if len(num) < 4:
+            y0, y1 = y0 - .06 * (y1 - y0) * (y0 < 0), y1 + .08 * (y1 - y0)
+        top, w, h = n.head.h + 10 if n.head else 0, n.w, n.h
+        self.group = f"gr{n.id}"
+        self.hold(n, frame=self.tied(n))
+        if n.head:
+            self.add(**n.head.at(n.x, n.y))
+        say, marks = lambda v: next((f"{v / m:.4g}{u}" for m, u in ((1e12, "T"), (1e9, "B"), (1e6, "M")) if m <= abs(v) < 1e15), f"{v:.10g}" if abs(v) < 1e4 else f"{v:,.0f}" if abs(v) < 1e6 else f"{v:.0e}"), []
+        for a, b in ((x0, x1), (y0, y1)):                               # round numbers, at most eight of them however large they are
+            ten = 10.0 ** math.floor(math.log10((b - a) / 7))
+            step = next(s * ten for s in (1, 2, 5, 10, 20) if (b - a) / (s * ten) <= 7)
+            marks.append([k * step for k in range(math.ceil(a / step - 1e-9), math.floor(b / step + 1e-9) + 1)])
+        side = max([wide(say(v), 15) for v in marks[1]], default=0) + 14 if x0 >= 0 else 0              # with nothing left of zero the numbers stand beside the curves
+        left, right, up, down = n.x + max(34, side), n.x + w - 30, n.y + top + 26, n.y + h - 34
+        put = lambda a, b: (left + (a - x0) / (x1 - x0) * (right - left), down - (b - y0) / (y1 - y0) * (down - up))
+        ox, oy = put(min(max(0, x0), x1), min(max(0, y0), y1))
+        for i, some in enumerate(marks):                                # quiet lines there
+            for v in some:
+                p = put(v, y0) if i == 0 else put(x0, v)
+                self.line([(p[0], up), (p[0], down)] if i == 0 else [(left, p[1]), (right, p[1])], stroke=("ink", 1), sw=1, rough=0)
+                t = Words(say(v), 15, 90, "mute")
+                if v:
+                    self.add(**(t.at(p[0] - t.w / 2, min(oy + 5, down + 4)) if i == 0 else t.at(max(ox - 7 - t.w, n.x - 6), p[1] - t.h / 2)))
+        self.arrow([(left - 6, oy), (right + 22, oy)], stroke=("ink", 3), group=self.group)
+        self.arrow([(ox, down + 6), (ox, up - 22)], stroke=("ink", 3), group=self.group)
+        names = [Words(t, 17, 200, "mute") for t in (n.lines + ["x", "y"][len(n.lines):])[:2]]
+        self.add(**names[0].at(right + 22 - names[0].w, oy - names[0].h - 6))
+        self.add(**names[1].at(ox + 12, up - 26))
+        tones, lines = iter(["blue", "lime", "red", "violet", "amber", "teal"] * 3), []
+
+        def label(texts, near, tone, size=21):
+            """Beside one of these places, where it is on no curve and on no other words."""
+            t, more = Words(texts[0], size, 230, tone, align="left"), Words(texts[1:], 16.5, 230, "mute", align="left")
+            wd, hd = max(t.w, more.w), t.h + more.h
+            best = None
+            for order, (px, py) in enumerate(near):
+                for a, b in ((14, -hd - 6), (-wd - 14, -hd - 6), (14, 6), (-wd - 14, 6), (18, -hd / 2), (-wd - 18, -hd / 2), (-wd / 2, -hd - 16), (-wd / 2, 16), (-wd / 2, -hd - 46), (-wd / 2, 46)):
+                    box = (px + a, py + b, px + a + wd, py + b + hd)
+                    bad = order * 6 + (30 if abs(b + hd / 2) > hd / 2 + 40 else 0) + sum(cover(grow(box, 4), o) for o in self.words) + 260 * sum(hits(p, q, grow(box, 3)) for p, q in lines) + 9e3 * (box[0] < left or box[2] > right + 26 or box[1] < up - 30 or box[3] > down)
+                    if best is None or bad < best[0]:
+                        best = bad, box
+            self.add(**t.at(*best[1][:2]))
+            if more.rows:
+                self.add(**more.at(best[1][0], best[1][1] + t.h))
+        drawn = []
+        for k, run in runs:
+            k.tone, parts = k.tone or next(tones), [[]]
+            for a, b in run:
+                if b is None or not y0 - .02 * (y1 - y0) <= b <= y1 + .02 * (y1 - y0):
+                    parts += [[]] if parts[-1] else []
+                else:
+                    parts[-1].append(put(a, b))
+            drawn.append((k, [q for part in parts for q in part]))
+            for part in (p for p in parts if len(p) > 1):
+                self.stage += .1
+                if "fill" in k.flags:
+                    self.line([(part[0][0], oy), *part, (part[-1][0], oy)], closed=True, stroke=None, fill=(k.tone, 0), rough=0)
+                part = thin(part, .25)
+                self.line(part, stroke=(k.tone, 4), sw=4 if k.big else 3, dash="dash" in k.flags, rough=0)
+                lines += list(zip(part, part[1:]))
+        for k, a, b in dots:
+            p, tone = put(a, b), k.tone or "red"
+            self.stage += .1
+            self.round(*p, 9, stroke=(tone, 4), fill=(tone, 3), sw=2)
+            self.anchors[k.id] = grow((*p, *p), 9)
+            self.words.append(grow((*p, *p), 9))
+            label([k.title, *k.lines], [p], tone)
+        for k, pts in drawn:
+            if k.lines and pts:
+                label(k.lines[:2], [pts[round((len(pts) - 1) * f)] for f in (.97, .85, .75, .03, .15, .6)], k.tone)
 
     def draw_art(self, n):
         from scene import svg
@@ -879,10 +1099,15 @@ class Pens:
             if k.kind == "path":
                 for line in svg(k.title):
                     fill = "fill" in k.flags
-                    self.line(thin([(x + a - n.ox, y + b - n.oy) for a, b in line], .5), closed=fill, stroke=(k.tone or "ink", 4), fill=(k.tone or "ink", 1) if fill else None, sw=4 if k.big else 2.5, dash="dash" in k.flags, rough=0)
+                    self.line(thin([(x + (a - n.ox) * n.k, y + (b - n.oy) * n.k) for a, b in line], .4), closed=fill, stroke=(k.tone or "ink", 4), fill=(k.tone or "ink", 1) if fill else None, sw=4 if k.big else 2.5, dash="dash" in k.flags, rough=0)
         last = {}
         for k in sorted((k for k in n.kids if k.kind == "tag"), key=lambda k: k.py):
-            p, t, left = (x + k.px, y + k.py), k.text, k.side == "left"
+            p, t, left = (x + k.px, y + k.py), k, k.side == "left"
+            if k.side == "in":                  # written on the thing itself
+                self.add(**k.text.at(p[0] - k.text.w / 2, p[1] - t.h / 2))
+                if k.more.rows:
+                    self.add(**k.more.at(p[0] - k.more.w / 2, p[1] - t.h / 2 + k.text.h))
+                continue
             if k.side in ("left", "right"):
                 at = last[k.side] = max(p[1] - t.h / 2, last.get(k.side, -1e9))
                 last[k.side] += t.h + 12
@@ -891,22 +1116,31 @@ class Pens:
             else:
                 tx, at = p[0] - t.w / 2, y - 36 - t.h if k.side == "above" else y + n.ah + 36
                 end = (p[0], at + t.h + 4 if k.side == "above" else at - 4)
-            self.add(**t.at(tx, at))
+            self.add(**k.text.at(tx, at, t.w))
+            if k.more.rows:
+                self.add(**k.more.at(tx, at + k.text.h, t.w))
             self.arrow([end, ((end[0] + p[0]) / 2, (end[1] + p[1]) / 2 - .06 * abs(end[0] - p[0])), p], curve=True, stroke=(self.tone(k), 4), sw=1.8, group=self.group)
 
 
 # ---- the picture ------------------------------------------------------------
 class Picture(Sizes, Places, Pens):
-    def __init__(self, script, room=1.0, fold=False):
+    def __init__(self, script, room=1.0, fold=False, turn=False, other=False):
         self.top, self.arrows, self.extra = read(script)
         kids = self.top.kids
         self.long = self.top.kind == "row" and len(kids) > 3
         if fold and self.long:                  # there and back again, instead of one long line
-            half, rows = (len(kids) + 1) // 2, [Node("row", "row_1"), Node("row", "row_2")]
+            half, rows = (len(kids) + 1) // 2, [Node("row", "row_1"), Node("row", "row_2", flags=["back"])]
             rows[0].kids, rows[1].kids = kids[:half], kids[half:][::-1]
             self.top = Node("col", "all")
             self.top.kids = rows
-        self.room, self.parts, self.stage, self.group, self.serial = room, [], 0, None, 0
+        self.trees = any(n.kind == "tree" or n.kind == "steps" and n is not self.top for n in self.top.all())
+        self.turns = self.top.kind in ("row", "col") and len(kids) > 1
+        if turn and self.turns:                 # the same thing on its side
+            for n in [self.top] + [k for k in self.top.all() if k.kind in ("row", "col")][1:]:
+                n.kind = "col" if n.kind == "row" else "row"
+            for n in self.top.kids:
+                n.flags -= {"row"}
+        self.other, self.room, self.parts, self.stage, self.group, self.serial = other, room, [], 0, None, 0
         self.solid, self.words, self.anchors = [], [], {}               # what arrows go around; where words are; what arrows are tied to
         self.by = {n.id: n for n in self.top.all() if n.id}
         self.arrows = [e for e in (dict(e, a=self.who(e["a"]), b=self.who(e["b"])) for e in self.arrows) if e["a"] and e["b"] and e["a"] != e["b"]]
@@ -918,24 +1152,27 @@ class Picture(Sizes, Places, Pens):
                     if b and not any({e["a"], e["b"]} == {a.id, b.id} for e in self.arrows):
                         self.arrows.append(dict(a=a.id, b=b.id, text="", n=None, dash=False, fat=False, both=False, head=True))
         self.measure(self.top)
+
+    def finish(self):
         self.place(self.top, 0, 0, self.top.w, self.top.h)
         self.draw(self.top)
         self.group = None
         self.connect()
         self.around()
+        return self
 
     def who(self, name):
         """The thing a name in an arrow means."""
         if name in self.by:
             return name
         low = lambda s: re.sub(r"\W+", "", s.casefold())
-        return next((i for i, n in self.by.items() if low(name) in (low(i), low(n.title))), None)
+        return next((i for i, n in self.by.items() if low(name) and low(name) in (low(i), low(n.title), low(" ".join(n.words)) if n.kind == "at" else "")), None)
 
     def settle(self, n):
         """What a thing takes over from what it stands in."""
         for k in n.kids:
             k.over, k.shade = n, n.tone if n.tone and (n.kind in HOLDERS - {"hub", "tree"} or n.kind == "node") else n.shade
-            k.up = n.kind not in ("col", "zone", "list") or n.kind == "zone" and "row" in n.flags
+            k.up = not (n.kind == "steps" and self.other and n is not self.top) and n.kind not in ("col", "zone", "list") or n.kind == "zone" and "row" in n.flags
             self.settle(k)
 
     def tone(self, n, other="ink"):
@@ -951,7 +1188,12 @@ class Picture(Sizes, Places, Pens):
             self.rims += [((x0, y0), (x1, y0)), ((x0, y1), (x1, y1)), ((x0, y0), (x0, y1)), ((x1, y0), (x1, y1))]
         for e in sorted(self.arrows, key=lambda e: (not e["fat"], math.dist(middle(self.spot(e["a"])), middle(self.spot(e["b"]))))):
             e["path"] = self.route(e, used)
-            used += [(p, q, (e["a"], e["b"], e["dash"])) for p, q in zip(e["path"], e["path"][1:])]
+            used += [(p, q, (e["a"], e["b"], e["dash"], e["fat"])) for p, q in zip(e["path"], e["path"][1:])]
+        for e in sorted(self.arrows, key=lambda e: e["fat"]):   # a second look, now that all of them are there: whoever is in the way of another tries again
+            mine, rest = list(zip(e["path"], e["path"][1:])), [u for u in used if u[2][:2] != (e["a"], e["b"])]
+            if any(not self.kin(e, name) and (together(p, q, a, b, 9) > 4 or cross(p, q, a, b)) for p, q in mine for a, b, name in rest) or any(not self.kin(e, name) and min(math.dist(t, a), math.dist(t, b)) < 15 for t in (e["path"][0], e["path"][-1]) for a, b, name in rest):
+                e["path"] = self.route(e, rest)
+                used = rest + [(p, q, (e["a"], e["b"], e["dash"], e["fat"])) for p, q in zip(e["path"], e["path"][1:])]
         for i, e in enumerate(self.arrows):
             e["i"], e["tone"] = 90 + i, self.arrow_tone(e)
             self.arrow(e["path"], a=e["a"], b=e["b"], head=e["head"], both=e["both"], dash=e["dash"], stroke=e["tone"], sw=4 if e["fat"] else 2.5, stage=e["i"], elbow=len(e["path"]) > 2)
@@ -964,29 +1206,40 @@ class Picture(Sizes, Places, Pens):
         a, b = self.by[e["a"]], self.by[e["b"]]
         return (next((t for t in (a.tone, b.tone, a.shade) if t and t != "ink"), "lime"), 4) if e["fat"] else ("ink", 3)
 
+    def kin(self, e, name):
+        """May this arrow run along that one? Only when both look the same and leave or reach the same thing."""
+        return name[2:] == (e["dash"], e["fat"]) and (name[0] == e["a"] and self.by[name[0]].kind != "ask" or name[1] == e["b"])
+
     def route(self, e, used):
         A, B, gap = self.spot(e["a"]), self.spot(e["b"]), 7
         twin = any(o["a"] == e["b"] and o["b"] == e["a"] for o in self.arrows)
+        apart_ = 21 if e["n"] else 13
         within = lambda b: any(self.by[e[s]].kids and inside(middle(b), o) for s, o in (("a", A), ("b", B)))
         walls = [b for b in self.solid if b not in (A, B) and not within(b) and not (cover(b, A) > 0 and self.by[e["a"]].kind in ("icon", "say", "art")) and not (cover(b, B) > 0 and self.by[e["b"]].kind in ("icon", "say", "art"))]
-        kin = lambda name: name[2] == e["dash"] and (name[0] == e["a"] and self.by[name[0]].kind != "ask" or name[1] == e["b"])
+        kin = lambda name: self.kin(e, name)
         for i in (0, 1):                        # straight, when they face each other and nothing is in between
             j = 1 - i
             if A[i + 2] + 12 >= B[i] and B[i + 2] + 12 >= A[i]:
                 continue
             low, high = max(A[j], B[j]) + 12, min(A[j + 2], B[j + 2]) - 12
             for box in sorted((A, B), key=lambda b: b[j + 2] - b[j]):
-                at = (box[j] + box[j + 2]) / 2 + (0 if not twin else 13 if e["a"] < e["b"] else -13)
+                at = (box[j] + box[j + 2]) / 2 + (0 if not twin else apart_ if e["a"] < e["b"] else -apart_)
                 p, q = [at, at], [at, at]
                 p[i], q[i] = (A[i + 2] + gap - 2, B[i] - gap) if A[i + 2] < B[i] else (A[i] - gap + 2, B[i + 2] + gap)
-                if low <= at <= high and not any(hits(p, q, grow(b, 5)) for b in walls) and not any(together(p, q, a, b, 9) > 4 for a, b, name in used if not kin(name)):
+                way, slack = 1 if A[i + 2] < B[i] else -1, 0
+                for b, side in ((A, "a"), (B, "b")):    # a question is only as wide as its box in the middle
+                    if self.by[e[side]].kind == "ask":
+                        off = abs(at - (b[j] + b[j + 2]) / 2) / ((b[j + 2] - b[j]) / 2)
+                        slack = max(slack, off)
+                        (p if side == "a" else q)[i] += (-way if side == "a" else way) * off * (b[i + 2] - b[i]) / 2
+                if low <= at <= high and slack < .45 and not any(hits(p, q, grow(b, 5)) for b in walls) and not any(together(p, q, a, b, 9) > 4 for a, b, name in used if not kin(name)):
                     return [tuple(p), tuple(q)]
         return lead(A, B, walls, used, kin, gap, rims=self.rims, tips=[self.by[e[s]].kind == "ask" for s in "ab"], zones=[n.box for n in self.top.all() if n.kind == "zone" and not {e["a"], e["b"]} & {k.id for k in n.all()}])
 
     def name(self, e, lines):
         """The words of an arrow beside its line, where they are on nothing else; its number on the line."""
         r, best, sizes, aside = 15, None, [self.label(e)], 2 if e["n"] else 7         # beside an upright arrow the words keep clear of its head
-        if len(sizes[0].rows) == 1 and sizes[0].w > 90 and " " in e["text"]:
+        if len(sizes[0].rows) == 1 and sizes[0].w > 70 and " " in e["text"]:
             sizes.append(Words(e["text"], SMALL, sizes[0].w * .62, "mute"))
         mine, others = [(p, q) for p, q, o in lines if o is e], [(p, q) for p, q, o in lines if o is not e]
         for t, (p, q) in ((t, s) for t in sizes for s in mine):
@@ -1022,9 +1275,10 @@ class Picture(Sizes, Places, Pens):
             return
         self.stage += 1
         A, t = self.spot(name), Words([c.title] + c.lines, 21, 230, c.tone or "red")
-        lines = [(p, q) for part in self.parts if part["k"] == "arrow" for p, q in zip(part["points"], part["points"][1:])]
+        lines = [(p, q) for part in self.parts if part["k"] == "arrow" or part.get("link") for p, q in zip(part["points"], part["points"][1:])]
         zones = [n.box for n in self.top.all() if n.kind == "zone"]
         whole, mid, best = self.size(), middle(A), None
+        full = self.solid + self.words + [n.box for n in self.top.all() if n.kind in ("matrix", "graph", "chart") and not inside(mid, n.box)]       # their empty parts mean something too
         for far in (56, 76, 100, 140, 190):
             for a in range(0, 360, 15):
                 dx, dy = math.cos(math.radians(a)), math.sin(math.radians(a))
@@ -1035,7 +1289,7 @@ class Picture(Sizes, Places, Pens):
                 i = 0 if abs(abs(end[0] - mid[0]) - (A[2] - A[0]) / 2) < .5 else 1
                 end = [min(max(end[j], A[j] + .2 * (A[j + 2] - A[j])), A[j + 2] - .2 * (A[j + 2] - A[j])) if j != i else end[j] + (9 if end[j] > mid[j] else -9) for j in (0, 1)]
                 start = edge_of(box, (cx, cy), end, 7)
-                bad = sum(cover(grow(box, 8), o) for o in self.solid + self.words) + 700 * sum(hits(*s, grow(box, 6)) for s in lines) + 200 * sum(cross(start, end, *s) for s in lines)
+                bad = sum(cover(grow(box, 8), o) for o in full) + 700 * sum(hits(*s, grow(box, 6)) for s in lines) + 200 * sum(cross(start, end, *s) for s in lines)
                 bad += 260 * sum(min(math.dist(end, s[0]), math.dist(end, s[1])) < 26 for s in lines)
                 bad += 500 * sum(hits(start, end, o) for o in self.solid if o != A and not inside(mid, o)) + 300 * sum(hits(start, end, o) for o in self.words) + far * 1.2
                 bad += 900 * sum(cover(grow(box, 14), z) > 0 and not (z[0] + 8 <= box[0] and z[1] + 8 <= box[1] and box[2] + 8 <= z[2] and box[3] + 8 <= z[3]) for z in zones)
@@ -1058,15 +1312,15 @@ class Picture(Sizes, Places, Pens):
         w, mid = x1 - x0, (x0 + x1) / 2
         if self.extra["key"]:
             self.stage, self.group = 300, "key"
-            t = Words(self.extra["key"], 27, max(420, min(w * .9, 1000)))
+            t = Words(self.extra["key"], 27, max(700, min(w * .9, 1000)), "key")
             for i, row in enumerate(t.rows):    # a felt pen went over it
                 ww, y = wide(row, 27), y1 + 44 + i * 27 * 1.25
                 a = mid - ww / 2 - 12
-                self.line([(a, y + 5), (a + ww * .5, y + 2), (a + ww + 24, y + 4), (a + ww + 20, y + 31), (a + ww * .45, y + 34), (a + 5, y + 32)], closed=True, stroke=None, fill=("pen", 1), rough=1.5)
+                self.line([(a, y + 1), (a + ww * .5, y - 2), (a + ww + 24, y), (a + ww + 20, y + 33), (a + ww * .45, y + 36), (a + 5, y + 34)], closed=True, stroke=None, fill=("pen", 1), rough=1.5)
             self.add(**t.at(mid - t.w / 2, y1 + 44))
         if self.extra["title"]:
             self.stage, self.group = -2, "title"
-            t, s = Words(self.extra["title"], TITLE, max(760, w)), Words(self.extra["sub"], SUB, max(700, w), "mute")
+            t, s = Words(self.extra["title"], TITLE, 1240), Words(self.extra["sub"], SUB, 1100, "mute")
             y = y0 - t.h - (s.h + 8 if s.rows else 0) - 46
             self.add(**t.at(mid - t.w / 2, y))
             under, ww = y + t.h + 1, wide(t.rows[-1], TITLE)
@@ -1084,30 +1338,31 @@ def reach(p):
 
 
 def make(script, shape=1.72):
-    """The picture in the best of a few widths: near the shape of a screen, and not too big."""
-    best, tries = None, [(1.0, False), (.82, False), (1.25, False)]
-    for room, fold in tries:
-        p = Picture(script, room, fold)
-        if not p.parts:
-            return p
-        x0, y0, x1, y1 = p.size()
-        w, h = x1 - x0, y1 - y0
-        bad = abs(math.log(w / h / shape)) + 2 * max(0, w / 1650 - 1) + 2 * max(0, h / 900 - 1) + .08 * (room != 1) + .25 * fold
-        if room == 1 and not fold and p.long and w / h > 2.5:
-            tries += [(1.0, True), (1.25, True)]
+    """The picture in the best of a few shapes: the one with the largest letters on a board as wide as a screen. Only the winner is drawn."""
+    best, tries, extra = None, [(1.0,), (.82,), (1.25,)], None
+    for how in tries:
+        p = Picture(script, *how)
+        extra = extra or 60 + 60 * bool(p.extra["title"]) + 34 * bool(p.extra["sub"]) + 40 * bool(p.extra["key"])       # what stands above and below
+        w, h = max(p.top.w, wide(p.extra["title"], TITLE) if p.extra["title"] else 0), p.top.h + extra
+        room, fold, turn, other = (how + (False,) * 3)[:4]
+        bad = max(0, math.log(1.3 * max(w / 1505, h / 860))) + .25 * abs(math.log(w / h / shape)) + .06 * (room != 1) + .15 * fold + .1 * turn + .08 * other
+        if len(how) == 1 and room == 1:
+            tries += [(1.0, True), (1.25, True)] if p.long and w / h > 2.2 else []
+            tries += [(1.0, False, True), (.82, False, True)] if p.turns and p.top.kind == "col" and w / h < 1.15 else []
+            tries += [(1.0, False, False, True)] if p.trees else []
         if best is None or bad < best[0]:
             best = bad, p
-    return best[1]
+    return best[1].finish()
 
 
 # ---- Excalidraw -------------------------------------------------------------
 SHADES = dict(red=("#fff5f5", "#ffc9c9", "#ff8787", "#fa5252", "#e03131"), pink=("#fff0f6", "#fcc2d7", "#f783ac", "#e64980", "#c2255c"), violet=("#f3f0ff", "#d0bfff", "#9775fa", "#7950f2", "#6741d9"),
               blue=("#e7f5ff", "#a5d8ff", "#4dabf7", "#228be6", "#1971c2"), teal=("#e6fcf5", "#96f2d7", "#38d9a9", "#12b886", "#099268"), lime=("#f4fce3", "#d8f5a2", "#a9e34b", "#82c91e", "#5c940d"),
               amber=("#fff9db", "#ffec99", "#ffd43b", "#fab005", "#f08c00"), orange=("#fff4e6", "#ffd8a8", "#ffa94d", "#fd7e14", "#e8590c"), grey=("#f8f9fa", "#e9ecef", "#ced4da", "#868e96", "#343a40"),
-              pen=("#fff3bf", "#ffec99", "#ffd43b", "#fab005", "#f08c00"), ink=("#f8f9fa", "#e9ecef", "#ced4da", "#495057", "#1e1e1e"), paper=("#ffffff",) * 5)
+              pen=("#fff3bf", "#ffec99", "#ffd43b", "#fab005", "#f08c00"), ink=("#f8f9fa", "#e9ecef", "#ced4da", "#495057", "#1e1e1e"), paper=("#ffffff",) * 5, key=("#1e1e1e",) * 5)
 
 
-DARK = dict(pen=("#ffec99", "#ffd43b", "#fab005", "#f59f00", "#f08c00"), lime=("#eefbd3", "#c5ee86", "#5c940d", "#3f7d00", "#2a6a00"), amber=("#fff9db", "#ffec99", "#e67700", "#c96a00", "#b35c00"), teal=("#e6fcf5", "#96f2d7", "#12b886", "#0a8a68", "#067356"))     # its dark mode turns every colour around: these come out bright there
+DARK = dict(pen=("#2d4b00",) * 5, key=("#ffffff",) * 5, lime=("#eefbd3", "#c5ee86", "#5c940d", "#3f7d00", "#2a6a00"), amber=("#fff9db", "#ffec99", "#e67700", "#c96a00", "#b35c00"), teal=("#e6fcf5", "#96f2d7", "#12b886", "#0a8a68", "#067356"))     # its dark mode turns every colour around: these come out bright there
 
 
 def steps(elements):

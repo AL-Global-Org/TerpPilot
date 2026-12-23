@@ -4,9 +4,9 @@ its debugging port, which TerpPilot does not know about. No account, no personal
     python lab/web.py [names]
 """
 from here import LAB, ROOT, SCRATCH
-import json, re, subprocess, sys, time
+import json, sys, time
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
-import lab_chrome as lc, native
+import lab_chrome as lc, native          # native: real pixels, before a window opens
 from hands import Hands; from desktop import Desktop; from brain import ClaudeBrain, DEFAULT
 from pilot import TerpPilot, SYSTEM, DESK
 

@@ -1,0 +1,16 @@
+# they should see: electric wins if you can charge at home, petrol wins on long trips
+title Electric or petrol?
+sub Rough numbers for a mid-size car, 12,000 miles a year
+versus
+  zone ev plug-zap lime: Electric
+    stat $600: a year on power, charged at home
+    yes Few moving parts, little service
+    yes Quiet, quick off the line
+    no 20 to 40 min for a fast charge
+  zone gas fuel orange: Petrol
+    stat $1,500: a year on fuel
+    yes Full tank in 5 minutes
+    yes Cheaper to buy, for now
+    no Oil, belts, exhaust, clutch
+callout ev: only with a plug at home
+key A plug at home decides it, not the car

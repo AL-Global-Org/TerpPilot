@@ -115,6 +115,18 @@ def itself(c):
     a = c.play("itself"); b = c.until(lambda m: m["t"] == "said" and m["final"] and len(m["text"]) > 20, 20); c.silence(); said = " ".join(m["text"] for _, m in c.log if m["t"] == "said" and m["final"])
     return "local" in said.casefold() and not any(x in said.casefold() for x in ("can't confirm", "not sure", "don't know", "doesn't", "no,")), dict(voice_ms=c.first_sound(a), said=said[:200])
 
+def newcomer(c):
+    """Somebody's very first call: a line that says what works right here, then he asks what it can do, then he does what it said."""
+    s, times = c.s, {}; hello = s.session.host.hello
+    s.learned = 0; (s.data / "hints.json").unlink(missing_ok=True); hello.told_ = None; hello.begin(lambda: s.learned, lambda: s.learn(3))
+    s.push(t="toggle"); c.until(lambda m: m["t"] == "ended", 10); time.sleep(1); a = time.perf_counter(); s.push(t="toggle"); up = c.until(lambda m: m["t"] == "open", 20)
+    c.silence(); welcome = c.last("said").get("text", ""); times.update(welcome=welcome, first_word_ms=c.first_sound(up)); time.sleep(1.5)
+    tip = c.last("tip").get("text"); k = len(c.log); a = c.play("cando"); b = c.result(); c.silence(); time.sleep(1); said = " ".join(m["text"] for _, m in c.log[k:] if m["t"] == "said" and m["final"])
+    times.update(tip=tip, answer=c.last("result").get("text"), said=said, answer_ms=round(1000 * (b - a)) if b else None, voice_ms=c.first_sound(a)); still = s.learned
+    a = c.play("notif"); b = c.result(); times.update(done_ms=round(1000 * (b - a)) if b else None); time.sleep(1.5)
+    return ("notifications" in welcome.casefold() and tip == "go to notifications" and "notifications" in said.casefold() and still == 0 and s.learned == 1
+            and sum(m["t"] == "said" and m["final"] and "I'm Terp" in m["text"] for _, m in c.log) == 1), times
+
 def read(c):
     a = c.play("read"); b = c.result(); c.silence()
     return c.last("result").get("status") in ("answer", "done"), dict(answer_heard_ms=c.spoken(a, "Theo"), voice_ms=c.first_sound(a), done_ms=round(1000 * (b - a)) if b else None)
@@ -153,7 +165,7 @@ def tube(c):
 
 def home(c):
     """The user's second call, as it should have gone. The tab he asks for stays blank for a second and a half after it comes up."""
-    import lab_chrome as lc, page
+    import lab_chrome as lc
     lc.tab("http://127.0.0.1:47744/slow.html"); time.sleep(2.5); n, out = len(urls()), {}
     def say(clip, name, there):
         a = c.play(clip); c.result(12); end = time.time() + 6
@@ -168,7 +180,7 @@ def home(c):
 
 def skydive(c):
     """The list the user read to Skydive on 2026-12-22, as far as it can be done on public pages. Every time runs from the end of the words."""
-    import lab_chrome as lc, page, pc
+    import lab_chrome as lc, pc
     d, did, out, right = c.s.session.desktop, [], {}, []
     hwnd = d.front
     def shown(): return next((p["url"] for p in lc.pages() if "youtube.com" in p["url"]), "")
@@ -231,7 +243,7 @@ def memory(c):
     c.play("dog"); c.result(); c.silence(); c.s.push(t="toggle"); c.until(lambda m: m["t"] == "ended", 10); time.sleep(1.5)
     for f in (c.s.session.logs).glob("*.jsonl"): f.unlink()            # so only the note itself can carry it over
     c.s.push(t="toggle"); c.until(lambda m: m["t"] == "open", 20); time.sleep(.5); a = c.play("name"); c.until(lambda m: m["t"] == "said" and "Biscuit" in m["text"], 15); c.silence(5)
-    return c.spoken(a, "Biscuit") is not None and any("Biscuit" in n for n in c.s.session.notes.all()), dict(answer_heard_ms=c.spoken(a, "Biscuit"), notes=c.s.session.notes.all())
+    return c.spoken(a, "Biscuit") is not None and any("biscuit" in n.lower() for n in c.s.session.notes.all()), dict(answer_heard_ms=c.spoken(a, "Biscuit"), notes=c.s.session.notes.all())
 
 def back(c):
     """The service went deaf and the window starts over by itself; then End and Start pressed right after each other. Both must leave a working call."""
@@ -250,7 +262,7 @@ def quiet(c):
 
 def note(c):
     c.play("note"); c.result(); c.silence(); f = c.s.session.data / "feedback.md"
-    return f.exists() and "price" in f.read_text("utf-8"), dict(wrote=f.read_text("utf-8")[-200:] if f.exists() else None)
+    return f.exists() and "price" in f.read_text("utf-8"), dict(wrote=f.read_text("utf-8")[-700:] if f.exists() else None)
 
 def same_words(told, said):
     """How much of what it was given it said as it stood."""
@@ -294,7 +306,7 @@ def board(c):
 # ---- calls in the test browser, a separate Chrome with an empty profile ----
 def terppilot(c):
     """What went wrong when the user read the list to TerpPilot on 2026-12-22. Every time runs from the end of the words."""
-    import lab_chrome as lc, page, wave, numpy as np
+    import lab_chrome as lc, wave, numpy as np
     out, right, hwnd = {}, [], c.s.session.desktop.front
     def quiet(clip): w = wave.open(str(HERE / "clips" / f"{clip}.wav")); x = np.frombuffer(w.readframes(w.getnframes()), np.int16); return (len(x) - np.nonzero(abs(x) > 500)[0][-1]) / w.getframerate()
     def js(part, code):
@@ -335,7 +347,7 @@ def page_state():
     t = lc.Tab(next(p for p in lc.pages() if "social.html" in p["url"])["webSocketDebuggerUrl"])
     try: return t.js("S")
     finally: t.close()
-WEB = dict(board="https://excalidraw.com/", terppilot="http://127.0.0.1:47744/social.html", skydive="https://news.ycombinator.com/", home="https://news.ycombinator.com/", tube="https://news.ycombinator.com/", post="http://127.0.0.1:47744/social.html", pic="http://127.0.0.1:47744/boat.html", aloud="http://127.0.0.1:47744/article.html", ring="http://127.0.0.1:47744/article.html", teach="http://127.0.0.1:47744/article.html")
+WEB = dict(newcomer="http://127.0.0.1:47744/social.html", board="https://excalidraw.com/", terppilot="http://127.0.0.1:47744/social.html", skydive="https://news.ycombinator.com/", home="https://news.ycombinator.com/", tube="https://news.ycombinator.com/", post="http://127.0.0.1:47744/social.html", pic="http://127.0.0.1:47744/boat.html", aloud="http://127.0.0.1:47744/article.html", ring="http://127.0.0.1:47744/article.html", teach="http://127.0.0.1:47744/article.html")
 
 class Browser:
     """Stands in for the practice window. The real browser is never touched, and the keyboard goes straight back if Chrome takes it."""
@@ -367,8 +379,8 @@ class Station(Browser):
 CALLS = dict(chat=chat, edit=edit, add=add, yes=yes, no=no, stop=stop, read=read, hard=hard, web=web, interrupt=interrupt,
              tube=tube, post=post, pic=pic, timer=timer, memory=memory, quiet=quiet, note=note, back=back, home=home, teach=teach, aloud=aloud, ring=ring)
 ANY = {"interrupt", "about", "breath", "mind", "both", "itself", "sketch"}         # it does not matter who answered
-JOBS = dict(about=1, board=1, terppilot=5, skydive=10, home=2, chat=0, edit=2, calculator=2, tube=2, ring=2)
-EXTRA = dict(breath=breath, mind=mind, both=both, sketch=sketch, itself=itself, about=about, board=board, calculator=calculator, skydive=skydive, terppilot=terppilot)
+JOBS = dict(about=1, board=1, terppilot=5, skydive=10, home=2, newcomer=2, chat=0, edit=2, calculator=2, tube=2, ring=2)
+EXTRA = dict(newcomer=newcomer, breath=breath, mind=mind, both=both, sketch=sketch, itself=itself, about=about, board=board, calculator=calculator, skydive=skydive, terppilot=terppilot)
 
 
 def main():

@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Big page</title>
+<style>body{font:15px/1.5 sans-serif;margin:0 40px}nav{position:sticky;top:0;background:#fff;padding:8px}li,p{margin:6px 0}.far{position:absolute;left:300px;top:60px}.box{height:0}</style>
+<nav><a href="#home">Home</a> <a href="#new">New</a> <input aria-label="Search"> <button>Go</button></nav><main></main>
+<script>
+// ?kind=article|list|table|form&n=2000: long pages for measuring how fast a window is read. Always the same content for the same address.
+const q=new URLSearchParams(location.search),kind=q.get("kind")||"article",n=+(q.get("n")||2000),W="amber river stone quiet market seven paper cloud engine harbor winter signal garden copper velvet orbit".split(" "),w=(i,k)=>Array.from({length:k},(_,j)=>W[(i*7+j*j*3+j)%16]).join(" ")
+document.title=`Big ${kind} ${n}`
+const one={
+ article:i=>i%12==0?`<h2>Part ${i/12+1}: ${w(i,3)}</h2>`:`<p>${w(i,14)} <a href="#a${i}">${w(i+1,2)} ${i}</a> ${w(i+2,9)} <b>${w(i,2)}</b> and <a href="#b${i}">more ${i}</a>.</p>`,
+ list:i=>`<li><input type="checkbox" aria-label="Pick ${i}" ${i%5?"":"checked"}> <a href="#i${i}">Item ${i} ${w(i,3)}</a> <button>Open ${i}</button> <button ${i%7?"":"disabled"}>Delete ${i}</button></li>`,
+ table:i=>`<tr>${[0,1,2,3,4,5].map(k=>`<td>${k?w(i+k,2):"Row "+i}</td>`).join("")}</tr>`,
+ form:i=>`<p><label>Field ${i} <select>${Array.from({length:60},(_,k)=>`<option>Choice ${i}-${k} ${w(k,2)}</option>`).join("")}</select></label> <label>Note ${i} <input value="${w(i,3)}"></label></p>`}[kind]
+const all=Array.from({length:n},(_,i)=>one(i)).join(""),M=document.querySelector("main")
+M.innerHTML=(kind=="list"?`<ul>${all}</ul>`:kind=="table"?`<table>${all}</table>`:all)+`<div class="box"><a class="far" href="#far">Floats over the page</a></div>`
+// what a real page does while it is open: something small changes
+window.tick=()=>{const b=document.querySelector("nav button");b.textContent="Go "+(window.t=(window.t||0)+1)}
+</script>

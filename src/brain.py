@@ -11,19 +11,22 @@ except, where asked for, a web search, and it cannot act. kill() ends it at once
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import threading
 import time
-from pathlib import Path
 
 import chatgpt
+import line
 import parts
 import accounts
+import small
+from line import Down
+from steps import wording
 
 NOWINDOW = 0x08000000
 DEFAULT, THINKER = parts.MODELS["claude"]      # the user's choice, 2026-12-21. Use full names: the alias "sonnet" gives an older model here.
+HURRY = "\nAnswer directly without deliberating."      # Claude thinks before some easy requests even at the lowest effort, for up to two seconds, and no switch ends that
 LONG = 160_000                                 # characters after which a conversation gets slow
 
 
@@ -33,10 +36,6 @@ class Refused(RuntimeError):
     def __init__(self, why, who="Claude"):
         super().__init__(f"{who} turned that one down")
         self.why, self.who = why, who
-
-
-class Down(RuntimeError):
-    """The model cannot be used right now. The text is for him."""
 
 
 def plainly(e):
@@ -70,24 +69,43 @@ class Timed:
         return dict(text=text or final or "", final=final or text, first=round(1000 * ((self.first or end) - self.start)), total=round(1000 * (end - self.start)))
 
 
+def end(p):
+    try:
+        p.kill()
+    except PermissionError:                     # it is just ending by itself, and Windows calls that an error
+        pass
+
+
 class Warm:
+    short = True                                # does it write its steps the short way? A third less to wait for with Claude, but a 27B model makes more mistakes that way
+    careful = False                             # does each of its steps get a second look before it runs? See Guard in small.py
     slow = False                                # does it take seconds to read a window? Then it gets one ahead of time, and after that only what changed
+    hurry = ""                                  # said behind a request for steps, to one that likes to think first
+    late = False                                # its last answer was complete, but the program behind it has not said so yet
 
     def warm(self, ask="Warm up. Reply with the word ok only."):
         """The first answer takes longest, so it is asked before he needs one."""
-        self.ask(ask)
+        try:
+            self.ask(ask)
+        except Exception:                       # nobody is going to use this one, and it would stay in memory for good
+            self.kill()
+            raise
         return self
 
     def drop(self):
         """Nobody waits for this answer any more. Says whether the question is still in the conversation. Most can only finish it."""
         return True
 
+    def wrote(self, steps):
+        """What its last answer came down to, written properly."""
+
 
 class ClaudeBrain(Warm):
     """One long-lived `claude -p` process per conversation, all tools removed."""
-    long = LONG
+    long, hurry = LONG, HURRY
 
     def __init__(self, model, system, effort="low", tools=""):
+        system = wording(system, self.short)
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT")}
         env["MAX_THINKING_TOKENS"] = "0"
         # Never go through claude.cmd: a batch file cuts an argument at its first line break,
@@ -116,7 +134,10 @@ class ClaudeBrain(Warm):
         if picture:                 # base64 png
             content.insert(0, dict(type="image", source=dict(type="base64", media_type="image/png", data=picture)))
         message = dict(type="user", message=dict(role="user", content=content))
-        line = json.dumps(message).encode() + b"\n"
+        line, why, said = json.dumps(message).encode() + b"\n", None, 0
+        while self.late:
+            got = self.p.stdout.readline()
+            self.late = bool(got) and json.loads(got).get("type") != "result"
         try:
             self.p.stdin.write(line)
             self.p.stdin.flush()
@@ -136,9 +157,16 @@ class ClaudeBrain(Warm):
                 raise RuntimeError("claude exited: " + b"".join(self.err).decode("utf-8", "replace")[-600:])
             event = json.loads(got)
             if event.get("type") == "stream_event":
-                delta = event["event"].get("delta") or {}
+                kind, delta = event["event"].get("type"), event["event"].get("delta") or {}
                 if delta.get("type") == "text_delta":
                     t.add(delta["text"])
+                elif kind == "message_start":
+                    said = len(t.out)
+                elif kind == "message_delta":
+                    why = delta.get("stop_reason")
+                elif kind == "message_stop" and why == "end_turn" and t.out[said:]:
+                    self.late = True        # the program tidies up for a moment before it reports the same
+                    return t.done("".join(t.out[said:]))
             elif event.get("type") == "result":
                 if event.get("is_error"):
                     why = str(event.get("result"))[:600]
@@ -149,7 +177,7 @@ class ClaudeBrain(Warm):
         return self.p.poll() is not None
 
     def kill(self):
-        self.p.kill()
+        end(self.p)
 
     def close(self):
         try:
@@ -165,6 +193,7 @@ class CodexBrain(Warm):
     FINE = {"userMessage", "agentMessage", "reasoning"}
 
     def __init__(self, model, system, effort="low", tier=None, web=False):
+        system = wording(system, self.short)
         self.name, self.effort, self.n = model, effort, 0
         self.fine = self.FINE | ({"webSearch"} if web else set())
         self.p = chatgpt.app_server("-c", f'web_search="{"live" if web else "disabled"}"')
@@ -185,10 +214,14 @@ class CodexBrain(Warm):
         self.p.stdin.flush()
 
     def read(self):
-        line = self.p.stdout.readline()
-        if not line:
-            raise RuntimeError("codex exited")
-        return json.loads(line)
+        while True:
+            line = self.p.stdout.readline()
+            if not line:
+                raise RuntimeError("codex exited")
+            m = json.loads(line)
+            if "id" not in m or "method" not in m:
+                return m
+            self.send(dict(id=m["id"], error=dict(code=-32000, message="Not available.")))      # it asks for something: always no
 
     def rpc(self, method, params):
         self.n += 1
@@ -202,20 +235,23 @@ class CodexBrain(Warm):
 
     def ask(self, text, on_text=None, picture=None):
         t, last = Timed(on_text), ""
+        while self.late:
+            self.late = self.read().get("method") != "turn/completed"
         self.rpc("turn/start", dict(threadId=self.thread, effort=self.effort, input=[
             *([dict(type="image", url="data:image/png;base64," + picture)] if picture else []), dict(type="text", text=text)]))
         while True:
             m = self.read()
             method, params = m.get("method", ""), m.get("params", {})
-            if "id" in m and method:            # it asks for something: always no
-                self.send(dict(id=m["id"], error=dict(code=-32000, message="Not available.")))
-            elif method == "item/agentMessage/delta":
+            if method == "item/agentMessage/delta":
                 t.add(params["delta"])
             elif method == "item/started" and params["item"].get("type") not in self.fine:
                 self.kill()                     # it has nothing to work with here, so this should not happen
                 raise RuntimeError(f"codex tried to use {params['item'].get('type')}")
             elif method == "item/completed" and params["item"].get("type") == "agentMessage":
                 last = params["item"].get("text") or last
+                if last and params["item"].get("phase") == "final_answer":
+                    self.late = True            # his own Codex hooks run now, and take up to two seconds
+                    return t.done(last)
             elif method == "turn/completed":
                 turn = params.get("turn", {})
                 if turn.get("status") == "failed":
@@ -229,7 +265,7 @@ class CodexBrain(Warm):
         return self.p.poll() is not None
 
     def kill(self):
-        self.p.kill()
+        end(self.p)
 
     close = kill
 
@@ -269,9 +305,10 @@ class Web(Warm):
 
 class AnthropicBrain(Web):
     """Claude with an API key, through Anthropic's own library."""
-    long, keeps = LONG, False               # half an answer cannot stay in its conversation, so the question goes as well
+    long, hurry, keeps = LONG, HURRY, False # half an answer cannot stay in its conversation, so the question goes as well
 
     def __init__(self, model, system, key="ANTHROPIC_API_KEY", effort="low", web=False, client=None):
+        system = wording(system, self.short)
         import anthropic
         self.lib, self.name, self.effort, self.talk = anthropic, model, effort, []
         self.client, self.rules = client or anthropic.Anthropic(api_key=self.key(key), max_retries=1), system
@@ -329,18 +366,46 @@ class AnthropicBrain(Web):
             return e
 
 
+def circles(text):
+    """Small models can get stuck and say the same thing for ever. Is that what the end of this looks like?"""
+    m = re.search(r"(.{3,200}?)\1{7,}$", text[-2400:], re.S)
+    return bool(m) and len(m[0]) >= 240 and len(set(re.findall(r"\w", m[1]))) > 1
+
+
 class OpenBrain(Web):
     """Anything that speaks OpenAI's chat protocol: OpenAI and OpenRouter with a key, or Ollama, LM Studio, llama.cpp and vLLM without one."""
-    keeps = True
+    keeps, short = True, False
 
     def __init__(self, model, system, address=None, key=None, effort="", context=None, sees=True, extra=None, client=None):
+        system = wording(system, self.short)
         import openai
         self.lib, self.name, self.sees, self.where = openai, model, sees, re.sub(r"^https?://|/v1/?$", "", address or "api.openai.com")
-        self.client = client or openai.OpenAI(base_url=address, api_key=self.key(key) if key else "none", max_retries=1, timeout=openai.Timeout(180, connect=5))
+        self.client = client or openai.OpenAI(base_url=address, api_key=self.key(key) if key else "none", max_retries=1, timeout=openai.Timeout(180, connect=5),
+                                              **({} if key and not parts.at_home(dict(use="api", address=address or "")) else dict(http_client=openai.DefaultHttpxClient(trust_env=False, follow_redirects=False))))      # a model at home: past every proxy, and nowhere else
         self.more = dict(**(dict(reasoning_effort=effort) if effort else {}), **(dict(extra_body=extra) if extra else {}))
         self.talk, self.rules, self.slow, self.cut = [dict(role="system", content=system)], system, not key, 0
+        self.careful, self.plans, self.form, self.muses = not key, False, None, False       # does it write steps, what keeps it to them, and does it think first
         self.room = 3 * context if context else 4 * LONG        # characters; a little under what fits, so an answer still does
         self.long = min(LONG, self.room // 2)
+        self.most = 1200 if key else 300        # seconds for one answer
+
+    def warm(self, ask=None):
+        """A model at home mostly has room for one conversation. Whatever else is read ahead pushes the planner's rules out again, and reading those takes seconds. So only the planner is warmed up, and it says so by what it asks."""
+        return super().warm(ask) if ask else self if self.slow else super().warm()
+
+    def wrote(self, steps):
+        """A model copies its own habits: after one badly written answer the next is nearly always bad too. So it only ever sees good ones."""
+        if steps and self.talk[-1]["role"] == "assistant" and self.talk[-1]["content"].strip() != steps:
+            self.talk[-1]["content"] = steps
+
+    def slipped(self):
+        """Its answer could not be read. The server keeps the next one to the form of a step, if it can, and with a small model all that follow."""
+        if self.plans and small.FORM.setdefault((self.where, self.name), True):
+            self.form = small.form(self)
+
+    def unformed(self):
+        """This server does not know the form, takes no notice of it, or stops the model from thinking first, which a small one needs more."""
+        small.FORM[self.where, self.name], self.form = False, None
 
     @staticmethod
     def size(m):
@@ -367,8 +432,9 @@ class OpenBrain(Web):
 
     def read(self, t):
         o, sent, used, why, hidden = self.lib, sum(map(self.size, self.talk)), None, None, Hidden(t.add)
+        wrote, looked, mused = "", 0, False     # everything it writes, its thoughts as well
         try:
-            self.stream = self.client.chat.completions.create(model=self.name, messages=self.talk, stream=True, stream_options=dict(include_usage=True), **self.more)
+            self.stream = self.client.chat.completions.create(model=self.name, messages=self.talk, stream=True, stream_options=dict(include_usage=True), **self.more, **(dict(response_format=self.form) if self.form else {}))
             for chunk in self.stream:
                 if self.dropped:                # only now: a server that is cut off while it reads has to read all of it again
                     self.stream.close()
@@ -378,7 +444,18 @@ class OpenBrain(Web):
                     if getattr(c.delta, "refusal", None):
                         raise Refused(c.delta.refusal[:600], self.name)
                     hidden.add(c.delta.content or "")
+                    thought = getattr(c.delta, "reasoning_content", None) or getattr(c.delta, "reasoning", None)
+                    wrote += c.delta.content or thought or ""
+                    mused = mused or bool(thought) or hidden.inside
                     why = c.finish_reason or why
+                if len(wrote) - looked > 300:
+                    looked = len(wrote)
+                    if circles(wrote):
+                        self.stream.close()
+                        raise Down(f"{self.name} got stuck repeating itself. Ask me once more. If it happens often, use a larger model.")
+                if time.perf_counter() - t.start > self.most:
+                    self.stream.close()
+                    raise Down(f"{self.name} took too long to answer.")
         except o.AuthenticationError:
             raise Down(f"{self.where} did not accept the key.")
         except o.NotFoundError:
@@ -386,6 +463,9 @@ class OpenBrain(Web):
         except o.RateLimitError:
             raise Down(f"{self.where} says that is too much right now.")
         except o.APIStatusError as e:
+            if self.form:                   # asked again without it. Nothing has come in yet. Some say 400 to a form they cannot use, some 500
+                self.unformed()
+                return self.read(t)
             raise Down(f"{self.where} had a problem ({e.status_code}).") from e
         except o.APITimeoutError as e:
             raise Down(f"{self.name} took too long to answer.") from e
@@ -398,6 +478,12 @@ class OpenBrain(Web):
         if self.dead:
             raise RuntimeError("stopped")
         hidden.end()
+        if self.form and (not small.KEPT.match("".join(t.out)) or self.muses and not mused):
+            self.unformed()
+        elif self.form and not self.rules.startswith(small.RULES):      # a large model slips once in a long while, and would write slower for the rest of the day
+            small.FORM.pop((self.where, self.name), None)
+            self.form = None
+        self.muses = self.muses or mused
         if why == "content_filter":
             raise Refused("content filter", self.name)
         if used and used.prompt_tokens and used.prompt_tokens < sent / 9:       # some servers silently drop the beginning, and with it every rule it has
@@ -441,12 +527,16 @@ class Hidden:
 
 def lost(brain, e):
     """Would a new conversation help against this? His sign-in changed, or the program behind it ended."""
-    return not isinstance(e, (Refused, Down)) and (brain.gone() or chatgpt.signed_out(e) or bool(re.search(r"(?i)/login|oauth token|authentication_error", str(e))))
+    return not isinstance(e, (Refused, Down)) and (brain.gone() or chatgpt.signed_out(e) or bool(re.search(r"(?i)/login|oauth token|authentication_error|^\w+ exited", str(e))))
 
 
 def make(role, system, web=False, setup=None):
     """A brain for this role, "brain" (plans) or "thinker", as the setup says. web: it may search the web, if this kind can."""
     m = (setup or parts.now())[role]
+    return line.guard(made(m, system, web), parts.where(m))
+
+
+def made(m, system, web):
     use = m["use"]
     if use == "claude":
         return ClaudeBrain(m["model"], system, m["effort"], "WebSearch" if web else "")
@@ -454,7 +544,10 @@ def make(role, system, web=False, setup=None):
         return CodexBrain(m["model"], system, m["effort"], "priority", web)
     if use == "api" and m["maker"] == "anthropic":
         return AnthropicBrain(m["model"], system, m["key"], m["effort"], web)
-    return OpenBrain(m["model"], system, m.get("address"), m.get("key"), m["effort"], m.get("context"), m["sees"], m.get("extra"))
+    plans = use == "local" and "⟦" in system           # only the planner's instructions have the two ways to write a step
+    b = OpenBrain(m["model"], small.rules(system, m) if plans else system, m.get("address"), m.get("key"), m["effort"], m.get("context"), m["sees"], m.get("extra"))
+    b.plans, b.form = plans, small.form(b) if plans else None
+    return b
 
 
 def searches(role="brain", setup=None):

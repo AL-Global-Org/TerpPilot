@@ -1,0 +1,23 @@
+# they should see: the derivative is the steepness of the curve at one point
+title A derivative is the slope at one point
+row
+  art 300 260
+    path grey: M20 10 V240 H290
+    path blue: M20 240 Q140 240 260 15
+    path red: M100 240 L270 27.5
+    path red fill: M173 140 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0 Z
+    tag 260 15 right blue: The curve | y = x²
+    tag 180 140 right red: Touches here | at x = 2, slope 4
+    tag 120 215 left red: Tangent line | same steepness as the curve
+  col
+    card rule trending-up red big: Derivative | how fast y changes right now | for x² it is 2x
+    zone slopes ruler blue: Try it on y = x²
+      item x = 0: slope 0, flat
+      item x = 1: slope 2, climbing
+      item x = 2: slope 4, steeper
+    zone car car lime: You know one already
+      card pos map-pin lime: Distance | how far you got
+      card speed gauge lime: Speed | its derivative
+      pos -> speed: how fast it changes
+callout rule: zoom in enough, any smooth curve looks straight
+key The curve says where you are, the derivative how fast you're moving

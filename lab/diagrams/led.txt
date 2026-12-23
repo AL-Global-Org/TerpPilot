@@ -1,0 +1,14 @@
+# they should see: current runs in a circle, and the resistor protects the LED
+title Why an LED needs a resistor
+sub Example: 9 V battery, red LED
+row
+  card bat battery-full amber: Battery | 9 V
+  card sw toggle-right: Switch | closed = on
+  card res activity blue big: Resistor | 350 Ω | takes 7 V
+  card led lightbulb red: LED | takes 2 V | wants 20 mA
+bat -> sw: 20 mA
+sw -> res: 20 mA
+res -> led: 20 mA
+led -> bat: back to the minus side
+callout res: without it the LED burns out in a blink
+key 9 V minus 2 V, divided by 20 mA, is 350 Ω

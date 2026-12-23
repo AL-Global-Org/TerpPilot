@@ -1,0 +1,399 @@
+"""On web pages: find words anywhere on the page, also one that goes on for ever, turn down cookie notices, close popups, zoom,
+and find the tab with the invoice when no tab's name says invoice."""
+import json
+import re
+import time
+from collections import namedtuple
+
+import overlay
+import page as pages
+import reflex
+import undo
+import words
+from pilot import Unsure
+from page import comtypes                   # through there, because it first says how this program uses threads
+from pc import Trouble
+from reflex import number, tab_with
+
+BROWSER = r"(?:on|in) (?:this|the)(?: whole| entire)? (?:page|article|tab|document|thread)"
+THING = r"(?:(?:the )?(?:words?|text|phrase|part|section|bit|heading|place)(?: (?:about|on|with|called|where it says|that says))? )?"
+HERE = [re.compile(x) for x in (            # with "on this page" there is no doubt what he means
+    rf"(?:find|look for|search for|locate|jump to|go to|scroll(?: down| up)? to) {THING}(?P<w>.+?) {BROWSER}(?: please| for me)*", rf"(?:(?:find|search|look) {BROWSER}|search (?:this|the) (?:page|article|document)) for {THING}(?P<w>.+?)(?: please| for me)*")]
+FIND = [re.compile(x) for x in (
+    rf"(?:scroll|keep scrolling|go)(?: down| up)?(?: the page)?(?: until| till) (?:you|i|we) (?:see|find|get to|reach|hit|can see) {THING}(?P<w>.+)",
+    rf"scroll(?: down| up| back)*(?: all the way)? to {THING}(?P<w>.+)", r"(?:control|ctrl) f (?P<w>.+)")]
+NEXT = re.compile(r"(?:(?:find|go to|show me|show) )?(?:the )?(next|previous) (?:one|match|place|mention|hit)|(?:find|show me) (?:the )?(next|previous)(?: one)?")
+COOKIES = re.compile(r"(?:(?:reject|decline|refuse|deny|turn down|say no to|get rid of|close|dismiss|clear|remove|no)(?: to)?(?: all)?(?: of)?(?: the| these| this| those| that| their| your)?(?: annoying| stupid| damn| fucking)?(?: optional| tracking)? "
+                     r"cookies?(?: (?:banner|notice|popup|pop up|thing|message|wall|window))?)")
+POPUP = re.compile(r"(?:get rid of|close|dismiss|clear|exit)(?: out of)?(?: the| this| that)(?: annoying| stupid| damn| fucking)? (?:popup|pop up|overlay|newsletter(?: thing| popup| pop up)?|banner)")
+ZOOM = re.compile(r"(?:zoom|make (?:the (?:text|page|font|site|website)|this (?:text|page|site|website))(?= bigger| larger| smaller))(?: the page| this page| it)?(?: (?P<a>in|out|bigger|larger|smaller))?(?: (?:a (?:little|bit)(?: more)?|a little bit(?: more)?|some more|more|again))?(?: (?:to|at) (?P<b>[\w ]+?)(?: percent)?)?|"
+                  r"(?:reset|undo) (?:the )?zoom|(?P<c>normal|default) zoom")
+TAB = re.compile(r"(?:(?:go|switch|get|jump|take me|bring me)(?: back)?(?: over)? to|open|show(?: me)?|find(?: me)?|bring up|pull up|where is|where's|which is) (?:the|that|my) (?:other )?tab (?:with|about|for|of|on|where|that has|that says|that mentions|containing|called|that's|that is)"
+                 r"(?: (?:the|my|a|an|some|that|his|her))? (?P<w>.+)|(?:which|what) tab (?:is|has|mentions|says|shows)(?: (?:the|my|a|an))? (?P<x>.+)")
+SOUND = re.compile(r"(?:playing|making)(?: (?:the|some|a|all the|that))?(?: (?:noise|sound|music|audio|song|video))?|(?:noise|sound|music)")
+EDGES = {"top", "bottom", "end", "start", "beginning", "next", "left", "right"}
+SPREAD, TRIES, LOOK = 25, 60, 20            # seconds an endless page may take, how often it is asked for more, and seconds for looking into tabs
+ZOOMS = (25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500)
+Last = namedtuple("Last", "window url text at when")
+
+
+def said_in(row):
+    return " ".join(words.clean(row["label"]))
+
+
+def rank(row, want):
+    """Exactly these words come first, then a heading with them, and then the order of the page."""
+    name = re.sub(r"^(?:\d+ )+|(?: \d+)+$", "", said_in(row))
+    return 0 if name == want else 1 if row["heading"] and re.search(rf"\b{re.escape(want)}", name) else 2
+
+
+def places(page, text):
+    """Everywhere on the whole page where these words are, not only what is visible: the best place first."""
+    a = pages.client()
+    if not page.doc:
+        page.steady()
+    if not page.doc:
+        return []
+    known = pages.Known.of(page.at["window_id"])
+
+    def ask(what):
+        same = a.CreateAndCondition(a.CreatePropertyConditionEx(pages.NAME, what, 3), a.kinds)         # 3: any part of the name, whatever its capitals
+        out = []
+        found = page.doc.FindAllBuildCache(4, same, a.wanted)
+        for r in pages.rows_of(found, known, True):
+            b = r["at"]
+            if r["role"] != "Group" and not r["is_password"] and (b[2] - b[0]) * (b[3] - b[1]) > 60:
+                out.append(r)
+        # a link and the words in it are one place, and stand beside each other here
+        return [r for n, r in enumerate(out) if not any(m != n and pages.inside(r["at"], out[m]["at"]) and (out[m]["at"] != r["at"] or m < n) for m in range(max(0, n - 6), min(len(out), n + 7)))]
+    want = " ".join(words.clean(text))
+    for what in dict.fromkeys((text, want, want.removesuffix("s"))):
+        hits = ask(what) if len(what) > 1 else []
+        if hits:
+            for r in hits[:80]:
+                r["heading"] = "level=" in (r["el"].CurrentAriaProperties or "")
+            return sorted(hits, key=lambda r: rank(r, want) if "heading" in r else 2)
+    # the words may stand partly inside a link: then several pieces beside each other hold them
+    each = [x for x in want.split() if len(x) > 2]
+    if len(each) > 1:
+        piles = [ask(x) for x in each]
+        if all(piles):
+            near = lambda r, pile: any(abs(o["at"][1] - r["at"][1]) < 60 for o in pile)
+            return [r for r in piles[0] if all(near(r, pile) for pile in piles[1:])]
+    return []
+
+
+def seen(page, row):
+    """Bring this place to the middle of the page, and make sure that it is there."""
+    el = row["el"]
+    try:
+        p = el.GetCurrentPattern(10017)
+        if p:
+            p.QueryInterface(pages.U.IUIAutomationScrollItemPattern).ScrollIntoView()
+        end = time.perf_counter() + 1.5
+        while time.perf_counter() < end:            # some pages glide there
+            time.sleep(.06)
+            was = pages.box_of(el)
+            time.sleep(.06)
+            if not el.CurrentIsOffscreen and pages.box_of(el) == was:
+                return was
+    except (comtypes.COMError, ValueError, AttributeError):
+        pass
+    raise Trouble("those words are there, but the page does not show them")
+
+
+class Surf:
+    DO, WHOLE = {"web"}, True               # quick() gets his words as they came, because "on this page" matters here
+    PROMPT = """
+    {"do":"web","act":"tab","text":"invoice"}     the open tab with this on its page, when no tab's name says so.
+    {"do":"web","act":"no cookies"}     turns down a cookie notice. Also "close popup", and zoom with "to":"in", "out" or 150."""
+
+    def __init__(self, host):
+        self.host, self.last, self.where = host, None, ""
+
+    def check(self):
+        self.host.terppilot.check()
+
+    def quick(self, said, window):
+        if not (window is not None and hasattr(window, "tap") and str(window.app).casefold() in reflex.BROWSERS) or len(said) > 90 or reflex.JOINED.search(said.casefold()):
+            return None
+        whole, text = reflex.START.sub("", " ".join(words.clean(said)) + " ").strip(), reflex.plain(said)
+        go = lambda act, **more: dict(do="web", act=act, **more)
+        if COOKIES.fullmatch(text) or whole == "cookies" and words.clean(said)[0] == "no":
+            return go("no cookies")
+        if POPUP.fullmatch(text):
+            return go("close popup")
+        m = ZOOM.fullmatch(text)
+        if m and (m[0] != "zoom" and not (m["b"] and number(m["b"]) is None and not re.fullmatch(r"[1-5]\d\d", m["b"]))):
+            return go("zoom", to=m["b"] or {"bigger": "in", "larger": "in", "smaller": "out"}.get(m["a"], m["a"]) or "normal")
+        m = TAB.fullmatch(text)
+        if m:
+            return go("tab", text=m["w"] or m["x"])
+        m = NEXT.fullmatch(text)
+        if m and self.last and self.last.window == window.at["window_id"] and time.time() - self.last.when < 180:
+            return go("find", text=self.last.text, step=-1 if "previous" in m[0] else 1)
+        sure = next((m for rule in HERE for m in [rule.fullmatch(whole)] if m), None)
+        m = sure or next((m for rule in FIND for m in [rule.fullmatch(text)] if m), None)
+        what = re.sub(r"^(?:the|a|an|some|any|where it says) ", "", m["w"]) if m else ""
+        what = re.sub(r" (?:section|part|heading)$", "", what)
+        if what and what not in EDGES and what not in reflex.IT and what.split()[-1] not in reflex.UNFINISHED and len(what.split()) <= 6 and not re.match(r"(?:about|where|when|how|what|who|why)\b", what):
+            return go("find", text=what, brief=True, **({} if sure else dict(loose=True)))
+        return None
+
+    def serve(self, step, window):
+        act = str(step.get("act") or "").replace("_", " ")
+        if window is None or not hasattr(window, "tap"):
+            raise Trouble("there is no web page in front")
+        if act == "find":
+            return self.find(step, window)
+        if act == "tab":
+            was = undo.spot(window)
+            self.tab(str(step.get("text") or ""), window)
+            return undo.went(self.host.terppilot, self.host.desktop, was)
+        if act in ("no cookies", "close popup"):
+            return self.away(window, act == "no cookies")
+        if act == "zoom":
+            return self.zoom(window, step.get("to"))
+        raise Trouble(f"there is no web step {act!r}")
+
+    # ---- words on the page ------------------------------------------------
+    def find(self, step, page):
+        text = " ".join(str(step.get("text") or "").split())[:120]
+        if not text:
+            raise Trouble("say what to look for")
+        page.steady()
+        hits = places(page, text) or self.further(page, text, 6 if step.get("loose") else SPREAD)      # when it may not be meant like that, the brain should not wait long
+        if not hits:
+            raise (Unsure if step.get("loose") else Trouble)(f"{text!r} is not on this page")
+        way, last, at = step.get("step"), self.last, 0
+        if way and last and last.text == text and last.url == page.url:
+            at = (last.at + way) % len(hits)
+        self.check()
+        box = seen(page, hits[at])
+        self.last = Last(page.at["window_id"], page.url, text, at, time.time())
+        self.where = " ".join(hits[at]["label"].split())[:80]
+        self.host.terppilot.touch(dict(at=box))
+        if step.get("brief") or way:
+            return f"{at + 1} of {len(hits)} places. Say next one for the next" if len(hits) > 1 and not way else None
+        near = [r["label"] for r in page.steady().body if r["role"] == "Text" and r["at"][1] >= box[1] - 4]
+        return f"Showing {text!r}, {at + 1} of {len(hits)} places on the page. There it says: {' '.join(near)[:900]}"
+
+    def further(self, page, text, most):
+        """A page that loads more when its end comes up: go on until the words come, or nothing more does. Then back to where he was."""
+        try:
+            p = page.doc.GetCurrentPattern(10004).QueryInterface(pages.U.IUIAutomationScrollPattern)
+            now = lambda: (p.CurrentVerticalScrollPercent, p.CurrentVerticalViewSize)
+            start, view = now()
+            if start < 0:
+                return []
+            end, tries = time.perf_counter() + most, 0
+            while time.perf_counter() < end and tries < TRIES:
+                self.check()
+                tries += 1
+                p.SetScrollPercent(-1, 100)
+                wait, size = time.perf_counter() + 1.6, now()[1]
+                while now()[1] >= size - .001 and time.perf_counter() < wait:
+                    time.sleep(.05)
+                if now()[1] >= size - .001:
+                    break                       # that was all of it
+                hits = places(page, text)
+                if hits:
+                    return hits
+            now_view = now()[1]                 # the same place is a smaller share of a longer page
+            p.SetScrollPercent(-1, max(0, min(100, start * (100 - view) / view * now_view / max(.5, 100 - now_view))))
+        except (comtypes.COMError, ValueError, AttributeError, ZeroDivisionError):
+            pass
+        return []
+
+    # ---- tabs -------------------------------------------------------------
+    def tab(self, text, page):
+        want, desk, known = " ".join(words.clean(text)), self.host.desktop, page.glance().tabs
+        if not want or not known:
+            raise Unsure("there are no tabs here")
+        here = next((t for t in known if t["selected"]), None)
+        loud = [t for t in known if pages.makes_sound(t["el"].CachedName or "")] if SOUND.fullmatch(want) else []
+        hit = loud[0] if len(loud) == 1 else tab_with(want, known)
+        if not hit and not SOUND.fullmatch(want):
+            far = desk.elsewhere(lambda found: tab_with(want, found), page.at["window_id"])
+            if far:
+                self.host.terppilot.window = desk.tab(far[0], far[1]["id"], page, stay=False)
+                self.where = far[1]["label"][:80]
+                return None
+        if SOUND.fullmatch(want) and not hit:
+            raise Trouble("no tab is making sound right now" if not loud else f"{len(loud)} tabs are making sound: " + ", ".join(repr(t["label"][:40]) for t in loud[:4]))
+        if hit:
+            self.show(page, hit)
+            self.where = hit["label"][:80]
+            return None
+        # no name says it, so look into them, the ones he used last first
+        seen_at = getattr(desk, "seen", {})
+        rest = sorted((t for t in known if t is not here), key=lambda t: -seen_at.get(reflex.bare(t["label"]), 0))
+        began, looked = time.perf_counter(), 0
+        for t in ([here] if here else []) + rest:
+            self.check()
+            if time.perf_counter() - began > LOOK:
+                break
+            looked += 1
+            if t is not here:
+                try:
+                    self.show(page, t)
+                    self.there(page)
+                except pages.Stop:
+                    continue
+            hits = places(page, want)
+            if hits:
+                self.where = t["label"][:80]
+                self.last = Last(page.at["window_id"], page.url, want, 0, time.time())
+                self.host.terppilot.touch(dict(at=seen(page, hits[0])))
+                return None
+        if here:
+            self.show(page, here)
+        raise Trouble(f"{text!r} is on none of the {looked} tabs" + (f" I looked into, of {len(known)}" if looked < len(known) else ""))
+
+    def there(self, page):
+        """A tab that was just switched to is described bit by bit. Wait until it stops growing, but not for long."""
+        end, last = time.perf_counter() + 1.5, None
+        while time.perf_counter() < end:
+            now = len(page.steady().body) if page.doc else 0
+            if now and now == last:
+                return
+            last = now
+            time.sleep(.08)
+
+    def show(self, page, tab):
+        page.click(tab)
+        end = time.perf_counter() + 2
+        while time.perf_counter() < end:
+            if any(t["selected"] and t["id"] == tab["id"] for t in page.glance().tabs):
+                return
+            time.sleep(.03)
+        raise pages.Stop(f"the tab {tab['label'][:60]!r} did not come up")
+
+    # ---- what lies over the page --------------------------------------------
+    def away(self, page, cookies):
+        page.read()
+        found = overlay.notice(page.body)
+        if not found:
+            pressed = page.clear_way() if not cookies else None
+            if pressed:
+                self.where = pressed
+                return None
+            if cookies:
+                raise Trouble("there is no cookie notice on this page")
+            raise Unsure("nothing here has a button that closes it")
+        no = found.get("no")
+        if not no and found.get("more"):        # the no is one step further in
+            page.click(found["more"])
+            end = time.perf_counter() + 4
+            while time.perf_counter() < end:
+                time.sleep(.1)
+                now = overlay.notice(page.steady().body) or {}
+                if now.get("no") or now.get("save"):
+                    time.sleep(.2)              # it may still be sliding in
+                    found, no = overlay.notice(page.steady().body) or now, now.get("no")
+                    break
+            no = no or self.switched_off(page, found)
+        no = no or found.get("close")
+        if not no:
+            raise Trouble("this cookie notice only lets you accept, so I left it alone")
+        what = self.host.terppilot.risk(dict(do="click", id=no["id"]), page) if no["id"] in page.rows else None
+        if what and not self.host.approve(what + ", with everything optional switched off"):
+            raise Trouble("I left the cookie notice as it is")
+        self.check()
+        page.click(page.steady().rows.get(no["id"]) or no)
+        end = time.perf_counter() + 2.5
+        while time.perf_counter() < end:
+            time.sleep(.06)
+            if no["id"] not in page.steady().rows and not (overlay.notice(page.body) or {}).get("yes"):
+                self.where = no["label"]
+                return None
+        raise Trouble("the cookie notice is still there")
+
+    def still_on(self, page, save):
+        """The optional switches of the notice that are on, also those one has to scroll to: what stands between the first words about cookies and the button.
+        If a switch that is on stands anywhere else near it, it cannot be told whose it is, and nothing is touched."""
+        a = pages.client()
+        rows = pages.rows_of(page.doc.FindAllBuildCache(4, a.kinds, a.wanted), pages.Known.of(page.at["window_id"]), True)
+        at = next((n for n, r in enumerate(rows) if r["id"] == save["id"]), None)
+        top = at and next((n for n in range(max(0, at - 150), at) if rows[n]["role"] == "Text" and overlay.NOTICE.search(rows[n]["label"])), None)
+        on = lambda some: [r for r in some if r["role"] in ("CheckBox", "Button") and r["selected"] and r["enabled"] and not overlay.NEEDED.search(r["label"])]
+        if not top and top != 0 or on(rows[at + 1:at + 40]):
+            raise Trouble("I cannot tell which switches belong to this cookie notice, so I left it open")
+        return on(rows[top:at])
+
+    def switched_off(self, page, found):
+        """Everything optional off, then the button that keeps it so."""
+        save = found.get("save")
+        for _ in range(40 if save else 0):
+            on = self.still_on(page, save)
+            if not on:
+                return page.steady().rows.get(save["id"]) or save
+            self.check()
+            page.click(on[0])
+            end = time.perf_counter() + .8
+            while (still := any(r["id"] == on[0]["id"] for r in self.still_on(page, save))) and time.perf_counter() < end:
+                time.sleep(.04)
+            if still:
+                raise Trouble(f"{on[0]['label'][:60]!r} does not let itself be switched off, so I left the notice open")
+        return None
+
+    # ---- size ---------------------------------------------------------------
+    def level(self, page):
+        """The browser says how far it is zoomed, beside the address, as soon as that is not the usual size."""
+        a = pages.client()
+        e = a.ElementFromHandle(page.at["window_id"]).FindFirst(4, a.CreateAndCondition(a.CreatePropertyConditionEx(pages.NAME, "%", 2), a.CreatePropertyCondition(pages.CLASS, "PageActionView")))
+        m = e and re.search(r"(\d+) ?%", e.CurrentName or "")
+        return int(m[1]) if m else None
+
+    def notch(self, page, way):
+        """One turn of the wheel with ctrl held, over the middle of the page, for this window only."""
+        left, top, right, bottom = pages.box_of(page.doc)
+        x, y = (left + right) // 2, (top + bottom) // 2
+        pages.u.PostMessageW(page.at["window_id"], 0x20A, (120 if way > 0 else -120) << 16 & 0xFFFFFFFF | 8, (y & 0xFFFF) << 16 | x & 0xFFFF)
+
+    def zoom(self, page, to):
+        to = str(to or "in").strip().rstrip("%").casefold()
+        size = to if to in ("in", "out", "normal") else int(to) if to.isdigit() else number(to)
+        if size is None:
+            raise Trouble("zoom goes in, out, normal, or to a percentage")
+        if not page.doc:                        # a short command comes before anything was read
+            page.steady()
+        if not page.doc:
+            raise Trouble("there is no page to zoom here")
+
+        def shows(test, wait):
+            end = time.perf_counter() + wait
+            while not (ok := test(self.level(page))) and time.perf_counter() < end:
+                time.sleep(.05)
+            self.where = f"{self.level(page) or 100} percent"
+            return ok
+        at = lambda: ZOOMS.index(min(ZOOMS, key=lambda z: abs(z - (self.level(page) or 100))))
+        was, before = at(), self.level(page) or 100
+        want = was + (1 if size == "in" else -1) if size in ("in", "out") else ZOOMS.index(min(ZOOMS, key=lambda z: abs(z - (100 if size == "normal" else size))))
+        if not 0 <= want < len(ZOOMS):
+            raise Trouble("it does not go any further")
+        for keys in (False, True, False):       # a page he has not clicked in yet hears no keys, and a map keeps the wheel for itself
+            steps = want - at()
+            for _ in range(abs(steps)):
+                page.chord("ctrl+plus" if steps > 0 else "ctrl+minus") if keys else self.notch(page, steps)
+                time.sleep(.02)
+            if shows(lambda now: (now or 100) == ZOOMS[want], .8):
+                return undo.setting(self.host, "setting", "the zoom", before, lambda: self.level(page) or 100, lambda old: self.zoom(page, old)) and None
+        if size in ("in", "out") and at() == was:
+            raise Unsure("the page did not change its size")        # a drawing board, perhaps, that zooms by itself
+        raise Trouble("the page did not change its size")
+
+    # ---- the rest of what an add-on has -------------------------------------
+    def around(self):
+        return ""
+
+    def told(self, step):
+        act, where = str(step.get("act") or "").replace("_", " "), self.where
+        return (dict(find=f"Went to {json.dumps(where, ensure_ascii=False)}", tab=f"Switched to {where}", zoom=f"Zoomed to {where}").get(act) or
+                ("Turned the cookies down" if act == "no cookies" and overlay.kind(where) != "close" else "Closed it"))
+
+    def stop(self):
+        pass                                    # it asks before every move whether he said stop
+
+    def close(self):
+        pass

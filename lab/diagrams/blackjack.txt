@@ -1,0 +1,18 @@
+# they should see: you lose more rounds than you win, yet bonuses nearly even it out
+title You lose more often than you win
+sub One round of blackjack, played with basic strategy, roughly
+row
+  chart pie: Result of one round, %
+    Dealer wins 49 *
+    You win 42
+    Push, bet back 9
+  zone why scale lime: Why it is still close
+    card edge percent lime big: House edge | about 0.5% with good rules
+    card bj sparkles blue: Blackjack pays 3:2 | about 1 hand in 21
+    card dbl coins blue: Double and split | more money on good hands
+  zone trap triangle-alert red: Why the dealer leads
+    card bust user-x red: You act first | you bust, you lose at once
+bj -> edge: shrinks it
+dbl -> edge: shrinks it
+callout bust red: even if the dealer busts too
+key You win fewer rounds, but the good ones pay more.

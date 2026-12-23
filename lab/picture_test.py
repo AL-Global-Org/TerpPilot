@@ -1,0 +1,60 @@
+"""What a diagram must never do, checked with a ruler on every script in lab/diagrams. No screen, no model.
+    python lab/picture_test.py"""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import diagram, script, sheet
+bad = []
+
+
+def check(name, ok, more=""):
+    print(("PASS " if ok else "FAIL ") + name, more); ok or bad.append(name)
+
+
+def deep(a, b):
+    return min(min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1]))
+
+
+words = lambda p: [" ".join(t["rows"]) for t in p.parts if t["k"] == "text"]
+for f in sorted((Path(__file__).parent / "diagrams").glob("*.txt")):
+    text = f.read_text("utf-8"); p = diagram.make(text); a, b, c, d = sheet.around(diagram.excalidraw(p, "d", True))
+    boxes = [n.box for n in p.top.all() if n.kind in ("card", "data", "node", "who") and n.w]
+    over = [(p.words[i], q) for i in range(len(p.words)) for q in p.words[i + 1:] if deep(p.words[i], q) > 9]          # rows have a little air above and below their letters
+    on = [(x, y) for i, x in enumerate(boxes) for y in boxes[i + 1:] if deep(x, y) > 0]
+    letters = min(t["size"] for t in p.parts if t["k"] == "text" and t["size"] > 15) * min(1505 / (c - a), 860 / (d - b), 1.75)
+    lost = len(script.read(text)[1]) - sum(1 for e in p.arrows if e["a"] in p.by)
+    check(f.stem, not over and not on and letters > 13 and lost <= 0, f"smallest letters {letters:.1f}" + (f", words on words {over[:2]}" if over else "") + (f", boxes on boxes {on[:1]}" if on else "") + (f", {lost} arrows lost" if lost > 0 else ""))
+    last, steady = {}, True                     # while it is still being written, a thing keeps its place in the order: only then can it glide
+    for i in [i + 1 for i, ch in enumerate(text) if ch == "\n"]:
+        if now := script.so_far(text[:i]):
+            have = {}
+            for t in diagram.make(now).parts:
+                if 1 <= t["stage"] < 90 and t["k"] == "text": have.setdefault(t["stage"], " ".join(t["rows"]))
+            steady, last = steady and all(have.get(s) == v for s, v in last.items()), have
+    check(f"{f.stem} grows in order", steady)
+
+make = lambda *rows: diagram.make("\n".join(rows))
+p = make("title T", "row", "  icon sun amber: Sun", "  card blue sparkles blue big: Short waves", "  card red red: Long waves", "sun -> blue, red", "callout blue: look here")
+check("things called like a colour keep their arrows and remarks", len(p.arrows) == 2 and "look here" in " ".join(words(p)) and p.by["blue"].icon == "sparkles")
+p = make("row", "  card a: One", "  card b: Two", "callout nobody: what is this")
+check("a remark on something that is not there is left out", "what is this" not in " ".join(words(p)))
+top = script.read("chart: Money\n  Rent 1400\n  Saving 400 lime\n  Weight 80 kg *")[0].kids[0].kids
+check("a colour is no unit, kg is", [(k.words[1], k.tone) for k in top] == [("", None), ("", "lime"), ("kg", None)], [k.words for k in top])
+p = make("chart line: People", "  1800 1", "  1900 2", "  1950 3")
+at = {t["rows"][0]: round(t["x"] + t["w"] / 2) for t in p.parts if t["k"] == "text" and len(t["rows"][0]) == 4}
+check("years keep their distance", 1.6 < (at["1900"] - at["1800"]) / (at["1950"] - at["1900"]) < 2.4, at)
+f = diagram.formula("x^2 - 2x")
+check("formulas are worked out", f and f(3) == 3 and diagram.formula("sin(x)")(0) == 0)
+check("also the way they are written by hand", diagram.formula("x sin(x)")(0) == 0 and abs(diagram.formula("log10(x)")(1000) - 3) < 1e-9)
+p = make("graph 0 40: Savings | years | dollars", "  fn lime: 10000000000*1.07^x | 7 % a year")
+check("a graph of very large numbers is drawn, and they can be read", "100B" in words(p) and "7 % a year" in words(p), words(p))
+p = make("chart line: Speed", "  1.2.3 5", "  1.3.0 7", "  2.0.0 9")
+check("version numbers are no years", "1.2.3" in words(p) and "9" in words(p))
+p = make("chart: Profit", *(f"  Product number {n} {v}" for n, v in enumerate((-400, 100, 300, 250, 50, 20))))
+bars = [(round(q["x"]), round(q["x"] + q["w"])) for q in p.parts if q["k"] == "rect" and q.get("fill")]
+check("a loss goes the other way than a profit, as far as it is large", len(bars) == 6 and all(bars[0][1] == a for a, _ in bars[1:]) and abs((bars[0][1] - bars[0][0]) / (bars[2][1] - bars[2][0]) - 4 / 3) < .03, bars)
+check("and nothing else is run", not any(diagram.formula(v) for v in ("__import__('os').getcwd()", "x.real", "(lambda: x)()", "open('a')", "[x][0]", "x if x else 1")))
+check("huge powers cannot hang it", diagram.formula("9^9^9^9^x") is None or diagram.formula("9^9^9^9^x")(3) is None)
+check("a half written form waits", script.so_far("title T\nrow\n  card a: One\n  chart: How much\n    May 3\n") == "title T\nrow\n  card a: One" and "row" not in script.so_far("title T\nrow\n  ca"))
+print("all good" if not bad else f"{len(bad)} wrong: {bad}")
+sys.exit(bool(bad))

@@ -1,0 +1,17 @@
+# they should see: six siblings, and one of them, Zeus, fathers the next generation
+title Zeus: one of six, father of the rest
+sub The main Greek gods, as Hesiod tells it
+tree titans crown grey: Cronus and Rhea | Titans, children of Earth and Sky
+  node hestia flame blue: Hestia | the hearth
+  node demeter wheat blue: Demeter | the harvest
+  node hades skull blue: Hades | the underworld
+  node poseidon waves blue: Poseidon | the sea
+  node hera gem blue: Hera | marriage
+  node zeus zap amber big: Zeus | sky and thunder | king of the gods
+    node athena shield violet: Athena | wisdom | mother: Metis
+    node twins sun violet: Apollo and Artemis | twins | mother: Leto
+    node ares swords violet: Ares | war | mother: Hera
+    node hermes send violet: Hermes | messenger | mother: Maia
+callout hera: Zeus's sister and his wife
+callout athena: born from Zeus's head
+key Six siblings took the world, Zeus's children filled Olympus

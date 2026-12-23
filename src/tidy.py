@@ -1,0 +1,431 @@
+"""His files by what they are about and when he used them, a folder put in order, many names at once, zips, and opening with another app.
+
+system.py talks and asks. This part only reads, plans, and does what was already agreed on.
+"""
+import collections
+import ctypes as c
+import datetime as dt
+import filecmp
+import html
+import os
+import re
+import shutil
+import time
+import zipfile
+from ctypes import wintypes as w
+from pathlib import Path
+
+import page
+from pc import Trouble
+
+P = c.c_void_p
+PLAIN = set("txt md csv tsv json log srt vtt html htm rtf xml ini cfg toml yaml yml tex py js ts lua css ps1 bat sql c h cpp cs java go rs".split())
+PACKED = {"docx": r"word/(?:document|header\d*|footnotes)\.xml", "pptx": r"ppt/slides/slide\d+\.xml", "xlsx": r"xl/(?:sharedStrings|worksheets/sheet\d+)\.xml", "odt": r"content\.xml", "ods": r"content\.xml", "odp": r"content\.xml"}
+READS = PLAIN | set(PACKED) | {"pdf"}
+SMALL = set("the a an my that this file files called named about i of for with where it was is in on and or from to me we our something some thing".split())
+FOLDERS = {"picture": ("Pictures", "images", "photos"), "video": ("Videos", "movies", "clips"), "audio": ("Music", "audio", "sounds"), "document": ("Documents", "docs"), "pdf": ("Documents", "docs"),
+           "spreadsheet": ("Documents", "docs"), "presentation": ("Documents", "docs"), "archive": ("Zips", "archives", "zip files"), "app": ("Programs", "installers", "apps", "software"), "": ("Other", "misc")}
+LEAVE = {"desktop.ini", "thumbs.db"}
+HALF = {"crdownload", "part", "partial", "download", "opdownload", "tmp", "!ut", "lnk", "url"}       # still on its way, or a shortcut that has its place
+PROJECT = {".git", ".svn", "package.json", "pyproject.toml", "node_modules", "cargo.toml", "cmakelists.txt"}
+SETUP = re.compile(r"set-?up|install", re.I)
+AGAIN = re.compile(r"^(.+?)(?: ?\(\d{1,3}\)| - copy(?: \(\d+\))?)$", re.I)
+MONTH = 30 * 86400
+
+
+def wanted(words):
+    """The words of a search that say something. Also those with accents, and other alphabets."""
+    all_ = [x for x in re.findall(r"[^\W_]+", str(words or "").casefold())]
+    return [x for x in all_ if x not in SMALL] or all_
+
+
+# ---- what is in a file --------------------------------------------------------
+class Stat(c.Structure):
+    _fields_ = [("id", w.ULONG), ("brk", c.c_int), ("flags", c.c_int), ("loc", w.ULONG), ("set", c.c_byte * 16), ("kind", w.ULONG), ("prop", P), ("source", w.ULONG), ("start", w.ULONG), ("length", w.ULONG)]
+
+
+def pdf(path, most):
+    """The words of a PDF, from the reader that is part of Windows. No package needed."""
+    page.client()
+    guid, filter_, flags = lambda s: c.byref(page.comtypes.GUID(s)), page.comtypes.GUID("{89BCB740-6119-101A-BCB7-00DD010655AF}"), w.ULONG()
+    ask = lambda p, i, *a: c.WINFUNCTYPE(c.c_long, P, *[P if isinstance(x, (P, int, type(None))) else type(x) for x in a])(c.cast(c.cast(p, c.POINTER(P))[0], c.POINTER(P))[i])(p, *a) & 0xFFFFFFFF
+    open_, out, n, stat, b = [], [], 0, Stat(), c.create_unicode_buffer(4096)
+    try:
+        stream, reader, words = P(), P(), P()
+        c.OleDLL("shlwapi").SHCreateStreamOnFileEx(w.LPCWSTR(path), 0x40, 0, False, None, c.byref(stream))
+        open_.append(stream)
+        c.OleDLL("ole32").CoCreateInstance(guid("{6C337B26-3E38-4F98-813B-FBA18BAB64F5}"), None, 1, guid("{b824b49d-22ac-4161-ac8a-9916e8fa3f7f}"), c.byref(reader))
+        open_.append(reader)
+        if ask(reader, 3, stream, w.DWORD(0)) or ask(reader, 0, c.addressof(filter_), c.addressof(words)):
+            return ""
+        open_.append(words)
+        if ask(words, 3, w.ULONG(63), w.ULONG(0), None, c.addressof(flags)):
+            return ""
+        while n < most and not ask(words, 4, c.addressof(stat)):
+            while stat.flags & 1 and n < most:
+                size = w.ULONG(4095)
+                code = ask(words, 5, c.addressof(size), c.addressof(b))
+                if code not in (0, 0x41709):
+                    break
+                out.append(b[:size.value])
+                n += size.value
+                if code:                        # that was the last of this piece
+                    break
+    finally:
+        for x in reversed(open_):
+            ask(x, 2)
+    return " ".join(out)
+
+
+def away(path):
+    """Is this file only in the cloud? Reading it would fetch all of it first."""
+    return bool(os.stat(path).st_file_attributes & 0x401000)
+
+
+def inside(path, most=60_000):
+    """The words in a file, without case: the first forty pages or so. Nothing when it cannot be read."""
+    ext = os.path.splitext(path)[1][1:].casefold()
+    try:
+        if away(path):
+            return ""
+        if ext == "pdf":
+            return pdf(path, most).casefold()
+        if ext in PACKED:
+            with zipfile.ZipFile(path) as z:
+                raw = b" ".join(z.open(n).read(most * 8) for n in sorted(z.namelist(), key=len)[:400] if re.fullmatch(PACKED[ext], n))[:most * 12].decode("utf-8", "replace")
+        else:
+            with open(path, "rb") as f:
+                raw = f.read(most * 2)
+            raw = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
+        if ext in PACKED or ext in ("html", "htm", "xml"):
+            raw = html.unescape(re.sub(r"<(?:script|style)\b.*?</(?:script|style)>|</?(?:w:r|w:t|a:r|a:t|w:rPr|w:proofErr)\b[^>]*>", "", raw, flags=re.S | re.I))      # Word cuts a word in two when half of it was corrected
+            raw = re.sub(r"<[^>]+>", " ", raw)
+        return raw[:most].casefold()
+    except (OSError, ValueError, zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zipfile.zlib.error):
+        return ""
+
+
+class Reader:
+    """Looks for words in files for as long as he can be made to wait. What was read once is kept."""
+
+    def __init__(self, most=3000):
+        self.known, self.most = collections.OrderedDict(), most
+
+    def words(self, path, stamp):
+        if self.known.get(path, (None,))[0] != stamp:
+            self.known[path] = stamp, inside(path, 20_000)
+            while len(self.known) > self.most:
+                self.known.popitem(last=False)
+        return self.known[path][1]
+
+    def look(self, rows, want, seconds=2.5, stopped=lambda: False):
+        """rows: [(path, bytes, time)], the newest first. Gives ({path: how many of the words are in it}, how many files it got to)."""
+        end, hits, need, n = time.perf_counter() + seconds, {}, max(1, round(len(want) * .7)), 0
+        want = [x[:-1] if len(x) > 4 and x.endswith("s") else x for x in want]           # "invoices" is also in a file that says invoice
+        for path, size, t in rows:
+            if time.perf_counter() > end or stopped():
+                break
+            n += 1
+            text, name = self.words(path, (size, t)), os.path.basename(path).casefold()
+            if any(x in text for x in want) and (have := sum(x in text or x in name for x in want)) >= need:
+                hits[path] = have
+        return hits, n
+
+
+# ---- what Windows knows already -----------------------------------------------
+def running(name):
+    """Is this Windows service on?"""
+    a = c.WinDLL("advapi32")
+    a.OpenSCManagerW.restype = a.OpenServiceW.restype = P
+    many, one, state = P(a.OpenSCManagerW(None, None, 1)), P(), (w.DWORD * 7)()
+    if many:
+        one = P(a.OpenServiceW(many, w.LPCWSTR(name), 4))
+    ok = bool(one) and bool(a.QueryServiceStatus(one, state)) and state[1] == 4
+    for x in (one, many):
+        x and a.CloseServiceHandle(x)
+    return ok
+
+
+def query(want, ends, roots, span=None, most=200):
+    """The question to the Windows index. Only letters, digits and his own folders ever get into it."""
+    utc = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    parts = ["(" + " OR ".join(f"SCOPE='file:{r}'" for r in (str(r).replace(chr(92), "/").replace("'", "''") for r in roots)) + ")"]
+    parts += [f"(CONTAINS(System.FileName, '\"{x}*\"') OR CONTAINS(*, '\"{x}*\"'))" for x in want]
+    if ends:
+        parts.append("(" + " OR ".join(f"System.FileExtension = '.{e}'" for e in sorted(ends) if re.fullmatch(r"\w+", e)) + ")")
+    if span:
+        parts.append("(" + " OR ".join(f"({x} >= '{utc(span[0])}' AND {x} <= '{utc(span[1])}')" for x in ("System.DateModified", "System.DateCreated")) + ")")
+    return f"SELECT TOP {most} System.ItemPathDisplay FROM SystemIndex WHERE {' AND '.join(parts)} ORDER BY System.DateModified DESC"
+
+
+def ask_windows(sql):
+    page.client()
+    link = page.comtypes.client.CreateObject("ADODB.Connection", dynamic=True)
+    link.CommandTimeout = 2
+    link.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
+    try:
+        rows, out = link.Execute(sql), []
+        rows = rows[0] if isinstance(rows, (tuple, list)) else rows
+        while not rows.EOF:
+            out.append(rows.Fields.Item(0).Value)
+            rows.MoveNext()
+        return out
+    finally:
+        link.Close()
+
+
+def index(want, ends, roots, span=None, ask=None):
+    """What Windows' own search index has: [(path, bytes, time)], from names and contents, on a disk of any size at once. Empty when it is off, or does not cover these folders."""
+    if not want or not ask and not running("WSearch"):
+        return []
+    try:
+        paths = (ask or ask_windows)(query(want, ends, roots, span))
+    except Exception:                           # it is only a faster way; the slower one is still there
+        return []
+    out = []
+    for p in paths:
+        try:
+            s = os.stat(p)
+            if os.path.isfile(p):
+                out.append((os.path.normpath(p), s.st_size, max(s.st_mtime, s.st_ctime)))
+        except (OSError, TypeError):
+            pass
+    return out
+
+
+class Used:
+    """When he last opened what. Windows keeps a shortcut for each file he opens, also for those far from the usual folders."""
+
+    def __init__(self, folder=None):
+        self.folder = Path(folder or Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Recent")
+
+    def all(self):
+        """{file name without case: (when, its shortcut)}"""
+        try:
+            return {e.name[:-4].casefold(): (e.stat().st_mtime, e.path) for e in os.scandir(self.folder) if e.name.casefold().endswith(".lnk")}
+        except OSError:
+            return {}
+
+    @staticmethod
+    def leads(link):
+        """The file a shortcut stands for, if it is still there. Never one on the network: asking for that can take half a minute."""
+        import pythoncom
+        import pywintypes
+        from win32com.shell import shell
+        page.client()
+        try:
+            s = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, 1, shell.IID_IShellLink)
+            s.QueryInterface(pythoncom.IID_IPersistFile).Load(link)
+            path = s.GetPath(4)[0]
+        except pywintypes.com_error:
+            return None
+        return path if path and re.match(r"[a-z]:", path, re.I) and c.WinDLL("kernel32").GetDriveTypeW(path[:3]) in (2, 3) and os.path.exists(path) else None
+
+
+# ---- a folder put in order ----------------------------------------------------
+def windows_own(folder):
+    """Is this a drive itself, or a place where Windows and the programs live?"""
+    folder = Path(os.path.realpath(folder))
+    return folder.parent == folder or any(folder.is_relative_to(os.environ[x]) for x in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA") if os.environ.get(x))
+
+
+def off_limits(folder, usual=()):
+    """Why this folder is not one to tidy, or nothing. usual: his Downloads and the like. A package.json lies in there by chance."""
+    folder = Path(os.path.realpath(folder))
+    if folder == Path.home() or windows_own(folder):
+        return "Windows and your programs live there"
+    for d in (folder, *folder.parents):         # a folder somewhere inside a project belongs to it as well
+        if d.parent == d or Path.home().is_relative_to(d):
+            break
+        if any((d / x).exists() for x in ({".git", ".svn"} if d in usual else PROJECT)):
+            return "that is a project, and its files have to stay where they are"
+
+
+def unpacked(path):
+    """Is everything in this zip already in the folder beside it?"""
+    beside = os.path.splitext(path)[0]
+    if not path.casefold().endswith(".zip") or not os.path.isdir(beside):
+        return False
+    try:
+        with zipfile.ZipFile(path) as z:
+            every = [x for x in z.infolist() if not x.is_dir()]
+        top = os.path.basename(beside) + "/"
+        return bool(every) and all(any(os.path.isfile(p) and os.path.getsize(p) == x.file_size for p in (os.path.join(beside, x.filename), os.path.join(beside, x.filename.removeprefix(top)))) for x in every)
+    except (OSError, zipfile.BadZipFile, ValueError):
+        return False
+
+
+def plan(folder, kinds, by="kind", bin=True, now=None):
+    """What putting this folder in order would do: ([(from, to)], [(what for the Recycle Bin, why)]). Only what lies right in it: his own folders stay as they are.
+    Into the bin goes only what he has twice or can get again: the same file a second time, an unpacked zip, an installer from more than a month ago."""
+    now, moves, out, taken, end = now or time.time(), [], [], set(), time.perf_counter() + 3
+    every = [e for e in os.scandir(folder) if not e.stat(follow_symlinks=False).st_file_attributes & 6 and not e.is_symlink()]
+    there = {e.name.casefold(): e.name for e in every if e.is_dir()}
+    files = {e.name.casefold(): e for e in every if e.is_file() and e.name.casefold() not in LEAVE and not e.name.startswith((".", "~"))}
+    for low, e in sorted(files.items()):
+        stem, ext = os.path.splitext(e.name)
+        ext, s = ext[1:].casefold(), e.stat()
+        if ext in HALF or now - max(s.st_mtime, s.st_ctime) < 120:         # it may still be arriving
+            continue
+        first = bin and not away(e.path) and (m := AGAIN.match(stem)) and files.get((m[1] + "." + ext if ext else m[1]).casefold())
+        if first and first.stat().st_size == s.st_size < 5e8 and time.perf_counter() < end and not away(first.path) and filecmp.cmp(first.path, e.path, False):
+            out.append((e.path, "the same file twice"))
+            continue
+        kind = next((k for k in FOLDERS if k and ext in kinds.get(k, ())), "")
+        if bin and kind == "app" and (ext != "exe" or SETUP.search(stem)) and now - max(s.st_mtime, s.st_ctime) > MONTH:
+            out.append((e.path, "an old installer"))
+            continue
+        if bin and kind == "archive" and not away(e.path) and unpacked(e.path):
+            out.append((e.path, "already unpacked"))
+            continue
+        name, *same = FOLDERS[kind] if by != "month" else (time.strftime("%Y-%m", time.localtime(s.st_mtime)),)
+        name = next((there[x] for x in (name.casefold(), *same) if x in there), name)
+        moves.append((e.path, free(os.path.join(folder, name, e.name), taken)))
+    return moves, out
+
+
+def free(path, taken=()):
+    """This name, or the next one nobody has: report (2).pdf. Nothing is ever replaced."""
+    stem, ext = os.path.splitext(path)
+    n = 1
+    while os.path.normcase(path) in taken or os.path.lexists(path):
+        n += 1
+        path = f"{stem} ({n}){ext}"
+    if isinstance(taken, set):
+        taken.add(os.path.normcase(path))
+    return path
+
+
+def counted(names):
+    """"Pictures 40, Documents 12", the most first."""
+    return ", ".join(f"{name} {n}" for name, n in collections.Counter(names).most_common())
+
+
+# ---- many names at once -------------------------------------------------------
+def names(paths, to="", swap=None):
+    """[(old path, new path)] for a pattern: "Trip {n}", "{date} {name}", or swap=("IMG_", "Trip "). The ending stays."""
+    if not swap and not re.search(r"\{\w+\}", to):
+        to += " {n}"
+    if swap:
+        order = paths
+        if not swap[0]:
+            raise Trouble("which part of the names should change?")
+    else:                                       # numbers go by when the files were made
+        order = sorted(paths, key=lambda p: (min(os.path.getctime(p), os.path.getmtime(p)), p.casefold()))
+    out = []
+    for i, p in enumerate(order, 1):
+        folder, name = os.path.split(p)
+        stem, ext = (name, "") if os.path.isdir(p) else os.path.splitext(name)
+        if swap:
+            new = re.sub(re.escape(swap[0]), lambda m: str(swap[1]), stem, flags=re.I)
+        else:
+            day = time.strftime("%Y-%m-%d", time.localtime(min(os.path.getctime(p), os.path.getmtime(p))))
+            new = re.sub(r"\{(n+|name|date)\}", lambda m: str(i).zfill(len(m[1])) if m[1][0] == "n" and m[1] != "name" else stem if m[1] == "name" else day, to)
+        new = new.strip().rstrip(".")
+        if not new or re.search(r'[<>:"/\\|?*\x00-\x1f{}]', new) or re.fullmatch(r"(?i)con|prn|aux|nul|(?:com|lpt)\d", new):
+            raise Trouble(f"{new!r} cannot be a file name")
+        if new + ext != name:
+            out.append((p, os.path.join(folder, new + ext)))
+    if not out:
+        raise Trouble("that changes none of the names")
+    low, old = [os.path.normcase(b) for _, b in out], {os.path.normcase(a) for a, _ in out}
+    if len(set(low)) < len(low):
+        raise Trouble("two of them would get the same name, so I renamed nothing")
+    if x := next((b for _, b in out if os.path.exists(b) and os.path.normcase(b) not in old), None):
+        raise Trouble(f"there already is a {os.path.basename(x)} there, so I renamed nothing")
+    return out
+
+
+def rename(pairs):
+    """All or none. Through names nobody has, because 1 may have to become 2."""
+    between, done = [(a, os.path.join(os.path.dirname(a), f"~{os.getpid()}-{i}{os.path.splitext(a)[1]}"), b) for i, (a, b) in enumerate(pairs)], []
+    try:
+        for step in (0, 1):
+            for row in between:
+                os.rename(row[step], row[step + 1])
+                done.append((row[step], row[step + 1]))
+    except OSError as e:
+        for a, b in reversed(done):
+            os.rename(b, a)
+        raise Trouble("one of them is open in another program, so I renamed nothing" if e.winerror == 32 else f"Windows said no, so I renamed nothing: {e.strerror}")
+
+
+# ---- zips ---------------------------------------------------------------------
+def unzip(path, stopped=lambda: False):
+    """Into a new folder of the same name beside it. Everything has to land inside that folder, and has to fit on the disk."""
+    if not zipfile.is_zipfile(path):
+        raise Trouble("I can only unpack zip files")
+    with zipfile.ZipFile(path) as z:
+        every, to = z.infolist(), free(os.path.splitext(path)[0])
+        if any(x.flag_bits & 1 for x in every):
+            raise Trouble("it needs a password, and that is for you to type")
+        if len(every) > 200_000 or shutil.disk_usage(os.path.dirname(path)).free < sum(x.file_size for x in every) + 1e9:
+            raise Trouble("there is not enough room for what is in it")
+        tops = {x.filename.split("/")[0] for x in every}
+        if tops == {os.path.basename(to)} and all("/" in x.filename for x in every):
+            into = os.path.dirname(path)        # it brings its folder along
+        else:
+            into = to
+        inside_ = os.path.realpath(to) + os.sep
+        for x in every:
+            if not (os.path.realpath(os.path.join(into, x.filename)) + os.sep).startswith(inside_):
+                raise Trouble("a file in it wants to go somewhere else on your PC, so I left it packed")
+        try:
+            for x in every:
+                if stopped():
+                    raise Trouble("stopped")
+                z.extract(x, into)
+        except (OSError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zipfile.zlib.error, Trouble) as e:
+            shutil.rmtree(to, True)             # only what this very call has made
+            raise e if isinstance(e, Trouble) else Trouble("the zip is damaged, or packed in a way I cannot read")
+    return to, sum(not x.is_dir() for x in every)
+
+
+# ---- open with ----------------------------------------------------------------
+def parcel(path):
+    """The file the way Windows hands it from one program to another."""
+    from comtypes import GUID, IUnknown
+    page.client()
+    item, data = c.POINTER(IUnknown)(), c.POINTER(IUnknown)()
+    c.OleDLL("shell32").SHCreateItemFromParsingName(w.LPCWSTR(path), None, c.byref(GUID("{43826D1E-E718-42EE-BC55-A1E261C37BFE}")), c.byref(item))
+    bind = c.WINFUNCTYPE(c.c_long, P, P, P, P)(3, "BindToHandler")
+    if bind(item, None, c.byref(GUID("{B8C0BD9F-ED24-455C-83E6-D5390C4FE8C4}")), c.byref(GUID("{0000010E-0000-0000-C000-000000000046}")), c.byref(data)):
+        raise Trouble("Windows does not hand that file over")
+    return data
+
+
+def openers(path):
+    """The apps Windows offers for this kind of file under "Open with": [(name, start it with the file)]."""
+    from comtypes import COMMETHOD, COMError, GUID, HRESULT, IUnknown
+
+    class One(IUnknown):
+        _iid_ = GUID("{F04061AC-1659-4A3F-A954-775AA57FC083}")
+        _methods_ = [COMMETHOD([], HRESULT, "GetName", (["out"], c.POINTER(P), "x")), COMMETHOD([], HRESULT, "GetUIName", (["out"], c.POINTER(P), "x")),
+                     COMMETHOD([], HRESULT, "GetIconLocation", (["in"], P, "a"), (["in"], P, "b")), COMMETHOD([], HRESULT, "IsRecommended"), COMMETHOD([], HRESULT, "MakeDefault", (["in"], w.LPCWSTR, "a")),
+                     COMMETHOD([], HRESULT, "Invoke", (["in"], c.POINTER(IUnknown), "what"))]
+
+    class Many(IUnknown):
+        _iid_ = GUID("{973810AE-9599-4B88-9E4D-6EE98C9552DA}")
+        _methods_ = [COMMETHOD([], HRESULT, "Next", (["in"], w.ULONG, "n"), (["in"], P, "out"), (["in"], P, "got"))]
+    page.client()
+    shell, free_, found, out = c.OleDLL("shell32"), c.WinDLL("ole32").CoTaskMemFree, c.POINTER(Many)(), []
+    free_.argtypes = [P]
+    try:
+        shell.SHAssocEnumHandlers(w.LPCWSTR(os.path.splitext(path)[1]), 0, c.byref(found))
+    except OSError:
+        return []
+    while True:
+        one, got = c.POINTER(One)(), w.ULONG()
+        try:
+            found.Next(1, c.addressof(one), c.addressof(got))
+        except COMError:
+            break
+        if not got.value:
+            break
+        try:
+            name = one.GetUIName()
+            out.append((c.wstring_at(name), lambda app=one: app.Invoke(parcel(path))))
+            free_(name)
+        except COMError:
+            pass
+    return out

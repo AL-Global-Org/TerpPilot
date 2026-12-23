@@ -1,0 +1,19 @@
+# they should see: most sleepless nights end by getting up
+title Can't sleep? Do this
+col
+  card awake moon violet: Awake in bed
+  ask long: More than 20 min?
+  row
+    card stay bed blue: Stay | breathe slowly, 4 in, 6 out
+    card up lamp lime big: Get up | dim light, dull book
+  ask tired: Sleepy again?
+  card bed bed-double blue: Back to bed
+awake -> long
+long -> stay: no
+long => up: yes
+up => tired: after a while
+stay -> tired
+tired => bed: yes
+tired --> up: no
+callout up: no phone
+key Your bed is for sleeping, not for trying

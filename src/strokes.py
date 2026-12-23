@@ -2,11 +2,13 @@
 
 In browsers and modern apps the pointer is a second one, made of messages posted to that window: his own mouse, the window
 in front and the keyboard are left alone. Excalidraw gets whole drawings, with its own tools or as real shapes in one paste.
+What a page hands to Windows to be carried (cards, links, pictures) goes on in carry.py from there, and so do files.
 Apps that ignore posted messages can have his real mouse, only when he says so, and he gets it back the moment he moves it.
 """
 import ctypes as c
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -15,10 +17,13 @@ import numpy as np
 
 import page as pages                                                     # before comtypes: it sets how that starts
 import comtypes
+import carry
 import diagram
+import effects
+import privacy
 from brain import Refused
-from pilot import Stop
-from native import k, u, w
+from pilot import RIGHT, RISKY_LINK, Stop, called, risky, runs, whole
+from native import k, kind, u, w
 from pc import Trouble
 
 BUTTONS = dict(left=(0x201, 0x202, 1), right=(0x204, 0x205, 2), middle=(0x207, 0x208, 16))
@@ -62,7 +67,7 @@ class Pen:
     """A mouse and a keyboard for one window only, made of messages."""
 
     def __init__(self, hwnd, show=lambda x, y, down: None, going=lambda: None):
-        self.hwnd, self.show, self.going, self.shown, self.stuck = hwnd, show, going, 0, False
+        self.hwnd, self.show, self.going, self.shown, self.stuck, self.trip = hwnd, show, going, 0, False, None
 
     def look(self):
         """Does the window believe that ctrl, shift or alt is down? It can have missed him letting go."""
@@ -78,8 +83,8 @@ class Pen:
         return (p.y & 0xFFFF) << 16 | p.x & 0xFFFF
 
     def send(self, messages, hold=()):
-        """Posted, unless keys are to be held with it, or he holds one that must not count: then the window is told so for that moment only."""
-        if not hold and not self.stuck and not any(u.GetAsyncKeyState(m) & 0x8000 for m in MODS[:3]):
+        """Posted, unless keys are to be held with it, or he holds one that must not count: then the window is told so for that moment only. A trip has told it already."""
+        if self.trip or not hold and not self.stuck and not any(u.GetAsyncKeyState(m) & 0x8000 for m in MODS[:3]):
             for m in messages:
                 u.PostMessageW(self.hwnd, *m)
             return
@@ -132,8 +137,9 @@ class Pen:
             time.sleep(.01)
         self.show(round(x), round(y), False)
 
-    def stroke(self, points, ms=260, button="left", hold=(), ease=EASE, rest=.012):
-        """Press, along the points, release. Whatever happens on the way, the button does not stay down."""
+    def stroke(self, points, ms=260, button="left", hold=(), ease=EASE, rest=.012, trip=None):
+        """Press, along the points, release. Whatever happens on the way, the button does not stay down.
+        When the app begins to carry something through Windows, `trip` takes over from there, and what became of it is given back."""
         down, up, flag = BUTTONS[button]
         held, steps = sum(HOLD[h][1] for h in hold if h != "space"), max(3, round(ms / 8))
         space, hold = "space" in hold, tuple(h for h in hold if h != "space")
@@ -142,25 +148,29 @@ class Pen:
             far.append(far[-1] + math.dist(a, b))
         xs, ys, where = [p[0] for p in points], [p[1] for p in points], [far[-1] * ease(n / steps) for n in range(1, steps + 1)]
         path = list(zip(np.interp(where, far, xs), np.interp(where, far, ys))) if far[-1] else [points[-1]] * 2
-        scan = u.MapVirtualKeyW(32, 0)
+        scan, self.trip = u.MapVirtualKeyW(32, 0), trip
         if space:
             self.send([(0x100, 32, 1 | scan << 16)])
             time.sleep(.03)
         self.move(*points[0], hold=hold)
         time.sleep(rest / 2)
-        at = points[0]
+        at, mine = points[0], True
         self.send([(down, flag | held, self.spot(*at))], hold)
         try:
             time.sleep(rest)
             due = time.perf_counter()
-            for at in path:
+            for n, at in enumerate(path):
                 self.going()
                 self.move(*at, flag, hold)
+                if trip and trip.on():
+                    at, mine = path[-1], False
+                    return trip.carry(path[n:], hold)
                 due += ms / 1000 / steps
                 time.sleep(max(0, due - time.perf_counter()))
             time.sleep(rest)
         finally:
-            self.send([(up, held, self.spot(*at))], hold)
+            if mine:                            # else Windows has let go of it, and a second time would be a click
+                self.send([(up, held, self.spot(*at))], hold)
             if space:
                 self.send([(0x101, 32, 1 | scan << 16 | 3 << 30)])
             self.show(round(at[0]), round(at[1]), False)
@@ -813,16 +823,16 @@ class Strokes:
     DO = {"drag", "sketch"}
     OPEN = {"drag"}                     # other programs may use this one as well
     PROMPT = '''{"do":"drag","from":12,"to":15}               drag one thing onto another in this window. from, to and at: a control id, words on the page, or [x,y] in thousandths of the window. "edge":"before" or "after" drops it beside the target, to put a list in order. "by":[dx,dy] instead of "to" moves it that far. Only when needed: "hold":["shift"], "button":"middle"
-{"do":"drag","id":7,"slide":70}               put a slider at 70 percent of its range
+{"do":"drag","file":1,"to":"Drop files here"}  drop a file on this window, or "to" an open folder. file: a found number, a list, "all", "selected", or a name in an open folder window
 {"do":"drag","points":[[x,y],...]}            press, follow this line, release
 {"do":"drag","select":"exact words"}          mark this text on the page
-{"do":"drag","act":"double","at":5}           also right (opens the right-click menu) and hover (shows what appears under the pointer)
+{"do":"drag","act":"double","at":5}           also right, and hover (shows what appears under the pointer)
 {"do":"drag","act":"pan","way":"right"}       look further right, left, up or down on a canvas or map; "blank" goes to an empty part of the board. {"do":"drag","act":"zoom","way":"in"} in, out or fit. {"do":"drag","act":"undo"} or redo on a canvas
-{"do":"sketch","diagram":"how DNS works, for a beginner"}    a finished diagram inside Excalidraw: anything with a topic. A designer who knows the craft picks the form, writes the title and draws it. Say what it is about in his own words, with every fact, name and number he gave or that is on the screen and belongs in it. It cannot see the screen or this talk. Never say how it should look unless he did
-{"do":"sketch","change":"add a cache in front of the database"}    changes your last diagram: more, less, simpler, other words or colours
+{"do":"sketch","diagram":"how DNS works, for a beginner"}    a finished diagram inside Excalidraw: anything with a topic. Say what it is about in his own words, with every fact, name and number he gave or that is on the screen and belongs in it: the designer sees neither the screen nor this talk. Never say how it should look unless he did
+{"do":"sketch","change":"add a cache in front of the database"}    changes your last diagram: simpler, other colours
 {"do":"sketch","scene":[...]}                 only for a few plain shapes he describes one by one ("draw a red circle"). Same shapes as draw
-Sketch is for when Excalidraw is the current window or he names it; otherwise draw. It finds an empty place itself and never covers what is there
-Dragging never touches his own mouse. Add "real":true only if he says to use his mouse. After drag and sketch end with done and no expect: they are read back for you.'''
+Sketch only when Excalidraw is the current window or he names it; otherwise draw.
+Add "real":true only if he says to use his mouse. After drag and sketch end with done and no expect: they are read back for you.'''
 
     def __init__(self, host):
         self.host, self.halt, self.drew = host, False, ""
@@ -879,6 +889,8 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
     def serve(self, step, window):
         if window is None:
             raise Trouble("there is no window in front to do that in")
+        if privacy.names.shut(window.at["window_id"]):          # this hand and this eye do not go through the driver, which would have refused
+            raise Trouble("that window is private")
         self.halt, me = False, k.GetCurrentThread()
         k.SetThreadPriority(me, 2)              # a busy PC must not make the hand stutter
         try:
@@ -911,9 +923,52 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
         if not hasattr(window, "tap"):
             raise Trouble("that works in browsers and modern apps, not in this window")
 
+    def asked(self, window, start, end):
+        """He is asked for these as for any other press. What he said yes to: the question, and what lay under the hand then. A list can have moved on under it."""
+        what, held = asked = self.meant(window, start, end), self.held(window, start)
+        if not what:
+            return None
+        if not self.ask(what, whole(held) if what.startswith("Drop that") else ""):
+            raise Trouble("he did not say yes, so nothing was moved or pressed")
+        time.sleep(.1)                          # a browser tells a moment later what just changed on its page
+        if (self.meant(window.read(), start, end), self.held(window, start)) != asked:
+            raise Trouble("the window changed while he was asked, so nothing was moved or pressed")
+        return asked
+
+    def held(self, window, at):
+        """What a drag that begins here takes along."""
+        return next((r["label"] for r in self.under(window, at) if r.get("label")), "")
+
+    def meant(self, window, start, end):
+        """A drag that ends on the button it began on is a press, so is a double click, and what is dropped on the bin is deleted.
+        One that only begins or ends on a button that has to be asked about is asked about too: a hand can slip, and a page can move.
+        A link let go outside the page, on the tabs, is opened: one that would be asked about before a click is asked about here too."""
+        box = lambda r: r.get("at") if len(r.get("at") or ()) == 4 else (f["x"], f["y"], f["x"] + f["w"], f["y"] + f["h"]) if (f := r.get("frame")) else None
+        rows = [(box(r), i, r) for i, r in window.rows.items() if box(r)]
+        over = lambda p: sorted((x for x in rows if x[0][0] <= p[0] <= x[0][2] and x[0][1] <= p[1] <= x[0][3]), key=lambda x: (x[0][2] - x[0][0]) * (x[0][3] - x[0][1]))
+        a, b = over(start), over(end)               # everything that lies there, the smallest first: an icon, and the button it is in
+        both = {i for _, i, _ in a} & {i for _, i, _ in b}
+        source, target = self.under(window, start), self.under(window, end)
+        link = next((r["label"] for r in source if r["role"] == "Hyperlink" and RISKY_LINK.search(r.get("label") or "")), None) if hasattr(window, "tap") else None
+        if link and not target:
+            return f"Drag the link {link[:80]} there"
+        for r in [] if CANVAS.search(getattr(window, "url", "") or "") else target:
+            name = r.get("label") or ""             # what it is dragged within does not count
+            if not any(r is x for x in source) and (len(name.split()) <= 4 or re.search(r"\b(?:drag|drop)\b", name, re.I)) and (risky(name) or effects.ends(name)):
+                return f"Drop that on {name}"
+        for _, i, r in a + b:
+            if (i in both or r["role"] not in ("Text", "ListItem") and called(r)) and (what := self.host.terppilot.risk(dict(do="click", id=i), window)):      # texts and entries are what is usually dragged
+                return what if i in both else f"Drop that on {what}" if any(i == x for _, x, _ in b) else f"Drag {'the link ' * (r['role'] == 'Hyperlink')}{what} there"
+            if i in both and r["role"] == "Slider" and effects.effect(r.get("label")):      # "Slide to pay"
+                return r["label"]
+        if b and effects.icon(b[0][2].get("label") or "") in ("delete", "send", "buy", "post"):
+            return f"Drag {a[0][2].get('label') or 'this' if a else 'this'} to {b[0][2]['label']}"
+
     # ---- dragging
-    def drag(self, step, window):
+    def drag(self, step, window, asked=False):
         page = hasattr(window, "tap")
+        if step.get("file") or kind(window.at["window_id"]) == "CabinetWClass":
+            return self.files(step, window)
         if step.get("points"):
             points, row = [self.find(window, p)[0] for p in step["points"]], None
             if len(points) < 2:
@@ -929,8 +984,14 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
                     side = .12 if step["edge"] == "before" else .88
                     b = (b[0], y0 + side * (y1 - y0)) if abs(b[1] - a[1]) >= abs(b[0] - a[0]) else (x0 + side * (x1 - x0), b[1])
             points = [a, b]
+        if not asked:
+            asked = self.asked(window, points[0], points[-1])
+            if asked:
+                return self.drag(step, window, asked)       # things can have moved while he was asked
+        elif (self.meant(window, points[0], points[-1]), self.held(window, points[0])) != asked:
+            raise Trouble("the window changed while he was asked, so nothing was moved or pressed")
         if step.get("real"):
-            if not MINE.search(self.host.said or "") and not self.host.approve("Move your own mouse for this"):
+            if not MINE.search(self.host.said or "") and not self.ask("Move your own mouse for this"):
                 raise Trouble("I left your mouse alone")
             return Real().stroke(points, 400, step.get("button") or "left", self.going)
         if not page:
@@ -942,25 +1003,147 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
             if not got["ok"]:
                 raise Trouble("this window did not take the drag; it may need a real mouse")
             return None
-        x, y = points[0]                        # Windows itself would carry a link or picture, and drop it where his own pointer is
-        if any(r["role"] in ("Hyperlink", "Image") and r["at"][0] <= x <= r["at"][2] and r["at"][1] <= y <= r["at"][3] for r in window.body) and not CANVAS.search(window.url or ""):
-            raise Trouble("links and pictures can only be dragged with a real mouse; if he says use my mouse, add real")
-        marks = lambda: [(r["id"], r["at"], r["label"], r["value"], r["selected"]) for r in window.steady().body]
         hold = tuple(str(h).casefold() for h in ([step["hold"]] if isinstance(step.get("hold"), str) else step.get("hold") or []))
         if set(hold) - set(HOLD) - {"space"}:
             raise Trouble("only shift, ctrl, alt and space can be held")
+        far, button = sum(math.dist(p, q) for p, q in zip(points, points[1:])), step.get("button") or "left"
+        same, trip = self.unchanged(window), None
+        if len(points) == 2 and button == "left" and not CANVAS.search(window.url or ""):
+            trip = carry.Trip(window.at["window_id"], self.going, self.show, held=[HOLD[h][0] for h in hold if h != "space"])
+        try:
+            if trip:
+                trip.set()
+            got = self.pen(window).stroke(points, max(200, min(500, far / 2)) if len(points) == 2 else max(200, min(2500, far)), button, hold, EASE if len(points) == 2 else EVEN, .03, trip)
+        finally:
+            if trip:
+                trip.end()
+        if trip and trip.began and not got:
+            raise Trouble("it can be picked up, but that place does not take it, so it is back where it was")
+        if same():
+            raise Trouble("I dropped it there, but nothing on the page changed" if got else "I dragged it, but nothing on the page moved. Some pages only listen to a real mouse; if he says use my mouse, add real")
+
+    def unchanged(self, window):
+        """Looks at the page now. Asked later, it says whether it still looks the same after most of a second."""
+        page = hasattr(window, "tap")
+        marks = lambda: [(r["id"], r["at"], r["label"], r["value"], r["selected"]) for r in window.steady().body] if page else None
         before, look = marks(), picture(window.at["window_id"])[0]
-        far = sum(math.dist(p, q) for p, q in zip(points, points[1:]))
-        self.pen(window).stroke(points, max(200, min(500, far / 2)) if len(points) == 2 else max(200, min(2500, far)), step.get("button") or "left", hold, EASE if len(points) == 2 else EVEN, .03)
-        end = time.perf_counter() + .8
-        while time.perf_counter() < end:
-            time.sleep(.04)
-            if marks() != before:
-                return None
-            now = picture(window.at["window_id"])[0]
-            if now.shape != look.shape or np.count_nonzero(np.abs(now[::4, ::4].astype(np.int16) - look[::4, ::4]).max(2) > 24) > 12:
-                return None
-        raise Trouble("I dragged it, but nothing on the page moved. Some pages only listen to a real mouse; if he says use my mouse, add real")
+
+        def same():
+            end = time.perf_counter() + .8
+            while time.perf_counter() < end:
+                time.sleep(.04)
+                if marks() != before:
+                    return False
+                now = picture(window.at["window_id"])[0]
+                if now.shape != look.shape or np.count_nonzero(np.abs(now[::4, ::4].astype(np.int16) - look[::4, ::4]).max(2) > 24) > 12:
+                    return False
+            return True
+        return same
+
+    def under(self, window, at):
+        """What lies at this point, the smallest first."""
+        out = []
+        for r in getattr(window, "body", None) or window.rows.values():
+            f = r.get("frame")
+            x0, y0, x1, y1 = r.get("at") or ((f["x"], f["y"], f["x"] + f["w"], f["y"] + f["h"]) if f else (0, 0, 0, 0))
+            if x0 <= at[0] < x1 and y0 <= at[1] < y1:
+                out.append(((x1 - x0) * (y1 - y0), r))
+        return [r for _, r in sorted(out, key=lambda x: x[0])]
+
+    def ask(self, what, item=""):
+        """When another program wants it, the question says which one."""
+        planner = self.host.terppilot
+        return planner.approve(what, item) if planner.guest else self.host.approve(what, item)
+
+    # ---- files
+    def files(self, step, window):
+        """Files dropped onto a page or an app, always with a yes, or moved from one folder window to another."""
+        if self.host.terppilot.guest:
+            raise Trouble("other programs may not drag files")
+        here = kind(window.at["window_id"]) == "CabinetWClass"
+        what, to = step.get("file") or step.get("from", step.get("id")), step.get("to")
+        if to is None:
+            raise Trouble("say where the file goes")
+        if here:                                # its rows are files and folders
+            what, to = [(window.rows.get(v) or {}).get("label") if isinstance(v, int) and not (own and step.get("file")) else v for own, v in ((True, what), (False, to))]
+        paths, place = self.picked(what, window), None
+        if not here:
+            try:
+                place, row = self.find(window, to)
+            except Trouble:
+                if not isinstance(to, str):
+                    raise
+        if not place:
+            return self.filed(paths, str(to), here)
+        names, url = ", ".join(os.path.basename(p) for p in paths), getattr(window, "url", "")
+        on = next((r["label"] for r in [row or {}] + self.under(window, place) if r.get("label")), "")
+        if not self.host.approve(f"Drop {names if len(paths) < 4 else f'{len(paths)} files'} on {on[:60] or 'the page'} in {getattr(window, 'title', '') or window.app}", names[:500]):
+            raise Trouble("the user said no, so no file was dropped")
+        place, same = self.find(window, to)[0], self.unchanged(window)      # it can have moved while he was asked
+        if getattr(window, "url", "") != url:
+            raise Trouble("another page is showing now, so no file was dropped")
+        trip = carry.Trip(window.at["window_id"], self.going, self.show, paths)
+        trip.set()
+        if not trip.carry([(place[0], place[1] + n) for n in (12, 8, 4, 0)]):
+            raise Trouble("that place does not take files")
+        if same():
+            raise Trouble("I dropped the file there, but nothing on the page changed")
+        if getattr(window, "url", "") != url:
+            raise Trouble("that place does not take files, so the browser opened it instead")
+
+    def picked(self, what, window):
+        """Which files: numbers of found ones, "all" of those, "selected" in a folder window, or a name that is seen in one."""
+        if isinstance(what, (int, list)) or what == "all":
+            found = self.host.system.found
+            wanted = range(1, len(found) + 1) if what == "all" else what if isinstance(what, list) else [what]
+            if not wanted or any(n not in range(1, len(found) + 1) for n in wanted):
+                raise Trouble("there is no such file in what I found; use find first")
+            gone = [found[n - 1] for n in wanted if not os.path.exists(found[n - 1])]
+            if gone:
+                raise Trouble(f"{os.path.basename(gone[0])} is not there any more")
+            return [found[n - 1] for n in wanted]
+        shown = carry.folders()
+        shown.sort(key=lambda x: x[0] != window.at["window_id"])
+        if what == "selected":
+            hits = [x for x in shown if x[2]]
+            hits = [x for x in hits if x[0] == window.at["window_id"]] or hits
+            if len(hits) != 1:                  # tabs of one window count as well: which of them he sees, Windows does not say here
+                raise Trouble("files are selected in more than one folder window or tab" if hits else "no file is selected in a folder window")
+            return hits[0][2]
+        want = str(what).strip().casefold()
+        for own in (True, False):               # the window in front first
+            hits = {os.path.join(p, n) for h, p, _ in shown if (h == window.at["window_id"]) == own for n in os.listdir(p) if want and want in (n.casefold(), os.path.splitext(n)[0].casefold())}
+            if len(hits) == 1:
+                return list(hits)
+            if hits:
+                raise Trouble(f"{what!r} is there more than once")
+        raise Trouble(f"I do not see a file {what!r} in an open folder window")
+
+    def filed(self, paths, to, here):
+        """What dragging from one folder window to another does: moved on the same drive, copied to another one."""
+        s, want = self.host.system, to.strip().casefold()
+        beside = {d for p in paths if here and want and os.path.isdir(d := os.path.join(os.path.dirname(p), to.strip()))}
+        near = beside or {p for _, p, _ in carry.folders() if want in (os.path.basename(p).casefold(), p.casefold())}
+        if len(near) > 1:
+            raise Trouble(f"there is more than one folder {to!r} open")
+        if not near and not here:
+            raise Trouble(f"I see no {to!r} on this window, and no folder of that name is open")
+        folder = near.pop() if near else str(s.files.where(to)[0])
+        if not os.path.isdir(folder):
+            raise Trouble(f"there is no folder {to!r}")
+        paths = [p for p in paths if os.path.normcase(os.path.dirname(p)) != os.path.normcase(folder)]
+        if not paths:
+            raise Trouble("it is in that folder already")
+        move = os.path.splitdrive(paths[0])[0].casefold() == os.path.splitdrive(folder)[0].casefold()
+        names = ", ".join(os.path.basename(p) for p in paths)
+        what = f"{'Move' if move else 'Copy'} {names[:200]} to {os.path.basename(folder) or folder}"
+        if here:
+            s.allowed("move", what)
+        elif not self.host.approve(what):       # he may have meant a place on the page
+            raise Trouble("the user said no, so nothing was moved")
+        for p in paths:
+            self.going()
+            s.carry(p, os.path.join(folder, os.path.basename(p)), move)
 
     def rect(self, window):
         r = w.RECT()
@@ -983,6 +1166,7 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
         thumb = min(wide, high_)
         spot = lambda v: (r.left + thumb / 2 + v * (wide - thumb), r.top + high_ / 2) if flat else (r.left + wide / 2, r.bottom - thumb / 2 - v * (high_ - thumb))
         a = spot((q.CurrentValue - low) / span) if whole else window.point(row)
+        self.asked(window, a, a)
         b = spot((goal - low) / span) if whole else (a[0] + 40, a[1])
         for _ in range(4):
             was = q.CurrentValue
@@ -1045,6 +1229,9 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
     def poke(self, window, act, at):
         self.background(window)
         (x, y), row = self.find(window, at)
+        inside = lambda b: len(b or ()) == 4 and b[0] <= x <= b[2] and b[1] <= y <= b[3]
+        if act == "right" and (runs(window, row) or any(runs(window, r) for r in window.rows.values() if inside(r.get("at")))):
+            raise Trouble(RIGHT)
         pen = self.pen(window)
         if act == "hover":
             for n in (14, 6, 0):
@@ -1053,6 +1240,8 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
             time.sleep(.15)
             window.steady()
             return None
+        if act == "double":
+            self.asked(window, (x, y), (x, y))
         pen.press(x, y, "right" if act == "right" else "left", 2 if act == "double" else 1)
         time.sleep(.12)
         window.steady()
@@ -1505,7 +1694,7 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
             return "Moved to an empty part of the board" if step.get("way", "blank") == "blank" else f"Moved the board {step['way']}"
         if act:
             return dict(zoom=f"Zoomed {step.get('way', 'in')}", undo="Took that back", redo="Did that again", double="Double-clicked", right="Right-clicked", hover="Pointed at it").get(act, "Done")
-        return f"Set the slider to {step['slide']}" if "slide" in step else "Selected the text" if step.get("select") else "Dragged it"
+        return f"Set the slider to {step['slide']}" if "slide" in step else "Selected the text" if step.get("select") else "Dropped the file there" if step.get("file") else "Dragged it"
 
     def stop(self):
         self.halt = True

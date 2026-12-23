@@ -4,20 +4,20 @@
     .venv/Scripts/python src/doctor.py --ask      also asks the chosen model one small question
     .venv/Scripts/python src/doctor.py --json     the same for a program: {"ok": ..., "checks": [{"name", "ok", "needed", "seen", "fix"}]}
 
-Ends with 0 when nothing that is needed is missing. A local model is always asked, because it costs nothing.
+Ends with 0 when nothing that is needed is missing, 2 when only a sign-in is, and 1 otherwise. A local model is always asked, because it costs nothing.
 """
 import argparse
+import ctypes
 import importlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-rows, QUIET = [], dict(capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000)
+rows, AGAIN = [], "Run in the TerpPilot folder: .\\install.cmd -Keep"
 
 
 def row(name, ok, seen="", fix="", needed=True):
@@ -34,12 +34,19 @@ def packages():
             importlib.import_module(name)
         except Exception as e:                  # a broken one counts as missing
             missing.append(f"{name} ({type(e).__name__})")
-    return row("Python packages", not missing, ", ".join(missing), "Run install.cmd again, or: python -m pip install -r requirements.txt")
+    own = HERE.parent / ".venv"
+    if missing and own.is_dir() and own != Path(sys.prefix):
+        fix = r"This is another Python than TerpPilot's own. Run in the TerpPilot folder: .venv\Scripts\python src\doctor.py"
+    elif not Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32/msvcp140_1.dll").is_file():
+        fix = "Install Microsoft's Visual C++ runtime, https://aka.ms/vs/17/release/vc_redist.x64.exe, then try again"
+    else:
+        fix = AGAIN + ". If they are still missing after that, delete the folder .venv first"
+    return row("Python packages", not missing, ", ".join(missing), fix)
 
 
 def hands():
     import hands as h
-    if not row("Cua Driver, for clicks and typing", h.DRIVER.is_file(), "", "In PowerShell: irm https://cua.ai/driver/install.ps1 | iex"):
+    if not row("Cua Driver, for clicks and typing", h.DRIVER.is_file(), "", AGAIN + ". Was it there before? Then security software may have taken it away. The maker's own page: https://cua.ai/docs/cua-driver"):
         return
     one = None
     try:
@@ -57,7 +64,7 @@ def signed_in(use):
     import accounts
     name, app = accounts.NAMES[use], accounts.PROGRAMS[use]
     how = accounts.state(use)
-    if row(app, how != "missing", "", "Run install.cmd again. It offers to install it"):
+    if row(app, how != "missing", "", AGAIN + ". It offers to install it"):
         row(f"Signed in to {name}", how in ("in", "unknown"), "it does not say, so the first call will tell" if how == "unknown" else "",
             f"Run start.cmd and click Sign in{'. Codex uses an API key now, which costs per use' if how == 'key' else ''}")
 
@@ -65,27 +72,34 @@ def signed_in(use):
 def mind(role, m, ask):
     """One brain. The question is as long as a real one, because that is where local servers go wrong."""
     import brain
+    import configure
     import parts
     name = dict(brain="Brain", thinker="Thinker")[role] + f", {parts.called(m['model'])}"
-    if m["use"] == "api" and not row(f"Key in {m['key']}", os.environ.get(m["key"]), "", f"Set the environment variable {m['key']}, then open a new window. Never write the key into a file here"):
+    if m["use"] == "api" and not row(f"Key in {m['key']}", os.environ.get(m["key"]), "", configure.set_it(m["key"]) + ". Never write the key into a file here"):
         return
     if m["use"] == "local":
-        import configure
         have = configure.models(m["address"])
         if not row(f"Model server at {m['address']}", have is not None, "", "Start it. docs/LOCAL.md shows how for Ollama, LM Studio, llama.cpp and vLLM"):
             return
-        if not row(f"It has {m['model']}", not have or m["model"] in have or m["model"] + ":latest" in have, "", f"It has: {', '.join(have) or 'nothing'}. Choose one with: python src/configure.py"):
+        if not row(f"It has {m['model']}", not have or m["model"] in have or m["model"] + ":latest" in have, "", f"It has: {', '.join(have) or 'nothing'}. Run .\\install.cmd -Brain local, and choose one"):
             return
     if not (ask or m["use"] == "local"):
         return
     b = None
     try:
         lines = "\n".join(f"Row {i}: nothing to see here, this only fills the space that a real request takes." for i in range(700 if m["use"] == "local" else 5))
-        b = brain.make(role, "The word for today is MANGO. Everything after this is filler.\n" + lines, setup={role: m})
-        first = b.ask("What is the word for today? Answer with that one word.")
-        t = time.perf_counter()
-        b.ask("And once more, the same word.")
-        again = time.perf_counter() - t
+        for last in False, True:
+            try:
+                b = brain.make(role, "The word for today is MANGO. Everything after this is filler.\n" + lines, setup={role: m})
+                first = b.ask("What is the word for today? Answer with that one word.")
+                t = time.perf_counter()
+                b.ask("And once more, the same word.")
+                again = time.perf_counter() - t
+                break
+            except brain.Down as e:
+                if last or "repeating itself" not in str(e):        # very small models do that now and then
+                    raise
+                b.close()
         row(name, "MANGO" in first["final"].upper(), f"first answer {first['total'] / 1000:.1f} s, next {again:.1f} s" if "MANGO" in first["final"].upper() else first["final"][:80],
             f"It did not see the start of a long request. Give it a context of {m.get('context') or 32768:,} tokens or more in its server")
         if m["use"] == "local" and again > 6:
@@ -108,30 +122,45 @@ def ears(s):
         model = e.load(want, s["ears"]["device"])
         where = model.model.device
         row("Speech recognition on this PC", True, f"{'on the graphics card' if where == 'cuda' else 'on the processor'}, loads in {time.perf_counter() - t:.1f} s")
-        if where != "cuda" and s["ears"]["device"] != "cpu" and shutil.which("nvidia-smi"):
-            row("It could use your NVIDIA card", False, "", "install.cmd -Keep -Gpu on", needed=False)
+        import parts
+        if where != "cuda" and s["ears"]["device"] != "cpu" and shutil.which("nvidia-smi") and not parts.at_home(s["brain"]):       # a model at home needs the card more
+            row("It could use your NVIDIA card", False, "", "Run in the TerpPilot folder: .\\install.cmd -Keep -Gpu on", needed=False)
     except Exception as x:
-        row("Speech recognition on this PC", False, repr(x)[:160], "python src/configure.py --ears cpu", needed=s["voice"]["use"] == "local")
+        row("Speech recognition on this PC", False, repr(x)[:160], AGAIN + ". It gets the speech models", needed=s["voice"]["use"] == "local")
+
+
+def microphone(s):
+    """Only asks Windows whether there is one and whether programs may use it. It is never opened here."""
+    if s["voice"]["use"] == "none":
+        return
+    import winreg
+    place, off = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", []
+    for root, sub in (winreg.HKEY_LOCAL_MACHINE, ""), (winreg.HKEY_CURRENT_USER, ""), (winreg.HKEY_CURRENT_USER, r"\NonPackaged"):
+        try:
+            with winreg.OpenKey(root, place + sub) as key:
+                off += [1] if winreg.QueryValueEx(key, "Value")[0] == "Deny" else []
+        except OSError:
+            pass
+    if row("Programs may use the microphone", not off, "", "Windows Settings, Privacy and security, Microphone: switch on 'Microphone access' and 'Let desktop apps access your microphone'"):
+        row("Microphone", ctypes.windll.winmm.waveInGetNumDevs() > 0, "", "Windows sees none. Plug one in, or a headset, and start the call again", needed=False)
 
 
 def voice():
     try:
         import speech
-        one = speech.Engine(s_name())
-        row("Windows' own voice", len(one.wav("Ready.")) > 2000, one.voice.Voice.GetDescription(), "Windows Settings, Time and language, Speech: add an English voice")
+        why = []
+        one = speech.choose(why.append)
+        row("Voice on this PC", len(one.wav("Ready.")) > 2000, one.title, "Windows Settings, Time and language, Speech: add an English voice")
+        if why:
+            row("The better voice", False, "; ".join(why)[:300], "python src/configure.py --speaker kokoro", needed=False)
     except Exception as e:
-        row("Windows' own voice", False, repr(e)[:160], "Windows Settings, Time and language, Speech: add an English voice")
-
-
-def s_name():
-    import parts
-    return parts.now()["voice"].get("name", "")
+        row("Voice on this PC", False, repr(e)[:160], "Windows Settings, Time and language, Speech: add an English voice")
 
 
 def main():
     v = sys.version_info
     row("Windows", sys.platform == "win32" and sys.getwindowsversion().build >= 19041, f"build {sys.getwindowsversion().build}" if sys.platform == "win32" else sys.platform, "TerpPilot needs Windows 10 (2004) or newer. It was built on Windows 11")
-    row("Python", v >= (3, 11) and sys.maxsize > 2 ** 32, sys.version.split()[0], "Install 64-bit Python 3.11 or newer, delete .venv, run install.cmd")
+    row("Python", v >= (3, 11) and sys.maxsize > 2 ** 32, sys.version.split()[0], "Delete the folder .venv and run install.cmd. It brings a Python that fits")
     if packages():
         import parts
         try:
@@ -139,17 +168,18 @@ def main():
             told = parts.told(s)
             row("Settings", True, f"{told['brain']}; voice: {told['voice']}")
         except parts.Wrong as e:
-            row("Settings", False, e, "Correct data/setup.toml, or run: python src/configure.py")
+            row("Settings", False, e, "Correct data/setup.toml, or run .\\install.cmd and choose again")
             s = None
         hands()
         import stage
-        row("Window", stage.ELECTRON.is_file(), "" if stage.ELECTRON.is_file() else "it will open in Edge, without drawing on the screen", "cd src/shell, then: npm install, and: npx install-electron", needed=False)
+        row("Window", stage.ELECTRON.is_file(), "" if stage.ELECTRON.is_file() else "it will open in Edge, without drawing on the screen", AGAIN, needed=False)
         if s:
             minds = {json.dumps(m, sort_keys=True, default=str): (r, m) for r, m in (("thinker", s["thinker"]), ("brain", s["brain"]))}
             for use in sorted({m["use"] for _, m in minds.values()} & {"claude", "chatgpt"} | ({"chatgpt"} if s["voice"]["use"] == "chatgpt" else set())):
                 signed_in(use)
             for r, m in minds.values():
                 mind(r, m, ARGS.ask)
+            microphone(s)
             ears(s)
             if s["voice"]["use"] == "local":
                 voice()
@@ -158,7 +188,8 @@ def main():
         sys.stdout = OUT
         print(json.dumps(dict(ok=ok, checks=rows), indent=1, ensure_ascii=False))
     sys.stdout.flush()
-    os._exit(0 if ok else 1)                    # some libraries keep a thread running
+    only = all(r["ok"] or r["name"].startswith("Signed in to ") for r in rows if r["needed"])
+    os._exit(0 if ok else 2 if only else 1)                    # some libraries keep a thread running
 
 
 if __name__ == "__main__":

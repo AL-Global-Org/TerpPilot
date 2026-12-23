@@ -1,6 +1,8 @@
 """What counts as a spoken yes, no or stop. Decided here, never by a model."""
 import difflib
 import re
+import unicodedata
+import tongue
 
 FILLER = {"uh", "um", "er", "please", "terp", "terppilot", "terp", "terppilot", "hey", "oh", "well", "man", "bro", "thanks", "thank", "you", "just", "so", "and"}
 YES = {"yes", "yeah", "yep", "yup", "sure", "absolutely", "definitely", "confirm", "confirmed", "approved", "do it", "go ahead",
@@ -24,7 +26,7 @@ def names(text):
 
 
 STOP = re.compile(r"^(?:(?:no|wait|okay|ok|hey|terp|terp ?pilot|terp|please|just|whoa|yo) )*(?:stop|cancel|abort|never ?mind|forget it|hold on|"
-                  r"stop (?:it|that|everything|right there|now)|cancel (?:it|that|everything)|forget (?:about )?(?:it|that))(?: (?:please|terp ?pilot|terp|now|it|that))*$")
+                  r"stop (?:it|that|everything|right there|now)|cancel (?:it|that|everything)|forget (?:about )?(?:it|that))(?: (?:please|terp ?pilot|terp|now|it|that|stop))*(?:(?<! stop)(?<!^stop)(?<!cancel)(?<!abort) (?:and|then))?$")
 
 
 # While a page is scrolling by itself, these end it as well.
@@ -33,7 +35,7 @@ ENOUGH = re.compile(r"^(?:(?:ok|okay|alright|all right|yeah|yep|terp ?pilot|terp
 
 
 def is_enough(text):
-    return bool(ENOUGH.match(" ".join(clean(text)))) or is_stop(text)
+    return bool(ENOUGH.match(" ".join(clean(tongue.en(text))))) or is_stop(text)
 
 
 SMALL = {"a", "an", "the", "to", "is", "are", "am", "my", "me", "i", "i'm", "for", "like", "of", "in", "on", "at", "it", "its", "it's", "that", "this", "can", "could", "would", "will", "what's", "what", "do", "does", "be", "or", "from", "with", "up",
@@ -67,7 +69,7 @@ def is_scrap(text):
 def wants_words(text):
     """Is part of the request something to be told, or only something to be done?"""
     return "?" in text and not re.match(r"(?i)\W*(?:(?:hey|terp|ok|okay|and|so)\W+)*(?:can|could|would|will) you\b", text) or bool(re.search(
-        r"(?i)\b(?:tell (?:me|us)|what|what's|which|who|who's|when|where|why|how|read|explain|summari[sz]e|sum up|short version|tldr|describe|check|is there|are there|do i|did|let me know|find out|look up|count|say(?! (?:hi|hello|hey|yo|thanks|thank|sorry|good|happy)\b))\b", text))      # "tell him hi" is something to do
+        r"(?i)\b(?:tell (?:me|us)|what|what's|which|who|who's|when|where|why|how|read|explain|summari[sz]e|sum up|short version|tldr|describe|check|is there|are there|do i|did|let me know|find out|look up|count|say(?! (?:hi|hello|hey|yo|thanks|thank|sorry|good|happy)\b))\b", text)) or tongue.has("asks", text)      # "tell him hi" is something to do
 
 
 def heard_better(first, second):
@@ -79,6 +81,15 @@ def heard_better(first, second):
     return any(not near(x) for x in b if x not in SMALL | FILLER | {"percent", "dollars", "times", "plus", "minus", "divided", "by"}) or [x for x in a if x.isdigit()] != [x for x in b if x.isdigit()] and any(x.isdigit() for x in b)
 
 
+TURNS = {"no", "not", "don't", "dont", "never", "wait", "stop", "cancel", "instead", "except", "without", "unless"}
+
+
+def same_request(first, second):
+    """May the first writing of a request stand for the second one? Never if the second says more, says something else, or takes anything back."""
+    a, b = clean(first), clean(second)
+    return a == b or .7 * len(a) <= len(b) <= len(a) + 2 and not (set(b) ^ set(a)) & TURNS and not tongue.has("no", " ".join(set(b) ^ set(a))) and not heard_better(first, second)
+
+
 # Things only the hands can do. If the voice answers one of these itself, nothing has happened, whatever it says.
 ORDER = re.compile(r"^(?:(?:hey|hi|ok|okay|alright|terp ?pilot|terp|terp|please|and|then|also|now|so|yo|just|quickly|actually|um|uh|uhm|er|hmm|like|well|oh|yeah|yep|yes|no|nice|cool|perfect|great|gotcha|thanks|thank you|sorry|here|can you|could you|would you|will you|"
                    r"i want you to|i need you to|i'd like you to|go ahead and|let's|for me|do me a favor and|(?:two|three|a (?:couple|few)(?: of)?) things|first(?: of all| off| up)?|second|secondly|third|finally|"
@@ -88,11 +99,13 @@ ORDER = re.compile(r"^(?:(?:hey|hi|ok|okay|alright|terp ?pilot|terp|terp|please|
                    r"wake me|remind me|remember (?!when|the time|how|what)|don't forget|forget (?:that|about|what) \w+|note (?:that|down)|(?:make|take) a note|"
                    r"write (?:that|this|it) down|search|google|look up|pull up|bring up|go (?:back )?to (?!sleep|bed|hell)|switch (?:to|back|over)|scroll|click|"
                    r"clear (?:it|that|this|the)|continue scrolling|(?:keep|start) (?:\w+ )?scrolling|type|post|tweet|send|message|text|reply|delete|add|dictate|refresh|reload|erase|drag|full ?screen|(?:move|put) (?:it|this|that|the|my)|make (?:it|this) full|"
+                   r"like (?:every|all)(?: \w+){0,3}? (?:posts?|videos?|comments?|photos?|pictures?|tweets?|replies|messages)\b(?! (?:he|she|they|i|we|is|are|was|were)\b)|unsubscribe|unfollow|"
+                   r"(?:tick|untick|uncheck|archive|star|follow) (?:off|all|every|these|those|them)\b|check (?:off|all|every)\b|"
                    r"draw|sketch|circle|underline|highlight|cross (?:out|off)|point (?:at|to)|mark (?!my)|label|solve|sign (?:this|that|it|here)|crop|resize|rotate|split|cut|"
                    r"trim|export|explain (?:this|that|what|how|it)|show (?:me|where)|teach me|walk me through|take me|jump to|skip (?!lunch|it if)|read (?:me|this|that|it|what)|"
                    r"translate|summari[sz]e|compare|find|look (?:for|at this)|grab|copy|paste|rename|zip|clean up|undo|put (?!simply|differently)|get rid|get (?:that|this|it) (?:\w+ ){0,3}(?:off|out|out of)|"
                    r"bring back|fill (?:this|that|it|out)|tell (?!me (?:about|a|more|something|how|why))\w+|ask (?!me|you|yourself)\w+|have (?!you|to|a|an|fun|been|we|i)\w+ (?:\w+ )?(?:do|fix|make|write|check|run|look|clean|test|build)|"
-                   r"spawn|spin up|run (?!that by|it by|out|into)|push|publish|start (?!over)|stop (?!it|that|being|lying)|end (?:the )?(?:stream|recording)|kill|make (?:it|this|that|me|a|all) (?!sense|sick|happy|laugh|think|feel)|"
+                   r"(?:(?:un)?install|update|upgrade) (?!(?:is|was|on|of|from|about|size|took|we|i|he|she|they)\b)\w+|spawn|spin up|run (?!that by|it by|out|into)|push|publish|start (?!over)|stop (?!it|that|being|lying)|end (?:the )?(?:stream|recording)|kill|make (?:it|this|that|me|a|all) (?!sense|sick|happy|laugh|think|feel)|"
                    r"clip (?:that|it|this)|record (?:this|that|my|the|it|me)|(?:write|save|upload|answer) (?:me|a|an|back|this|that|it|him|her|the|my|\w+ \w+ \w+ across)|keep (?:it|this|that) (?!real|up bro)|"
                    r"don't (?:let|show)|what's (?:wrong with|eating|taking)|watch (?:this|what|my|the|for)|let me know|every (?:\d+ |morning|day|night|hour|minute|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
                    r"from now on|when(?:ever)? .+ (?:tell|open|let|play|start|remind|stop) |if .+ (?:tell|open|let|play|start|remind) |(?:do|run) \w+(?: \w+)? (?:but|again)|"
@@ -139,38 +152,118 @@ DICTATE = re.compile(START + r"(?:type (?:everything|what|whatever) i say|(?:sta
 DONE = re.compile(r"^(?:(?:okay|ok|alright|and|now|yeah|terp|terp ?pilot|terp) )*(?:(?:i'm |we're |that's it |all )?done(?: (?:dictating|typing|with that))?|(?:stop|end|finish) (?:dictating|dictation|typing)|dictation off|that's (?:it|all))$")
 
 
+# What people say while somebody else talks, or once they have heard it. It asks for nothing.
+NOD = re.compile(r"^(?:(?:m+h*|h+m+|mhm|uh huh|ah|aha|oh|okay|ok|k|yeah|yep|yup|right|cool|nice|great|wow|gotcha|got it|i see|all ?right|alright|interesting|perfect|thanks|thank you|makes sense|fair enough) ?)+$")
+UM = re.compile(r"^(?:(?:u+m+|u+h+|uhm|erm?|h+m+|m+|ah|oh|well|so|like) ?)+$")
+OFFERS = re.compile(r"\?|\b(?:want me to|should i|shall i|i (?:can|could)|would you|let me know|if you (?:want|like|say)|tell me)\b", re.I)
+
+
+def is_nod(text, during=False):
+    """during: it is still talking, so "yes" is one as well."""
+    return bool(NOD.match(" ".join("yeah" if during and w in ("yes", "sure", "true", "exactly") else w for w in clean(text))))
+
+
+def is_um(text):
+    """He is looking for the word."""
+    return bool(UM.match(" ".join(clean(text))))
+
+
+def offers(text):
+    """Does the end of what the voice said want an answer? Then "okay" is one."""
+    return bool(OFFERS.search(" ".join(re.split(r"(?<=[.!?])\s+", text.strip())[-2:])))
+
+
+def says_no(text):
+    """"No", "no wait": while it talks that only means be quiet."""
+    said = set(clean(text))
+    return bool(said & AGAINST) and said <= AGAINST | FILLER or tongue.only_answer(text) and tongue.verdict(text) is False
+
+
+def last(text):
+    """The last sentence."""
+    return ([p for p in re.split(r"(?<=[.!?\u2026])\s+", text) if clean(p)] or [""])[-1]
+
+
+def quiets(text):
+    """It is to be quiet, or to leave something: words that count even when little of them was heard."""
+    return bool(is_stop(text) or says_no(text) or mode(text) in ("hush", "hold"))
+
+
+def not_own(heard, saying, close=False, half=False):
+    """What is left of the heard words without the voice's own, that came back through the microphone. They come back with mistakes in them
+    ("Priya Nair" as "free and there"), so half of them in the right order is enough, and a word or two more is no person.
+    close: some of it was as loud as he is, so a "no" at the very end is his, and so is "who is Priya Nair?" while it talks about her.
+    half: it was read in the middle of a word."""
+    same = lambda text: [DIGITS.get(w, w) for w in clean(text)]
+    said, own = same(heard), same(saying)
+    runs = [m for m in difflib.SequenceMatcher(None, own, said, autojunk=False).get_matching_blocks() if m.size > 1 or m.size == len(said)]
+    if 2 * sum(m.size for m in runs) < len(said) or not runs:
+        return heard
+    if close and runs[0].b > 1 and (QUESTION.match(" ".join(clean(heard))) or has_order(heard)):
+        return heard
+    rest = tail(heard, len(said) - runs[-1].b - runs[-1].size)
+    next_ = clean(saying)[runs[-1].a + runs[-1].size:][:1]
+    if half and next_ and len(clean(rest)) == 1 and clean(rest)[0][0] == next_[0][0]:
+        return ""                               # "it is for no" is how "it is for nine" begins
+    for end in (last(rest), tail(rest, 1) if close else ""):
+        if quiets(end):
+            return end                          # "opened a second or... No."
+    return rest if quiets(rest) or len(clean(rest)) > 3 else ""
+
+
 def mode(text):
     """The way of listening he asks for with these words: hush, loud, hold, back, dictate, or nothing."""
-    said = " ".join(clean(text))
+    said = " ".join(clean(tongue.en(text)))
     return next((name for name, rule in (("dictate", DICTATE), ("loud", LOUD), ("hush", HUSH), ("hold", HOLD), ("back", BACK)) if rule.match(said)), None)
 
 
 SCRATCH = re.compile(r"^(?:(?:um|uh|no|wait|okay|oh|actually) )*(?:scratch|delete|erase|undo|remove|forget) (?:that|the last (?:one|bit|part|sentence|line)|that last (?:one|bit|part|sentence|line))$")
-BREAKS = [(re.compile(r"[ ,.]*\bnew paragraph\b[,.]? *", re.I), "\n\n"), (re.compile(r"[ ,.]*\b(?:new|next) line\b[,.]? *", re.I), "\n")]
 
+def behind(text):
+    """What he already says in the same breath as "type what I say". "Until I say done" is not part of it."""
+    said = " ".join(clean(text))
+    m = DICTATE.match(said)
+    more = said[m.end():].split() if m else []
+    return tail(text, len(more)) if len(more) > 2 and more[0] not in {"till", "until", "now", "please", "for", "in", "into", "on", "here", "and", "so", "from", "to", "with", "as", "when"} else ""
 
-def dictated(text):
-    """One spoken phrase as it should be written, or None for "scratch that"."""
-    if SCRATCH.match(" ".join(clean(text))):
-        return None
-    text = re.sub(r"^(?:um+|uh+|uhm)[,.]? +", "", text.strip(), flags=re.I)
-    text = re.sub(r",? \b(?:um+|uh+|uhm)\b,?", "", text, flags=re.I)
-    for rule, mark in BREAKS:
-        text = rule.sub(mark, text)
-    return text
 
 
 def is_goodbye(text):
     """He is done and wants the microphone closed. "Turn it off" is about something else."""
-    return bool(GOODBYE.match(" ".join(clean(text))))
+    return bool(GOODBYE.match(" ".join(clean(tongue.en(text)))))
 
 
-TRAILS = re.compile(r"(?:\.\.+|\u2026)\W*$|\b(?:for|some|a|an|the|to|and|or|like|uh|um|uhm)\W*$", re.I)
+TRAILS = re.compile(r"(?:\.\.+|\u2026)\W*$|\b(?:for|some|a|an|the|to|and|or|but|because|if|like|uh|um|uhm|with|of|my|your|our|their|saying|says|called|named|titled)\W*$|"
+                    r"\b(?:tell|remind|say|write|note|ask|text|message)\b.*\bthat\W*$|\b(?:they|we|whose|every|each|very)\W*$|^\W*(?:can|could|would|will) you (?:please )?(?:add|send|write|open|make|set|find|search|tell|put|change|move|create|show|draw)\W*$", re.I)
+
+
+SOUNDS = dict([("for", "four"), ("to", "two"), ("too", "two"), ("won", "one"), ("ate", "eight")])
+AMOUNT = re.compile(r"(?i)^(.*\b(?:make|change|set) (?:it|that|them|this|those)(?: to| at)?) (for|to|too|won|ate)\W*$")
+
+
+def ended(text, before=""):
+    """What he meant when he says no more after it: "make that for" is "make that four", if a number was what it was about."""
+    m = AMOUNT.match(text)
+    return f"{m[1]} {SOUNDS[m[2].casefold()]}" if m and any(x.isdigit() or x == "dozen" for x in numbers(m[1] + " " + before)) else text
+
+
+# "The invoice in", "the email from". Not "turn it on" and not "what is this about?".
+TOWARDS = re.compile(r"(?i)^(?!\W*(?:what|who|where|which|how|when)\b)(?!.*\b(?:(?:turn|switch|leave|keep|sign|log|zoom|hop|plug)(?: \w+){0,3}|(?:put|hold|move|carry|come|is|are|be|was|go|jump|join|type|paste|stand|stop|that's|it's)(?: \w+){0,2}) (?:in|on|by|at|about)\W*$).*\w \W*"
+                     r"(?:in|on|at|from|by|about|into|between|under|next to)\W*$")
+# He asks himself, in the middle of a sentence.
+ALOUD = re.compile(r"(?i)^(.*\w)\W+(?:what(?:'s| is| was) (?:(?:his|her|its|the|their) (?:name|word)|(?:it|he|she|that) called)(?: again)?|let me (?:think|see)|how do (?:you|i) (?:say|call) (?:it|that|this)|who was it)\W*$")
 
 
 def trails(text):
     """"Can you search for some...": the rest is still to come."""
-    return bool(TRAILS.search(text.strip()))
+    if re.match(r"(?i)\W*(?:what|who|where|which)\b.* (?:for|like|with|of|to|called|named)\?$", re.split(r"(?<=[.!?])\s+", text.strip())[-1]):
+        return False                            # "what is this for?" is all of it
+    return bool(TRAILS.search(text.strip()) or TOWARDS.search(text.strip()) or tongue.has("more", text))
+
+
+def breaks_off(text):
+    """It ends with a word that no sentence ends with, so he is certainly not done."""
+    return trails(text) and bool(re.search(r"(?i)\b(?:a|an|the|to|and|or|but|because|if|my|your|our|their|says|saying|called|named|titled|uh|um|uhm)\W*$", text)) and not AMOUNT.match(text)
 
 
 DRAWING = re.compile(r"(?<!do you )(?<!did you )(?<!\bi )(?<!the )(?<!a )\b(?:draw|sketch)\b(?! (?:a )?(?:conclusions?|attention|the line|the curtains?))|\b(?:make|create|give|do|show|build|put)\b(?: \w+){0,6} (?:diagram|flow ?chart|mind ?map|drawing|sketch)\b", re.I)
@@ -181,7 +274,7 @@ def wants_drawing(text):
 
 
 def has_order(text):
-    return any(ORDER.match(" ".join(clean(part))) for part in re.split(r"[.!?;\u2014]+\s*", text))
+    return any(ORDER.match(" ".join(clean(part))) for part in re.split(r"[.!?;\u2014]+\s*", text)) or tongue.has_order(text)
 
 
 # A decision or a plan of his. The live voice likes to answer these itself, and not nearly as well as the thinker behind it.
@@ -220,8 +313,83 @@ def only_complaint(text):
     return is_complaint(text) and not any(has_order(p) or p.strip().casefold().startswith("go ") for p in parts if not is_complaint(p))
 
 
+COMMON = SMALL | FILLER | set("he she they his her their him them user user's called named name you your are was were has have had get go open close show play put make take look find want wants need needs know tell said say please again".split())
+
+
+def about(text):
+    """The words that say what it is about, for finding a note again: "my dogs" and "my dog's name" are both about the dog."""
+    said = {x.removesuffix("'s") for x in numbers(text) if x not in COMMON} - COMMON
+    return {x[:-1] if len(x) > 3 and x[-1] == "s" and x[-2] != "s" else x for x in said}
+
+
 def clean(text):
-    return re.sub(r"[^a-z0-9' ]+", " ", text.casefold().replace("’", "'")).split()
+    text = text.casefold().replace("’", "'")
+    if not text.isascii():                  # letters of every script stay, and the marks that belong to them
+        return "".join(c if c == "'" or c.isdecimal() or unicodedata.category(c)[0] in "LM" else " " for c in unicodedata.normalize("NFC", text)).split()
+    return re.sub(r"[^a-z0-9' ]+", " ", text).split()
+
+
+# Letters of other alphabets that look exactly like ours, so a button can say "Send" without being called that.
+ALIKE = str.maketrans("\u0410\u0412\u0421\u0415\u041d\u0406\u0408\u041a\u041c\u041e\u0420\u0405\u0422\u0425\u0423\u0430\u0441\u0501\u0435\u04bb\u0456\u0458\u04cf\u043e\u0440\u0455\u0445\u0443"
+                      "\u0391\u0392\u0395\u0396\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7\u03bf\u03bd\u03b1\u0131\u0251\u0261", "ABCEHIJKMOPSTXYacdehijlopsxyABEZHIKMNOPTYXovaiag")
+
+
+# Marks laid over a letter and characters that show nothing, without being called invisible.
+BLANK = re.compile("[\u0300-\u036f\u115f\u1160\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0]")
+
+
+def shown(text):
+    """A text as it can be read: one line, without characters that are invisible or turn the others around."""
+    text = str(text or "")
+    if not text.isascii():
+        text = "".join(x for x in text if x == "\u200d" or unicodedata.category(x) != "Cf")      # that one only holds emoji together
+    return " ".join(text.split())
+
+
+def plain(text):
+    """What a name on the screen says to somebody who reads it, however it is written."""
+    text = shown(text)
+    return text.replace("_", " ") if text.isascii() else " ".join(BLANK.sub("", unicodedata.normalize("NFKC", text)).replace("\u200d", "").translate(ALIKE).replace("_", " ").split())
+
+
+def readings(name):
+    """A name as it is written and as he reads it. What either of them says counts: "Send\u200bit" reads as one word, "S\u200bend" only reads as one."""
+    return str(name or ""), plain(name)
+
+
+ABOUT = {"user", "users", "his", "her", "him", "he", "she", "has", "have", "was", "wants", "want", "likes", "prefers", "called", "name", "named", "and", "not", "but", "they", "their"}
+
+
+def strange(text, said):
+    """Which words in this did he not say? Small words and other forms of his own words do not count. Also gives how many words there are."""
+    cut = lambda x: [DIGITS.get(w, w) for w in re.findall(r"[^\W_]+", plain(x).casefold())]
+    his = set(cut(said))
+    starts, all_ = {w[:4] for w in his if len(w) > 3}, "" if str(said).isascii() else "".join(his)
+    count = [w for w in cut(text) if (len(w) > 2 or w.isdigit() or not w.isascii()) and w not in SMALL | FILLER | ABOUT]
+    return [w for w in count if w not in his and (len(w) < 4 or w[:4] not in starts) and (w.isascii() or w not in all_)], len(count)
+
+
+# "Do that again", "start it", "tell him that too": then what was said before belongs to the order.
+AGAIN = re.compile(r"\b(?:do|run|start|begin|launch|play|try|continue|repeat|tell|ask|send|give|let|get|have)(?: (?!me\b|us\b)\w+){0,1} (?:it|that|them|him|her|the same|that one|the other one)(?: (?:all|both))?(?=$| (?:again|now|then|too|as well|also|once|one more|please|for|to|with|and|on|in|at|about|that|if|when)\b)|\b(?:have|let|get) (?:it|them|him|her)\b|"
+                  r"^(?:(?:and|okay|ok|now|please) )*(?:(?:once|one time) more|one more time|again|the same (?:again|thing|one))\b")
+
+ASKING = set("what what's who who's where when why how which is are does do did can could read show tell look".split())
+
+
+def order(goal, talk=()):
+    """What of his words is an order right now: this request. What was said before counts only when he points back to it, or answers what we asked. After a yes to what we offered it is what he had said of that himself:
+    our own words can come from the page, so a yes to them is none to a routine he never spoke of.
+    A page read for "read me this" can so not use what he said about something else a minute ago."""
+    talk = list(talk)
+    now = next((n for n, t in enumerate(reversed(talk)) if not t.startswith("user: ")), len(talk))      # his own lines at the end are this request, as one listener or another wrote it down
+    asked = talk[-now - 1].removeprefix("assistant: ") if now < min(2, len(talk)) else ""
+    if verdict(goal) is True:
+        his = set(clean(" ".join(t for t in talk if t.startswith("user: "))))
+        return " ".join([goal] + [w for w in asked.split() if "?" in asked and his & set(clean(w))])
+    said, answers = clean(tongue.en(goal)), asked.rstrip().endswith("?") and not has_order(goal)
+    if AGAIN.search(" ".join(said)) or answers and len(said) < 7 and said[:1] and said[0] not in ASKING:
+        return " ".join([goal] + [t for t in talk if t.startswith("user: ")])
+    return goal
 
 
 def same_start(first, whole):
@@ -242,6 +410,9 @@ def tail(text, n):
 
 def verdict(text):
     """True for a clear yes, False for a clear no, None for anything else."""
+    theirs = tongue.verdict(text)
+    if theirs is not None:
+        return theirs
     said = [w for w in clean(text) if w not in FILLER]
     if not said or len(said) > 8:
         return None
@@ -261,33 +432,97 @@ def puts(said, what):
     """Did the voice really ask whether to do this, or some question of its own? "Should I post it?" yes, "Where should I post it?" no."""
     label = set(clean(what.split(": ")[0].split(' "')[0])) - {"the", "in", "on", "to", "it", "a"}
     need = {w for w in clean(what) if len(w) > 2}
-    last = ""
-    for part in re.findall(r"[^.!?;\u2014]+[.!?;\u2014]?", said):
+    last, english = "", tongue.code == "en"
+    if tongue.puts(said, label, need):
+        return True
+    for part in re.findall(r"(?:[^.!?;\u2014]|\.(?=\w))+[.!?;\u2014]?", said):       # the dot in "report.docx" ends nothing
         words = " ".join(clean(part))
         named = set(words.split()) | (set(last.split()) if len(words.split()) < 4 else set())      # "Delete the mat order. Should I?"
         last = words
         if OPEN.search(ASKS.split(words)[0]) or " or " in words:
             continue
-        if ASKS.search(words) and (label & named or re.search(r"\b(?:go ahead|do (?:it|that|this))\b", words)):
+        if ASKS.search(words) and (len(label & named) > len(label) // 5 or re.search(r"\b(?:go ahead|do (?:it|that|this))\b", words)):
             return True
-        if "?" in part and 2 * len(need & named) >= len(need) > 0:
+        if english and "?" in part and 2 * len(need & named) >= len(need) > 0:
             return True
     return False
 
 
 def only_answer(text):
     """Nothing in it but an answer, or a leftover of one. "No, delete the lamp order instead" is an answer and a new request."""
-    return set(clean(text)) <= FILLER | AGAINST | AFTER_YES
+    return set(clean(text)) <= FILLER | AGAINST | AFTER_YES or tongue.only_answer(text)
 
 
 def settles(text):
     """How many seconds of quiet mean that he is done. After half a sentence, or a sentence that only tells something, more is likely to come."""
-    if re.search(r"(?i)\b(?:and|or|but|so|because|then|to|the|a|an|of|with|for|like|um|uh)\W*$", text):
+    aloud = ALOUD.match(text)
+    if trails(text) or aloud and trails(aloud[1]) or re.search(r"(?i)\b(?:so|then)\W*$", text):
         return 1.8
     if "?" in text or re.match(r"(?i)\W*i(?:'d like| want| need| would like)\b", text):
-        return .7
-    return 1.4 if re.match(r"(?i)\W*(?:(?:so|well|okay|ok|and|hey|um|also|but)\W+)*(?:i|i'm|i've|i'll|we|we're|we've|my|our|there's|there|it|it's|he|she|they|this|that|the|actually|basically)\b", text) else .7
+        return .5
+    if re.match(r"(?i)\W*(?:(?:so|well|okay|ok|and|hey|um|also|but)\W+)*(?:i|i'm|i've|i'll|we|we're|we've|my|our|there's|there|it|it's|he|she|they|this|that|the|actually|basically)\b", text) or tongue.has("tells", text):
+        return 1.4
+    return .45 if len(clean(text)) > 2 else .7
+
+
+# Taking back in other words than a stop: "scratch that", "no, forget the form", "actually, open the calculator instead".
+HEDGE = r"(?:no|nah|nope|wait|okay|ok|oh|um|uh|hey|terp|terp ?pilot|terp|actually|sorry|hold on|you know what|i mean|please|just) "
+DROPS = re.compile(rf"^(?:{HEDGE})*(?:(?:scratch|drop|never ?mind|forget about) (?:it|that|this|all (?:of )?that)|don't (?:bother|do (?:it|that)))$")
+FORGETS = re.compile(rf"^(?:{HEDGE})*(?:never ?mind|forget|drop) (?:about )?(?:the|that|this|my) ((?:\S+ ?){{1,4}})$")
+WRITES = r"(?:type|write|say|tell|send|message|text|email|reply|answer|post|tweet|ask|note|remember|remind|dictate)\b"        # an "instead" behind these may be part of what is written
+RATHER = re.compile(rf"^((?:{HEDGE})*(?:no|nah|nope|wait|actually) (?:{HEDGE})*)(?!{WRITES}|(?:make|change|set|put|call|do) (?:it|that|them|this|those)\b).+ instead$")
+PIECE = re.compile(r"(?:the|an?|my|your|this|that|these|those|all|\w+ing)\b(?!')")
+ONWARD = re.compile(r"^(?:(?:and|just|please|then|no) )*(?:keep (?:going|at it)|go on|go ahead|continue|carry on|don't stop)\b")
+
+
+def called_off(text, doing="", asked=False):
+    """"Cancel that and go home": he takes back what is running, and this gives the words behind that. "" if there are none, None if he takes nothing back.
+    doing: the request that is running. "Forget the form" is about it only if there is a form in it, and "forget the customer name" is only about a part of it. asked: a question of ours is open, and then only a stop counts."""
+    if is_stop(text):
+        return ""
+    joint = r"and|then" if tongue.code == "en" else tongue.known(tongue.code).join.pattern
+    for m in re.finditer(rf"[.!?,;:\u2026\u2014]+\s+|\s+(?:{joint})\s+|$", text, re.I):
+        front, rest, joined = clean(text[:m.start()]), text[m.end():], m[0].strip().isalpha()
+        said = " ".join(front)
+        if len(front) > 10:
+            break
+        thing, word = FORGETS.match(said), front[-1] if front else ""
+        if joined and (word in ("cancel", "abort") or (word == "stop" or len(front) == 1) and not has_order(rest)) or word in ("stop", "cancel", "abort") and PIECE.match(" ".join(clean(rest))):
+            continue                            # "cancel and refund it", "stop and think", and "Stop . the music", as the voice service writes it
+        if is_stop(said) and front[-2:] != ["hold", "on"] or not asked and (DROPS.match(said) or thing and set(thing[1].split()) <= set(clean(doing))):
+            rest = re.sub(r"(?i)^(?:(?:and|then|so|just|instead)\b[\s,]*)+", "", rest)
+            if ONWARD.match(" ".join(clean(rest))):
+                return None
+            again = called_off(rest, doing, asked) if len(rest) < 200 else None        # "stop, stop, stop"
+            if again is not None:
+                return again
+            return rest if re.search(rf"(?i)\b{WRITES}", rest) else re.sub(r"(?i)[\s,]+instead(?=\W*$)", "", rest)
+    m = not asked and len(text) < 500 and RATHER.match(" ".join(clean(text)))
+    rest = re.sub(r"(?i)[\s,]+instead(?=\W*$)", "", tail(text, len(clean(text)) - len(m[1].split()))) if m else ""
+    return rest if has_order(rest) else None
+
+
+def quotes(text):
+    """"Write to Sam that": what comes next is part of a message, whatever it says."""
+    return trails(text) and bool(re.search(rf"(?i)\b{WRITES}", text))
+
+
+# A new sentence that is still about the one before it: "and make it urgent", "no, make that five", "send it".
+ABOUT_IT = re.compile(r"^(?:(?:um|uh|oh|please|just|actually) )*(?:(?:and|or|but|with|for|to|no|not|wait|actually|instead|except|make it|make that)\b|(?!is\b|was\b|does\b|did\b)\w+ (?:it|that|them|those)\b)")
+
+
+def goes_on(first, second):
+    """He was silent for a second or two in between. Is the second part more of the same request? Not if it stands by itself: another order, a question, an answer, or what a listener says."""
+    said = " ".join(clean(second))
+    kept = len(said.split()) > 2 and re.match(r"(?:(?:but|and|no|actually|please|just) )*(?:don't|dont|not)\b", said)       # "but don't send it": no answer to anything, and the most important half
+    if not said or any(is_stop(" ".join(said.split()[:n])) for n in range(1, 5)) or only_answer(second) and not kept or is_um(second) or is_nod(second) or is_goodbye(second) or mode(second) or only_complaint(second):
+        return False
+    if settles(first) >= 1.8:
+        return True                             # "find me a", "the invoice in": whatever comes is the rest of it
+    if "?" in second or QUESTION.match(re.sub(r"^(?:and|but|so|then|oh) ", "", said)):
+        return False
+    return bool(ABOUT_IT.match(said)) or not has_order(second)
 
 
 def is_stop(text):
-    return bool(STOP.match(" ".join(clean(text))))
+    return bool(STOP.match(" ".join(clean(text)))) or tongue.stops(text)

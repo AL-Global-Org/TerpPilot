@@ -1,12 +1,12 @@
-"""The add-on's own test. Runs without TerpPilot: python kit/kit.py check NAME runs it too, on an invisible desktop."""
+"""The add-on's own test. python kit/kit.py check NAME runs it, and so does python test.py. kit/practice.py says what a and host can do."""
 import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from addon import Addon
+sys.path.insert(0, str(next(p / "kit" for p in Path(__file__).resolve().parents if (p / "kit" / "practice.py").is_file())))
+from practice import load
 
-a = Addon(host=None)
+a, host = load(__file__)
 assert a.quick("flip a coin", None) == dict(do="dice", sides=2)
 assert a.quick("roll two dice", None) == dict(do="dice", sides=6, n=2)
 assert a.quick("flip the image", None) is None, "it took a sentence that is not its own"
@@ -17,4 +17,5 @@ try:
     raise SystemExit("a die with no sides was rolled")
 except ValueError:
     pass
+assert not host.asked and not host.aloud, "rolling dice needs no yes and no voice"
 print("ok")

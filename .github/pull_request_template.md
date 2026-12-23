@@ -4,7 +4,7 @@
 **What does this change?**
 
 
-**How did you check it?** Paste the last line of the tests you ran (`lab\parts_test.py`, `lab\kit_test.py`, `lab\voice\rules.py`, or `lab/aside.py lab/quick.py`).
+**How did you check it?** Paste the last line of `lab\check.py`, and of `lab\aside.py lab\quick.py` if it changes how TerpPilot works in windows.
 
 
 - [ ] No keys, real names, recordings, or anything from `data/`

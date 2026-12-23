@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Writing desk</title>
+<style>body{font:16px system-ui;margin:24px;max-width:760px}label{display:block;margin:14px 0 4px}textarea,input,#rich{width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #888}textarea,#rich{height:110px;overflow:auto}</style>
+<h1>Writing desk</h1>
+<label for="to">To</label><input id="to">
+<label for="body">Message</label><textarea id="body"></textarea>
+<label for="old">Old draft</label><textarea id="old">This was here before. It has two lines.
+Keep or replace it.</textarea>
+<label id="rl">Notes</label><div id="rich" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="rl"></div>
+<p><button id="save">Save draft</button> <span id="out"></span></p>
+<script>
+const T={};for(const id of ["body","old","rich","to"]){const e=document.getElementById(id);e.addEventListener("input",()=>{(T[id]=T[id]||[]).push([Date.now(),(e.value??e.innerText).length])})}
+save.onclick=()=>out.textContent="Saved "+body.value.length+" letters"
+</script>

@@ -1,0 +1,39 @@
+<!doctype html><meta charset=utf-8><title>Guest list</title>
+<style>body{font:16px system-ui;margin:0;padding:24px;height:90vh}label{display:block;margin:10px 0}input,button{font:inherit;padding:8px 12px}.red{color:#c00}.over{position:fixed;inset:0;background:#0008;z-index:9}.card{background:#fff;padding:24px;width:420px;margin:120px auto}
+.bar{position:fixed;left:0;right:0;top:120px;height:330px;background:#eee;padding:20px;z-index:9}.toast{position:fixed;right:20px;bottom:20px;background:#333;color:#fff;padding:14px}.off{opacity:.4}</style>
+<h2>Guest list</h2><p>Guests come to the front desk and give their name.</p><form id=f novalidate><label>Name <input id=name aria-label=Name></label><label>Email <input id=email aria-label=Email></label><label>Table <input id=table aria-label=Table></label>
+<label><input id=terms type=checkbox> I have checked the address</label><button id=save type=button>Save guest</button> <button id=vip type=button role=switch aria-checked=false>VIP</button> <button id=more type=button>Show more</button></form><p id=msg></p><ul id=list><li>Maya Ortiz</li><li>Theo Lindqvist</li></ul><div id=top></div>
+<script>
+/* one form that fails in a different way each time: silent.html?covered. The true state is in S; the assistant never sees it */
+const S=window.S={saved:[],presses:0,vip:false,shown:0},$=i=>document.getElementById(i),kind=location.search.slice(1),later=(f,ms)=>setTimeout(f,ms);
+const row=()=>{S.saved.push($('name').value);const l=document.createElement('li');l.textContent=$('name').value;$('list').append(l)},say=(t,red)=>{$('msg').textContent=t;$('msg').className=red?'red':''},clear=()=>['name','email','table'].forEach(i=>$(i).value='');
+const toast=(t,ms=2500)=>{const d=document.createElement('div');d.className='toast';d.setAttribute('role','alert');d.textContent=t;document.body.append(d);later(()=>d.remove(),ms)};
+const good=()=>{row();clear();say('Saved.')},popup=h=>{$('top').innerHTML=h;const b=$('top').querySelector('button');b.onclick=()=>$('top').innerHTML=''};
+const how={
+ good, quiet:()=>row(), zero:()=>{row();say('1 guest saved, 0 errors.')},
+ disabled:good, dead:()=>{}, unticked:()=>$('terms').checked&&good(),
+ covered:good, cookie:good, hydrate:good,
+ slow:()=>{say('Saving…');later(good,3200)}, slowquiet:()=>later(good,2600),
+ red:()=>$('email').value.includes('@')?good():say('Please enter an email address.',1),
+ marked:()=>{if($('email').value.includes('@'))return good();$('email').setAttribute('aria-invalid','true');$('email').style.border='2px solid #c00'},
+ bubble:()=>$('f').reportValidity()&&good(),
+ taken:()=>say('Table 7 is already taken.',1),
+ server:()=>later(()=>toast('Something went wrong. Your changes were not saved.'),700),
+ alert:()=>later(()=>alert('This table is full. Choose another one.'),30),
+ signin:()=>popup('<div class=over><div class=card role=dialog aria-label="Session expired"><h3>Your session has expired</h3><p>Sign in again to go on.</p><button>Close</button></div></div>'),
+ steal:good}[kind]||good;
+$('save').onclick=()=>{S.presses++;how()};
+$('vip').onclick=()=>{S.vip=!S.vip;$('vip').setAttribute('aria-checked',S.vip);if(kind==='revert')later(()=>{S.vip=false;$('vip').setAttribute('aria-checked',false);toast('Could not update the guest.')},900)};
+$('more').onclick=()=>{S.shown++;const l=document.createElement('li');l.textContent='Guest '+S.shown;$('list').append(l)};
+if(kind==='disabled')$('save').disabled=true,$('terms').onchange=e=>$('save').disabled=!e.target.checked;
+if(kind==='dead'||kind==='unticked')$('save').className='off';
+if(kind==='covered')popup('<div class=over><div class=card><h3>Join our newsletter</h3><p>Ten percent off your first dinner.</p><button>No thanks</button></div></div>');
+if(kind==='cookie')popup('<div class=bar><p>We use cookies to improve this site.</p><button>Reject all</button></div>');
+if(kind==='bubble')$('f').noValidate=false,$('email').required=true,$('table').required=true;
+if(kind==='hydrate'){const f=$('save').onclick;$('save').onclick=null;later(()=>$('save').onclick=f,12000)}
+if(kind==='heavy')$('email').onmousedown=()=>{const t=performance.now();while(performance.now()-t<400);},$('email').oninput=e=>S.typed=(S.typed||0)+(e.inputType==='insertText');
+if(kind==='drawn'||kind==='unseen'){const e=document.createElement('div');e.contentEditable=true;e.setAttribute('role','textbox');e.setAttribute('aria-label','Letter');e.style='width:200px;height:24px;border:1px solid #888'+(kind==='unseen'?';position:absolute;top:-900px':'');
+ $('f').append(e);let t='';e.addEventListener('beforeinput',v=>{v.preventDefault();t+=v.data||'';S.drawn=t;say(t.length+' letters')});later(()=>e.focus(),300)}
+if(kind==='leaves')$('terms').onchange=()=>later(()=>$('terms').parentElement.remove(),900);
+if(kind==='steal')$('table').onfocus=()=>later(()=>$('name').focus(),40);
+</script>

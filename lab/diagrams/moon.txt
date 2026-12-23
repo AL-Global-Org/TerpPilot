@@ -1,0 +1,12 @@
+# they should see: twelve years from the first beep to a step on the Moon
+title Twelve years from a beep to the Moon
+sub The space race, step by step
+timeline
+  at 1957 satellite red: Sputnik | first satellite
+  at 1961 user red: Gagarin | first human in orbit
+  at 1962 megaphone blue: "We choose to go" | Kennedy at Rice University
+  at 1965 footprints red: Leonov | first spacewalk
+  at 1968 orbit blue: Apollo 8 | first people around the Moon
+  at 1969 flag lime big: Apollo 11 | Armstrong and Aldrin walk on it
+callout 1961: Kennedy made his promise six weeks later
+key Behind in every round, except the last one

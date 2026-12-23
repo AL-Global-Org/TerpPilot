@@ -2,14 +2,18 @@
 Its debugging port exists only so the tests can check the page's true state; TerpPilot never uses it."""
 from here import LAB, ROOT, SCRATCH
 from pathlib import Path
-import ctypes,os,subprocess,sys,time,json,urllib.request,urllib.parse,threading; sys.path.insert(0,ROOT)
+import ctypes,os,subprocess,sys,time,json,urllib.request,urllib.parse,threading,zlib; sys.path.insert(0,ROOT)
 from ctypes import wintypes as w
 import native
 u=ctypes.windll.user32; u.GetForegroundWindow.restype=w.HWND
-CH=r'C:\Program Files\Google\Chrome\Application\chrome.exe'; LAB=os.environ.get('TERPPILOT_LAB',''); HOME=Path(SCRATCH + "/web"+LAB); HOME.mkdir(parents=True,exist_ok=True); PROFILE=str(HOME/'profile'); PORT=47733+(sum(map(ord,LAB))%700+20 if LAB else 0)
+CH=r'C:\Program Files\Google\Chrome\Application\chrome.exe'; LAB=os.environ.get('TERPPILOT_LAB',''); HOME=Path(SCRATCH + "/web"+LAB); HOME.mkdir(parents=True,exist_ok=True); PROFILE=str(HOME/'profile'); PORT=20000+zlib.crc32(str(HOME).lower().encode())%25000      # from the whole path: a sum of the letters gave two lanes the same one, and each then read the other's pages
+def port():
+    """A free one: another copy of the same test may run at the same moment."""
+    import socket
+    with socket.socket() as s: s.bind(('127.0.0.1',0)); return s.getsockname()[1]
 def start(hands,*urls):
     si=subprocess.STARTUPINFO(); si.dwFlags=1; si.wShowWindow=4; before=u.GetForegroundWindow(); q=w.DWORD(); native.u.GetWindowThreadProcessId(before,ctypes.byref(q)); lost=0
-    p=subprocess.Popen([CH,'--user-data-dir='+PROFILE,f'--remote-debugging-port={PORT}','--no-first-run','--no-default-browser-check','--disable-sync','--mute-audio','--disable-features=CalculateNativeWinOcclusion','--window-position=60,60','--window-size=1400,1000','--hide-crash-restore-bubble',*urls],startupinfo=si,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    p=subprocess.Popen([CH,'--user-data-dir='+PROFILE,f'--remote-debugging-port={PORT}','--no-first-run','--no-default-browser-check','--disable-sync','--mute-audio','--disable-features=CalculateNativeWinOcclusion,OptimizationHints,OptimizationGuideModelDownloading','--disable-component-update','--disable-default-apps','--disable-background-networking','--metrics-recording-only','--disk-cache-size=5000000','--window-position=60,60','--window-size=1400,1000','--hide-crash-restore-bubble',*urls],startupinfo=si,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     end=time.time()+15; h=None; settled=None
     while time.time()<end and (not settled or time.time()<settled):
         f=u.GetForegroundWindow(); r=w.DWORD(); native.u.GetWindowThreadProcessId(f or 0,ctypes.byref(r))
@@ -25,7 +29,11 @@ def start(hands,*urls):
             if found: h=found[0]; u.SetWindowPos(w.HWND(h),w.HWND(1),0,0,0,0,0x13); settled=time.time()+3
         time.sleep(.004)
     print('lab chrome',p.pid,h,f'keyboard away about {1000*lost:.0f} ms, back: {u.GetForegroundWindow()==before}')
-    json.dump(dict(pid=p.pid,hwnd=h),open(HOME/'lab.json','w')); return p,h
+    json.dump(dict(pid=p.pid,hwnd=h),open(HOME/'lab.json','w')); end=time.time()+15
+    while time.time()<end:                  # on a busy PC the window is there before the port it is asked through
+        try: api('/json/version'); break
+        except OSError: time.sleep(.2)
+    return p,h
 def api(path,method='GET'): return json.loads(urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{PORT}{path}',method=method),timeout=10).read() or b'null')
 def pages(): return [t for t in api('/json') if t['type']=='page']
 class Tab:
@@ -58,7 +66,7 @@ def stop():
     import psutil
     m=mine()
     if m:
-        p=psutil.Process(m[0]); [c.kill() for c in p.children(recursive=True)]; p.kill()
+        p=psutil.Process(m[0]); all_=p.children(recursive=True)+[p]; [c.kill() for c in all_ if c.is_running()]; psutil.wait_procs(all_,10)        # one that starts while this one is still on its way out shows no window
 def reuse(hands,url):
     """The test Chrome with one tab on this address. Opens it only if it is not there, so the keyboard is left alone most of the time."""
     m=mine()

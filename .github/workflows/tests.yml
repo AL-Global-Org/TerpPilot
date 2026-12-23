@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   pull_request:
+concurrency:                  # a newer push makes the older run pointless
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -13,8 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.11', '3.13']
-    env:
-      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -22,9 +23,4 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - run: pip install -r lab/requirements.txt
-      - run: python lab/parts_test.py
-      - run: python lab/first_test.py
-      - run: python lab/head_test.py
-      - run: python lab/commands_test.py
-      - run: python lab/kit_test.py
-      - run: python lab/voice/rules.py
+      - run: python lab/check.py

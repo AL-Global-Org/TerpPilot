@@ -79,13 +79,21 @@ let cursor = () => screen.getCursorScreenPoint()
 
 const around = (a, b = box) => ({ x: a.x - b.w / 2, y: a.y - b.h, w: b.w, h: b.h })     // the visible box for a bottom centre
 const nearest = a => screen.getDisplayNearestPoint({ x: Math.round(a.x), y: Math.round(a.y - 2) })
-function inside(a, d = nearest(a)) {
-  const b = d.bounds
+function inside(a, b = nearest(a).bounds) {
   return { x: clamp(a.x, b.x + EDGE + box.w / 2, b.x + b.width - EDGE - box.w / 2), y: clamp(a.y, b.y + EDGE + box.h, b.y + b.height - EDGE) }
 }
-function start() {
-  const a = screen.getPrimaryDisplay().workArea
+/* Where it lives: the place he gave it with these monitors; with others the same corner of the same screen, or of the main one when that is gone; else the bottom middle. */
+function place() {
+  const p = saved[setup()]?.capsule, q = saved.last?.capsule, all = screen.getAllDisplays()
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) return p
+  const d = q && all.find(d => d.id === q.screen) || screen.getPrimaryDisplay(), a = d.workArea
+  if (q && [q.x, q.up].every(Number.isFinite)) return { x: a.x + a.width * q.x, y: q.up < 0 ? a.y - q.up : a.y + a.height - q.up }
   return { x: a.x + a.width / 2, y: a.y + a.height - ABOVE }
+}
+/* the same place in words that hold on any screen: how far across, and how far up from the bottom (or, below zero, down from the top) */
+function corner(p) {
+  const d = nearest(p), a = d.workArea, up = a.y + a.height - p.y, down = p.y - a.y
+  return { screen: d.id, x: (p.x - a.x) / a.width, up: down < up ? -Math.max(1, down) : Math.max(0, up) }
 }
 function put(a) {
   at = a
@@ -98,7 +106,8 @@ function put(a) {
 }
 const hits = (r, q) => r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h
 function spot() {           // where it belongs now: home, or the nearest place that leaves the box it must avoid free
-  const a = inside(home)
+  const d = nearest(home), w = d.workArea, on = home.x >= w.x && home.x <= w.x + w.width && home.y >= w.y && home.y <= w.y + w.height
+  const a = inside(home, on ? w : d.bounds)          // it grows beside the taskbar, not over it, unless he put it there
   if (!block || !hits(around(a), block)) return a
   const G = 12, q = block, places = [{ x: q.x - G - box.w / 2, y: a.y }, { x: q.x + q.w + G + box.w / 2, y: a.y }, { x: a.x, y: q.y - G }, { x: a.x, y: q.y + q.h + G + box.h }]
   for (const d of screen.getAllDisplays()) {
@@ -148,18 +157,24 @@ function look() {
 function endDrag() {
   if (!drag) return
   clearInterval(drag); drag = null; block = null
-  home = inside(at); put(home); remember('capsule', { x: Math.round(home.x), y: Math.round(home.y) })
+  home = inside(at); put(home); (saved.last ??= {}).capsule = corner(home); remember('capsule', { x: Math.round(home.x), y: Math.round(home.y) }); full()
 }
 function openCapsule() {
-  const p = saved[setup()]?.capsule
-  home = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : start()
+  home = place()
   const a = inside(home)
   capsule = make('capsule', { ...CLEAR, x: Math.round(a.x - STAGE.w / 2), y: Math.round(a.y + PAD - STAGE.h), width: STAGE.w, height: STAGE.h }, url('/'), { backgroundThrottling: false })
+  capsule.webContents.on('did-finish-load', full)
   capsule.setAlwaysOnTop(true, 'screen-saver'); capsule.setIgnoreMouseEvents(true); solid = false
   capsule.once('ready-to-show', () => { settle(false); capsule.showInactive(); capsule.moveTop(); mark('capsule'); look(); mend() })
   capsule.on('blur', () => setImmediate(typing, false)); capsule.on('session-end', () => leave('windows'))
   capsule.on('close', e => leaving || e.preventDefault())         // Alt+F4 in its text box
   capsule.on('closed', () => { capsule = null; leave('closed') })
+}
+/* A full screen app on the screen the bar is on: the page decides what it still shows there. */
+let film = null
+function full() {
+  const d = film && screen.getDisplayMatching(screen.screenToDipRect(null, { x: film.x, y: film.y, width: film.w, height: film.h }))
+  if (capsule && home) capsule.webContents.send('shell', { do: 'full', on: !!d && d.id === nearest(home).id })
 }
 let writes = false
 function typing(on) {
@@ -208,7 +223,7 @@ function up() {
 /* ---- the panel ---- */
 function openPanel(page = '') {
   if (panel) { if (page) panel.webContents.send('shell', { do: 'page', page }); panel.show(); return }
-  const a = nearest(at || start()).workArea, size = { width: Math.min(1040, a.width), height: Math.min(720, a.height) }
+  const a = nearest(at || place()).workArea, size = { width: Math.min(1040, a.width), height: Math.min(720, a.height) }
   let b = { x: Math.round(a.x + (a.width - size.width) / 2), y: Math.round(a.y + (a.height - size.height) / 2), ...size }
   const p = saved[setup()]?.panel
   if (p) { const w = screen.getDisplayMatching(p).workArea; if (hits({ x: p.x + 60, y: p.y, w: p.width - 120, h: 40 }, { x: w.x, y: w.y, w: w.width, h: w.height })) b = p }
@@ -240,7 +255,8 @@ const DO = {
   size: (w, m) => { if (w === capsule && !rects) { box = { w: clamp(m.w, 40, STAGE.w), h: clamp(m.h, 20, STAGE.h - PAD) }; settle(false) } },
   rects: (w, m) => {
     if (w !== capsule) return
-    rects = m                           // the first one is the capsule, the others hang around it: together they have to fit on the screen
+    rects = m; if (!m.length) return look()         // nothing shown at all
+    // the first one is the capsule, the others hang around it: together they have to fit on the screen
     const w_ = Math.max(...m.map(r => r.w)), h = m[0].y + m[0].h - Math.min(...m.map(r => r.y))
     if (Math.abs(w_ - box.w) > .5 || Math.abs(h - box.h) > .5) { box = { w: w_, h }; if (!glide) settle(!!block) }
     look()
@@ -251,13 +267,14 @@ const DO = {
     if (w !== capsule || drag) return
     clearInterval(glide); glide = null
     const c = cursor(), off = { x: at.x - c.x, y: at.y - c.y }
-    drag = setInterval(() => { const c = cursor(), p = { x: c.x + off.x, y: c.y + off.y }; put(inside(p, screen.getDisplayNearestPoint(c))) }, 8)
+    drag = setInterval(() => { const c = cursor(), p = { x: c.x + off.x, y: c.y + off.y }; put(inside(p, screen.getDisplayNearestPoint(c).bounds)) }, 8)
   },
   drop: w => { if (w === capsule) endDrag() },
   avoid: (w, m) => avoid(m),
   show: w => { const o = overlays.find(o => o.w === w); if (o) { o.busy = true; overlay(o.screen, true) } },
   hide: w => { const o = overlays.find(o => o.w === w); if (o) { o.busy = false; overlay(o.screen, false) } else if (w === panel) panel.hide() },
   panel: (w, m) => openPanel(m),
+  front: w => { if (w === capsule) capsule.moveTop() },
   muted: (w, m) => { muted = m; tray && menu() },
   quit: () => leave('page')
 }
@@ -269,6 +286,7 @@ const ORDER = {
  
   'open-panel': m => openPanel(m.page), 'close-panel': () => panel && panel.hide(),
   'capture': m => { captured = m.on !== false; for (const w of BrowserWindow.getAllWindows()) w.setContentProtection(!captured) },      // on: he can record it
+  'full': m => { film = m.box || null; full() },
   'avoid': m => avoid(m), 'avoid-end': () => avoid(null), 'quit': () => leave('asked')
 }
 function connect(until = Date.now() + 10000) {
@@ -322,7 +340,7 @@ Promise.all([secret, app.whenReady()]).then(([k]) => {
   s.on('will-download', e => e.preventDefault())
   connect(); openCapsule()
   let wait
-  const changed = () => { clearTimeout(wait); wait = setTimeout(() => { if (leaving || !capsule) return; home = saved[setup()]?.capsule || start(); block = null; settle(false); mend() }, 300) }
+  const changed = () => { clearTimeout(wait); wait = setTimeout(() => { if (leaving || !capsule) return; home = place(); block = null; settle(false); mend(); full() }, 300) }
   for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, changed)
   if (TEST) require('./test/hooks.js')({ ORDER, DO, say, setCursor: f => { cursor = f }, win: n => n === 'capsule' ? capsule : n === 'panel' ? panel : overlays[+n.slice(8)]?.w, state: () => ({ solid, at, home, block, box, marks, menu: !!tray }), changed })
   setTimeout(openTray, 400)

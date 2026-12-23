@@ -1,0 +1,16 @@
+# they should see: a third goes to homes and buildings nobody thinks about
+title What the average day is made of
+sub An example: one weekday, 24 hours
+row
+  chart pie: Hours
+    Sleep 8
+    Work 8.5 *
+    Phone 4
+    Food 1.5
+    Getting around 1
+    All the rest 1
+  zone more phone red: Four hours of phone
+    stat 61 days: a year, awake or not
+    yes Charge it outside the bedroom
+    yes No feeds before noon
+key Win back one hour and you win 15 days a year

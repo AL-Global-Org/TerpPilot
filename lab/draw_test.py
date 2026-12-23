@@ -30,6 +30,12 @@ FLOW = dict(k="flow", nodes=[["you", "You type a web address"], ["dns", "DNS fin
             edges=[["you", "dns", "name"], ["dns", "srv", "request"], ["srv", "db", "looks up"], ["db", "srv"], ["srv", "page", "HTML"]])
 SET = dict(
     ring=[dict(k="ring", on="#sub", text="Press this one")],
+    # what guide.py puts on the screen: a step, one near the edge with a long line, one that asks for care, one he cannot find, and the way to scroll
+    guide=[dict(k="ring", on="#join", tone="lime"), dict(k="point", on="#join", tone="lime", text="Click Join free"), dict(k="badge", on="#join", tone="lime", n=2)],
+    guideedge=[dict(k="ring", on="#sub", tone="lime"), dict(k="point", on="#sub", tone="lime", text="Click Subscribe at the top right, then wait for the small window to open"), dict(k="badge", on="#sub", tone="lime", n=12)],
+    guidecare=[dict(k="ring", on="#join", tone="amber"), dict(k="point", on="#join", tone="amber", text="This deletes it for good. Press Join free."), dict(k="badge", on="#join", tone="amber", n=3)],
+    guidelost=[dict(k="spot", on="#join"), dict(k="ring", on="#join", tone="lime"), dict(k="point", on="#join", tone="lime", text="Click Join free, in the box called Newsletter"), dict(k="badge", on="#join", tone="lime", n=2)],
+    guidescroll=[dict(k="point", on=[500, 880], way="down", text="scroll down")],
     marks=[dict(k="underline", on="#s1"), dict(k="mark", on="#s2"), dict(k="ring", on="#join"), dict(k="badge", on="#h", n=1), dict(k="point", on="#side", text="Start here"), dict(k="cross", on=[380, 520]), dict(k="tick", on="#sub")],
     spot=[dict(k="spot", on="#join", text="One good story a week. This is the only button that matters here.")],
     flow=[FLOW],
@@ -173,8 +179,6 @@ class Stand:
                 await ws.send_json(m)
         asyncio.run_coroutine_threadsafe(go(), self.loop)
 
-    def know(self, text): pass
-
     def say(self, text, exact=False):
         """A voice at a normal pace: its words come in a running text, as the live voice's do."""
         import threading
@@ -189,7 +193,6 @@ class Stand:
             threading.Thread(target=talk, daemon=True).start()
 
     def brain(self, kind):
-        from brain import DEFAULT, THINKER
         if kind not in self.minds:
             self.minds[kind] = self.Mind(dict(fast="brain", deep="thinker")[kind])
         return self.minds[kind]
@@ -383,7 +386,6 @@ Visible part, top to bottom:
 
 def live():
     """The real thing on a real browser window, on the hidden desktop: finds, sticks, hides, clears. The page's own numbers are the truth."""
-    import base64
     import ctypes
     sys.path.insert(0, LAB)
     import lab_chrome as L
@@ -392,7 +394,7 @@ def live():
     from draw import Draw, frame
     from hands import Hands
     H = Hands("draw-lab")
-    file = OUT / "article.html"
+    file = OUT / "article.html"; OUT.mkdir(parents=True, exist_ok=True)
     file.write_text(PAGE % LOOKS["light"] + "<p id=end style='margin:900px 36px 1400px'>The very last line stands far below the fold.</p>", "utf-8")
     pid, hwnd = L.reuse(H, file.as_uri())
     u = ctypes.windll.user32
