@@ -1185,19 +1185,30 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
         finally:
             if drawn:                           # also when he said stop: what is there can still be taken back
                 self.let_go(window)
-                self.pages = self.pages[-9:] + [(window, drawn, page, first, picture(h)[0])]
+                self.pages = self.pages[-9:] + [(window, drawn, page, first, self.still(h, page))]
         if not drawn:
             raise Trouble("I could not make a drawing out of that")
         self.drew = ""
 
     @staticmethod
     def let_go(window):
-        """With another tool in hand, Paint puts down what was pasted."""
-        window.read()
-        tool = next((i for i, r in window.rows.items() if r["role"] == "Button" and r.get("label") == "Pencil" and not r.get("selected")), None)
-        if tool is not None:
-            window.hands.call("click", **window.at, element_token=f"{window.snapshot}:{tool}")
-            time.sleep(.2)
+        """Paint puts down what was pasted when another tool is picked. The one he had comes back; a small window shows only two of them."""
+        tools = ("RadioButton", "Button")
+        his = next((r["label"] for r in window.read().rows.values() if r["role"] in tools and r.get("selected") and r.get("label") and not r["label"].startswith("Color ")), "Brushes")
+        for name in ("Select", "Brushes" if his == "Select" else his):
+            tool = next((i for i, r in window.read().rows.items() if r["role"] in tools and r.get("label") == name), None)
+            if tool is not None:
+                window.hands.call("click", **window.at, element_token=f"{window.snapshot}:{tool}")
+                time.sleep(.12)
+
+    def still(self, h, page):
+        """How the window looks once Paint's own sliders, which come up beside the page or over it, have stopped moving."""
+        last, end, same = picture(h)[0], time.perf_counter() + 1.5, 0
+        while same < 3 and time.perf_counter() < end:
+            time.sleep(.06)
+            now = picture(h)[0]
+            last, same = now, 0 if self.other(now, last, page) else same + 1
+        return last
 
     @staticmethod
     def other(a, b, page):
