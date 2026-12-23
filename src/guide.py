@@ -221,11 +221,15 @@ class Sight(page.Page):
 
     def once(self):
         super().once()
-        self.extra, known = [], self.known_page
         for r in self.body:
             if r.get("filled"):               # not what, only that there is something in it
                 r["value"] = "filled in"
         self.blind = self.blind or not self.doc and not any(r["label"] and r["label"] not in CAPTION | {self.title} for r in self.body)     # it paints itself
+        return self.frame()
+
+    def frame(self):
+        """The browser's own buttons, and what popped out of it."""
+        self.extra, known = [], self.known_page
         if self.doc and self.tabs:
             a = page.client()
             try:
@@ -292,10 +296,12 @@ class Step:
         self.pick, self.lent = None, 0          # pick: the entry to choose once the list is open. lent: when the lead was done with it for him
         self.shown = self.typed = 0.0
         self.replans = 0
+        self.way_there, self.line = False, ""    # only in a lesson from a file, see lesson.py
 
 
 class Lesson:
     """One guide, from "show me" to the end, on its own thread."""
+    of = 0                                  # how many steps there are, if that is known: a lesson from a file, see lesson.py
 
     def __init__(self, host, goal, window, one=False, video=None):
         """video: this is one step of a video he follows (follow.py): note, what it said; beside, its window; step, which one; first, what it said to press, if it did; after(say, good), who hears the end."""
@@ -733,7 +739,7 @@ class Lesson:
     def tell(self, raw):
         if line := self.aside(raw):
             self.host.push(t="guide", do="hint", n=self.no, say=line, done=False)
-            self.host.say(line)
+            self.speak(line, False)
             self.host.log("guide", do="tell", n=self.n)
 
     def take(self, raw, shown):
@@ -764,6 +770,11 @@ class Lesson:
         self.show(s, row, self.aside(raw))
         if did and self.step:
             self.ask(self.what)                 # the lines after this one belong to the old count
+
+    def speak(self, line, exact=True):
+        """What a video or a lesson from a file wants is a stranger's words, so never while a question waits for his yes: they could pass for the question."""
+        with self.host.s.asking if self.video or self.of else nullcontext():
+            self.open and self.host.say(line, exact=exact)
 
     def stamp(self, s):
         """Remember what the control was called when the brain chose it."""
@@ -803,10 +814,9 @@ class Lesson:
         s.last, s.seen, s.say = s.was["touch"]["value"], [x for x in s.seen if not self.sight.holds(x)], self.careful(s)
         self.step = s
         self.draw(s)
-        self.host.push(t="guide", do="step", n=self.no, say=s.say, done=False)
+        self.host.push(t="guide", do="step", n=self.no, say=s.say, done=False, **(dict(of=self.of) if self.of else {}))
         if s.say and not (self.video and old and old.row and row and old.row["id"] == row["id"] and not aside):      # the brain only knew it better, and the place is the same
-            with self.host.s.asking if self.video else nullcontext():       # a stranger's words, so never while a question waits for his yes: they could pass for the question
-                self.open and self.host.say(f"{aside} {s.say}".strip(), exact=True)
+            self.speak(f"{aside} {s.say}".strip())
         self.host.log("guide", do="show", n=self.n, act=s.act, role=row and row["role"], asks=self.asks)
         if self.sight.blind or s.at:
             self.thumb = self.last = self.glimpse()
@@ -871,7 +881,7 @@ class Lesson:
             say = s.hint or "It's the one I lit up."
             self.draw(s, True)
         self.host.push(t="guide", do="hint", n=self.no, say=say, done=False)
-        self.host.say(say)
+        self.speak(say, False)
         self.host.log("guide", do="hint", n=self.n)
 
     # ---- windows that can only be looked at --------------------------------------------
@@ -1100,6 +1110,8 @@ If the goal belongs in another app or site, use open, tab or go first (without "
         g = self.going()
         if not g:
             return ""
+        if g.of:
+            return g.around()
         s, q = g.step, lambda x: json.dumps(str(x), ensure_ascii=False)
         at = s.row if s else None
         what = f"{at['role'].lower()} {q(at['label'][:80])}" + (f" [{at['id']}]" if page.modern(g.sight.at["window_id"]) else "") if at else ""

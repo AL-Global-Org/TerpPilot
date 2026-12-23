@@ -41,8 +41,15 @@ def how(**k):
     for _ in range(100):
         try: return os.replace(MODE.with_suffix(".t"), MODE)
         except PermissionError: time.sleep(.01)          # a stand-in is just reading it
+def free():
+    """A port nobody has: several lanes run this test at the same time on one PC."""
+    with socket.socket() as x: x.bind(("127.0.0.1", 0)); return x.getsockname()[1]
+def begins():
+    """How long a small program needs to start: 0.05 s on a quiet PC, a second and more on a full one."""
+    t = time.time(); real([sys.executable, "-c", ""]).wait(); return time.time() - t
+SLOW = min(5, max(1, sorted(begins() for _ in range(3))[1] / .15))         # what waits for a program waits longer on a full PC
 def until(test, wait=10):
-    end = time.time() + wait
+    end = time.time() + wait * SLOW
     while not (r := test()) and time.time() < end: time.sleep(.02)
     return r
 def push(**m): seen.append(m)
@@ -64,7 +71,7 @@ TWO = [dict(do="remember", note="one"), dict(do="remember", note="two"), dict(do
 
 def net_():
     s = session(); check("a normal request", ask(s)[1] == "Fine."); how(steps=TWO, claude="half"); net.off(); t = time.time(); r = later(s, "remember one and two")
-    said = until(lambda: any("cannot be reached" in x for x in texts("step")), 20); check("the internet goes away after the first step: he is told within seconds", said and time.time() - t < 12, f"{time.time() - t:.1f} s, {texts('step')}")
+    said = until(lambda: any("cannot be reached" in x for x in texts("step")), 20); check("the internet goes away after the first step: he is told within seconds", said and time.time() - t < 12 * SLOW, f"{time.time() - t:.1f} s, {texts('step')}")
     time.sleep(1); how(steps=TWO); net.on(); t = time.time(); r = r(20); check("it comes back: the request goes on by itself", r and r[1] == "Both are written down.", (r, f"{time.time() - t:.1f} s after"))
     check("and no step ran twice", s.notes.all() == ["one", "two"], s.notes.all()); check("he was told once", sum("cannot be reached" in x for x in texts("step")) == 1)
     seen.clear(); how(claude="offline"); net.off(); r = later(s, "wait"); until(lambda: any("cannot be reached" in x for x in texts("step")), 20); t = time.time(); s.stop(); r = r(10); check("Stop ends the waiting at once", r and r[0] == "stopped" and time.time() - t < 2, (r, round(time.time() - t, 2)))
@@ -87,7 +94,7 @@ def brain():
     how(claude="dies"); r = ask(s); check("it dies every time: one plain sentence, no loop", r[0] == "error" and len(r[1]) < 120, r); how(); check("and then works again", ask(s)[1] == "Fine.")
     how(claude="out"); r = ask(s); check("signed out: it says so", r[0] == "error" and "sign" in r[1].lower() and "Something broke" not in r[1], r); how(); check("signed in again: works", ask(s)[1] == "Fine.")
     until(lambda: s.goals >= 0)         # the planner that takes over after "signed out" must not be the one that dies
-    n, new = len(kids("claude")), s.new_brain; begun = threading.Event(); s.new_brain = lambda: begun.set() or (time.sleep(1), new())[1]; how(claude="dies once"); r = later(s); begun.wait(5); s.stop(); r = r(10); s.new_brain = new; time.sleep(.5)
+    n, new = len(kids("claude")), s.new_brain; begun = threading.Event(); s.new_brain = lambda: begun.set() or (time.sleep(1), new())[1]; how(claude="dies once"); r = later(s); begun.wait(5); s.stop(); r = r(10); s.new_brain = new; until(lambda: len(kids("claude")) <= n and not s.terppilot.brain.gone(), 5)
     check("Stop while a new brain starts: stopped, and no brain is left over", r and r[0] == "stopped" and len(kids("claude")) <= n and not s.terppilot.brain.gone(), (r, n, len(kids("claude")))); return s
 
 
@@ -120,7 +127,7 @@ def disk():
 def files():
     d = OUT / "data"; d.mkdir(exist_ok=True); (d / "timers.json").write_text('{"at": 3}'); (d / "memory.md").write_bytes("- likes Käse\n".encode("cp1252")); (d / "habits.json").write_text("[1]"); s = session(); r = ask(s)
     check("broken timers and habits, and notes saved the old way: works", r[1] == "Fine." and s.notes.all() == ["likes Käse"], (r, s.notes.all())); check("the broken file is kept", (d / "timers.unreadable.json").exists())
-    x = OUT / "x"; x.mkdir(exist_ok=True); (x / "settings.json").write_text("{oops"); sv = app.Server(port=47811, logs=x / "calls"); check("broken settings: the first day's, and it says so", sv.settings["record"] is True and "could not be read" in sv.lost and (x / "settings.unreadable.json").exists())
+    x = OUT / "x"; x.mkdir(exist_ok=True); (x / "settings.json").write_text("{oops"); sv = app.Server(port=free(), logs=x / "calls"); check("broken settings: the first day's, and it says so", sv.settings["record"] is True and "could not be read" in sv.lost and (x / "settings.unreadable.json").exists())
     keep, was = parts.NOW, parts.FILE; parts.NOW, parts.FILE = None, x / "setup.toml"; parts.FILE.write_text("[brain\nuse="); told = []; sv.push = lambda **m: told.append(m); t = threading.Thread(target=lambda: sv.prepare(), daemon=True); made, app.Session = app.Session, lambda *a, **k: no_more(); t.start()
     until(lambda: any(m["t"] == "broken" for m in told)); m = [m for m in told if m["t"] == "broken"][:1]; check("a slip in the setup file: it says where", m and "line 1" in m[0]["why"] and "setup.toml" in m[0]["why"], m); began = []
     def no_more(): began.append(1); raise SystemExit
@@ -152,9 +159,9 @@ def lock():
     s = session(); w = threading.Event.wait; threading.Event.wait = lambda self, t=None: w(self, t / 100 if t and t > 5 else t); LOCKED[0] = True       # the minutes go by quickly
     def held(): box = []; t = threading.Thread(target=lambda: box.append(s.approve("Post", "Hello")), daemon=True); t.start(); return t, box
     try:
-        t, box = held(); t.join(5); check("a question behind the lock screen stays open", t.is_alive() and s.pending); LOCKED[0] = False; t.join(6); check("nobody answers after that either: it is a no", box == [False], box)
-        t, box = held(); t.join(5); check("without a lock screen it is a no after the usual time", box == [False], box); LOCKED[0] = True; t, box = held(); t.join(4); s.answer(True, "test"); t.join(2); check("his yes counts when he is back", box == [True], box)
-        s.state = "live"; t, box = held(); t.join(3); check("with a call open the lock screen changes nothing: a no after the usual time", box == [False], box); s.state = "idle"
+        t, box = held(); t.join(5); check("a question behind the lock screen stays open", t.is_alive() and s.pending); LOCKED[0] = False; t.join(6 * SLOW); check("nobody answers after that either: it is a no", box == [False], box)
+        t, box = held(); t.join(5 * SLOW); check("without a lock screen it is a no after the usual time", box == [False], box); LOCKED[0] = True; t, box = held(); t.join(4); s.answer(True, "test"); t.join(2 * SLOW); check("his yes counts when he is back", box == [True], box)
+        s.state = "live"; t, box = held(); t.join(3 * SLOW); check("with a call open the lock screen changes nothing: a no after the usual time", box == [False], box); s.state = "idle"
     finally: threading.Event.wait = w; LOCKED[0] = False
     return s
 
@@ -170,11 +177,11 @@ def ears_():
 
 
 def start():
-    x = OUT / "y"; a = app.Server(port=47812, logs=x / "calls"); a.run(); check("it knows itself on the port", app.another(47812)); other = socket.socket(); other.bind(("127.0.0.1", 47813)); other.listen(); check("and a stranger", not app.another(47813)); c = app.Server(port=47813, logs=x / "calls")
+    x = OUT / "y"; one, two = free(), free(); a = app.Server(port=one, logs=x / "calls"); a.run(); check("it knows itself on the port", app.another(one)); other = socket.socket(); other.bind(("127.0.0.1", two)); other.listen(); check("and a stranger", not app.another(two)); c = app.Server(port=two, logs=x / "calls")
     try: c.run(); taken = False
     except OSError: taken = True
-    other.close(); c.run(); check("the port gets free a moment later: the same start goes on", taken and app.another(47813))
-    b = app.Server(port=47812, logs=x / "calls")
+    other.close(); c.run(); check("the port gets free a moment later: the same start goes on", taken and app.another(two))
+    b = app.Server(port=one, logs=x / "calls")
     try: b.run(); check("the second start is refused", False)
     except OSError: check("the second start is refused", True)
 

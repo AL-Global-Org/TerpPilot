@@ -45,6 +45,30 @@ def keep(path, text):
         raise Trouble("the disk is full" if e.errno == 28 or getattr(e, "winerror", 0) in (39, 112) else f"{path.name} cannot be written")
 
 
+def news(host, text, exact=False, of=None):
+    """Says what he did not ask for just now. While others would hear it, meetings.py writes it instead and keeps it. exact: somebody else's words; "secret": and they may stand in no log. of: as in host.say."""
+    if not held(host, text, exact, of):
+        host.quote(text) if exact else host.say(text, of=of) if of else host.say(text)
+
+
+def held(host, text, exact=False, of=None):
+    him = getattr(host, "addons", {}).get("meetings")
+    return him.hold(text, exact, of) if him else None
+
+
+def others(host):
+    """Whether others would hear it now if something is said."""
+    him = getattr(host, "addons", {}).get("meetings")
+    return him.others() if him else None
+
+
+def later(host, text, still):
+    """Before work in the background asks him something: not into his call. It waits until he is done, or asks what came in."""
+    item = held(host, text)
+    while item and still() and host.meetings.keeps(item):
+        time.sleep(.5)
+
+
 def aside(path):
     """A file that makes no sense is kept beside the new one, in case he wants to repair it."""
     try:

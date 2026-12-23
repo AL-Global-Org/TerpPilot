@@ -1,4 +1,5 @@
 """What he sees around his work: the Electron windows (capsule, panel, drawing)."""
+import contextlib
 import ctypes
 import os
 import subprocess
@@ -9,16 +10,36 @@ HERE = Path(__file__).resolve().parent
 ELECTRON = Path(os.environ.get("TERPPILOT_ELECTRON") or HERE / "shell/node_modules/electron/dist/electron.exe")
 
 
-def shell(port, key, data, *extra):
-    """The windows. The key goes over stdin, so no other program can read it from the command line."""
+AWAKE = {}          # started, and waiting for its key: how it was started -> the process
+
+
+def wake(port, data, *extra):
+    """The program behind the windows takes as long to start as this one, so they do it side by side. It shows nothing before it has the key, and ends if this program does."""
     if not ELECTRON.is_file() or not (HERE / "shell/main.js").is_file():
-        return None
+        return
     env = {k: v for k, v in os.environ.items() if k != "ELECTRON_RUN_AS_NODE"}
-    p = subprocess.Popen([str(ELECTRON), str(HERE / "shell"), f"--port={port}", "--key-stdin", f"--data={data}", *extra],
-                         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, creationflags=0x08000000)
-    p.stdin.write(key.encode() + b"\n")
-    p.stdin.flush()
+    AWAKE[port, str(data), extra] = subprocess.Popen([str(ELECTRON), str(HERE / "shell"), f"--port={port}", "--key-stdin", f"--data={data}", *extra],
+                                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, creationflags=0x08000000)
+
+
+def shell(port, key, data, *extra, captured=None):
+    """The windows. The key goes over stdin, so no other program can read it from the command line. captured: may they be in screenshots and recordings?"""
+    how = port, str(data), extra
+    if how not in AWAKE or AWAKE[how].poll() is not None:           # not woken, or it went away for one that was still open
+        wake(*how[:2], *extra)
+    p = AWAKE.pop(how, None)
+    if p:
+        with contextlib.suppress(OSError):      # it goes away in this very moment: whoever waits for the windows sees that
+            p.stdin.write((key if captured is None else f"{key} {int(captured)}").encode() + b"\n")
+            p.stdin.flush()
     return p
+
+
+def rest():
+    """Nobody needs those that were woken: without a key they end."""
+    while AWAKE:
+        with contextlib.suppress(OSError):
+            AWAKE.popitem()[1].stdin.close()
 
 
 u = ctypes.WinDLL("user32")

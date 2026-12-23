@@ -193,9 +193,9 @@ def main():
             asked.clear(); says[0], during[0] = yes, None; L.brain = Hand(sees); L.brain.answers = list(answers); L.halted = False
             r = L.run(goal, Window(h, x["pid"], x["window_id"], None, eyes)); time.sleep(.1); r["S"], r["asked"], r["heard"] = json.loads(path.read_text("utf-8")), list(asked), L.brain.heard
             return r
-        r = tool("Louder", 'click <Louder>\ndone "Louder."', 'fail "It takes no presses from the background."')
+        r = tool("Louder", 'click <Louder>\ndone "Louder."', 'done "Louder."')
         check("a tool that only names its panes is read from its picture", all(re.search(f'"name": ?"{n}"', r["heard"][0][0]) for n in ("Louder", "Loud", "Save")) and not re.search('"name": ?""', r["heard"][0][0]), r)
-        check("and Tk, which looks at the real mouse, is not called done", r["status"] == "fail" and r["S"]["volume"] == 0 and "from the background" in r["heard"][-1][0], r)
+        check("a press in a Tk tool arrives in the background, once, and the planner is shown what came of it before it may say so", r["S"]["volume"] == 1 and "Volume 0" in r["heard"][0][0] and "Volume 1" in r["heard"][-1][0], r)
         r = tool("Clear all", 'click <Clear all>\ndone "Cleared."', yes=False)
         check("Clear all asks", r["status"] == "declined" and not r["S"]["cleared"], r)
     finally:

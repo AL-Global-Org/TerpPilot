@@ -8,8 +8,9 @@ import queue, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import app, dictate, ears, gaming, pilot, reflex, speech, system, tongue, redpen, undo, words
+import app, dictate, ears, gaming, pilot, narrate, reflex, rest, speech, system, tongue, redpen, undo, words
 
+import gamefeed
 n, bad = 0, []
 def ok(what, true):
     global n
@@ -17,6 +18,8 @@ def ok(what, true):
     if not true: bad.append(what)
 def row(i, label): return dict(id=i, role="Button", label=label, web=True, enabled=True)
 def tab(i, label, on=False): return dict(id=i, label=label, selected=on, role="TabItem")
+def numbered(command):
+    import digits; return any(p.fullmatch(reflex.plain(command)) for p in (digits.SHOW, digits.HIDE, digits.GRID))
 class Page:
     at, url, tabs, body = dict(window_id=1), "https://www.youtube.com/", [tab(20, "YouTube", True), tab(21, "Hacker News")], [row(1, "Configuración"), row(2, "Einstellungen")]
     def tap(self): pass
@@ -28,8 +31,9 @@ class Desktop:
 def known(command):
     """Does the program do something for this English sentence, without a model?"""
     said = reflex.plain(command)
+    if any(p.fullmatch(said) for p in (gamefeed.HAVE, gamefeed.TELL, *gamefeed.ASKS.values())): return True
     return bool(reflex.find(command, Page(), desktop=Desktop()) or words.mode(command) or words.is_enough(command) or words.is_goodbye(command) or words.SCRATCH.match(said) or words.DONE.match(said)
-                or gaming.SAID.fullmatch(said) or undo.SAID.match(said) or redpen.ASKS.fullmatch(said) or reflex.PICK.fullmatch(said) or any(p.fullmatch(said) for p, _ in system.CERTAIN)) or command.startswith("click ")
+                or gaming.SAID.fullmatch(said) or undo.SAID.match(said) or narrate.AGAIN.fullmatch(said) or redpen.ASKS.fullmatch(said) or reflex.PICK.fullmatch(said) or rest.GO.fullmatch(said) or rest.START.fullmatch(said) or any(p.fullmatch(said) for p, _ in system.CERTAIN)) or command.startswith("click ")
 
 FILL = dict(n="7", x="Discord", site="youtube", words="lofi beats")
 for w in tongue.WRONG: ok(w, False)
@@ -42,7 +46,7 @@ for c, d in tongue.ALL.items():
     tongue.use(c)
     for english, patterns in d["do"].items():                               # every way of saying it, through to what is done
         want = english.format(**FILL)
-        ok(f"{c}: nothing happens for {want!r}", known(want))
+        ok(f"{c}: nothing happens for {want!r}", known(want) or numbered(want))
         for p in patterns:
             for said in tongue.spread(p):
                 said = " ".join(said.split()).format(**FILL)

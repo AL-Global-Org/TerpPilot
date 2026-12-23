@@ -57,6 +57,7 @@ WEB = {
  "hydrate": ([SAVE], "nothing in the window changed", lambda s: s["presses"] == 0),
  "covered": ([SAVE, "click <No thanks>\n" + SAVE], "Join our newsletter", lambda s: len(s["saved"]) == 1),
  "cookie": ([SAVE, "click <Reject all>\n" + SAVE], "We use cookies", lambda s: len(s["saved"]) == 1),
+ "veil": ([SAVE, "click <English>\n" + SAVE], ": 'Choose your language", lambda s: len(s["saved"]) == 1),        # it darkens the whole page, and only its own words are told
  "red": ([SAVE, 'set <Email> "ada@example.com"\n' + AGAIN], "Please enter an email address", lambda s: len(s["saved"]) == 1 and s["presses"] == 2),
  "taken": ([SAVE], "Table 7 is already taken", lambda s: not s["saved"]),
  "marked": ([SAVE, 'set <Email> "ada@example.com"\n' + AGAIN], "Email is marked as not valid", lambda s: len(s["saved"]) == 1),

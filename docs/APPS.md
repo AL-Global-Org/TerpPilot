@@ -29,9 +29,10 @@ It opens right-click menus and drop-downs, picks dates, moves sliders, marks tex
 
 **What it cannot do**
 
-- Programs made with Tk, as many small Python tools are, ignore presses from the background. It can read them, and tells you that nothing changed.
+- Programs made with Java Swing are read and worked in the background through Java's own bridge for screen readers. Where it is off, you are asked once, and after a yes it writes one line into `.accessibility.properties` in your user folder; then the program has to be opened again. That line counts for every Java program, and one with a cut-down Java may refuse to start with it. Say "switch Java's bridge off" to take it out. Newer Java programs made with JavaFX do not use this bridge. Right-click menus, dragging and what is only painted do not work there.
+- In programs made with Tk, as many small Python tools are, it presses and types in the background, but it cannot choose from their menus and drop-down lists.
 - Programs that run as administrator, unless TerpPilot does too.
-- Remote desktops and Figma have not been tried, and [in games](GAMES.md) it never presses anything. Google Sheets and Docs were tried on practice pages that are built like them, and only read on real ones. Dragging in the real Trello has not been tried, only on practice boards.
+- Remote desktops and Figma have not been tried, and [in game programs](GAMES.md) it never presses anything; on a web page it can play 2048. Google Sheets and Docs were tried on practice pages that are built like them, and only read on real ones. Dragging in the real Trello has not been tried, only on practice boards.
 - An icon without words is known only by what the model calls it.
 
 ## Files, lists and two windows

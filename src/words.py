@@ -69,7 +69,7 @@ def is_scrap(text):
 def wants_words(text):
     """Is part of the request something to be told, or only something to be done?"""
     return "?" in text and not re.match(r"(?i)\W*(?:(?:hey|terp|ok|okay|and|so)\W+)*(?:can|could|would|will) you\b", text) or bool(re.search(
-        r"(?i)\b(?:tell (?:me|us)|what|what's|which|who|who's|when|where|why|how|read|explain|summari[sz]e|sum up|short version|tldr|describe|check|is there|are there|do i|did|let me know|find out|look up|count|say(?! (?:hi|hello|hey|yo|thanks|thank|sorry|good|happy)\b))\b", text)) or tongue.has("asks", text)      # "tell him hi" is something to do
+        r"(?i)\b(?:tell (?:me|us)|what|what'?s|which|who|who'?s|when|where|why|how|read|explain|summari[sz]e|sum up|short version|tldr|describe|check|is there|are there|do i|did|let me know|find out|look up|count|say(?! (?:hi|hello|hey|yo|thanks|thank|sorry|good|happy)\b))\b", text)) or tongue.has("asks", text)      # "tell him hi" is something to do
 
 
 def heard_better(first, second):
@@ -211,9 +211,14 @@ def not_own(heard, saying, close=False, half=False):
     return rest if quiets(rest) or len(clean(rest)) > 3 else ""
 
 
+CALLS = re.compile(r"\b(?:talk|talking) (?:in|during) (?:my )?(?:calls|meetings)$")       # a wish about all of his video calls, for meetings.py. "Don't talk during this meeting" means now
+
+
 def mode(text):
     """The way of listening he asks for with these words: hush, loud, hold, back, dictate, or nothing."""
     said = " ".join(clean(tongue.en(text)))
+    if CALLS.search(said):
+        return None
     return next((name for name, rule in (("dictate", DICTATE), ("loud", LOUD), ("hush", HUSH), ("hold", HOLD), ("back", BACK)) if rule.match(said)), None)
 
 
@@ -321,6 +326,11 @@ def about(text):
     """The words that say what it is about, for finding a note again: "my dogs" and "my dog's name" are both about the dog."""
     said = {x.removesuffix("'s") for x in numbers(text) if x not in COMMON} - COMMON
     return {x[:-1] if len(x) > 3 and x[-1] == "s" and x[-2] != "s" else x for x in said}
+
+
+def stem(text):
+    """Lamps and lamp are the same here, for picking one of a few choices. O- and O+ are not, nor are C and C++."""
+    return [x[:-1] if re.search(r"\w\w[^\W_s]s$", x) else x for x in str(text).casefold().replace("’", "'").split()]
 
 
 def clean(text):
@@ -464,6 +474,58 @@ def settles(text):
     if re.match(r"(?i)\W*(?:(?:so|well|okay|ok|and|hey|um|also|but)\W+)*(?:i|i'm|i've|i'll|we|we're|we've|my|our|there's|there|it|it's|he|she|they|this|that|the|actually|basically)\b", text) or tongue.has("tells", text):
         return 1.4
     return .45 if len(clean(text)) > 2 else .7
+
+
+LEAD = r"^(?:(?:please|and|then|also|now|so|just|okay|ok|hey|actually|no|sorry|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|go ahead and|let's) )*"
+# What an order cannot do without, whatever its words sound like: "send the invoice" to whom, "rename the file" to what, "tell Omar" what.
+LACKS = re.compile(LEAD + r"(?:"
+    r"(?:send|forward|mail) (?!it\b|that\b|this\b|them\b|(?:\w+ ){1,2}(?:the|an?|my|this|that|your)\b)(?!.*\b(?:to|off|again|back|now|today|tomorrow|saying)\b)|"
+    r"(?:move|drag|rename|change|turn|switch|set) (?!.*\b(?:to|into|as|up|down|on|off|in|out|left|right|back|over|above|below|under|behind|next|away|for|at|around|by|\d+)\b)(?!(?:the )?(?:page|tabs|windows|sides)$)|"
+    r"put (?!.*\b(?:in|on|at|into|onto|next|under|below|above|behind|between|beside|before|after|to|back|away|up|down|off|over|here|there|together|first|last|side)\b)|"
+    r"(?:put|move|drag) (?!(?:it|this|that|them) \w+$).+ (?:in|at|by|next|behind)$|"
+    r"make (?:it|this|that|them|(?:the|my|these|those) \w+)$|"
+    r"(?:tell|ask|warn|text|message|email|dm)(?: (?!an?\b|yes\b|no\b|hi\b|hello\b|thanks\b|more\b|again\b|everything\b)\w+){1,2}$|"
+    r"remind me\b(?!.*\b(?:to|about|that|of|when|if)\b)|"
+    r"(?:reply|respond|get back|write|(?:write|draft|compose|start|send) (?:an?|the) (?:\w+ )?(?:mail|email|message|note|text|letter|reply)) to(?: \w+){1,3}$|"
+    r"add (?!(?:an?|another|the|it|this|that|these|those|them|my|\d+)\b)(?!.*\b(?:to|in|on|for|and|at|with|as)\b)|"
+    r"(?:book|schedule|reserve) (?!.*\b(?:for|at|on|from|to|today|tonight|tomorrow|next)\b)|"
+    r"(?:send|delete|find|rename|move|copy|add|call|write|put|set|change|make|show(?: me)?|tell(?: me)?|ask|turn|search|google|look (?:up|for|at)|remove|give me)$|"
+    r"(?:which of (?:these|those|them|the \w+)|(?:which|whose|how many|how much) (?!1|one|ones|longer|more)\w+)$)")
+# More words an order begins with than ORDER has: here a wrong one costs nothing but a third of a second of patience.
+BIDS = re.compile(LEAD + r"(?:archive|merge|assign|star|shuffle|forward|duplicate|write|take|give|set|change|make|swap|replace|join|check|use|enter|fill|remove|share|print|save|download|upload|rate|pin|group|sort|order|buy|book|count|list|insert|"
+                  r"attach|calculate|convert|call|add|send|move|put|open|close|play|show|find|delete|tell|turn|switch|start|stop|go|look|read|search|copy|paste|rename|reply|keep|leave|let|bring|pick|choose|select|mark|hide|try) \w")
+# "The keys are", "I think we should". Not "show me what you have".
+HANGS = re.compile(r"^(?!.*\b(?:(?:you|i) c(?:an|ould)$|what|where|who|how|which|that|it|there|here|than|as|everything|all|one|yes)\b).*\b(?:are|is|was|were|will|would|can|could|should|must|has|have|had)$|\b(?:any|every|another|between|than|which|whose|per|by|near|onto|without|against|during|until|(?:the|an?|my) (?!day|night|week|month|year|time|one)\w+ (?:before|after|when|where|who|that))$")
+UNTIL = re.compile(r"^(?:(?:and|then|but|so) )*(?:if|unless|once|after|before|whenever|while|until|as (?:soon|long) as|when (?!do|does|did|is|are|was|were|will|can|could|should|would|has|have))\b")      # and what then?
+
+
+def lacks(text):
+    """Something has to follow, though it could pass for a whole sentence. The speech model puts a full stop behind everything he pauses after, so the words have to tell."""
+    parts = [" ".join(numbers(p)) for p in re.split(r"(?<=[.!?\u2026])\s+", text) if clean(p)]
+    if not parts or tongue.code != "en":
+        return False
+    begins = max((n for n, p in enumerate(parts) if ORDER.match(p) or QUESTION.match(p)), default=0)
+    said = " ".join(parts[begins:])             # "Send the invoice. To Karen." is one order
+    after = said.split()
+    return bool(LACKS.match(said) or HANGS.search(said) or not begins and "?" not in text and UNTIL.match(said) and not any(ORDER.match(" ".join(after[n:])) for n in range(3, len(after))))
+
+
+def patience(text, sure=None):
+    """How many seconds of quiet after these words close his request; a quarter of a second is over already when they arrive.
+    sure: how certain a model is, 0 to 1, that this was the end, judged by the sound. There is none yet, see ears.Ears."""
+    more = re.sub(r"(?i)^\W*(?:(?:no|actually|sorry|wait|okay|ok|oh|well)\W+)+", "", text)
+    text = more if BIDS.match(" ".join(clean(more))) else text      # "Actually, make it blue."
+    wait, said = settles(text) + 1.2 * breaks_off(text), clean(text)
+    if wait >= 1.8:
+        return wait
+    if sure is not None:
+        return .1 if sure >= .7 else max(1.4, wait) if sure <= .3 else wait
+    if tongue.code != "en":
+        return wait
+    if lacks(text) or text.rstrip().endswith(","):
+        return max(1.1, wait)                   # the brain needs about as long, so if that was all after all, he hardly notices
+    asks = ("?" in last(text) or QUESTION.match(" ".join(clean(last(text))))) and len(said) > 3 and not re.search(r"\b(?:is|are) there (?:an?|any)(?: \w+){1,2}$", " ".join(said))
+    return .1 if wait <= .5 and 2 < len(said) < 17 and said[0] != "i" and (asks or has_order(text) or BIDS.match(" ".join(clean(last(text))))) else wait
 
 
 # Taking back in other words than a stop: "scratch that", "no, forget the form", "actually, open the calculator instead".

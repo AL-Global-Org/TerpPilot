@@ -1,6 +1,7 @@
 """Hears what this PC plays, knows the video that is showing, and reads pages out loud.
 
-What plays (a video, a stream, the others in a call) is kept for three minutes, in memory only and only while a call with TerpPilot is open.
+What plays (a video, a stream, the others in a call) is kept for three minutes, in memory only and only while a call with TerpPilot is open,
+or while he has it listen for something (hearsay.py). The last minute of it is kept in full quality as well, so that it can be played again.
 It is turned into words when he asks, never before, and never written down. The microphone is not part of it, and neither is TerpPilot's own
 voice: Windows leaves out everything that comes from the program `skip` and what it started.
 """
@@ -28,6 +29,7 @@ from pc import Trouble
 
 U = page.U
 RATE, KEEP = 16000, 180                     # what the ears' model wants; seconds kept
+FULL, AGAIN = 48000, 60                     # as it is played, left and right; seconds kept of that
 SILENT = 3e-6                               # a computer's silence is exactly zero, so anything above this is a sound, however soft
 PIECE = 12                                  # seconds of sound per question to the model: his own words never wait longer than one of these
 SAID = 330                                  # letters read out at a time, about 20 seconds
@@ -87,9 +89,9 @@ class Blob(c.Structure):
 
 
 class Tap:
-    """The sound of every program on this PC, without one program and what it started. (only=True: that one alone, for tests.)"""
+    """The sound of every program on this PC, without one program and what it started. (only=True: that one alone, for tests.) full: left and right, as they are played."""
 
-    def __init__(self, pid, only=False):
+    def __init__(self, pid, only=False, full=False):
         from pycaw.api.audioclient import WAVEFORMATEX, IAudioClient
         comtypes.CoInitializeEx(0)
         which, done, asked = Which(1, pid, not only), OnReady(), c.POINTER(Asked)()
@@ -102,7 +104,8 @@ class Tap:
         code, made = asked.GetActivateResult()
         if code:
             raise OSError(f"Windows said no ({code & 0xFFFFFFFF:#x})")
-        shape = WAVEFORMATEX(wFormatTag=3, nChannels=1, nSamplesPerSec=RATE, nAvgBytesPerSec=4 * RATE, nBlockAlign=4, wBitsPerSample=32)
+        self.wide, rate = (2, FULL) if full else (1, RATE)
+        shape = WAVEFORMATEX(wFormatTag=3, nChannels=self.wide, nSamplesPerSec=rate, nAvgBytesPerSec=4 * self.wide * rate, nBlockAlign=4 * self.wide, wBitsPerSample=32)
         self.client = made.QueryInterface(IAudioClient)
         self.client.Initialize(0, 0x20000 | 0x40000 | 0x80000000 | 0x08000000, 2_000_000, 0, c.byref(shape), None)     # what plays; ring when there is some; convert it
         self.k = c.WinDLL("kernel32")
@@ -118,9 +121,11 @@ class Tap:
         out = []
         while self.parts.GetNextPacketSize():
             data, n, flags, _, _ = self.parts.GetBuffer()
-            out.append(np.zeros(n, np.float32) if flags & 2 else np.ctypeslib.as_array(c.cast(data, c.POINTER(c.c_float)), (n,)).copy())
+            many = n * self.wide
+            out.append(np.zeros(many, np.float32) if flags & 2 else np.ctypeslib.as_array(c.cast(data, c.POINTER(c.c_float)), (many,)).copy())
             self.parts.ReleaseBuffer(n)
-        return np.concatenate(out) if out else np.zeros(0, np.float32)
+        got = np.concatenate(out) if out else np.zeros(0, np.float32)
+        return got.reshape(-1, 2) if self.wide > 1 else got
 
     def close(self):
         self.client.Stop()
@@ -130,13 +135,14 @@ class Tap:
 class Ring:
     """The last three minutes, and nothing older."""
 
-    def __init__(self):
+    def __init__(self, rate=RATE, keep=KEEP, wide=0):
+        self.rate, self.shape = rate, (keep * rate, wide) if wide else (keep * rate,)
         self.lock, self.box, self.n, self.loud = threading.Lock(), None, 0, 0.0
 
     def put(self, x):
         with self.lock:
             if self.box is None:
-                self.box = np.zeros(KEEP * RATE, np.float32)
+                self.box = np.zeros(self.shape, np.float32)
             at = self.n % len(self.box)
             first = min(len(x), len(self.box) - at)
             self.box[at:at + first] = x[:first]
@@ -147,14 +153,39 @@ class Ring:
 
     def last(self, seconds):
         with self.lock:
-            if self.box is None:
-                return np.zeros(0, np.float32)
-            many = min(int(seconds * RATE), self.n, len(self.box))
-            return np.roll(self.box, -(self.n % len(self.box)))[len(self.box) - many:].copy()
+            return self.end(int(seconds * self.rate))
+
+    def since(self, at):
+        """What came in after this many, and how many there are now. Fewer than before: it was emptied."""
+        with self.lock:
+            return self.end(max(0, self.n - at)), self.n
+
+    def end(self, many):
+        if self.box is None:
+            return np.zeros((0, *self.shape[1:]), np.float32)
+        many = min(many, self.n, len(self.box))
+        at = (self.n - many) % len(self.box)
+        return np.concatenate((self.box[at:at + many], self.box[:max(0, at + many - len(self.box))]))
 
     def clear(self):
         with self.lock:
             self.box, self.n, self.loud = None, 0, 0.0
+
+
+class Thin:
+    """The full sound the way the ears want it: one channel, every third value, and first without what is too high for that."""
+    AT = np.arange(-31, 32)
+    SOFT = (np.sinc(AT * 2 * 7300 / FULL) * np.hamming(63)).astype(np.float32)
+    SOFT /= SOFT.sum()
+
+    def __init__(self):
+        self.rest = np.zeros(62, np.float32)
+
+    def __call__(self, x):
+        x = np.concatenate((self.rest, x.mean(1)))
+        many = max(0, len(x) - 62 + 2) // 3
+        self.rest = x[3 * many:]
+        return np.convolve(x[:3 * many + 60], self.SOFT, "valid")[::3] if many else np.zeros(0, np.float32)
 
 
 def pieces(sound):
@@ -405,7 +436,8 @@ class Listen:
     def __init__(self, host):
         self.one = threading.Lock()
         self.host, self.skip = host, os.getpid()        # the program whose sound is left out, with everything it started: that is its own voice
-        self.ring, self.failed, self.allowed, self.checked = Ring(), None, False, 0.0
+        self.ring, self.full, self.failed, self.allowed, self.checked = Ring(), Ring(FULL, AGAIN, 2), None, False, 0.0
+        self.flows = False                       # does the sound come in right now
         self.known, self.fetching, self.halted, self.refused = {}, None, False, 0.0     # refused: until when YouTube wants no more questions
         self.book, self.reading, self.turn = None, False, 0
         self.voice, self.heard_at, self.loud = "", 0.0, 0.0     # of the part being read: the words so far, when the last one came, when the sound began
@@ -421,7 +453,14 @@ class Listen:
         except (OSError, ValueError, AttributeError):
             return False                        # other people may be talking: only when he switched it on
 
+    def sought(self):
+        """Has he asked for it himself just now, "tell me when they say my name"? Then it needs no switch and no call, and it is over when that is."""
+        there = getattr(self.host, "addons", {}).get("hearsay")
+        return bool(there and there.on)
+
     def wanted(self):
+        if not self.shut.is_set() and self.sought():
+            return True
         if not self.host.live or self.shut.is_set():
             return False
         if time.monotonic() - self.checked > 3:
@@ -432,26 +471,33 @@ class Listen:
     def keep(self):
         while not self.shut.wait(.3):
             if not self.wanted():
-                if self.ring.n:
-                    self.ring.clear()
+                self.forget()
                 self.checked = 0.0
                 continue
             tap = None
             try:
-                skip, looks = self.skip, 0
-                tap, self.failed = Tap(skip), None
-                while skip == self.skip and (looks % 25 or self.wanted()):
-                    self.ring.put(tap.take())
-                    looks += 1
+                skip, due, thin = self.skip, 0.0, Thin()
+                tap, self.failed = Tap(skip, full=True), None
+                self.flows = True
+                while skip == self.skip and (time.monotonic() < due or self.wanted()):
+                    due = due if time.monotonic() < due else time.monotonic() + .25     # by the clock: where nothing plays, a look can take half a second
+                    new = tap.take()
+                    self.full.put(new)
+                    self.ring.put(thin(new))
             except Exception as e:              # no sound card right now, or a Windows too old for this
                 self.failed = repr(e)[:200]
                 self.shut.wait(5)
             finally:
+                self.flows = False
                 if tap:
                     try:
                         tap.close()
                     except Exception:
                         pass
+
+    def forget(self):
+        self.ring.clear()
+        self.full.clear()
 
     def hear(self, back):
         """The words of the last seconds as [seconds ago, words]. Between two pieces the ears get their turn: what he says to TerpPilot comes first."""
@@ -481,7 +527,8 @@ class Listen:
     def just(self, step, window):
         self.host.private()                     # others may be talking, in a call for example: nothing for a log
         back = max(5.0, min(float(step.get("seconds") or 45), KEEP))
-        got = self.hear(back)
+        off = self.sought() and not self.on()   # it hears a name now because he said yes to that, not to this
+        got = [] if off else self.hear(back)
         if not got and window is not None:      # the call only just began, but a video can tell what was said before that
             try:
                 rows, now = self.captions(self.video(window)), self.position(window)
@@ -489,7 +536,7 @@ class Listen:
             except Trouble:
                 pass
         if not got:
-            raise Trouble("hearing what the PC plays is switched off; it can be switched on in the settings" if not self.allowed else
+            raise Trouble("hearing what the PC plays is switched off; it can be switched on in the settings" if off or not self.allowed else
                           "I only keep what the PC plays while a call is open" if not self.host.live else
                           "I could not listen in to the PC's sound" if self.failed else
                           f"I heard no words from the PC in the last {round(back)} seconds")
@@ -901,9 +948,10 @@ class Listen:
         if b and (self.reading or b.at):
             how = f"{round(100 * b.at / len(b.rows))}% done"
             out.append(f"You are reading {json.dumps(b.title[:80], ensure_ascii=False)} out loud, {how}." if self.reading else f"The reading of {json.dumps(b.title[:80], ensure_ascii=False)} is paused, {how}.")
-        if self.ring.loud and time.monotonic() - self.ring.loud < KEEP:
+        off = not self.on()
+        if self.ring.loud and time.monotonic() - self.ring.loud < KEEP and not (off and self.sought()):
             out.append('This PC played sound in the last three minutes; listen "just" gives the words.')
-        elif not self.on():
+        elif off and not self.sought():
             out.append("You do not hear what this PC plays: the switch for that is off in the settings. Never say you do.")
         return "\n".join(out)
 
@@ -927,4 +975,4 @@ class Listen:
     def close(self):
         self.stop()
         self.shut.set()
-        self.ring.clear()
+        self.forget()

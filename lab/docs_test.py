@@ -120,9 +120,9 @@ def unproven(line):
 front = PAGES["README.md"].splitlines()
 bad += [("README.md", repr(line[:90]), why) for line in front if (why := unproven(line))]
 bad += [("README.md", "does not say in its first 40 lines:", x) for x in ("minutes", "GB", "leaves your PC") if x not in "\n".join(front[:40])]
-best = json.loads(find("results/2026-12-23-bench-sonnet56-4.json").read_text("utf-8"))["results"]
-row = f"| 48 jobs | {sum(bool(r['ok']) for r in best)} of 48 | [record](results/2026-12-23-bench-sonnet56-4.json) |"
-for planted in (row.replace("48 of 48", "47 of 48"), row.split("[")[0], row.replace("-4.json", "-9.json")):            # the check itself has to notice
+best = json.loads(find("results/2026-12-23-bench-sonnet56-6.json").read_text("utf-8"))["results"]
+row = f"| 48 jobs | {sum(bool(r['ok']) for r in best)} of 48 | [record](results/2026-12-23-bench-sonnet56-6.json) |"
+for planted in (row.replace("47 of 48", "48 of 48"), row.split("[")[0], row.replace("-6.json", "-9.json")):            # the check itself has to notice
     if unproven(row) or not unproven(planted):
         bad.append(("this check let a wrong number pass:", planted))
 

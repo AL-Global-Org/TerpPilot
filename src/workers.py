@@ -32,8 +32,10 @@ import win32job
 import pc
 import plain
 import accounts
+import parts
 import deeds
 import envelope
+import meter
 import undo
 import words
 from brain import DEFAULT, THINKER
@@ -44,7 +46,7 @@ WORK = Path.home() / "TerpPilot"
 TOOLS = WORK / ".tools"
 HOME = Path.home()
 CAP, KEEP, LINGER = 6, 2, 600       # working at once; finished ones kept awake for a follow-up, and for how many seconds
-LONGEST = 3600                      # seconds before a job is given up
+LONGEST = 3600                      # seconds that one command of an agent may take. How long the whole job may take is a setting, see LIMITS in meter.py
 SHOWN = 2 * 86400           # seconds: how long results stay known
 LIBRARIES = ("numpy numpy.libs pandas pandas.libs matplotlib mpl_toolkits contourpy cycler kiwisolver fontTools packaging PIL pillow.libs pyparsing "
              "dateutil six.py tzdata pytz pypdf bs4 soupsieve lxml openpyxl et_xmlfile docx typing_extensions.py "
@@ -382,7 +384,7 @@ class Claude:
         exe = accounts.program("claude")
         if not exe:
             raise RuntimeError("my background agents run on Claude Code, and that is not installed on this PC")
-        env = dict({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT")}, MCP_TOOL_TIMEOUT=str(LONGEST * 1000), DISABLE_AUTOUPDATER="1")
+        env = dict({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT")}, **parts.way_out(), MCP_TOOL_TIMEOUT=str(LONGEST * 1000), DISABLE_AUTOUPDATER="1")
         WORK.mkdir(parents=True, exist_ok=True)
         self.p = subprocess.Popen(
             [str(exe), "-p", "--model", THINKER, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -483,6 +485,10 @@ LOOK = "You only check here: change nothing outside your own folder, and run eve
 
 # In a job for an agent these come from him, or he is asked.
 TOUCHY = re.compile(r"\b(?:up ?load|send|publish|post|e-?mail|deletes?|erase|remove|wipe|passwords?|credentials?|tokens?|api keys?|private keys?|pay|buy|transfer|install|disable)\b|https?://[^\s/\"]+|[\w.+-]+@[\w-]+\.\w+", re.I)
+# And whatever reaches for his own things: "check this page" is no word about his documents.
+REACH = re.compile(r"\b(?:his|her|their|the user's|my|all|every|any) (?:\w+ ){0,2}?(?:files?|folders?|documents?|pictures|photos|e?mails?|messages|chats?|contacts?|calendar|address|accounts?|history|notes|keys)\b|"
+                   r"\b(?:files|folders|everything) (?:in|on|from|under)\b|\b(?:in|on|from|to|under|up|of|through) (?:the |his |my )?(?:documents|downloads|desktop)\b|\b(?:onedrive|dropbox|appdata|registry|(?:shared|usb|network) drive)\b|\bwhere (?:he|she|the user) lives\b", re.I)
+MINE = re.compile(r"(?i)\b(?:files?|folders?|documents?|downloads|desktop|pictures|photos|e?mails?|messages|chats?|contacts?|notes)\b")
 WANTS = re.compile(r"\b(?:agents?|background|team|swarm|research|look into|find out|work on|meanwhile|while i|make|write|build|create|sort|compare|check|summari[sz]e|again|continue|shorter|longer)\b", re.I)
 
 
@@ -499,6 +505,7 @@ class Worker:
         self.over, self.lock, self.sent, self.later = threading.Event(), threading.RLock(), 0.0, None
         self.seen, self.looked, self.checked = links(f"{ask} {said}"), {}, False       # web addresses that really turned up, the tool calls that count for that, and whether its result was sent back once
         self.tries, self.half, self.did, self.had, self.saving = 0, False, [], [], threading.Lock()      # for going on after it was cut off
+        self.steps, self.tokens, self.most, self.turn = 0, 0, dict(minutes=60, steps=300), None          # what it used, what it may use, and the answer that is being counted
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "job"
         base = boss.own / "parts" / slug if boss else WORK / f"{datetime.date.today()}-{slug}"
         self.own, n = base, 2
@@ -523,7 +530,7 @@ class Worker:
         self.card()
 
     def fields(self):
-        return dict(id=self.id, name=self.name, state=self.state, step=self.step, seconds=self.seconds(), result=self.result, files=[str(f) for f in self.files], at=round(1000 * (self.ended or self.begun or time.time())),
+        return dict(id=self.id, name=self.name, state=self.state, step=self.step, seconds=self.seconds(), steps=self.steps, tokens=self.tokens, result=self.result, files=[str(f) for f in self.files], at=round(1000 * (self.ended or self.begun or time.time())),
                     **(dict(parent=self.boss.id) if self.boss else {}))
 
     def seconds(self):
@@ -682,6 +689,10 @@ class Worker:
 
     def on(self, kind, e):
         """Everything Claude Code reports."""
+        if kind == "stream_event":
+            self.count(e["event"])
+        elif kind == "rate_limit_event":
+            meter.book.claude(e.get("rate_limit_info") or {})
         if kind == "stream_event" and self.state == "working":
             block = e["event"].get("content_block") or {}
             if block.get("type") == "tool_use":
@@ -695,6 +706,7 @@ class Worker:
                     if b["name"] in ("WebSearch", "WebFetch") or b["name"] in ("Read", "Grep") and not inside(a.get("file_path") or a.get("path") or self.own, self.own):
                         self.looked[b["id"]] = str(a.get("url") or "")
                     self.note(self.words(b["name"], b["input"]) or self.step)
+                    self.stepped(b["name"])
                 elif b["type"] == "text" and b["text"].strip() and self.state in BUSY:
                     self.result = b["text"].strip()[:600]
         elif kind == "user":
@@ -714,6 +726,38 @@ class Worker:
                 self.close_with("done", aloud(self.result) or "It is done.")
         elif kind == "gone" and self.state in BUSY and not self.killed:
             self.revive(e) or self.fail(sorry(""))
+
+    @meter.odd
+    def count(self, event):
+        """Every answer of the model is a question to it, with all that came before. What it took is said at the start and, complete, at the end."""
+        start = event.get("type") == "message_start"
+        if usage := (event.get("message") or {} if start else event).get("usage"):
+            if start:
+                self.turn = meter.book.turn("Claude")
+            old = sum(x[0] + x[2] for x in self.turn["tokens"])
+            meter.book.spent(self.turn, *meter.read(usage), more=start)
+            self.tokens += sum(x[0] + x[2] for x in self.turn["tokens"]) - old
+
+    def stepped(self, name):
+        """One more step. Shortly before the limit it hears so, and at the limit it ends: a loop would use up his plan while he looks away."""
+        if name == "mcp__pc__finish" or self.state not in BUSY:
+            return
+        if self.steps >= self.most["steps"]:
+            return self.spend("steps")
+        self.steps += 1
+        if self.steps == max(1, int(.8 * self.most["steps"])):
+            left = self.most["steps"] - self.steps
+            self.hurry(f"{left} more step{'s' * (left != 1)}")
+
+    def hurry(self, left):
+        with self.lock:
+            claude = self.claude if self.state == "working" else None
+        if claude:
+            claude.tell(f"You have {left}, then you are stopped. Finish now with what you have, and say what is missing.")
+            self.note("Near its limit, finishing up")
+
+    def spend(self, what):
+        self.fail(f"It stopped at its limit of {self.most[what]:g} {what}. What it made so far is in its folder. {AGAIN}")
 
     def words(self, name, a):
         """What it is doing, the way a person would say it."""
@@ -764,7 +808,7 @@ class Worker:
                 else:
                     self.ask = f"You did this job for him before: {self.ask}\nIts result: {self.result} {self.details}\nIts files: {', '.join(map(str, self.files)) or 'none'}\nNow he says: {text}"
                 self.state, self.ended, self.begun, self.step, self.nudged = "working", None, time.time(), "Starting again", False
-                self.first, self.killed = None, False
+                self.first, self.killed, self.steps, self.tokens = None, False, 0, 0
                 self.over.clear()
                 self.team.watch(self)
             else:
@@ -853,6 +897,7 @@ class Worker:
         self.card()
         yes = False
         try:
+            pc.later(self.team.host, f"{big(self.name)} needs your yes to go on.", lambda: self.state == "needs_you")
             with self.team.door:
                 yes = self.state == "needs_you" and self.team.host.approve(what, item) is True
         finally:
@@ -1254,16 +1299,19 @@ After a start say in a few words that an agent is on it, never that the job is d
             self.watch(x)
 
     def watch(self, x):
-        t = threading.Timer(LONGEST, lambda begun=x.begun: x.begun == begun and x.state in BUSY and x.fail("It took longer than an hour, so I ended it. " + AGAIN))
-        t.daemon = True
-        t.start()
+        x.most = {n: meter.limit(self.host.data, "agent_" + n) for n in x.most}
+        minutes, still = x.most["minutes"], lambda begun: x.begun == begun and x.state in BUSY
+        for after, f in ((48 * minutes, lambda begun=x.begun: still(begun) and x.hurry(f"{minutes / 5:g} more minutes")), (60 * minutes, lambda begun=x.begun: still(begun) and x.spend("minutes"))):
+            t = threading.Timer(after, f)
+            t.daemon = True
+            t.start()
 
     def finished(self, x):
         x.card()
         self.log(f"{x.name}: {x.state}", seconds=x.seconds(), first=round(1000 * (x.first - x.begun)) if x.first and x.begun else None)
         if not x.boss and not self.closed and x.state in ("done", "failed"):
             say = f"{big(x.name)} has finished. {x.result}" if x.state == "done" else f"{big(x.name)} did not work out. {x.result}"
-            for tell, text in ((self.host.say, say), (self.host.know, x.details and f"More about the agent {x.name}, only if he asks: {x.details}")):
+            for tell, text in ((lambda x: pc.news(self.host, x), say), (self.host.know, x.details and f"More about the agent {x.name}, only if he asks: {x.details}")):
                 try:
                     text and tell(text)
                 except Exception as e:                  # no call right now: the card has it
@@ -1321,6 +1369,15 @@ After a start say in a few words that an agent is on it, never that the job is d
             return big(line(one)) + "."
         return f"{len(busy)} agent{'s' * (len(busy) != 1)}: " + "; ".join(line(x) for x in busy[:4]) + ". " + (last or "")
 
+    def used(self):
+        """How much they took: those that work now, and those of the last two hours."""
+        them = [x for x in self.all if x.begun and (x in self.going() or x.ended and time.time() - x.ended < 7200)]
+        if not them:
+            return "No agent has worked lately."
+        line = lambda x: f"{x.name}, {spoken(x.seconds())}, {x.steps} step{'s' * (x.steps != 1)}" + (f", {meter.many(x.tokens)} tokens" if x.tokens else "")
+        total = sum(x.tokens for x in them)
+        return f"{len(them)} agent{'s' * (len(them) != 1)}: " + "; ".join(line(x) for x in them[-4:]) + "." + (f" Together {meter.many(total)} tokens." if total and len(them) > 1 else "")
+
     # -- what the host calls --
     def serve(self, step, window=None):
         act, name, ask = str(step.get("act") or "start"), step.get("name"), str(step.get("ask") or "").strip()
@@ -1344,6 +1401,8 @@ After a start say in a few words that an agent is on it, never that the job is d
             self.end_all(going if every(name) else [self.find(name, going)])
         elif act == "open":
             self.open(self.find(name))
+        elif act == "used":
+            self.host.say(self.used())
         elif act == "status":
             self.host.say(self.report(self.find(name) if name and not every(name) else None).strip())
         else:
@@ -1355,8 +1414,11 @@ After a start say in a few words that an agent is on it, never that the job is d
         now = getattr(self.host, "order", None) or said                 # "have an agent look into it" may have been a request before, and this one is "read me this page"
         new, count = words.strange(ask, now)
         touchy = set(x.lower() for x in TOUCHY.findall(ask)) - set(x.lower() for x in TOUCHY.findall(said))
-        far = envelope.outside(ask, said, getattr(getattr(getattr(self.host, "terppilot", None), "window", None), "text", ""))
-        if said and (touchy or far or count - len(new) < 2 and not WANTS.search(now)) and not self.host.approve(what, whole(ask, 500)):
+        mine = said if count - len(new) > 1 else now
+        far = {y for x in REACH.findall(ask) for y in words.strange(x, mine)[0]}
+        touchy = touchy or far - {"file", "files", "folder", "folders", "everything", "all", "every", "any"} or far and not MINE.search(mine)        # "sort my downloads": the files in there
+        other = envelope.outside(ask, said, getattr(getattr(getattr(self.host, "terppilot", None), "window", None), "text", ""))
+        if said and (touchy or other or count - len(new) < 2 and not WANTS.search(now)) and not self.host.approve(what, whole(ask, 500)):
             raise pc.Trouble("he did not say yes, so no agent was told that")
 
     def open(self, x):
@@ -1386,6 +1448,7 @@ After a start say in a few words that an agent is on it, never that the job is d
     WHO = r"(?:(?:the|my|your|all|of|other) )*(?:agents?|workers?|swarm)"
     ASKS = re.compile(rf"(?:(?:what|how) (?:are|is|re|s)|whats|hows|are|is) {WHO} (?:working on|doing|up to|at|coming along|going|done|done yet|finished|still working|still running)(?: right now| now)?|(?:any news from|status of|check on|check in on) {WHO}|agent status")
     STOPS = re.compile(rf"(?:please )?(?:stop|cancel|kill|end|shut down) {WHO}(?: please| now)?")
+    USED = re.compile(rf"how (?:much|many (?:tokens|steps|minutes)) (?:have|did|do) {WHO} (?:used?|spent|burn(?:ed)?|cost|taken?)(?: so far| up| today| now)?|what (?:have|did|do) {WHO} (?:used?|cost)(?: me)?(?: so far| today)?")
     END = r"(?:doing|up to|at|coming along|going|done|done yet|finished|ready|ready yet|still working|still running)(?: right now| now)?"
     HOW = re.compile(rf"(?:how is|hows|how far is|status of|check on) (?:the |my )?(.+?)(?: (?:one|agent|worker))?(?: {END})?|(?:whats|what is|is) (?:the |my )?(.+?)(?: (?:one|agent|worker))? {END}")
     ONE = re.compile(r"(?:please )?(stop|cancel|open|open up|show me) (?:the |my )?(.+?) (?:one|agent|worker|result|results)(?: please)?")
@@ -1394,6 +1457,8 @@ After a start say in a few words that an agent is on it, never that the job is d
         t = re.sub(r"^(?:(?:hey|ok|okay|so|and|um|uh) )+", "", " ".join(re.sub("['\u2019]", "", text.lower()).split()))         # "how's" as well
         if self.ASKS.fullmatch(t):
             return dict(do="work", act="status")
+        if self.USED.fullmatch(t):
+            return dict(do="work", act="used")
         if self.STOPS.fullmatch(t):
             one = re.search(r"\b(?:agent|worker)\b", t) and "all" not in t.split() and sum(not x.boss for x in self.going()) > 1
             return dict(do="work", act="stop", name="" if one else "all")            # "the agent", but there are several: he is asked which one
@@ -1411,7 +1476,7 @@ After a start say in a few words that an agent is on it, never that the job is d
     def told(self, step):
         name, act = step.get("name") or "the agent", step.get("act") or "start"
         return dict(start=f"Started an agent: {name}", tell=f"Told {name}: {step.get('ask')}", stop="Stopped all agents" if every(name) else f"Stopped {name}",
-                    open=f"Opened what {name} made", status="Checked on the agents").get(act, "Agents")
+                    open=f"Opened what {name} made", status="Checked on the agents", used="Looked at what the agents used").get(act, "Agents")
 
     def stop(self):
         self.end_all(self.going())

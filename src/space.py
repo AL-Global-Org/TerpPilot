@@ -23,7 +23,7 @@ import system
 import tidy
 import undo
 from pilot import No, Unsure
-from pc import Trouble
+from pc import Trouble, news
 from system import listed, size
 
 k = c.WinDLL("kernel32", use_last_error=True)
@@ -554,7 +554,7 @@ class Space:
         """The rest of a very full disk. He hears of it only when it is news."""
         done, now, root = count.wait(240), count.top(3), count.root.name
         if count is self.count and not count.halt and any(n > 1.25 * had.get(p, 0) for p, n in now):
-            self.host.say(f"I have counted {'all' if done else size(count.root.size)} of {root[0] if len(root) < 4 else called(root)} now. The most is in {listed(f'{called(p)} with {size(n)}' for p, n in now)}.")
+            news(self.host, f"I have counted {'all' if done else size(count.root.size)} of {root[0] if len(root) < 4 else called(root)} now. The most is in {listed(f'{called(p)} with {size(n)}' for p, n in now)}.")
         count.halt = count.halt or not done
         if count is self.count and not done:    # half a count is no use later, and it holds a hundred megabytes
             self.count = None

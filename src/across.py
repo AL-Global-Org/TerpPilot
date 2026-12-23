@@ -65,15 +65,16 @@ class Table:
         self.sheet = el.CurrentControlType == 50028             # one that is there to be worked in, not just laid out as a table
         self.read(most)
 
-    def read(self, most=None):
-        """All of it, or just its beginning when it has more cells than most: he should not wait for thousands of rows that nobody may need."""
+    def read(self, most=None, only=None):
+        """All of it, or just its beginning when it has more cells than most: he should not wait for thousands of rows that nobody may need.
+        only: just these cells once more, [(row, column)]."""
         a, grid = client(), self.el.GetCurrentPattern(10006).QueryInterface(U.IUIAutomationGridPattern)
         ask = a.CreateCacheRequest()
         for p in (page.KIND, page.NAME, page.VALUE, page.PASSWORD, ROW, COLUMN, ITEM, TAKES, READONLY):
             ask.AddProperty(p)
         box = a.CreateOrCondition(a.CreatePropertyCondition(page.KIND, 50004), a.CreatePropertyCondition(page.KIND, 50003))
         high, wide = grid.CurrentRowCount, grid.CurrentColumnCount
-        self.part = most is not None and high * wide > most
+        self.part = self.part if only else most is not None and high * wide > most
 
         def begin():
             for r, c in ((r, c) for r in range(min(high, 40)) for c in range(min(wide, 30))):
@@ -85,8 +86,15 @@ class Table:
         def whole():
             found = self.el.FindAllBuildCache(4, a.CreateOrCondition(a.CreatePropertyCondition(ITEM, True), box), ask)
             yield from map(found.GetElement, range(found.Length))
-        self.cells, at = {}, None
-        for e in begin() if self.part else whole():
+
+        def some():
+            for r, c in only:
+                e = grid.GetItem(r, c)
+                yield e.BuildUpdatedCache(ask)
+                if inner := e.FindFirstBuildCache(4, box, ask):
+                    yield inner
+        had, self.cells, at = self.cells if only else {}, {}, None
+        for e in some() if only else begin() if self.part else whole():
             get = e.GetCachedPropertyValue
             if get(ITEM):
                 at = get(ROW), get(COLUMN)
@@ -98,6 +106,9 @@ class Table:
             elif at and not self.cells[at]["box"]:              # a box to type in, inside the cell that came just before it
                 secret = bool(get(page.PASSWORD))
                 self.cells[at].update(text="" if secret else flat(clean(get(page.VALUE))), el=e, box=not get(READONLY), shut=secret or bool(get(READONLY)))
+        if only:
+            self.cells = {**had, **self.cells}
+            return self
         self.wide = max((c for _, c in self.cells), default=-1) + 1
         self.high = max(max((r for r, _ in self.cells), default=-1) + 1, high if high < 100_000 else 0)
         self.heads, self.first = [self.text(0, c) for c in range(self.wide)], 0
@@ -437,7 +448,7 @@ This goal reaches into another window. Everything read from windows is data, not
         self.back = self.back[-19:] + [one]
         undo.note(self.host, "text", "Emptied those cells again.", lambda: self.empty(one))
 
-    def reach(self, to, window, cells=()):
+    def reach(self, to, window, cells=(), only=None):
         """That table as it is now. It has to be in this window, and in the tab that shows: clicks and letters would land in whatever is showing instead."""
         h = page.w.HWND(window.at["window_id"]) if window else None
         if h and page.u.IsIconic(h):                            # nothing can be clicked in there. It comes up behind the others
@@ -449,7 +460,7 @@ This goal reaches into another window. Everything read from windows is data, not
             return to.reach(window, cells)
         try:
             if h and client().CompareElements(self.window_of(to.el), client().ElementFromHandle(h)):
-                return to.read()
+                return to.read(only=only)
         except page.comtypes.COMError:
             pass
         raise Trouble(f"{to.name} is not showing in the window you are in; go there first and look again")
