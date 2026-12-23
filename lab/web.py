@@ -58,7 +58,7 @@ def main():
     keep = lambda x: (setattr(d, "front", x["window_id"]), d.at(x))[1]          # tests never bring a window to the front
     d.front_of = keep
     asked = []; brain = ClaudeBrain(DEFAULT, SYSTEM + DESK); brain.ask('Warm up. Reply with {"do":"look"} only.')
-    good, times, talk = 0, [], []
+    good, times, talk, rows = 0, [], [], []
     try:
         for n in names:
             TASKS["n"] = len(urls()); goal, allowed, check, answer = TASKS[n]; asked.clear(); guard.now = n; desk = None
@@ -71,9 +71,10 @@ def main():
             ok = r["status"] in allowed and bool(check(d)) and (answer is None) == (not asked)
             if desk: only.discard(desk.pid); desk.close()
             good += ok; times.append(r["total_ms"]); talk = (talk + [f"user: {goal}", f"assistant: {r['say']}"])[-6:]
+            rows.append(dict(task=n, goal=goal, ok=bool(ok), status=r["status"], say=r["say"], first_action_ms=r["first_action_ms"], total_ms=r["total_ms"]))
             print("PASS" if ok else "FAIL", f"{n:12} {r['status']:9} first {r['first_action_ms']} total {r['total_ms']} ms {len(r['steps'])} steps {r['calls']} calls | {r['say'][:150]}" + (f" | asked {asked}" if asked else ""))
             if not ok or "-v" in sys.argv: print("     ", json.dumps(r["steps"], ensure_ascii=False)[:700], "\n      front:", front(d), urls()[:6])
-        print(f"{good}/{len(names)} | median {sorted(times)[len(times) // 2]} ms")
+        print(f"{good}/{len(names)} | median {sorted(times)[len(times) // 2]} ms"); from record import record; record("web", rows, test="lab/web.py", model=DEFAULT)
     finally:
         brain.close(); d.watching = False
         print(guard.stop()); h.close()

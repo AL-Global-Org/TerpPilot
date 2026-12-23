@@ -43,8 +43,9 @@ function remember(what, place) {
 /* ---- windows ---- */
 const physical = d => screen.dipToScreenRect(null, d.bounds)
 function screens() {        // the main one first, then left to right: the number in ?screen=
-  const main = screen.getPrimaryDisplay().id
-  return screen.getAllDisplays().sort((a, b) => (b.id === main) - (a.id === main) || a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y)
+  // in real pixels, as host.py does: in Electron's own units two screens of different scale can stand the other way round. A pixel or two is rounding.
+  const main = screen.getPrimaryDisplay().id, at = new Map(screen.getAllDisplays().map(d => [d.id, physical(d)])), by = (a, b) => Math.abs(a - b) > 2 ? a - b : 0
+  return screen.getAllDisplays().sort((a, b) => (b.id === main) - (a.id === main) || by(at.get(a.id).x, at.get(b.id).x) || by(at.get(a.id).y, at.get(b.id).y))
 }
 function make(name, options, url, prefs) {
   const w = new BrowserWindow({
@@ -56,6 +57,7 @@ function make(name, options, url, prefs) {
   w.on('page-title-updated', e => e.preventDefault())
   w.setContentProtection(!captured)
   const page = w.webContents
+  if (TEST) page.setAudioMuted(true)            // and never be heard
   page.setWindowOpenHandler(() => ({ action: 'deny' }))
   page.on('will-navigate', e => e.preventDefault()); page.on('will-redirect', e => e.preventDefault())
   page.on('render-process-gone', (_, d) => {
@@ -256,8 +258,8 @@ const DO = {
   rects: (w, m) => {
     if (w !== capsule) return
     rects = m; if (!m.length) return look()         // nothing shown at all
-    // the first one is the capsule, the others hang around it: together they have to fit on the screen
-    const w_ = Math.max(...m.map(r => r.w)), h = m[0].y + m[0].h - Math.min(...m.map(r => r.y))
+    // the first one is the capsule, the others hang around it: together they have to fit on the screen (what stands beside it takes the side with room by itself)
+    const w_ = Math.max(...m.filter(r => r.x < m[0].x + m[0].w && r.x + r.w > m[0].x).map(r => r.w)), h = m[0].y + m[0].h - Math.min(...m.map(r => r.y))
     if (Math.abs(w_ - box.w) > .5 || Math.abs(h - box.h) > .5) { box = { w: w_, h }; if (!glide) settle(!!block) }
     look()
   },
@@ -342,6 +344,6 @@ Promise.all([secret, app.whenReady()]).then(([k]) => {
   let wait
   const changed = () => { clearTimeout(wait); wait = setTimeout(() => { if (leaving || !capsule) return; home = place(); block = null; settle(false); mend(); full() }, 300) }
   for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, changed)
-  if (TEST) require('./test/hooks.js')({ ORDER, DO, say, setCursor: f => { cursor = f }, win: n => n === 'capsule' ? capsule : n === 'panel' ? panel : overlays[+n.slice(8)]?.w, state: () => ({ solid, at, home, block, box, marks, menu: !!tray }), changed })
+  if (TEST) require('./test/hooks.js')({ ORDER, DO, say, setCursor: f => { cursor = f }, win: n => n === 'capsule' ? capsule : n === 'panel' ? panel : overlays[+n.slice(8)]?.w, state: () => ({ solid, at, home, block, box, marks, menu: !!tray, silent: !!capsule?.webContents.isAudioMuted() }), changed })
   setTimeout(openTray, 400)
 }).catch(e => { console.error(String(e)); app.exit(3) })

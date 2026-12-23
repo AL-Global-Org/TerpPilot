@@ -1,0 +1,283 @@
+"""The weather and today's date. No model, no microphone, and a stand-in for the weather service on this PC.
+
+    python lab/weather_test.py          what he may say, what is told, what goes out, and what is kept
+    python lab/weather_test.py live     asks the real service about London twenty times, and says how long that took and how often it did not answer
+"""
+import datetime, json, statistics, sys, tempfile, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace as Fake
+from urllib.parse import parse_qs, urlsplit
+LAB = Path(__file__).resolve().parent
+SRC = LAB.parent / "src" if (LAB.parent / "src").is_dir() else LAB.parent; sys.path[:0] = [str(SRC), str(LAB)]; sys.stdout.reconfigure(encoding="utf-8")
+import app, host as hosts, pilot, parts, privacy, reflex, tongue, weather
+good = bad = 0
+REAL = weather.FORECAST, weather.TOWNS
+HOME = Path(tempfile.mkdtemp(prefix="weather-test-"))
+
+
+def check(name, ok, seen=""):
+    global good, bad
+    good, bad = good + bool(ok), bad + (not ok)
+    print("PASS" if ok else "FAIL", name, "" if ok else f"| {seen!r}"[:700], flush=True)
+
+
+# ---- the service, on this PC -------------------------------------------------
+NOON = datetime.datetime(2026, 12, 23, 12, 10)          # a Wednesday
+place = lambda name, part, country, code, people, lat, lon, kind="PPL": dict(name=name, admin1=part, country=country, country_code=code, population=people, latitude=lat, longitude=lon, feature_code=kind)
+PLACES = [place("London", "England", "United Kingdom", "GB", 8961989, 51.50853, -0.12574, "PPLC"), place("London", "Ontario", "Canada", "CA", 422324, 42.98339, -81.23304), place("Paris", "Ile-de-France", "France", "FR", 2138551, 48.85341, 2.3488, "PPLC"),
+          place("Bathinda", "Punjab", "India", "IN", 285788, 30.2, 74.9), place("Bath", "England", "United Kingdom", "GB", 101557, 51.38, -2.36), place("Rio Branco", "Acre", "Brazil", "BR", 419452, -9.97, -67.8), place("Rio de Janeiro", "Rio de Janeiro", "Brazil", "BR", 6747815, -22.9, -43.2),
+          place("Bali", "West Bengal", "India", "IN", 296973, 22.6, 88.3), place("Bali", "Bali", "Indonesia", "ID", 4225384, -8.5, 115.0, "ISL"), place("Florida", "Florida", "Uruguay", "UY", 36471, -34.1, -56.2),
+          place("Oslo", "Oslo", "Norway", "NO", 580000, 59.91273, 10.74609, "PPLC"), place("New York", "New York", "United States", "US", 8804190, 40.71427, -74.00597), place("Spain", None, "Spain", "ES", 46723749, 40.0, -4.0, "PCLI")]
+asked, mode = [], dict(how="well")
+
+
+def forecast():
+    """Dry and mild today, rain on Thursday afternoon, snow on Saturday."""
+    hours = [NOON.replace(hour=0, minute=0) + datetime.timedelta(hours=n) for n in range(24 * 14)]
+    kind = lambda t: (70, 61) if t.day == 24 and 13 <= t.hour < 17 else (80, 73) if t.day == 26 else (5, 2)
+    warm = [10 - t.day % 23 + (4 if 11 <= t.hour < 17 else 0) for t in hours]
+    days = sorted({t.date().isoformat() for t in hours})
+    return dict(utc_offset_seconds=0, current=dict(time=NOON.isoformat()[:16], temperature_2m=12.2, apparent_temperature=6.0, weather_code=2, wind_speed_10m=20.0),
+                hourly=dict(time=[t.isoformat()[:16] for t in hours], temperature_2m=warm, apparent_temperature=[None if t.day == 30 else w - 3 for t, w in zip(hours, warm)], precipitation_probability=[kind(t)[0] for t in hours],
+                            weather_code=[kind(t)[1] for t in hours], wind_speed_10m=[30.0] * len(hours)), daily=dict(sunrise=[d + "T08:05" for d in days], sunset=[d + "T15:54" for d in days]))
+
+
+class Service(BaseHTTPRequestHandler):
+    def do_GET(self):
+        url = urlsplit(self.path); q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if mode["how"] == "hangs":
+            time.sleep(1.5)
+        asked.append(dict(path=url.path, q=q, agent=self.headers["User-Agent"]))
+        if url.path == "/towns":
+            body = dict(results=[p for p in PLACES if p["name"].casefold().startswith(q["name"].casefold())]) if mode["how"] != "empty" else {}
+        else:
+            body = {} if mode["how"] == "empty" else forecast()
+        self.send_response(500 if mode["how"] == "broken" else 200); self.end_headers()
+        self.wfile.write(b"<html>sign in to this wifi</html>" if mode["how"] == "wifi" else json.dumps(body).encode())
+
+    def log_message(self, *a): pass
+
+
+class Clock:
+    """time, with the clock of the test."""
+    at = (NOON - datetime.datetime(1970, 1, 1)).total_seconds()
+    def time(self): return self.at
+    def __getattr__(self, name): return getattr(time, name)
+
+
+def fresh(kept=None, stays=False, yes=True, unit=dict(f=False, miles=False, noon=True)):
+    home = Path(tempfile.mkdtemp(dir=HOME)); asked.clear(); mode["how"] = "well"
+    if kept:
+        (home / "weather.json").write_text(json.dumps(kept), "utf-8")
+    h = Fake(data=home, said="", questions=[], models=[], terppilot=Fake(report="", goal=""), log=lambda *a, **k: None)
+    h.approve = lambda what, item="": h.questions.append((what, item)) or yes
+    h.brain = lambda role: h.models.append(role) or Fake(ask=lambda text: dict(final="En Londres: 12 grados."))
+    weather.units, weather.parts.stays = lambda: unit, lambda *a: stays
+    return weather.Weather(h)
+
+
+LONDON = dict(town=dict(name="London", full="London, England", lat=51.51, lon=-0.13), knows=True, at=1.0)
+
+
+def tell(w, text):
+    w.host.said, w.host.terppilot.goal = text, text
+    step = w.quick(reflex.plain(text), None)
+    return None if step is None else w.serve(step, None)
+
+
+# ---- what he may say -----------------------------------------------------------
+SAID = [("What's the weather?", "", "", ""), ("What's the weather like today?", "today", "", ""), ("How's the weather outside?", "", "", ""), ("What's the weather tomorrow?", "tomorrow", "", ""), ("What will the weather be like on Friday?", "on friday", "", ""),
+        ("Will it rain today?", "today", "", "rain"), ("Is it going to rain tomorrow?", "tomorrow", "", "rain"), ("Is it raining?", "now", "", "rain"), ("Will it rain this afternoon?", "this afternoon", "", "rain"), ("Do I need an umbrella?", "", "", "umbrella"),
+        ("Should I take an umbrella tomorrow?", "tomorrow", "", "umbrella"), ("Do I need a coat tonight?", "tonight", "", "coat"), ("Should I wear a jacket today?", "today", "", "coat"), ("How cold is it outside?", "", "", "warm"), ("How warm will it be tomorrow?", "tomorrow", "", "warm"),
+        ("What's the temperature outside?", "", "", "warm"), ("Will it snow this weekend?", "this weekend", "", "snow"), ("What's the weather this weekend?", "this weekend", "", ""), ("What's the forecast for the weekend?", "for the weekend", "", ""), ("What's the forecast for next week?", "for next week", "", ""),
+        ("What's the weather in Paris?", "", "paris", ""), ("What's the weather in Paris tomorrow?", "tomorrow", "paris", ""), ("What's the weather tomorrow in New York?", "tomorrow", "new york", ""), ("Will it rain in Oslo on Saturday?", "on saturday", "oslo", "rain"), ("How cold is it in Oslo?", "", "oslo", "warm"),
+        ("Is it windy in Oslo?", "", "oslo", "wind"), ("When is sunset?", "", "", "sunset"), ("What time is sunrise tomorrow?", "tomorrow", "", "sunrise"), ("Tell me the weather for tomorrow", "for tomorrow", "", ""), ("What's it like outside?", "", "", ""), ("Is it cold outside?", "", "", "warm"),
+        ("Will it be sunny tomorrow?", "tomorrow", "", ""), ("Can you tell me the weather tonight?", "tonight", "", ""), ("What's the weather in London, Ontario?", "", "london ontario", "")]
+NOT = ["What do you think about the weather up there?", "weather", "forecast", "temperature", "Open the weather app", "Search YouTube for weather", "How hot is it", "How hot is my graphics card?", "Is it ready tomorrow?", "What's the weather in the game?", "What's the temperature of the CPU?",
+       "Write a poem about the rain", "What's the sales forecast for next week?", "Do I need a coat in this photo?", "Is it warm", "Why is the weather so bad?", "Will it rain when I get to work?", "What was the weather yesterday?", "Send Tom the weather for tomorrow", "Paris", "tomorrow", "What about tomorrow?"]
+
+
+def words_():
+    w = fresh(LONDON); worst = 0
+    for text, day, town, about in SAID:
+        at = time.perf_counter(); step = w.quick(reflex.plain(text), None); worst = max(worst, 1000 * (time.perf_counter() - at))
+        check(text, step and (step.get("day", ""), step.get("place", ""), step.get("about", "")) == (day, town, about) and step["aloud"], step)
+    check(f"understood within 50 ms each, the slowest of {len(SAID)}", worst < 50, worst); print(f"   the slowest took {worst:.2f} ms")
+    for text in NOT:
+        check(f"the brain's: {text}", w.quick(reflex.plain(text), None) is None, w.quick(reflex.plain(text), None))
+    long = "is it " + "going to be " * 3000 + "x"; at = time.perf_counter(); w.quick(long, None)
+    check("a very long text holds nothing up", time.perf_counter() - at < 1, time.perf_counter() - at)
+
+
+def days():
+    day = lambda text: weather.span(text, NOON)
+    d = lambda n, h=0: datetime.datetime(2026, 12, n, h)
+    for text, label, since, until in [("tomorrow", "tomorrow", d(24), d(25)), ("on friday", "Friday", d(25), d(26)), ("wednesday", "today", d(23, 12), d(24)), ("next friday", "Friday the 1st", datetime.datetime(2027, 1, 1), datetime.datetime(2027, 1, 2)), ("tonight", "tonight", d(23, 18), d(24, 6)),
+                                      ("this weekend", "this weekend", d(26), d(28)), ("tomorrow morning", "tomorrow morning", d(24, 6), d(24, 12)), ("2026-12-26", "Saturday", d(26), d(27)), ("this evening", "this evening", d(23, 18), d(24)), ("next week", "next week", d(28), datetime.datetime(2027, 1, 4))]:
+        got = day(text); check(f"{text} is {label}", got[:3] == (label, since, until), got)
+    for text in ("this morning", "2026-12-01", "someday", "2026-13-45"):
+        try: check(f"no answer for {text}", False, day(text))
+        except weather.Trouble as e: check(f"no answer for {text}", True); print("  ", e)
+
+
+def told():
+    w = fresh(LONDON)
+    for text, wants in [("What's the weather?", "It is 12 degrees and partly cloudy in London, but it feels like 6 degrees."), ("Will it rain tomorrow?", "Yes, rain is likely in London tomorrow, in the afternoon."), ("Will it rain today?", "No, it should stay dry in London today."),
+                        ("Do I need an umbrella tomorrow?", "Yes, take one: rain is likely in London tomorrow, in the afternoon."), ("Will it snow on Saturday?", "Yes, snow is likely in London on Saturday"), ("Will it snow tomorrow?", "No, no snow in sight in London tomorrow."), ("When is sunset?", "The sun sets at 3:54 pm today in London."),
+                        ("What's the weather this weekend?", "Saturday 7 to 11 degrees, snow likely; Sunday 6 to 10 degrees, partly cloudy and dry."), ("Do I need a coat tomorrow?", "Yes, a warm one."), ("How windy is it tomorrow?", "Quite windy in London tomorrow, up to 30 kilometers an hour."),
+                        ("What's the weather next Wednesday?", "On Wednesday the 30th in London: 3 to 7 degrees")]:
+        got = tell(w, text); check(text, got and wants in got, got)
+    check("one forecast served them all", len(asked) == 1 and not w.host.models, asked)
+    check("all that went out: a position to about a kilometer, and no word of his", set(asked[0]["q"]) == {"latitude", "longitude", "timezone", "forecast_days", "current", "hourly", "daily"} and asked[0]["q"]["latitude"] == "51.51" and asked[0]["agent"] == "TerpPilot", asked)
+    check("and tomorrow?", "tomorrow" in (tell(w, "And tomorrow?") or "").casefold()); got = tell(w, "What about in Paris?"); check("what about in Paris?", got and "Tomorrow in Paris" in got, got)
+    got = tell(w, "And in Oslo on Friday?"); check("and in Oslo on Friday? The town may come first", got and "On Friday in Oslo" in got, got)
+    odd = [t for t in ("in Chrome", "in full screen", "in five minutes", "in Spanish", "for John", "for me") if w.quick(reflex.plain(t), None)]; check("what may be about something else goes to nobody", not odd, odd)
+    w.noted("open youtube", dict(steps=[dict(do="go")])); check("after something else, 'tomorrow' is no weather any more", w.quick("tomorrow", None) is None)
+    us = fresh(LONDON, unit=dict(f=True, miles=True, noon=False)); check("Fahrenheit, miles and 24 hours, as Windows is set", "54 degrees" in tell(us, "What's the weather?") and "19 miles" in tell(us, "How windy is it tomorrow?") and "15:54" in tell(us, "When is sunset?"))
+    got = tell(fresh(LONDON), "What's the weather in London, Ontario?"); check("London, Ontario is not London, England, and it says so", "London, Ontario" in got and asked[-1]["q"]["latitude"] == "42.98", (got, asked))
+    for said, full in (("Bath", "Bath, England"), ("Rio", "Rio de Janeiro, Brazil"), ("Bali", "island"), ("Florida", "state")):
+        try: got = fresh().find(said)["full"]
+        except weather.Trouble as e: got = str(e)
+        check(f"{said}: not a namesake the service has as well", full in got, got)
+    got = tell(fresh(LONDON), "What's the weather in London, Ontario?")
+    check("only the name of the town went out", [a["q"]["name"] for a in asked if a["path"] == "/towns"] == ["london ontario", "london"], asked)
+
+
+def town():
+    w = fresh(); got = tell(w, "Do I need an umbrella tomorrow?")
+    check("without a town it asks, and nothing goes out", got.startswith("Which town are you in?") and not asked, (got, asked))
+    check("an order in between is no town", w.quick("open youtube", None) is None and w.quick("stop", None) is None and w.quick("yes", None) is None)
+    talk = [t for t in ("Go back", "Louder", "New tab", "Whatever", "Good morning", "One second", "In five minutes", "I don't know", "Hello", "Who cares?", "None of your business", "I won't tell you", "How are you?", "Is that safe?", "Where are my files?", "Never mind", "Thank you") if w.quick(reflex.plain(t), None)]
+    check("nor is anything else he may say then, so it is not sent out", not talk, talk)
+    check("towns are", all(w.quick(reflex.plain(t), None) for t in ("Bath", "San Francisco", "I'm in New York", "near Oslo", "It's Portland, Maine")))
+    got = tell(w, "I'm in London"); check("the answer is about what he asked", got == "Yes, take one: rain is likely in London, England tomorrow, in the afternoon.", got)
+    check("kept on this PC, with nothing else in it", set(w.kept()["town"]) <= {"name", "full", "lat", "lon", "rare"} and w.town() == "London, England", w.kept())
+    again = weather.Weather(w.host); got = tell(again, "What's the weather?"); check("never asked again, also after a restart", "London" in got and "Which" not in got, got)
+    check("another town for one question changes nothing", "Paris" in tell(again, "What's the weather in Paris?") and again.town() == "London, England")
+    tell(again, "Change my town to Oslo"); check("change my town to Oslo", again.town() == "Oslo, Norway", again.town())
+    tell(again, "Forget my town"); check("forget my town", again.town() == "" and "Oslo" not in again.path.read_text("utf-8"))
+    for text in ("", "{", "[]", '{"town": "London"}', '{"town": {"name": 1}, "at": "x"}'):
+        again.path.write_text(text, "utf-8"); check(f"a damaged file ({text[:12]!r}) means that it asks again", "Which town" in tell(again, "What's the weather?"))
+    w = fresh(LONDON); w.lately(5.0); check("what is older than what he wants forgotten stays", w.path.exists()); check("forgotten with the rest", w.lately(0.5) and not w.path.exists())
+    w = fresh(LONDON); real, privacy_ok = Path.unlink, None
+    try:
+        Path.unlink = lambda self, **k: (_ for _ in ()).throw(PermissionError("held")); privacy_ok = w.lately(0) is False
+    finally: Path.unlink = real
+    check("a file that another program holds is not said to be gone", privacy_ok)
+
+
+def outside():
+    w = fresh(stays=True); got = tell(w, "What's the weather?"); check("all on this PC: he hears who is asked, before anything goes out", "Open-Meteo, a service outside this PC" in got and not asked, got)
+    tell(w, "London"); check("his town was the answer to that, so there is no second question", asked and not w.host.questions and w.kept()["knows"], w.host.questions)
+    w = fresh(stays=True, yes=False); got = tell(w, "What's the weather in Paris?"); check("with a no nothing goes out", got == "Okay, I asked nobody." and len(w.host.questions) == 1 and not asked, (got, asked))
+    w = fresh(stays=True); tell(w, "What's the weather in Paris?"); tell(w, "What's the weather in Oslo?"); check("said once, not every time", len(w.host.questions) == 1, w.host.questions)
+    w = fresh(dict(LONDON, knows=False), stays=True)
+    try: got = w.sky(w.kept()["town"])
+    except weather.Trouble as e: got = str(e)
+    check("a town from before he had everything on this PC: his summary of the day asks nobody", "outside" in str(got) and not asked, got)
+    tell(w, "What's the weather?"); check("and he is asked once", len(w.host.questions) == 1 and w.kept()["knows"] and w.sky(w.kept()["town"]).say("today"), w.host.questions)
+    w = fresh(); tell(w, "What's the weather?"); tell(w, "London"); check("with a brain elsewhere he was not told, so that is not written down", not w.kept()["knows"], w.kept())
+    w = fresh(LONDON, yes=False); w.host.said = "What does this page say?"
+    got = w.serve(dict(do="weather", place="my password is tiger77"), None); check("a town he never named needs his yes, and is not sent without", got == "Okay, I asked nobody." and "tiger77" in str(w.host.questions) and not asked, (got, asked))
+    w.serve(dict(do="weather", place="Paris, tiger77"), None); check("what stands behind the comma never goes out", "tiger77" not in json.dumps(asked), asked)
+    for how in ("broken", "wifi", "empty"):
+        w = fresh(LONDON); mode["how"] = how
+        try: got = tell(w, "What's the weather?")
+        except pilot.Unsure as e: got = e
+        check(f"service {how}: the brain takes it, as before", isinstance(got, pilot.Unsure), got)
+        n = len(asked)
+        try: w.serve(dict(do="weather"), None); got = None
+        except weather.Trouble as e: got = e
+        check(f"service {how}: the planner hears it in plain words", got and "weather service" in str(got), got); how == "empty" or check("and it is not waited for twice", len(asked) == n, asked)
+    w = fresh(LONDON); mode["how"], w.host.terppilot.check, start = "hangs", lambda: time.perf_counter() - start > .2 and (_ for _ in ()).throw(pilot.Halt()), time.perf_counter()
+    try: got = tell(w, "What's the weather?")
+    except pilot.Halt as e: got = e
+    check("his stop does not wait for the service", isinstance(got, pilot.Halt) and time.perf_counter() - start < 1, (got, time.perf_counter() - start))
+    w = fresh(LONDON); mode["how"], weather.WAIT, old, start = "hangs", .3, weather.WAIT, time.perf_counter()
+    try: got = tell(w, "What's the weather?")
+    except pilot.Unsure as e: got = e
+    finally: weather.WAIT = old
+    check("a service that hangs is given up in time", isinstance(got, pilot.Unsure) and time.perf_counter() - start < 1, (got, time.perf_counter() - start)); mode["how"] = "well"
+    w = fresh(); tell(w, "What's the weather?"); check("no credit where nothing was looked up", not w.credit); tell(w, "London"); check("and one where it was", w.credit == w.BY)
+    w = fresh(LONDON, yes=False); w.serve(dict(do="weather", place="k4 9x"), None); check("short bits of something need his yes as well", len(w.host.questions) == 1 and not asked, w.host.questions)
+    for text in ("What's the weather in Spain?", "What's the weather in Minecraft?"):
+        try: got = tell(fresh(LONDON), text)
+        except pilot.Unsure as e: got = e
+        check(f"{text} is the brain's", isinstance(got, pilot.Unsure), got)
+    here = lambda **more: dict(parts.now(), addons=more)
+    check("off in the settings: not there at all, so nothing can go out", "weather" in parts.addons(hosts.ADDONS, here()) and "weather" not in parts.addons(hosts.ADDONS, here(leave_out=["weather"])))
+    here = lambda **more: dict(brain=dict(use="local", address="http://127.0.0.1:1234/v1", model="m"), thinker=dict(use="same", address="", model="m"), voice=dict(use="local"), addons=more); on, off = here(), here(leave_out=["weather"])
+    check("'what leaves this PC?' names it while it is on, and only then", all("Open-Meteo.com" in say(on) and "Open-Meteo" not in say(off) for say in (privacy.leaves, parts.leaves)), [say(x) for say in (privacy.leaves, parts.leaves) for x in (on, off)])
+    tongue.code, before = "es", tongue.code
+    try: w = fresh(LONDON); check("told in his language", tell(w, "What's the weather?") == "En Londres: 12 grados.")
+    finally: tongue.code = before
+
+
+# ---- through the real thing ------------------------------------------------------
+class Brain:
+    long, name = 10 ** 9, "stand-in"
+    def __init__(self, *steps): self.steps, self.asked = list(steps), []
+    def ask(self, text, on_text=None, picture=None):
+        self.asked.append(text); on_text(json.dumps(self.steps.pop(0) if self.steps else dict(do="answer", say="from the brain")) + "\n"); return dict(final="", text="")
+    def drop(self): pass
+    def gone(self): return False
+
+
+def real(said, w, *steps):
+    brain = Brain(*steps); L = pilot.TerpPilot(Fake(call=lambda *a, **k: dict(ok=True, data={}, image=None)), brain, lambda *a: False)
+    window = Fake(at=dict(window_id=1), read=lambda: None, rows={}, text="", describe=lambda: "A window.", title="", app="x.exe", blind=False)
+    h, went = w.host, []; h.terppilot, h.said, h.addons, h.push, h.say = L, said, dict(weather=w), lambda **k: None, lambda *a, **k: None
+    h.owner = lambda do: w if do == "weather" else None; h.quick = lambda text, win: hosts.Host.quick(h, text, win); h.private = lambda: None; h.draw = Fake(touch=lambda *a, **k: None, untouch=lambda: None); h.shell = lambda *a, **k: None
+    L.host = h
+    desk = Fake(describe=lambda w: "", current=lambda: window, go=lambda url, *a: went.append(url) or window, open=lambda a: went.append(a) or window, has=lambda n: False, running=lambda n: None, elsewhere=lambda *a: None)
+    return L.run(said, window, 4, desk, []), brain, went
+
+
+def path():
+    r, brain, _ = real("What's the weather tomorrow?", fresh(LONDON)); check("a request: told, with no model", r["status"] == "done" and "Tomorrow in London" in r["say"] and r["calls"] == 0 and not brain.asked, r)
+    check("the step says that it is to be told aloud", any(s.get("do") == "weather" and s.get("aloud") for s in r["steps"]), r["steps"])
+    r, brain, _ = real("What do you think about the weather up there?", fresh(LONDON)); check("an opinion stays with the brain, and nobody else is asked", brain.asked and not asked, r)
+    r, brain, _ = real("Should I cycle to work on Saturday?", fresh(LONDON), dict(do="weather", day="saturday"), dict(do="done")); check("the planner's own step is told as well", "On Saturday in London" in r["say"], r)
+    w = fresh(LONDON); mode["how"] = "broken"; r, brain, _ = real("What's the weather?", w); check("service away: asked once, and then the request reaches the brain", brain.asked and len(asked) == 1, (r, asked))
+    r, brain, went = real("Open YouTube and what's the weather", fresh(LONDON)); check("something else first: the brain gets the rest, and nothing is done twice", len(went) == 1 and brain.asked, (r, went))
+    r, brain, _ = real("What's the weather and open YouTube", fresh(LONDON)); check("with more in it than the weather, all of it is the brain's, as before", brain.asked and not asked, r)
+
+
+def thinking():
+    for needs in ("nothing", "window", "picture", "web"):
+        s = app.Session.__new__(app.Session); heard = []
+        brain = Fake(ask=lambda text, flow=None, picture=None: heard.append(text) or dict(final="Fine."))
+        s.searcher, s.thinker, s.pictures, s.mode, s.alone = (brain if needs == "web" else None), brain, 0, "", False
+        s.host = Fake(addons=dict(weather=Fake(town=lambda: "Oslo, Norway"))); s.terppilot = Fake(window=Fake(at=dict(window_id=1), describe=lambda: "A window."))
+        s.notes, s.draws, s.picture = Fake(fit=lambda *a: []), lambda q: False, lambda: None
+        s.thought(brain, "Is the bakery open?", [], needs)
+        check(f"it knows today's date ({needs})", time.strftime("%A, %B %d, %Y") in heard[0].split("\n")[0], heard)
+        check(f"his town goes {'along' if needs == 'web' else 'nowhere'} ({needs})", ("Oslo" in heard[0]) == (needs == "web"), heard)
+
+
+def live():
+    weather.FORECAST, weather.TOWNS = REAL; took, home_, away = [], [], 0
+    for _ in range(10):
+        w = weather.Weather(Fake(data=Path(tempfile.mkdtemp(dir=HOME)), said="", terppilot=Fake(goal="", report=""), log=lambda *a, **k: print("  ", k.get("text")), approve=lambda *a: True))
+        for text, times in (("Change my town to London", took), ("What's the weather?", home_)):
+            w.skies = {}; at = time.perf_counter()
+            try: got = tell(w, text)
+            except pilot.Unsure: away += 1; continue
+            times.append(1000 * (time.perf_counter() - at)); time.sleep(.5)
+    for name, times in (("a town for the first time", took), ("his own town", home_)):
+        print(f"   {name}, {len(times)} answers: {min(times):.0f} to {max(times):.0f} ms, the middle one {statistics.median(times):.0f} ms")
+    print("  ", got); print(f"   no answer within {weather.WAIT} s: {away} of 20")
+    check("London under 1.5 s", max(took + home_) < 1500, took + home_)
+
+
+if sys.argv[1:] == ["live"]:
+    live()
+else:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Service); threading.Thread(target=server.serve_forever, daemon=True).start()
+    weather.TOWNS, weather.FORECAST = (f"http://127.0.0.1:{server.server_port}/{x}" for x in ("towns", "forecast"))
+    weather.time = Clock()
+    for part in (words_, days, told, town, outside, path, thinking):
+        print(f"-- {part.__name__.strip('_')}"); part()
+    server.shutdown()
+print(f"{good} passed, {bad} failed"); sys.exit(bool(bad))

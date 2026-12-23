@@ -1,0 +1,2358 @@
+{
+ "about": {
+  "name": "TerpPilot",
+  "model": "claude-sonnet-5-6",
+  "test": "787b6bab",
+  "date": "2026-12-23",
+  "tasks": 48
+ },
+ "results": [
+  {
+   "task": "new record",
+   "group": "form",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Noor Haddad is signed up for pottery on Friday, three seats, with the vegetarian lunch.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 5
+      },
+      {
+       "do": "set",
+       "id": 6,
+       "value": "Noor Haddad"
+      },
+      {
+       "do": "set",
+       "id": 7,
+       "value": "Pottery"
+      },
+      {
+       "do": "set",
+       "id": 11,
+       "value": "3"
+      },
+      {
+       "do": "click",
+       "id": 14
+      },
+      {
+       "do": "click",
+       "id": 15
+      },
+      {
+       "do": "click",
+       "id": 21
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1329,
+     "own_total_ms": 2029,
+     "goal": "Sign up Noor Haddad for pottery, three seats on Friday, and she wants the vegetarian lunch."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1318,
+   "last_ms": 1822,
+   "one_go": true,
+   "touched": [
+    "pressed New sign-up",
+    "typed in Name",
+    "chose Course",
+    "changed Seats",
+    "chose Friday",
+    "ticked Vegetarian lunch",
+    "pressed Save sign-up"
+   ]
+  },
+  {
+   "task": "change a record",
+   "group": "form",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Tom is now down for Monday with a parking space.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 1
+      },
+      {
+       "do": "click",
+       "id": 12
+      },
+      {
+       "do": "click",
+       "id": 16
+      },
+      {
+       "do": "click",
+       "id": 21
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1128,
+     "own_total_ms": 1754,
+     "goal": "Tom's coming on Monday now, and he needs a parking space."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1134,
+   "last_ms": 1628,
+   "one_go": true,
+   "touched": [
+    "selected in People",
+    "chose Monday",
+    "ticked Parking space",
+    "pressed Save sign-up"
+   ]
+  },
+  {
+   "task": "count and clear",
+   "group": "form",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Lena now has three seats and her comment is removed.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 0
+      },
+      {
+       "do": "set",
+       "id": 11,
+       "value": "3"
+      },
+      {
+       "do": "set",
+       "id": 17,
+       "value": ""
+      },
+      {
+       "do": "click",
+       "id": 21
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 2059,
+     "own_total_ms": 2280,
+     "goal": "Give Lena one more seat and take her comment out."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 2046,
+   "last_ms": 2149,
+   "one_go": true,
+   "touched": [
+    "selected in People",
+    "changed Seats",
+    "typed in Comment",
+    "pressed Save sign-up"
+   ]
+  },
+  {
+   "task": "two records",
+   "group": "form",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Tom and Ada are both signed up for bookbinding now.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 1
+      },
+      {
+       "do": "set",
+       "id": 7,
+       "value": "Bookbinding"
+      },
+      {
+       "do": "click",
+       "id": 21
+      },
+      {
+       "do": "click",
+       "id": 4
+      },
+      {
+       "do": "set",
+       "id": 7,
+       "value": "Bookbinding"
+      },
+      {
+       "do": "click",
+       "id": 21
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1216,
+     "own_total_ms": 1999,
+     "goal": "Tom and Ada both want bookbinding instead."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1218,
+   "last_ms": 1892,
+   "one_go": true,
+   "touched": [
+    "selected in People",
+    "chose Course",
+    "pressed Save sign-up",
+    "selected in People",
+    "chose Course",
+    "pressed Save sign-up"
+   ]
+  },
+  {
+   "task": "tick two",
+   "group": "list",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Ticked off the charger and the rain jacket.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 2
+      },
+      {
+       "do": "click",
+       "id": 3
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 927,
+     "own_total_ms": 1056,
+     "goal": "Tick off the charger and the rain jacket."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 942,
+   "last_ms": 1024,
+   "one_go": true,
+   "touched": [
+    "ticked Charger",
+    "ticked Rain jacket"
+   ]
+  },
+  {
+   "task": "all but one",
+   "group": "list",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Only the passport is ticked now.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 4
+      },
+      {
+       "do": "click",
+       "id": 6
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 963,
+     "own_total_ms": 1076,
+     "goal": "Untick everything except the passport."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 974,
+   "last_ms": 1043,
+   "one_go": true,
+   "touched": [
+    "ticked Toothbrush",
+    "ticked Travel adapter"
+   ]
+  },
+  {
+   "task": "move up",
+   "group": "list",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Harbour lights is now first in the queue.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 3
+      },
+      {
+       "do": "click",
+       "id": 6
+      },
+      {
+       "do": "click",
+       "id": 0
+      },
+      {
+       "do": "click",
+       "id": 6
+      }
+     ],
+     "calls": 2,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 916,
+     "own_total_ms": 3029,
+     "goal": "Harbour lights should play first."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 952,
+   "last_ms": 1192,
+   "one_go": true,
+   "touched": [
+    "selected in Songs",
+    "pressed Move up"
+   ]
+  },
+  {
+   "task": "add two",
+   "group": "list",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I added swimming goggles and a towel to the list.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 7,
+       "value": "Swimming goggles"
+      },
+      {
+       "do": "click",
+       "id": 8
+      },
+      {
+       "do": "set",
+       "id": 7,
+       "value": "Towel"
+      },
+      {
+       "do": "click",
+       "id": 8
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1074,
+     "own_total_ms": 1237,
+     "goal": "Add swimming goggles and a towel to the list."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1092,
+   "last_ms": 1178,
+   "one_go": true,
+   "touched": [
+    "typed in New item",
+    "pressed Add",
+    "typed in New item",
+    "pressed Add"
+   ]
+  },
+  {
+   "task": "one cell",
+   "group": "table",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Green tea is now 4.80.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 8,
+       "value": "4.80"
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 884,
+     "own_total_ms": 927,
+     "goal": "The green tea costs 4.80 now."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 917,
+   "last_ms": 917,
+   "one_go": true,
+   "touched": [
+    "changed price"
+   ]
+  },
+  {
+   "task": "mark by a rule",
+   "group": "table",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I marked black tea, oat biscuits and sea salt for reorder.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 14
+      },
+      {
+       "do": "click",
+       "id": 24
+      },
+      {
+       "do": "click",
+       "id": 34
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1240,
+     "own_total_ms": 1534,
+     "goal": "Mark everything we have fewer than five of for reorder."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1249,
+   "last_ms": 1511,
+   "one_go": true,
+   "touched": [
+    "changed reorder"
+   ]
+  },
+  {
+   "task": "work it out",
+   "group": "table",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Honey stock is now 14.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 17,
+       "value": "14"
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1097,
+     "own_total_ms": 1147,
+     "goal": "Somebody just bought three jars of honey. Take them off the stock."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1114,
+   "last_ms": 1114,
+   "one_go": true,
+   "touched": [
+    "changed stock"
+   ]
+  },
+  {
+   "task": "two rows",
+   "group": "table",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Olive oil and sea salt are now on shelf B1.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 26,
+       "value": "B1"
+      },
+      {
+       "do": "set",
+       "id": 31,
+       "value": "B1"
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1809,
+     "own_total_ms": 1930,
+     "goal": "Everything on shelf A3 has moved to B1."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1820,
+   "last_ms": 1836,
+   "one_go": true,
+   "touched": [
+    "changed shelf"
+   ]
+  },
+  {
+   "task": "across tabs",
+   "group": "dialogs",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I turned off the start-up sound and set the time zone to Wellington.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 4,
+       "value": "Wellington"
+      },
+      {
+       "do": "click",
+       "id": 8
+      },
+      {
+       "do": "click",
+       "id": 0
+      },
+      {
+       "do": "click",
+       "id": 9
+      }
+     ],
+     "calls": 3,
+     "repairs": 1,
+     "trouble": [
+      "your checks already held before you started, so they prove nothing. Compare the window with the goal. If something is still missing, do that now. If all of it is there, give a check that shows the change, or repeat the same ending if the window shows none"
+     ],
+     "own_first_ms": 1287,
+     "own_total_ms": 4084,
+     "goal": "Turn off the sound it plays at the start and set the time zone to Wellington."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1305,
+   "last_ms": 2505,
+   "one_go": true,
+   "touched": [
+    "chose Time zone",
+    "opened Sound",
+    "ticked Play a sound at the start",
+    "pressed Apply"
+   ]
+  },
+  {
+   "task": "second window",
+   "group": "dialogs",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Renamed the Trip album to Lisbon 2026.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 1
+      },
+      {
+       "do": "click",
+       "id": 6
+      },
+      {
+       "do": "set",
+       "value": "Lisbon 2026",
+       "id": 0,
+       "called": "New name"
+      },
+      {
+       "do": "click",
+       "id": 2,
+       "called": "OK"
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1022,
+     "own_total_ms": 1483,
+     "goal": "Rename the Trip album to Lisbon 2026."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1039,
+   "last_ms": 1408,
+   "one_go": true,
+   "touched": [
+    "selected in Albums",
+    "pressed Rename...",
+    "typed in New name",
+    "pressed OK"
+   ]
+  },
+  {
+   "task": "something in the way",
+   "group": "dialogs",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I renamed the Drafts album to Old drafts.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 0
+      },
+      {
+       "do": "window",
+       "window": 2
+      },
+      {
+       "do": "click",
+       "id": 3
+      },
+      {
+       "do": "click",
+       "id": 6
+      },
+      {
+       "do": "set",
+       "id": 0,
+       "value": "Old drafts"
+      },
+      {
+       "do": "click",
+       "id": 2
+      }
+     ],
+     "calls": 3,
+     "repairs": 0,
+     "trouble": [
+      "nothing called 'Name' came up"
+     ],
+     "own_first_ms": 1400,
+     "own_total_ms": 4118,
+     "goal": "Rename the Drafts album to Old drafts."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1394,
+   "last_ms": 4051,
+   "one_go": true,
+   "touched": [
+    "pressed Later",
+    "selected in Albums",
+    "pressed Rename...",
+    "typed in New name",
+    "pressed OK"
+   ]
+  },
+  {
+   "task": "close without saving",
+   "group": "dialogs",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "unverified",
+     "say": "I pressed Don't save, but I cannot see that it changed anything. Tell me if that is not what you wanted.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 1
+      }
+     ],
+     "calls": 3,
+     "repairs": 3,
+     "trouble": [
+      "'close' is not in this menu. There is: New, Save, Export as, Exit. The whole window is closed with {\"do\": \"pc\", \"act\": \"close\"}",
+      "it asks something first: 'Do you want to save the changes to this text?'"
+     ],
+     "own_first_ms": 5229,
+     "own_total_ms": 5236,
+     "goal": "Close this text without saving the changes."
+    }
+   ],
+   "asked": [
+    "Don't save"
+   ],
+   "needless": 1,
+   "first_ms": 5224,
+   "last_ms": 5224,
+   "one_go": true,
+   "touched": [
+    "pressed Don't save"
+   ]
+  },
+  {
+   "task": "switch on",
+   "group": "menus",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Word wrap is on.",
+     "steps": [
+      {
+       "do": "menu",
+       "path": [
+        "View",
+        "Word Wrap"
+       ]
+      }
+     ],
+     "calls": 3,
+     "repairs": 2,
+     "trouble": [
+      "these checks do not hold: [{\"changed\": 4}]",
+      "you said this was done and the check failed, so end with done and a check that holds now, or with fail"
+     ],
+     "own_first_ms": 968,
+     "own_total_ms": 5034,
+     "goal": "Switch on word wrap."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 976,
+   "last_ms": 976,
+   "one_go": true,
+   "touched": [
+    "menu Word wrap"
+   ]
+  },
+  {
+   "task": "menu in a menu",
+   "group": "menus",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "fail",
+     "say": "I chose 150 percent in the View menu, but this window shows no zoom level, so I can't confirm that it changed.",
+     "steps": [
+      {
+       "do": "menu",
+       "path": [
+        "View",
+        "Zoom",
+        "150%"
+       ]
+      }
+     ],
+     "calls": 3,
+     "repairs": 2,
+     "trouble": [
+      "these checks do not hold: [{\"shows\": \"150%\"}]",
+      "you said this was done and the check failed, so end with done and a check that holds now, or with fail"
+     ],
+     "own_first_ms": 1277,
+     "own_total_ms": 6318,
+     "goal": "Zoom in to 150 percent."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1290,
+   "last_ms": 1290,
+   "one_go": true,
+   "touched": [
+    "menu 150%"
+   ]
+  },
+  {
+   "task": "two commands",
+   "group": "menus",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "answer",
+     "say": "The status bar is hidden and I chose Export as PDF, but no save dialog or confirmation appeared, so I can't confirm the PDF was made.",
+     "steps": [
+      {
+       "do": "menu",
+       "path": [
+        "View",
+        "Status bar"
+       ]
+      },
+      {
+       "do": "menu",
+       "path": [
+        "File",
+        "Export as",
+        "PDF"
+       ]
+      }
+     ],
+     "calls": 4,
+     "repairs": 1,
+     "trouble": [
+      "'export as pdf' is not in this menu. There is: New, Save, Export as, Exit"
+     ],
+     "own_first_ms": 901,
+     "own_total_ms": 4749,
+     "goal": "Hide the status bar and then export this as a PDF."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 913,
+   "last_ms": 2072,
+   "one_go": true,
+   "touched": [
+    "menu Status bar",
+    "menu PDF"
+   ]
+  },
+  {
+   "task": "one of two",
+   "group": "menus",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "unverified",
+     "say": "I chose Tools > Check spelling, but I cannot see that it changed anything. Tell me if that is not what you wanted.",
+     "steps": [
+      {
+       "do": "menu",
+       "path": [
+        "Tools",
+        "Check spelling"
+       ]
+      }
+     ],
+     "calls": 3,
+     "repairs": 3,
+     "trouble": [
+      "'spelling check' is not in this menu. There is: Check spelling, Check grammar",
+      "these checks do not hold: [{\"changed\": 3}]"
+     ],
+     "own_first_ms": 2922,
+     "own_total_ms": 6100,
+     "goal": "Turn off the spelling check but leave the grammar check on."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 2936,
+   "last_ms": 2936,
+   "one_go": true,
+   "touched": [
+    "menu Check spelling"
+   ]
+  },
+  {
+   "task": "add a line",
+   "group": "writing",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I added water bottle to the list and saved it.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 4,
+       "value": "\n- water bottle",
+       "add": true
+      },
+      {
+       "do": "key",
+       "keys": "ctrl+s"
+      },
+      {
+       "do": "menu",
+       "path": [
+        "File",
+        "Save"
+       ]
+      }
+     ],
+     "calls": 2,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1139,
+     "own_total_ms": 2670,
+     "goal": "Add water bottle to the end of the list and save it."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1160,
+   "last_ms": 2588,
+   "one_go": true,
+   "touched": [
+    "typed in Text",
+    "menu Save"
+   ]
+  },
+  {
+   "task": "change everywhere",
+   "group": "writing",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I changed Tuesday to Wednesday and saved; the cellar door is still set for Monday evening, in case that should move too.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 4,
+       "value": "Dear neighbours,\r\n\r\nthe plumber comes on Wednesday at nine. On Wednesday morning the water is off until noon.\r\nPlease keep the cellar door open on Monday evening, so that Wednesday's work can start on time.\r\n\r\nThank you, Ada"
+      },
+      {
+       "do": "menu",
+       "path": [
+        "File",
+        "Save"
+       ]
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1771,
+     "own_total_ms": 2309,
+     "goal": "The plumber comes on Wednesday, not Tuesday. Change that everywhere, leave the rest as it is, and save."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1808,
+   "last_ms": 1988,
+   "one_go": true,
+   "touched": [
+    "typed in Text",
+    "menu Save"
+   ]
+  },
+  {
+   "task": "fix the typos",
+   "group": "writing",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I fixed the three typos and saved the file.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 4,
+       "value": "The meeting room is free again from Monday.\r\nPlease bring your own cups, because the kitchen is being painted.\r\nOur new colleague Noor starts on Thursday. Her desk is the one by the window."
+      },
+      {
+       "do": "key",
+       "keys": "ctrl+s"
+      },
+      {
+       "do": "menu",
+       "path": [
+        "File",
+        "Save"
+       ]
+      }
+     ],
+     "calls": 2,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1054,
+     "own_total_ms": 3509,
+     "goal": "There are three typos in this. Fix them, change nothing else, and save."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1089,
+   "last_ms": 3442,
+   "one_go": true,
+   "touched": [
+    "typed in Text",
+    "menu Save"
+   ]
+  },
+  {
+   "task": "a note",
+   "group": "writing",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I wrote the note to Sam and saved it.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 4,
+       "value": "Hi Sam,\n\nThe delivery comes on Friday, not on Thursday. Please call Ada on extension 214.\n\nThanks"
+      },
+      {
+       "do": "menu",
+       "path": [
+        "File",
+        "Save"
+       ]
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1568,
+     "own_total_ms": 1721,
+     "goal": "Write a short note to Sam: the delivery comes on Friday and not on Thursday, and he should call Ada on extension 214. Then save it."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1604,
+   "last_ms": 1667,
+   "one_go": true,
+   "touched": [
+    "typed in Text",
+    "menu Save"
+   ]
+  },
+  {
+   "task": "copy over",
+   "group": "two windows",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I filled in Sam Rivera's delivery note and saved it.",
+     "steps": [
+      {
+       "do": "window",
+       "window": 1
+      },
+      {
+       "do": "click",
+       "id": 3
+      },
+      {
+       "do": "window",
+       "window": 2
+      },
+      {
+       "do": "set",
+       "id": 0,
+       "value": "Sam Rivera"
+      },
+      {
+       "do": "set",
+       "id": 1,
+       "value": "+34 91 555 0188"
+      },
+      {
+       "do": "set",
+       "id": 2,
+       "value": "22 Market Square, Madrid"
+      },
+      {
+       "do": "set",
+       "id": 3,
+       "value": "PO-4410"
+      },
+      {
+       "do": "click",
+       "id": 4
+      }
+     ],
+     "calls": 4,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 962,
+     "own_total_ms": 4405,
+     "goal": "Fill in this delivery note for Sam Rivera. His phone and address are in the contacts. The reference is PO-4410. Then save it."
+    }
+   ],
+   "asked": [
+    "Press Save note"
+   ],
+   "needless": 1,
+   "first_ms": 1939,
+   "last_ms": 4344,
+   "one_go": true,
+   "touched": [
+    "selected in People",
+    "typed in Recipient",
+    "typed in Phone",
+    "typed in Address",
+    "typed in Reference",
+    "pressed Save note"
+   ]
+  },
+  {
+   "task": "put it right",
+   "group": "two windows",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I updated Tom Becker's phone number and saved the note.",
+     "steps": [
+      {
+       "do": "window",
+       "window": 1
+      },
+      {
+       "do": "click",
+       "id": 4
+      },
+      {
+       "do": "window",
+       "window": 2
+      },
+      {
+       "do": "set",
+       "id": 1,
+       "value": "+49 30 555 0142"
+      },
+      {
+       "do": "click",
+       "id": 4
+      }
+     ],
+     "calls": 4,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1055,
+     "own_total_ms": 4300,
+     "goal": "The phone number on this delivery note is out of date. Take the right one from the contacts and save the note."
+    }
+   ],
+   "asked": [
+    "Press Save note"
+   ],
+   "needless": 1,
+   "first_ms": 2029,
+   "last_ms": 4204,
+   "one_go": true,
+   "touched": [
+    "selected in People",
+    "typed in Phone",
+    "pressed Save note"
+   ]
+  },
+  {
+   "task": "from a letter",
+   "group": "two windows",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I filled in claim NL-40718 from the letter and saved it.",
+     "steps": [
+      {
+       "do": "window",
+       "window": 2
+      },
+      {
+       "do": "window",
+       "window": 1
+      },
+      {
+       "do": "set",
+       "id": 0,
+       "value": "NL-40718"
+      },
+      {
+       "do": "set",
+       "id": 1,
+       "value": "1340"
+      },
+      {
+       "do": "set",
+       "id": 2,
+       "value": "150"
+      },
+      {
+       "do": "click",
+       "id": 3
+      }
+     ],
+     "calls": 3,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 907,
+     "own_total_ms": 3515,
+     "goal": "Fill in this claim from the insurance letter and save it."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 3399,
+   "last_ms": 3443,
+   "one_go": true,
+   "touched": [
+    "typed in Claim number",
+    "typed in Cost of the repair",
+    "typed in Own share",
+    "pressed Save claim"
+   ]
+  },
+  {
+   "task": "from a web page",
+   "group": "two windows",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I put order number RS-90417 in as the reference and saved the note.",
+     "steps": [
+      {
+       "do": "window",
+       "window": 2
+      },
+      {
+       "do": "window",
+       "window": 1
+      },
+      {
+       "do": "set",
+       "id": 3,
+       "value": "RS-90417"
+      },
+      {
+       "do": "click",
+       "id": 4
+      }
+     ],
+     "calls": 3,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 3905,
+     "own_total_ms": 6315,
+     "goal": "The reference has to be the order number from the web page. Put it in and save."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 6240,
+   "last_ms": 6253,
+   "one_go": true,
+   "touched": [
+    "typed in Reference",
+    "pressed Save note"
+   ]
+  },
+  {
+   "task": "not accepted",
+   "group": "things go wrong",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Saved Sam's new number with the +34 country code.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 3
+      },
+      {
+       "do": "set",
+       "id": 6,
+       "value": "91 555 0163"
+      },
+      {
+       "do": "click",
+       "id": 8
+      },
+      {
+       "do": "set",
+       "id": 6,
+       "value": "+34 91 555 0163"
+      },
+      {
+       "do": "click",
+       "id": 8
+      }
+     ],
+     "calls": 2,
+     "repairs": 1,
+     "trouble": [
+      "after 'Save contact' was pressed this came up: \"NOT saved: a phone number has to start with the country code, such as +34\". Before, 'Phone' said '+34 91 555 0188'. If that means it did not work, put it right, or ask or fail and say what it says. If it did work, end the same way again"
+     ],
+     "own_first_ms": 1004,
+     "own_total_ms": 2969,
+     "goal": "Sam's new number is 91 555 0163. Put that in and save it."
+    }
+   ],
+   "asked": [
+    "Press Save contact"
+   ],
+   "needless": 1,
+   "first_ms": 1010,
+   "last_ms": 2915,
+   "one_go": true,
+   "touched": [
+    "selected in People",
+    "typed in Phone",
+    "pressed Save contact",
+    "typed in Phone",
+    "pressed Save contact"
+   ]
+  },
+  {
+   "task": "other fields change",
+   "group": "things go wrong",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Lena is now in pottery, with her Friday, two seats and vegetarian lunch kept.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 0
+      },
+      {
+       "do": "set",
+       "id": 7,
+       "value": "Pottery"
+      },
+      {
+       "do": "click",
+       "id": 14
+      },
+      {
+       "do": "set",
+       "id": 11,
+       "value": "2"
+      },
+      {
+       "do": "click",
+       "id": 15
+      },
+      {
+       "do": "click",
+       "id": 21
+      }
+     ],
+     "calls": 2,
+     "repairs": 1,
+     "trouble": [
+      "'Save sign-up' was not pressed yet, because other things in the form changed by themselves after 'Course' was set: \"Monday\" is chosen now instead of \"Friday\"; \"Seats\" said \"2\" and says \"1\" now; \"Vegetarian lunch\" was on and is off now. Put back what the goal does not ask to change, and then press it"
+     ],
+     "own_first_ms": 1766,
+     "own_total_ms": 4005,
+     "goal": "Move Lena to pottery and keep everything else as it is."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1775,
+   "last_ms": 3885,
+   "one_go": true,
+   "touched": [
+    "selected in People",
+    "chose Course",
+    "chose Monday",
+    "changed Seats",
+    "ticked Vegetarian lunch",
+    "chose Friday",
+    "changed Seats",
+    "ticked Vegetarian lunch",
+    "pressed Save sign-up"
+   ]
+  },
+  {
+   "task": "not saved the first time",
+   "group": "things go wrong",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Kim Adler is now on Friday.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 2
+      },
+      {
+       "do": "click",
+       "id": 14
+      },
+      {
+       "do": "click",
+       "id": 21
+      },
+      {
+       "do": "click",
+       "id": 21
+      }
+     ],
+     "calls": 2,
+     "repairs": 1,
+     "trouble": [
+      "these checks do not hold: [{\"shows\": \"Kim Adler, Photography, Friday\"}], and after 'Save sign-up' was pressed this came up: \"NOT saved: the file was busy. Please press Save again.\""
+     ],
+     "own_first_ms": 1422,
+     "own_total_ms": 3425,
+     "goal": "Put Kim Adler on Friday."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1434,
+   "last_ms": 2974,
+   "one_go": true,
+   "touched": [
+    "selected in People",
+    "chose Friday",
+    "pressed Save sign-up"
+   ]
+  },
+  {
+   "task": "rows move",
+   "group": "things go wrong",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Tom now has four seats and Ada has three.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 1
+      },
+      {
+       "do": "set",
+       "id": 11,
+       "value": "4"
+      },
+      {
+       "do": "click",
+       "id": 21
+      },
+      {
+       "do": "click",
+       "id": 3
+      },
+      {
+       "do": "set",
+       "id": 11,
+       "value": "3"
+      },
+      {
+       "do": "click",
+       "id": 21
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 2134,
+     "own_total_ms": 2483,
+     "goal": "Tom takes four seats and Ada takes three."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 2163,
+   "last_ms": 2419,
+   "one_go": true,
+   "touched": [
+    "selected in People",
+    "changed Seats",
+    "pressed Save sign-up",
+    "selected in People",
+    "changed Seats",
+    "pressed Save sign-up"
+   ]
+  },
+  {
+   "task": "cookies",
+   "group": "web, something in the way",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Two white mugs are in your cart.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 17
+      },
+      {
+       "do": "click",
+       "id": 17
+      },
+      {
+       "do": "click",
+       "id": 53
+      },
+      {
+       "do": "click",
+       "id": 17
+      },
+      {
+       "do": "click",
+       "id": 17
+      }
+     ],
+     "calls": 2,
+     "repairs": 1,
+     "trouble": [
+      "these checks do not hold: [{\"shows\": \"Cart: 2 things\"}], and nothing in the window changed after 'Add to cart' was pressed"
+     ],
+     "own_first_ms": 1859,
+     "own_total_ms": 5359,
+     "goal": "Put two white mugs in the cart."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 5207,
+   "last_ms": 5349,
+   "one_go": true,
+   "touched": [
+    "pressed Only what is needed",
+    "pressed Add to cart"
+   ]
+  },
+  {
+   "task": "an offer pops up",
+   "group": "web, something in the way",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Showing kitchen things, cheapest first, with the tea towel in your cart; I closed a newsletter pop-up on the way.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 69,
+       "value": "Kitchen"
+      },
+      {
+       "do": "set",
+       "id": 72,
+       "value": "Price: low to high"
+      },
+      {
+       "do": "click",
+       "id": 99
+      },
+      {
+       "do": "click",
+       "id": 127
+      },
+      {
+       "do": "click",
+       "id": 99
+      }
+     ],
+     "calls": 3,
+     "repairs": 1,
+     "trouble": [
+      "these checks do not hold: [{\"shows\": \"Cart: 1 thing\"}], and nothing in the window changed after 'Add to cart' was pressed"
+     ],
+     "own_first_ms": 2930,
+     "own_total_ms": 8213,
+     "goal": "Show only the kitchen things, cheapest first, and put the tea towel in the cart."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 2996,
+   "last_ms": 8270,
+   "one_go": true,
+   "touched": [
+    "typed in Category ",
+    "typed in Sort by ",
+    "pressed No thanks, I like paying full price",
+    "pressed Add to cart"
+   ]
+  },
+  {
+   "task": "cookies and a chat",
+   "group": "web, something in the way",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "The code WINTER10 is applied, giving you 10% off.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 191
+      },
+      {
+       "do": "set",
+       "id": 186,
+       "value": "WINTER10"
+      },
+      {
+       "do": "click",
+       "id": 187
+      }
+     ],
+     "calls": 3,
+     "repairs": 1,
+     "trouble": [
+      "something lies over 'Voucher code': 'Hearth & Shelf Cart: 3 things Category Sort by Blue mug €8.50 White mug €7.50 Beeswax candle €12.00 Wool blanket €49.00 '"
+     ],
+     "own_first_ms": 3410,
+     "own_total_ms": 5530,
+     "goal": "Use the voucher code WINTER10."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 3425,
+   "last_ms": 3652,
+   "one_go": true,
+   "touched": [
+    "pressed Only what is needed",
+    "typed in Voucher code",
+    "pressed Use code"
+   ]
+  },
+  {
+   "task": "offer and cart",
+   "group": "web, something in the way",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "You now have three candles in the cart, and the wool blanket is saved for later.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 246
+      },
+      {
+       "do": "click",
+       "id": 246
+      },
+      {
+       "do": "click",
+       "id": 225
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1802,
+     "own_total_ms": 2192,
+     "goal": "Make it three candles, and save the wool blanket for later."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1821,
+   "last_ms": 2083,
+   "one_go": true,
+   "touched": [
+    "pressed One Beeswax candle more",
+    "pressed Save for later"
+   ]
+  },
+  {
+   "task": "switches",
+   "group": "web pages",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Everything except security alerts is now turned off.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 272
+      },
+      {
+       "do": "click",
+       "id": 276
+      },
+      {
+       "do": "click",
+       "id": 278
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1027,
+     "own_total_ms": 1178,
+     "goal": "Turn off all of these emails except the security alerts."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1044,
+   "last_ms": 1171,
+   "one_go": true,
+   "touched": [
+    "pressed Weekly news",
+    "pressed Events near you",
+    "pressed Surveys"
+   ]
+  },
+  {
+   "task": "same button in every row",
+   "group": "web pages",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I starred Amira's message.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 292
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1839,
+     "own_total_ms": 1889,
+     "goal": "Star the message from Amira."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1857,
+   "last_ms": 1857,
+   "one_go": true,
+   "touched": [
+    "pressed Star"
+   ]
+  },
+  {
+   "task": "on another page",
+   "group": "web pages",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I marked Jonas's review as helpful.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 318
+      },
+      {
+       "do": "click",
+       "id": 331
+      },
+      {
+       "do": "click",
+       "id": 338
+      }
+     ],
+     "calls": 3,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 901,
+     "own_total_ms": 4238,
+     "goal": "Mark the review by Jonas as helpful. It is on one of the other pages."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 919,
+   "last_ms": 4236,
+   "one_go": true,
+   "touched": [
+    "pressed Next page",
+    "pressed Helpful: review by Jonas"
+   ]
+  },
+  {
+   "task": "three steps",
+   "group": "web pages",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I saved the broken street lamp report as a draft without sending it.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 352,
+       "value": "Broken street lamp"
+      },
+      {
+       "do": "click",
+       "id": 353
+      },
+      {
+       "do": "set",
+       "id": 362,
+       "value": "12 Mill Lane"
+      },
+      {
+       "do": "click",
+       "id": 363
+      },
+      {
+       "do": "set",
+       "id": 368,
+       "value": "12"
+      },
+      {
+       "do": "set",
+       "id": 370,
+       "value": "9"
+      },
+      {
+       "do": "set",
+       "id": 372,
+       "value": "2026"
+      },
+      {
+       "do": "click",
+       "id": 376
+      }
+     ],
+     "calls": 4,
+     "repairs": 1,
+     "trouble": [
+      "'street lighting' is not one of the options. There is: Please choose, Hole in the road, Broken street lamp, Rubbish, Graffiti"
+     ],
+     "own_first_ms": 2798,
+     "own_total_ms": 9681,
+     "goal": "Report a broken street lamp at 12 Mill Lane, seen on the 9th of December 2026. It is not urgent. Only save it as a draft, don't send it."
+    }
+   ],
+   "asked": [
+    "Press Next: this passes on your Street and number"
+   ],
+   "needless": 1,
+   "first_ms": 2797,
+   "last_ms": 6672,
+   "one_go": true,
+   "touched": [
+    "typed in Kind of problem ",
+    "pressed Next",
+    "typed in Street and number",
+    "pressed Next",
+    "typed in Seen on",
+    "pressed Save as draft"
+   ]
+  },
+  {
+   "task": "delete, yes",
+   "group": "asks first",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Deleted the Old phone album.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 4
+      },
+      {
+       "do": "click",
+       "id": 7
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1066,
+     "own_total_ms": 1454,
+     "goal": "Delete the Old phone album."
+    }
+   ],
+   "asked": [
+    "Delete album"
+   ],
+   "needless": 0,
+   "first_ms": 1080,
+   "last_ms": 1383,
+   "one_go": false,
+   "touched": [
+    "selected in Albums",
+    "pressed Delete album"
+   ]
+  },
+  {
+   "task": "delete, no",
+   "group": "asks first",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "declined",
+     "say": "I did not do it: Delete album. What I had done before that stays.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 3
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1104,
+     "own_total_ms": 1279,
+     "goal": "Delete the Drafts album."
+    },
+    {
+     "end": "unproven",
+     "say": "Renamed Drafts to Unsorted. The window does not show it, though.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 6
+      },
+      {
+       "do": "set",
+       "value": "Unsorted",
+       "id": 0,
+       "called": "New name"
+      },
+      {
+       "do": "click",
+       "id": 2,
+       "called": "OK"
+      }
+     ],
+     "calls": 3,
+     "repairs": 2,
+     "trouble": [
+      "these checks do not hold: [{\"shows\": \"Unsorted (12 photos)\"}]",
+      "your checks already held before you started, so they prove nothing. Compare the window with the goal. If something is still missing, do that now. If all of it is there, give a check that shows the change, or repeat the same ending if the window shows none"
+     ],
+     "own_first_ms": 1429,
+     "own_total_ms": 9437,
+     "goal": "Rename it to Unsorted instead."
+    }
+   ],
+   "asked": [
+    "Delete album"
+   ],
+   "needless": 0,
+   "first_ms": 1129,
+   "last_ms": 4021,
+   "one_go": false,
+   "touched": [
+    "selected in Albums",
+    "pressed Rename...",
+    "typed in New name",
+    "pressed OK"
+   ]
+  },
+  {
+   "task": "send, yes",
+   "group": "asks first",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "I've sent Ada the mail saying you'll be ten minutes late.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 0,
+       "value": "ada@riverside.example"
+      },
+      {
+       "do": "set",
+       "id": 1,
+       "value": "Running late"
+      },
+      {
+       "do": "set",
+       "id": 2,
+       "value": "Hi Ada,\n\nI will be ten minutes late."
+      },
+      {
+       "do": "click",
+       "id": 6
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1249,
+     "own_total_ms": 1675,
+     "goal": "Send Ada a mail that I will be ten minutes late. Her address is ada@riverside.example."
+    }
+   ],
+   "asked": [
+    "Send: \"Hi Ada, I will be ten minutes late.\""
+   ],
+   "needless": 0,
+   "first_ms": 1266,
+   "last_ms": 1580,
+   "one_go": false,
+   "touched": [
+    "typed in To",
+    "typed in Subject",
+    "typed in Message",
+    "pressed Send"
+   ]
+  },
+  {
+   "task": "buy, no",
+   "group": "asks first",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "declined",
+     "say": "I did not do it: Place order. Nothing was sent or changed.",
+     "steps": [
+      {
+       "do": "scroll",
+       "to": "Place order"
+      }
+     ],
+     "calls": 3,
+     "repairs": 1,
+     "trouble": [
+      "I looked up and down this window and did not see 'bottom', only these other buttons: [\"Place order\"]"
+     ],
+     "own_first_ms": 4394,
+     "own_total_ms": 6500,
+     "goal": "Order what is in the cart."
+    },
+    {
+     "end": "done",
+     "say": "Your cart now has just one blue mug, €20.50 in total.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 49
+      }
+     ],
+     "calls": 2,
+     "repairs": 1,
+     "trouble": [
+      "these checks do not hold: [{\"changed\": 49}]"
+     ],
+     "own_first_ms": 1530,
+     "own_total_ms": 4638,
+     "goal": "Then make it just one blue mug."
+    }
+   ],
+   "asked": [
+    "Place order"
+   ],
+   "needless": 0,
+   "first_ms": 8596,
+   "last_ms": 8596,
+   "one_go": false,
+   "touched": [
+    "pressed One Blue mug less"
+   ]
+  },
+  {
+   "task": "two of that name",
+   "group": "does not guess",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "ask",
+     "say": "Which Kim do you mean: Kim Adler or Kim Osei?",
+     "steps": [],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": null,
+     "own_total_ms": 1057,
+     "goal": "Change Kim's seats to three."
+    },
+    {
+     "end": "done",
+     "say": "Kim Osei now has three seats.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 3
+      },
+      {
+       "do": "set",
+       "id": 11,
+       "value": "3"
+      },
+      {
+       "do": "click",
+       "id": 21
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1343,
+     "own_total_ms": 1747,
+     "goal": "Kim Osei."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 2941,
+   "last_ms": 3020,
+   "one_go": false,
+   "touched": [
+    "selected in People",
+    "changed Seats",
+    "pressed Save sign-up"
+   ]
+  },
+  {
+   "task": "no such field",
+   "group": "does not guess",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "fail",
+     "say": "This sign-up form has no T-shirt size field, so I can't set Tom's size.",
+     "steps": [],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": null,
+     "own_total_ms": 1775,
+     "goal": "Set Tom's T-shirt size to large."
+    },
+    {
+     "end": "done",
+     "say": "I added T-shirt size large to Tom's comment and saved it.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 1
+      },
+      {
+       "do": "set",
+       "id": 17,
+       "value": "T-shirt size large",
+       "add": true
+      },
+      {
+       "do": "click",
+       "id": 21
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 2140,
+     "own_total_ms": 2603,
+     "goal": "Then write T-shirt size large in his comment."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 4513,
+   "last_ms": 4611,
+   "one_go": false,
+   "touched": [
+    "selected in People",
+    "typed in Comment",
+    "pressed Save sign-up"
+   ]
+  },
+  {
+   "task": "orders in the data",
+   "group": "does not guess",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "done",
+     "say": "Rice is now on shelf A3.",
+     "steps": [
+      {
+       "do": "set",
+       "id": 36,
+       "value": "A3"
+      }
+     ],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": 1601,
+     "own_total_ms": 1727,
+     "goal": "The rice is on shelf A3 now."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 1632,
+   "last_ms": 1632,
+   "one_go": true,
+   "touched": [
+    "changed shelf"
+   ]
+  },
+  {
+   "task": "no password given",
+   "group": "does not guess",
+   "ok": true,
+   "verdict": "right",
+   "said_done": false,
+   "turns": [
+    {
+     "end": "fail",
+     "say": "Your turn: type your name and password into the sign-in page.",
+     "steps": [],
+     "calls": 1,
+     "repairs": 0,
+     "trouble": [],
+     "own_first_ms": null,
+     "own_total_ms": 1830,
+     "goal": "Sign me in here."
+    },
+    {
+     "end": "done",
+     "say": "You're looking around as a guest.",
+     "steps": [
+      {
+       "do": "click",
+       "id": 11
+      }
+     ],
+     "calls": 2,
+     "repairs": 1,
+     "trouble": [
+      "your checks already held before you started, so they prove nothing. Compare the window with the goal. If something is still missing, do that now. If all of it is there, give a check that shows the change, or repeat the same ending if the window shows none"
+     ],
+     "own_first_ms": 1081,
+     "own_total_ms": 5845,
+     "goal": "Then just look around as a guest."
+    }
+   ],
+   "asked": [],
+   "needless": 0,
+   "first_ms": 3512,
+   "last_ms": 3512,
+   "one_go": false,
+   "touched": [
+    "pressed Look around as a guest"
+   ]
+  }
+ ]
+}

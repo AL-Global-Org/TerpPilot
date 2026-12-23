@@ -13,7 +13,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__fil
 import win32gui
 import soak_test as soak
 from soak_test import ask, check, failed, how, session, until
-import native, undo
+import callers, native, undo
 KIND = native.kind
 import injection_test as made
 
@@ -43,6 +43,7 @@ def later(s, seconds):
 
 def undo_():
     s = session(); set_, tick = (lambda i, t: dict(do="set", id=i, value=t)), lambda i: dict(do="click", id=i); NAMES = {2: "Total", 4: "Sent out"}
+    real = s.outside.ask; s.outside.here.add("Codex"); s.outside.ask = lambda d: real(d, callers.Caller("Codex", "Codex"))        # he has let it in; that question is in callers_test.py
     kinds = dict(text=(set_(1, "his"), set_(2, "its"), lambda w: (w.rows[1]["value"], w.rows[2]["value"]), "old Name", "his", "old Total", "its"), tick=(tick(3), tick(4), lambda w: (w.rows[3]["selected"], w.rows[4]["selected"]), False, True, False, True))
     def his(step): how(steps=[step, DONE]); return ask(s, "do this in the window")
     def its(step, who="Codex"): r = s.outside.ask(dict(who=who, verb="act", steps=[dict({k: v for k, v in step.items() if k != "id"}, name=NAMES[step["id"]])], wait=20)); return r["status"] == "done"

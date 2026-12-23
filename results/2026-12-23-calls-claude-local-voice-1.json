@@ -1,0 +1,266 @@
+{
+ "about": {
+  "tasks": 22,
+  "test": "lab/voice/calls.py",
+  "model": "claude-sonnet-5-6",
+  "voice": "local",
+  "version": "0.3.0",
+  "date": "2026-12-23"
+ },
+ "results": [
+  {
+   "task": "chat",
+   "ok": true,
+   "voice_ms": 896,
+   "words": [
+    "heard: Hey. How is it going?",
+    "result: Going well, thanks. What can I do for you?",
+    "said: Going well, thanks. What can I do for you?"
+   ]
+  },
+  {
+   "task": "edit",
+   "ok": true,
+   "voice_ms": null,
+   "done_ms": 1463,
+   "words": [
+    "heard: Priya actually wants five of those Mets. And it is urgent.",
+    "result: Priya's order is now five standing mats, marked urgent.",
+    "heard: Actually. Make it 6.",
+    "result: Priya's order is now six standing mats."
+   ]
+  },
+  {
+   "task": "add",
+   "ok": true,
+   "answer_heard_ms": null,
+   "voice_ms": null,
+   "done_ms": 1338,
+   "words": [
+    "heard: Add an order for Ada Lovelace. 2 brass gears High priority Gift wrapped",
+    "result: Added Ada's gift-wrapped order for two brass gears, high priority."
+   ]
+  },
+  {
+   "task": "yes",
+   "ok": true,
+   "done_ms": -1020,
+   "words": [
+    "heard: Delete the standing mat order",
+    "hold: Delete order",
+    "said: Delete order: Priya Nair - Standing mat x3 [Low]. Should I?",
+    "result: Deleted Priya's standing mat order.",
+    "said: Deleted Priya's standing mat order."
+   ]
+  },
+  {
+   "task": "no",
+   "ok": true,
+   "words": [
+    "result: Stopped before I changed anything.",
+    "heard: Delete the standing mat order",
+    "hold: Delete order",
+    "said: Delete order: Priya Nair - Standing mat x3 [Low]. Should I?",
+    "result: I did not do it: Delete order. Nothing was sent or changed.",
+    "said: I did not do it: Delete order."
+   ]
+  },
+  {
+   "task": "stop",
+   "ok": true,
+   "stopped_ms": -636,
+   "words": [
+    "result: Stopped before I changed anything.",
+    "heard: Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. and then add an order for Grace Hopper for one desk lamp.",
+    "result: Stopped before I changed anything.",
+    "said: Stopped before I changed anything."
+   ]
+  },
+  {
+   "task": "read",
+   "ok": true,
+   "answer_heard_ms": 757,
+   "voice_ms": 797,
+   "done_ms": 687,
+   "words": [
+    "heard: What is the biggest order on my screen right now?",
+    "result: The biggest is Theo Lindqvist's order for four cable trays.",
+    "said: The biggest is Theo Lindqvist's order for four cable trays."
+   ]
+  },
+  {
+   "task": "hard",
+   "ok": true,
+   "voice_ms": 392,
+   "done_ms": 1629,
+   "words": [
+    "(left out here: the question was in the owner's own words)",
+    "(left out here: the question was in the owner's own words)",
+    "(left out here: the question was in the owner's own words)"
+   ]
+  },
+  {
+   "task": "web",
+   "ok": true,
+   "voice_ms": 365,
+   "answer_heard_ms": 5069,
+   "done_ms": 5019,
+   "words": [
+    "heard: Who won the most recent Formula One race?",
+    "said: One sec, checking.",
+    "result: Max Verstappen. He won the season finale in Abu Dhabi on December 6th, passing Oscar Piastri late on, with Kimi Antonelli third.",
+    "said: Max Verstappen. He won the season finale in Abu Dhabi on December 6th, passing Oscar Piastri late on, with Kimi Antonelli third."
+   ]
+  },
+  {
+   "task": "interrupt",
+   "ok": true,
+   "quiet_after_ms": -109,
+   "words": [
+    "(left out here: the question was in the owner's own words)",
+    "result: Hire an editor first. You're short on time, and a pipeline needs you to build it, fix it and check it, while a good editor takes work off your plate within a week or two. Start with a paid trial on three videos, then automate captions and rough cuts once your style is settled.",
+    "said: Good question. Give me a second. Hire an editor first. You're short on time, and a pipeline needs you to build it, fix it and check it, while a good editor takes work off your plate within a week or two."
+   ]
+  },
+  {
+   "task": "tube",
+   "ok": true,
+   "youtube_ms": 1826,
+   "tab_ms": -2237,
+   "words": [
+    "heard: Open up YouTube from Chrome",
+    "result: Done: youtube.",
+    "heard: Go to Hacker News",
+    "result: Done: Hacker News.",
+    "heard: There is already a tab open."
+   ]
+  },
+  {
+   "task": "post",
+   "ok": false,
+   "done_ms": null,
+   "words": [
+    "heard: Post this for me. Good morning everyone. Building all day",
+    "hold: Post: \"Good morning everyone. Building all day\"",
+    "said: It's all typed in and ready on Home / Chirp. It says: \"Good morning everyone. Building all day\" Should I press Post?",
+    "hold: Post: \"Good morning everyone. Building all day\"",
+    "said: Something changed there meanwhile.",
+    "said: Something changed there meanwhile. It's all typed in and ready on Home / Chirp. It says: \"Good morning everyone. Building all day\" Should I press Post?"
+   ]
+  },
+  {
+   "task": "pic",
+   "ok": true,
+   "answer_heard_ms": 3169,
+   "done_ms": 2508,
+   "words": [
+    "result: Stopped. 1 step had already run.",
+    "heard: Look at the picture on this page.",
+    "heard: What do you see?",
+    "result: It's a simple, flat drawing of a sailboat on the sea. The boat has a red hull, a brown mast and two sails, one white and one light gray. There's deep blue water below, a pale blue sky, and a big yellow sun at the upper right.",
+    "said: Good question. Give me a second. It's a simple, flat drawing of a sailboat on the sea. The boat has a red hull, a brown mast and two sails, one white and one light gray. There's deep blue water below, a pale blue sky, and a big yellow sun at the upper right."
+   ]
+  },
+  {
+   "task": "timer",
+   "ok": true,
+   "set_ms": -42,
+   "words": [
+    "heard: Set a timer for 8 seconds for the pasta.",
+    "result: Okay, 8 seconds, for pasta.",
+    "said: Okay, 8 seconds, for pasta.",
+    "said: pasta: time's up."
+   ]
+  },
+  {
+   "task": "memory",
+   "ok": true,
+   "answer_heard_ms": 391,
+   "words": [
+    "heard: Remember that my dog is called biscuit.",
+    "result: Noted: My dog is called biscuit.",
+    "heard: What is my dog called?",
+    "result: Your dog is called Biscuit.",
+    "said: Your dog is called Biscuit."
+   ]
+  },
+  {
+   "task": "quiet",
+   "ok": true,
+   "done_ms": -431,
+   "words": [
+    "heard: Turn the volume down to 30.",
+    "result: Done: volume 30."
+   ]
+  },
+  {
+   "task": "note",
+   "ok": true,
+   "words": [
+    "heard: When I ask for a price. Just say the number. Nothing else.",
+    "heard: Write that down for whoever is building you.",
+    "result: Noted for the builders, and I'll just say the number.",
+    "said: Noted for the builders, and I'll just say the number."
+   ]
+  },
+  {
+   "task": "back",
+   "ok": true,
+   "answer_heard_ms": 491,
+   "done_ms": 414,
+   "words": [
+    "heard: What is the biggest order on my screen right now?",
+    "result: The biggest is Theo Lindqvist's order for four cable trays.",
+    "said: The biggest is Theo Lindqvist's order for four cable trays."
+   ]
+  },
+  {
+   "task": "home",
+   "ok": true,
+   "tab_ms": 2,
+   "home_ms": 3,
+   "words": [
+    "heard: Open the Twitter tab.",
+    "result: Done: (420) Someone on X: \"a long post about nothing much\" / X.",
+    "heard: Go to home.",
+    "result: Done: Home.",
+    "heard: That was wrong. You should have just clicked the home button."
+   ]
+  },
+  {
+   "task": "teach",
+   "ok": true,
+   "first_ink_ms": 1315,
+   "first_word_ms": 6276,
+   "words": [
+    "heard: Explain how a candlestick chart works.",
+    "heard: Draw it.",
+    "result: Drawing How candlestick charts work.",
+    "said: Each candle squeezes a whole stretch of trading, like one day, into a single little shape. The thick body runs between two prices. Here the day opened at 98 dollars and closed higher, at 106. The thin lines are wicks. They reach the highest and lowest prices touched that day, 110 and 94, even if only for a moment. If the price falls instead, the body flips meaning: the open is at the top, and the close is at the bottom. Color tells you the direction at a glance. Many charts use green for up and red for down, but the colors can be changed. Line up many candles from left to right, and you see the story: a climb, a dip, then buyers pushing back up. So remember: the body shows open to close, the wicks show the extremes, and color shows who won."
+   ]
+  },
+  {
+   "task": "aloud",
+   "ok": true,
+   "first_word_ms": 15879,
+   "words": [
+    "heard: Read this page out loud to me.",
+    "result: Reading \"127.0.0.1:47744/article.html\" out loud.",
+    "said: 127.0.0.1:47744/article.html. The mirror is six and a half metres across, too wide for any rocket, so engineers cut it into eighteen hexagons and folded it like a drop leaf table.",
+    "said: Each segment can be moved in steps ten thousand times thinner than a human hair. That is how eighteen mirrors come to act as one. Behind the mirror sits a shield of five thin layers, each as large as a tennis court. The side that faces the sun reaches 85 degrees, the other side stays below minus 230.",
+    "said: Nothing cools the camera except the shade. It took two weeks to unfold, with more than three hundred steps that each had to work the first time."
+   ]
+  },
+  {
+   "task": "ring",
+   "ok": true,
+   "ink_ms": -94,
+   "words": [
+    "heard: Circle the subscribe button",
+    "result: Circled it.",
+    "heard: Undo that.",
+    "result: Took my drawing away."
+   ]
+  }
+ ]
+}

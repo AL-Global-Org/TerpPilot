@@ -20,6 +20,14 @@ CHOICES = {("brain", "rules"): ("auto", "short", "full"), ("brain", "use"): BRAI
            ("voice", "use"): ("chatgpt", "local", "none"), ("voice", "engine"): ("auto", "windows", "kokoro", "piper"), ("ears", "use"): ("auto", "large", "small", "tiny", "off"), ("ears", "device"): ("auto", "gpu", "cpu")}
 
 
+def version():
+    """Which TerpPilot this is. The file VERSION is the one place that says so, and CHANGELOG.md tells what is new in it."""
+    for at in HERE, HERE.parent:            # the public version keeps the program in src/, below it
+        if (at / "VERSION").is_file():
+            return (at / "VERSION").read_text("utf-8").strip()
+    return "unknown"
+
+
 class Wrong(RuntimeError):
     """The file says something that cannot be. The text is for him."""
 
@@ -168,15 +176,16 @@ def leaves(setup=None):
     to, live = list(dict.fromkeys(x for x in (goes(s["brain"]), goes(s["thinker"])) if x)), s["voice"]["use"] == "chatgpt"
     if "Anthropic" not in to and "workers" in addons(["workers"], s):
         to.append("Anthropic, for your background agents")
+    sky = " If you ask for the weather, the town goes to Open-Meteo.com." if addons(["weather"], s) else ""
     other = s["addons"].get("extra", [])
     theirs = f" What somebody else's add-on sends is up to its author: {', '.join(other)}." if other else ""
     ran = list(s.get("servers") or {}) if "servers" in addons(["servers"], s) else []
     theirs += f" A server you connected gets what you have it look up or do, and what it sends on is up to its maker: {', '.join(ran)}." if ran else ""
     other = other or ran
     if not to and not live:
-        return ("TerpPilot sends nothing you say, and nothing in your windows, out of this PC." if other else "Nothing you say, and nothing in your windows, leaves this PC.") + " Websites you open and messages you send still do." + theirs
-    asked = "What you ask, the text or a picture of the window it is about, which windows are open, and what Terp remembers about you go to " + " and to ".join(to) + "." if to else "Planning and thinking stay on this PC."
-    return asked + (" During a call your voice goes to OpenAI, live from your microphone, with the title of the window in front, what Terp remembers about you and what it answers." if live else " Your voice stays on this PC." if s["voice"]["use"] == "local" else "") + theirs
+        return ("TerpPilot sends nothing you say, and nothing in your windows, out of this PC." if other else "Nothing you say, and nothing in your windows, leaves this PC.") + " Websites you open and messages you send still do." + sky + theirs
+    asked = "What you ask, the text or a picture of the window it is about, passages of your own documents when you ask about those, which windows are open, and what Terp remembers about you go to " + " and to ".join(to) + "." if to else "Planning and thinking stay on this PC."
+    return asked + (" During a call your voice goes to OpenAI, live from your microphone, with the title of the window in front, what Terp remembers about you and what it answers." if live else " Your voice stays on this PC." if s["voice"]["use"] == "local" else "") + sky + theirs
 
 
 def told(setup=None, whose="your"):

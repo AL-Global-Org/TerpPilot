@@ -1,0 +1,166 @@
+{
+ "about": {
+  "tasks": 13,
+  "test": "lab/voice/calls.py",
+  "model": "local-qwen38-27b",
+  "voice": "local",
+  "version": "0.3.0",
+  "date": "2026-12-23"
+ },
+ "results": [
+  {
+   "task": "chat",
+   "ok": true,
+   "voice_ms": 4380,
+   "words": [
+    "heard: Hey. How is it going?",
+    "said: On it."
+   ]
+  },
+  {
+   "task": "edit",
+   "ok": true,
+   "voice_ms": 4151,
+   "done_ms": 18147,
+   "words": [
+    "result: Stopped before I changed anything.",
+    "heard: Priya actually wants five of those Mets. And it is urgent.",
+    "said: Working on it.",
+    "result: Priya's standing mats are now five, marked urgent.",
+    "said: Priya's standing mats are now five, marked urgent.",
+    "heard: Actually. Make it 6.",
+    "said: Nearly there.",
+    "result: Priya's standing mats are now six.",
+    "said: Priya's standing mats are now six."
+   ]
+  },
+  {
+   "task": "add",
+   "ok": false,
+   "answer_heard_ms": null,
+   "voice_ms": 4043,
+   "done_ms": 15569,
+   "words": [
+    "heard: Add an order for Ada Lovelace. 2 brass skiers High priority Gift wrapped",
+    "said: Working on it.",
+    "result: Ada's order is in: two brass skiers, high priority, gift wrapped.",
+    "said: Ada's order is in: two brass skiers, high priority, gift wrapped."
+   ]
+  },
+  {
+   "task": "breath",
+   "ok": true,
+   "done_ms": 37940,
+   "words": [
+    "heard: Change the quantity of the standing mat to 5.",
+    "heard: and make it urgent.",
+    "said: Working on it.",
+    "result: Priya's standing mats are now five, marked urgent."
+   ]
+  },
+  {
+   "task": "mind",
+   "ok": true,
+   "done_ms": 33689,
+   "words": [
+    "heard: Set the monitor arm to 3.",
+    "heard: No wait. Make that 4.",
+    "said: Bear with me.",
+    "result: Theo's monitor arm is now four."
+   ]
+  },
+  {
+   "task": "read",
+   "ok": true,
+   "answer_heard_ms": 35525,
+   "voice_ms": 4180,
+   "done_ms": null,
+   "words": [
+    "heard: What is the biggest order on my screen right now?",
+    "said: Working on it.",
+    "result: The biggest order is Theo's cable tray, four units.",
+    "said: The biggest order is Theo's cable tray, four units."
+   ]
+  },
+  {
+   "task": "yes",
+   "ok": true,
+   "done_ms": -875,
+   "words": [
+    "heard: Delete the standing mat order",
+    "said: On it.",
+    "hold: Delete order",
+    "said: Delete order: Priya Nair - Standing mat x3 [Low]. Should I?",
+    "result: Priya's standing mat order is deleted.",
+    "said: Priya's standing mat order is deleted."
+   ]
+  },
+  {
+   "task": "no",
+   "ok": true,
+   "words": [
+    "heard: Delete the standing mat order.",
+    "said: On it.",
+    "hold: Delete order",
+    "said: Delete order: Priya Nair - Standing mat x3 [Low]. Should I?",
+    "result: I did not do it: Delete order. Nothing was sent or changed.",
+    "said: I did not do it: Delete order."
+   ]
+  },
+  {
+   "task": "stop",
+   "ok": true,
+   "stopped_ms": -603,
+   "words": [
+    "heard: Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. and then add an order for Grace Hopper for one desk lamp.",
+    "result: Stopped before I changed anything.",
+    "said: Stopped before I changed anything."
+   ]
+  },
+  {
+   "task": "hard",
+   "ok": false,
+   "voice_ms": 4438,
+   "done_ms": null,
+   "words": [
+    "(left out here: the question was in the owner's own words)",
+    "said: Working on it.",
+    "said: Good question. Give me a second."
+   ]
+  },
+  {
+   "task": "timer",
+   "ok": true,
+   "set_ms": 299,
+   "words": [
+    "result: Stopped before I changed anything.",
+    "heard: Set a timer for 8 seconds for the pasta.",
+    "result: Okay, 8 seconds, for pasta.",
+    "said: Okay, 8 seconds, for pasta.",
+    "said: pasta: time's up."
+   ]
+  },
+  {
+   "task": "quiet",
+   "ok": true,
+   "done_ms": 131,
+   "words": [
+    "heard: Turn the volume down to 30.",
+    "result: Done: volume 30."
+   ]
+  },
+  {
+   "task": "home",
+   "ok": true,
+   "tab_ms": 3,
+   "home_ms": 3,
+   "words": [
+    "heard: Open the Twitter tab.",
+    "result: Done: (420) Someone on X: \"a long post about nothing much\" / X.",
+    "heard: Go to home.",
+    "result: Done: Home.",
+    "heard: That was wrong. You should have just clicked the home button."
+   ]
+  }
+ ]
+}

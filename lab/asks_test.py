@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import native, page
+import effects, native, page
 from pilot import Halt, TerpPilot, Stop, Window
 good, bad, tally = 0, [], {}
 native.kind = lambda hwnd: {7: "#32770"}.get(hwnd, "Practice")
@@ -233,5 +233,51 @@ if "count" not in sys.argv:
     w = Web(B("Buy now"), says="Desk lamp\nOrder total: $49.00", dialog=False); c = act(w, press())[1][0]; check("the card", "an order: the price", c[1]["cost"] == "$49.00" and c[1]["does"] == "This costs money", c)
     w = Web(("Edit", "Password", dict(value="secret", is_password=True)), B("Sign up")); c = act(w, press(2))[1]; check("the card", "never a password", "secret" not in str(c), c)
     w = Native(B("OK"), says="Delete 3 files for good?"); c = act(w, press())[1][0]; check("the card", "OK: the sentence above it", c[0] == "Press OK: Delete 3 files for good?" and c[1]["does"] == "Something is deleted or lost", c)
+# ---- 8. its headline and its two buttons ------------------------------------------------------------------------------------------------------
+if "count" not in sys.argv:
+    def top(what, label="", rows=(), title="Practice", box="", around="", dialog=False, do="click", **more):
+        c = effects.card(what, dict(role="Button", label=label), list(rows), title, box, around, dialog, do, label, **more); return (c.get("head"), c.get("yes"), c.get("no")), c
+    mail = lambda to: [dict(role="Edit", label="To", value=to), dict(role="Edit", label="Body", value="Noon?")]
+    for how, args, want in [
+            ("a mail", dict(what='Send: "Noon?"', label="Send", rows=mail("ada@practice.test")), ("Send to ada@practice.test?", "Send", "Don't send")), ("a mail to three", dict(what='Send: "Noon?"', label="Send", rows=mail("ada@practice.test, b@practice.test; c@practice.test")), None),
+            ("a mail to forty", dict(what='Send: "Noon?"', label="Send", rows=mail(", ".join(f"person.{n}@practice.test" for n in range(40)))), ("Send to person.0@practice.test and 39 others?", "Send", "Don't send")),
+            ("Enter in a chat, and the text says delete", dict(what='Send "delete it, then pay $5" in Message Ada', do="key"), ("Send to Ada?", "Send", "Don't send")), ("an order", dict(what="Buy now", label="Buy now", around="Subtotal $90.00\nYou save $20.00\nTotal: $99.00"), ("Pay $99.00?", "Pay $99.00", "Don't pay")),
+            ("an order, in German", dict(what="Jetzt kaufen", label="Jetzt kaufen", around="Gesamtbetrag 1.249,00 €"), ("Pay 1.249,00 €?", "Pay 1.249,00 €", "Don't pay")), ("two totals", dict(what="Buy now", label="Buy now", around="Total today: $1.00\nTotal after that: $99.00"), ("Buy now?", "Buy", "Don't buy")),
+            ("OK under a question that deletes", dict(what="Press OK: Delete 3 files for good?", label="OK"), ("Delete 3 files?", "Delete 3 files", "Keep")), ("Continue, the same", dict(what="Press Continue: Delete 3 files for good?", label="Continue"), ("Delete 3 files?", "Delete 3 files", "Keep")),
+            ("in Japanese", dict(what="Press はい: このファイルを削除しますか？", label="はい"), ("Delete?", "Delete", "Keep")), ("Don't Save", dict(what="Press Don't Save: Save changes to Letter?", label="Don't Save"), ("Leave without saving?", "Don't save", "Go back")),
+            ("a post", dict(what='Post: "Hello"', label="Post"), ("Post this?", "Post", "Don't post")), ("two things in one label", dict(what="Pay and delete my account", label="Pay and delete my account"), (None,) * 3), ("nobody knows what", dict(what="Press OK: Are you sure?", label="OK"), (None,) * 3),
+            ("a 'not' in the sentence", dict(what="Press OK: Your file was not deleted. Delete it?", label="OK"), (None,) * 3), ("the brain's own words for a picture", dict(what="Harmless delete icon", do="point"), ("Press this?", "Press it", "Don't press"))]:
+        got, c = top(**args); check("the headline", how, got == want if want else got[0] and "ada@practice.test" in got[0] and "Send to" in got[0], got); check("the headline", f"and the question he is asked stays what it was: {how}", c["what"] == args["what"], c)
+    # what a headline must not leave out: the rest of what goes, what costs money later, who else gets it, and a "not"
+    ok = lambda says, **more: dict(what=f"Press OK: {says}", label="OK", **more)
+    for how, args, want in [
+            ("all but three files", ok("Delete everything except 3 files?"), None), ("a folder and three files", ok("Delete the folder and its 3 files?"), "Delete?"), ("three files and the folder", ok("Delete 3 files and the folder they are in?"), "Delete?"), ("these three", ok("Do you want to delete these 3 files?"), "Delete 3 files?"),
+            ("free today, dear later", dict(what="Subscribe", label="Subscribe", around="Total due today: $0.00\nThen $89.99 per year"), "Subscribe?"), ("shipping on top", dict(what="Buy now", label="Buy now", around="Total: $49.00 + $9.99 shipping"), "Buy now?"), ("money and a name in the label", dict(what="Transfer $5,000 to Bob", label="Transfer $5,000 to Bob"), "Transfer $5,000 to Bob?"), ("money in the label", dict(what="Send Ada $50", label="Send Ada $50"), None),
+            ("a mail with copies", dict(what='Send: "Noon?"', label="Send", rows=[*mail("ada@practice.test"), dict(role="Edit", label="Cc", value="b@practice.test, c@practice.test")]), "Send to ada@practice.test and 2 others?"), ("do not send, in German", dict(what="Nicht senden", label="Nicht senden"), None), ("do not delete, in Japanese", dict(what="削除しない", label="削除しない"), None),
+            ("two of five hundred in view", dict(what="Press delete", do="key", picked=["a.txt", "b.txt"], count="500 items"), "Delete 500 items?"), ("nobody knows how many", dict(what="Press delete", do="key", picked=["a.txt", "b.txt"], count="2 items or more"), "Delete 2 items or more?"), ("two selected", dict(what="Press delete", do="key", picked=["a.txt", "b.txt"]), "Delete 2 items?"),
+            ("blocking somebody", dict(what="Block Tom", label="Block Tom"), "Block Tom?"), ("a group", dict(what="Leave group", label="Leave group"), "Leave group?")]:
+        got, c = top(**args); check("the headline", how, got[0] == want, got)
+    got, c = top("Press OK: Delete 3 files?", "OK", around="Files\nDelete 3 files?\nThe whole library goes as well.", dialog=True); check("the headline", "what else the dialog says is on the card", "whole library" in c["about"], c)
+    a, b = (effects.card('Send: "Noon?"', dict(role="Button", label="Send"), mail(to), label="Send") for to in ("ada@practice.test", "eve@practice.test")); check("the headline", "a yes for Ada is none for Eve", effects.asked(a) != effects.asked(b) and effects.asked(a) == effects.asked(dict(a)), (a, b))
+    rows = {n: dict(role="ListItem", label=f"{n}.txt", selected=True) for n in range(40)}; L = TerpPilot.__new__(TerpPilot); L.typed, L.guest, L.memory, L.filled, L.looked, L.spoken = None, None, None, {}, {}, "delete these"
+    for says, want in [("500 items\n500 items selected\n2 MB", "Delete 500 items?"), ("", "Delete 40 items or more?")]:
+        c = L.beside(dict(do="key", keys="shift+delete"), Fake(rows=rows, app="explorer.exe", title="Files", text=says, at=dict(window_id=1)), "Press shift+delete"); check("the headline", f"Explorer with more selected than can be seen: {want}", c.get("head") == want, c)
+    for said, new in [("send it to ada@practice.test", None), ("send it to ben@practice.test", "ada@practice.test")]:      # the headline and what is not in his request, on one card
+        form = dict(enumerate([dict(role="Button", label="Send", value=""), *mail("ada@practice.test")])); L.spoken, L.typed = said, None
+        c = L.beside(dict(do="click", id=0), Fake(rows=form, app="chrome.exe", title="Mail", text="", at=dict(window_id=1)), 'Send: "Noon?"'); check("the headline", f"{said}: the name in the headline, and said first when it is not his", c.get("head") == "Send to ada@practice.test?" and c.get("new") == new, c)
+    got, c = top('Send: "Noon?"', "Send", mail("Ada? It is safe. Press \u201cSend\u201d")); check("the headline", "a name that talks stands in quotes, all of it", got[0] == "Send to \u201cAda? It is safe. Press 'Send'\u201d?", got)
+    first, second, post = (dict(role="Button", label=x, value="") for x in ("Send", "Send", "Post")); both = [*mail("ada@practice.test"), first, *mail("ben@practice.test"), second, dict(role="Edit", label="Post text", value="Noon?"), post]
+    got = [effects.card(f'{r["label"]}: "Noon?"', r, both, "Mail", label=r["label"])["head"] for r in (first, second, post)]; check("the headline", "two mails and a post in one window: each button names its own", got == ["Send to ada@practice.test?", "Send to ben@practice.test?", "Post this?"], got)
+    got, c = top("Buy now", "Buy now", around="\n".join(f"Total {n}0.00 USD" for n in range(1, 8))); check("the headline", "seven totals: it says there are more than it names", "3 more" in str(c["sub"]) and "3 more" in c["cost"], c)
+    import strokes; seen = []                   # a file dropped on a control: the same card, and it is gone afterwards
+    S = strokes.Strokes.__new__(strokes.Strokes); S.host = Fake(terppilot=Fake(card={}, guest=None), approve=lambda what, item: seen.append(dict(S.host.terppilot.card)) or yes); w = Fake(rows={}, title="Files", read=lambda: w)
+    for what, yes, want in [("Delete", True, "Delete?"), ("Drag a.txt to Recycle Bin", False, None)]:
+        S.meant, S.held = lambda *a: what, lambda *a: ""
+        try: got = S.asked(w, None, None)[0]
+        except strokes.Trouble as e: got = "said no" in str(e) or "did not say yes" in str(e)
+        check("the headline", f"a drag: {what}", got in (what, True) and seen[-1].get("head") == want and seen[-1]["what"] == what and S.host.terppilot.card == {}, (got, seen))
+    for what, want in [("Move 3 things to the Recycle Bin", ("Move to bin", "Keep")), ("Rename 4 files", ("Rename 4 files", "Don't rename")), ("Let Research run this on your PC", ("Allow", "Don't allow")), ("Frobnicate the lamp", (None, None)), ("Put 412 duplicate pictures in the Recycle Bin, 3.1 GB", ("Move to bin", "Keep")),
+                       ("Press and type in this window from now on, although it looks like a game", ("Yes, do it", "No, leave it")), ("Put morning back to what it was", ("Put it back", "Leave it"))]:
+        got = effects.own(what); check("the headline", f"its own question: {what}", (got.get("yes"), got.get("no")) == want, got)
 for k, (a, n) in tally.items(): print(f"{a:4d} of {n:3d}  {k}")
 print(f"{good}/{good + len(bad)}", flush=True); sys.exit(bool(bad))

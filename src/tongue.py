@@ -268,6 +268,14 @@ def has_order(text):
     return code != "en" and (en(text) != text or any(has("orders", p) for p in ENDS.split(text)))
 
 
+def edits(text):
+    """Do these words begin like an order about marked text? A language without such a list has none."""
+    if code == "en" or not ALL[code].get("edits"):
+        return False
+    w = known(code)
+    return bool(re.match(rf"(?:{either(x for p in ALL[code]['edits'] for x in spread(tidy(p)))})(?: |$)", w.peel(plain(text))[0]))
+
+
 def breaks(text):
     """"Neue Zeile" while he dictates."""
     for rule, mark in known(code).breaks if code != "en" else ():

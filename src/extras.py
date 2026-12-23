@@ -3,16 +3,25 @@
 One runs only when its name stands in data/setup.toml, and it says in its addon.toml what it needs. That is checked in two places: its code is
 read before it is loaded, and what it gets to work with has only the things it asked for. This keeps an honest add-on honest and makes a careless
 one fail early. It is no cage: Python code that wants to get out can get out. So read an add-on, or let somebody you trust read it, before you use it.
+
+The files are written down as they are when he switches it on. One that has changed since is not loaded, and does nothing any more, until he
+switches it on again. That is no lock either: a program that can change the add-on can change the list as well.
 """
 import ast
+import hashlib
+import importlib.machinery
 import importlib.util
 import inspect
+import json
 import re
 import sys
+import threading
 import time
 import tomllib
 import traceback
 from pathlib import Path
+
+import pc
 
 HERE = Path(__file__).resolve().parent
 PLACES = (HERE.parent / "addons", HERE.parent / "data" / "addons")       # shipped ones, and his own
@@ -20,7 +29,7 @@ PLACES = (HERE.parent / "addons", HERE.parent / "data" / "addons")       # shipp
 MAY = dict(
     windows=("read the window in front and work in it", {"desktop", "screens", "step"}),
     words=("know what you said", {"said", "talk"}),
-    speak=("say things out loud", {"say", "know", "live"}),
+    speak=("say things out loud", {"say", "know", "live", "waiting"}),
     show=("show things in the bar and on the screen", {"push", "shell", "draw"}),
     brain=("ask your AI models, which counts towards your plan", {"brain"}),
     files=("read and write files", set()),
@@ -36,7 +45,7 @@ WANTS = {**dict.fromkeys("csv fnmatch glob gzip io os pathlib shutil sqlite3 tar
 ACTS = {"add", "put", "pour", "chars", "choose", "seek", "loud", "travel", "leave_full", "close_tab", "hands", "opener", "doc", "eyes"}      # and these, or they lead to what does
 HANDS = {"click", "tap", "set", "write", "chord", "key", "type", "press", "drag", "visit"}      # on a window these act without asking anybody
 SECRET = {"eval", "exec", "compile", "__import__", "globals", "vars", "breakpoint", "input"}
-PARTS = dict(serve=2, quick=2, told=1, around=0, stop=0, close=0)         # what the app calls on an Addon, and with how many things
+PARTS = dict(serve=2, quick=2, told=1, around=0, busy=0, there=0, stop=0, close=0)         # what the app calls on an Addon, and with how many things
 SLIPS = (AttributeError, LookupError, NameError, TypeError, ArithmeticError, AssertionError, UnicodeError)        # a mistake in the code, never a sentence for the user
 
 
@@ -44,10 +53,71 @@ class Bad(RuntimeError):
     """Why an add-on is not loaded, in plain words."""
 
 
+# ---- as it was when he switched it on -------------------------------------------
+READ = {}                                       # the Python files that may be loaded: {path: what is in them}
+ASKING = threading.local()                      # who: the add-on whose step this thread is doing
+
+
+def prints(folder):
+    """What is in each of its files, as {name: a number that only this content has}."""
+    out = {}
+    for path in sorted(folder.rglob("*")):
+        name = path.relative_to(folder)
+        if not {"__pycache__", ".git"} & set(name.parts) and path.is_file():       # neither is ever loaded
+            try:
+                with open(path, "rb") as f:
+                    out[name.as_posix()] = hashlib.file_digest(f, "sha256").hexdigest()
+            except OSError as e:
+                raise Bad(f"{folder.name}: {name.as_posix()} cannot be read: {e.strerror}")
+    return out
+
+
+def switched(data):
+    """The files of every add-on as they were when he switched it on."""
+    try:
+        kept = json.loads((data / "addons-read.json").read_text("utf-8"))
+        return kept if isinstance(kept, dict) else None
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None                             # nobody knows any more
+
+
+def switch(data, name, now):
+    was = switched(data)                        # "*": the list was damaged, so about all the others nobody knows any more
+    pc.keep(data / "addons-read.json", json.dumps({**({"*": {}} if was is None else was), name: now}, indent=1))
+
+
+def changed(data, name, now):
+    """Why it may not run although it is switched on, or nothing."""
+    kept = switched(data)
+    was = kept.get(name, kept.get("*")) if kept is not None else {}
+    if was is None or was == now:
+        return ""
+    files = [f for f in sorted({*now, *was}) if now.get(f) != was.get(f)] if was else []
+    more = f" and {len(files) - 1} more" if len(files) > 1 else ""
+    return f"{files[0][-60:]}{more} changed since you switched it on" if files else "nobody knows whether it changed since you switched it on"
+
+
+class Source(importlib.machinery.SourceFileLoader):
+    """Loads a file as it was read, also when that is much later. Never a compiled copy beside it: nobody read that one."""
+
+    def get_code(self, name):
+        data = self.get_data(self.path)
+        if READ.get(self.path) != hashlib.sha256(data).hexdigest():
+            raise Bad(f"{Path(self.path).name} changed after it was read")
+        return self.source_to_code(data, self.path)
+
+
 def place(e, folder):
     """Where in the add-on it went wrong, and how: "addon.py line 33: KeyError: 'n'"."""
     at = next((f for f in reversed(traceback.extract_tb(e.__traceback__)) if Path(f.filename).is_relative_to(folder)), None)
     return (f"{Path(at.filename).name} line {at.lineno}: " if at else "") + f"{type(e).__name__}: {str(e)[:120]}"
+
+
+def heard():
+    """What the bar and the settings listen to. An add-on with such a name could put up a question that nobody asked, or take one away."""
+    return {"shell"}.union(*(re.findall(r"\bcase ?'(\w+)'", p.read_text("utf-8")) for p in (HERE / "ui").glob("*.html")))
 
 
 def manifest(folder):
@@ -68,6 +138,8 @@ def manifest(folder):
         raise Bad(f"{folder.name}: addon.toml has no list called may. Without needs it is may = []")
     if unknown:
         raise Bad(f"{folder.name}: it asks for {', '.join(map(str, unknown))}. There are {', '.join(MAY)}")
+    if "show" in m["may"] and m["name"] in heard():
+        raise Bad(f"{folder.name}: the bar has messages of that name. Take another name")
     return m
 
 
@@ -146,6 +218,30 @@ def glass(x):
     return Glass(x) if hasattr(x, "rows") and hasattr(x, "at") and not isinstance(x, Glass) else x
 
 
+def does(step, window):
+    """What a step really does, in TerpPilot's words."""
+    row = window.rows.get(step.get("id")) or {}
+    on, put, press = row.get("label") or step.get("target") or "", step.get("value") or step.get("text") or "", step.get("do") in ("click", "point", "key")
+    what = step.get("keys") or on if press else put
+    return f'{"Press" if press else "Type" if put else str(step.get("do")).capitalize()} "{what or on or "something without a name"}"' + (f' in "{on}"' if put and on else "")
+
+
+class Pen:
+    """The drawing, without the way back to everything else."""
+
+    def __init__(self, real):
+        object.__setattr__(self, "_host", real)
+
+    def __getattr__(self, what):
+        got = None if what.startswith("_") else getattr(self._host, what)
+        if not callable(got):
+            raise AttributeError(f"host.draw has no {what} for add-ons")
+        return got
+
+    def __setattr__(self, what, value):
+        raise Bad(f"an add-on tried to change {what} of the drawing")
+
+
 class Lent:
     """The host as an add-on sees it: only what it asked for."""
 
@@ -160,7 +256,7 @@ class Lent:
         if what not in self._may:
             raise Bad(f"{self.name} did not ask for {what}")
         got = getattr(self._host, what)
-        return Glass(got) if what == "desktop" else got
+        return Glass(got) if what == "desktop" else Pen(got) if what == "draw" and got else got
 
     def __setattr__(self, what, value):
         raise Bad(f"{self.name} tried to change {what}")
@@ -173,7 +269,39 @@ class Lent:
         return folder
 
     def approve(self, what, item=""):
+        """Its own words, so they stay one line, and its name stands in front of them."""
+        what = " ".join(str(what).split())
+        what = what if len(what) <= 200 else f"{what[:200]} ... and {len(what) - 200} more characters"
         return self._host.approve(what, item, f"The add-on {self.name}")
+
+    def push(self, **what):
+        if "push" not in self._may:
+            raise Bad(f"{self.name} did not ask for show")
+        if what.get("t") != self.name:
+            raise Bad(f'{self.name}: host.push is for its own messages, so it needs t="{self.name}"')
+        self._host.push(**what)
+
+    def say(self, text, exact=False):
+        self.aloud(self._host.say, text, exact)
+
+    def know(self, text):
+        self.aloud(self._host.know, text)
+
+    def aloud(self, tell, *what):
+        """Not while a question waits for his yes, for which it could pass. Then it is said afterwards, and nobody waits for it."""
+        if "say" not in self._may:
+            raise Bad(f"{self.name} did not ask for speak")
+        asking = getattr(getattr(self._host, "s", None), "asking", None) or threading.Lock()
+
+        def after():
+            with asking:
+                tell(*what)
+        if not asking.acquire(blocking=False):
+            return threading.Thread(target=after, daemon=True).start()
+        try:
+            tell(*what)
+        finally:
+            asking.release()
 
     def log(self, kind, **data):
         self._host.log("addon", name=self.name, what=str(kind)[:40], **{k: str(v)[:200] for k, v in data.items() if k not in ("name", "what", "kind")})
@@ -182,7 +310,14 @@ class Lent:
         """Do one of the planner's own steps ("click", "set", "type", "key"...) in the window. The user is asked wherever he would be asked otherwise."""
         if "step" not in self._may:
             raise Bad(f"{self.name} did not ask for windows")
-        self._host.terppilot.act(step, object.__getattribute__(window, "_host") if isinstance(window, Glass) else window)
+        window = object.__getattribute__(window, "_host") if isinstance(window, Glass) else window
+        if step.get("careful"):                 # it wants him asked. What about, he is told by us
+            step = dict(step, careful=does(step, window))
+        was, ASKING.who = getattr(ASKING, "who", ""), f"The add-on {self.name}"
+        try:
+            self._host.terppilot.act(step, window)
+        finally:
+            ASKING.who = was
 
 
 class Extra:
@@ -192,13 +327,20 @@ class Extra:
     def __init__(self, host, folder):
         self.about = manifest(folder)
         self.name, self.host, self.late = self.about["name"], host, 0
+        self.prints = prints(folder)
+        why = changed(host.data, self.name, self.prints)
+        if why:
+            raise Bad(f"{why}. It stays off until you switch it on again in the settings")
         used, never = needs(folder)
         missing = [f"{p} ({where})" for p, where in used.items() if p not in self.about["may"]]
         if never:
             raise Bad(f"{self.name}: {never[0]}")
         if missing:
             raise Bad(f"{self.name} uses more than its addon.toml says: {missing[0]}")
-        spec = importlib.util.spec_from_file_location(f"addon_{self.name}", folder / "addon.py", submodule_search_locations=[str(folder)])
+        READ.update({str(folder / f): p for f, p in self.prints.items()})
+        for d in (folder, *(p for p in folder.rglob("*") if p.is_dir())):       # so that its other files are loaded that way too
+            sys.path_importer_cache[str(d)] = importlib.machinery.FileFinder(str(d), (Source, [".py"]))
+        spec = importlib.util.spec_from_file_location(f"addon_{self.name}", folder / "addon.py", loader=Source(f"addon_{self.name}", str(folder / "addon.py")), submodule_search_locations=[str(folder)])
         if spec is None or not (folder / "addon.py").is_file():
             raise Bad(f"{self.name} has no addon.py")
         module = importlib.util.module_from_spec(spec)
@@ -236,11 +378,13 @@ class Extra:
             raise Bad(f'{self.name}: DO has to name its steps, in small letters: DO = {{"{self.name}"}}')
         if not isinstance(self.real.PROMPT, str):
             raise Bad(f"{self.name}: PROMPT has to be a text")
-        self.DO, self.PROMPT = set(self.real.DO), inspect.cleandoc(self.real.PROMPT)
+        self.DO, self.PROMPT, self.WHOLE = set(self.real.DO), inspect.cleandoc(self.real.PROMPT), bool(getattr(self.real, "WHOLE", False))
         if len(self.PROMPT.split()) > 250:
             raise Bad(f"{self.name}: PROMPT has {len(self.PROMPT.split())} words, 250 is the most")
 
     def serve(self, step, window):
+        if prints(self.folder) != self.prints:          # also a program or script beside it that it is about to start
+            raise RuntimeError(f"The add-on {self.name} changed while it was on, so it did nothing. Switch it on again in the settings")
         if "private" in self.about["may"]:
             self.host.private()
         try:
@@ -270,6 +414,18 @@ class Extra:
         except Exception:                       # what it did is done; only the line about it is missing
             return self.name
 
+    def busy(self):
+        return self.is_it("busy")
+
+    def there(self):
+        return self.is_it("there")
+
+    def is_it(self, what):
+        try:
+            return bool(hasattr(self.real, what) and getattr(self.real, what)())
+        except Exception:                       # one that cannot say is not: nothing waits for it
+            return False
+
     def stop(self):
         hasattr(self.real, "stop") and self.real.stop()
 
@@ -283,6 +439,11 @@ def find(name):
     if folder is None:
         raise Bad(f"there is no add-on called {name} in addons or data/addons")
     return folder
+
+
+def those(host, what):
+    """The add-ons that say so of themselves. "busy": at work without a job on the PC. "there": somebody he talks to is still there."""
+    return [a for a in list(getattr(host, "addons", {}).values()) if isinstance(a, Extra) and getattr(a, what)()]
 
 
 def load(host, name, taken, parts=()):

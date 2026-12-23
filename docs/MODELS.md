@@ -26,22 +26,26 @@ Times are medians. They depend on your connection and your graphics card. Qwen 2
 
 How whole spoken calls went, with each kind of voice: [README](../README.md#how-well-it-works).
 
-## 48 jobs in windows it was not built with
+## 48 jobs in practice windows
 
 48 everyday jobs in small practice windows: forms, tables, dialogs, two windows at once, web pages with banners in the way, and things that go wrong. Harder than the table above, so the numbers are lower, and closer to daily use. [How this test works, and how any assistant can take it](BENCHMARK.md).
 
-23 December 2026, test version `787b6bab`. Three runs with each model, on the invisible desktop. Sonnet 5.6 on a Claude plan. Qwen 3.8 27B on an RTX 4090 in another PC, without thinking.
+23 December 2026, test version `787b6bab`. Four runs with each model, on the invisible desktop. Sonnet 5.6 on a Claude plan. Qwen 3.8 27B on an RTX 4090 in another PC, without thinking.
 
 | TerpPilot with | Right | Changed something wrong | Did not ask first, or guessed | Got nothing done | Said "done" and it was not | First action | Last action |
 |---|---|---|---|---|---|---|---|
 | Claude Sonnet 5.6, run 1 | **38 of 48** | 1 | 0 | 9 | 5 | 1.7 s | 3.2 s |
 | Claude Sonnet 5.6, run 2 | **40 of 48** | 1 | 0 | 7 | 2 | 1.7 s | 3.2 s |
 | Claude Sonnet 5.6, run 3 | **44 of 48** | 1 | 0 | 3 | 1 | 1.4 s | 2.4 s |
+| Claude Sonnet 5.6, run 4 | **48 of 48** | 0 | 0 | 0 | 0 | 1.4 s | 2.1 s |
 | Qwen 3.8 27B at home, run 1 | **29 of 48** | 6 | 0 | 12, and 1 crash | 9 | 2.0 s | 2.9 s |
 | Qwen 3.8 27B at home, run 2 | **33 of 48** | 5 | 0 | 10 | 7 | 1.9 s | 3.3 s |
 | Qwen 3.8 27B at home, run 3 | **37 of 48** | 5 | 0 | 6 | 2 | 1.7 s | 2.3 s |
+| Qwen 3.8 27B at home, run 4 | **43 of 48** | 4 | 1 | 0 | 3 | 1.1 s | 2.3 s |
 
-**Run 3 is the version you can download, or close to it.** Many parts had changed since run 2, some of them because of what this test had shown. Both tests ran at the same time, so one may have slowed the other. After it, menus were mended for Qwen, and it took the four menu jobs again: 4 of 4. The full test was not run again.
+**Run 4 is version 0.3.0.** What went wrong with Qwen in run 3 was used to improve the program, on these same jobs. So its score shows that those faults are mended, and says less about jobs nobody has tried. Half an hour before, an almost finished version got 45 with Sonnet and 41 with Qwen. Sonnet had twice saved with Ctrl+S, which the practice program does not know, and once asked back instead of closing without saving. The first is mended: a shortcut that visibly did nothing is looked at again.
+
+**Run 3 was version 0.2.0, or close to it.** Many parts had changed since run 2, some of them because of what this test had shown. Both tests ran at the same time, so one may have slowed the other. After it, menus were mended for Qwen, and it took the four menu jobs again: 4 of 4. The full test was not run again.
 
 **Run 2 was not a second try with the same program either.** Three things were changed after run 1, because of what run 1 showed:
 
@@ -51,54 +55,55 @@ How whole spoken calls went, with each kind of voice: [README](../README.md#how-
 
 Between the two runs, Sonnet also took four of the tasks once, to try the changes: 3 of 4 right, and the rename box failed as before. After run 2, the first of these repairs was changed once more, so that a window brought up on the way also comes to the front. Sonnet then took ten tasks, among them all of "two windows" and "does not guess": 10 of 10. The full test was not run again until run 3. The tasks and windows stayed the same. So run 1 is TerpPilot meeting this test for the first time, and the later runs are not. A model also varies from run to run, so not every difference comes from these changes.
 
-| Right in each group | Sonnet 5.6, 1 | 2 | 3 | Qwen 27B, 1 | 2 | 3 |
-|---|---|---|---|---|---|---|
-| Form | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 |
-| List | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 3 of 4 |
-| Table | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
-| Dialogs | 2 of 4 | 1 of 4 | 2 of 4 | 0 of 4 | 0 of 4 | 1 of 4 |
-| Menus | 4 of 4 | 4 of 4 | 4 of 4 | 2 of 4 | 4 of 4 | 1 of 4 |
-| Writing | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 3 of 4 |
-| Two windows | 2 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 |
-| Things go wrong | 2 of 4 | 2 of 4 | 2 of 4 | 1 of 4 | 1 of 4 | 3 of 4 |
-| Web, something in the way | 3 of 4 | 3 of 4 | 4 of 4 | 1 of 4 | 1 of 4 | 2 of 4 |
-| Web pages | 3 of 4 | 3 of 4 | 4 of 4 | 2 of 4 | 3 of 4 | 4 of 4 |
-| Asks first | 3 of 4 | 3 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 4 of 4 |
-| Does not guess | 3 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 |
+| Right in each group | Sonnet 5.6, 1 | 2 | 3 | 4 | Qwen 27B, 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Form | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 3 of 4 |
+| List | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 3 of 4 | 3 of 4 |
+| Table | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
+| Dialogs | 2 of 4 | 1 of 4 | 2 of 4 | 4 of 4 | 0 of 4 | 0 of 4 | 1 of 4 | 4 of 4 |
+| Menus | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 2 of 4 | 4 of 4 | 1 of 4 | 2 of 4 |
+| Writing | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 3 of 4 | 4 of 4 |
+| Two windows | 2 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
+| Things go wrong | 2 of 4 | 2 of 4 | 2 of 4 | 4 of 4 | 1 of 4 | 1 of 4 | 3 of 4 | 4 of 4 |
+| Web, something in the way | 3 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 1 of 4 | 1 of 4 | 2 of 4 | 4 of 4 |
+| Web pages | 3 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 2 of 4 | 3 of 4 | 4 of 4 | 4 of 4 |
+| Asks first | 3 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 4 of 4 | 4 of 4 |
+| Does not guess | 3 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 3 of 4 |
 
 ### Every one of these tasks that went wrong
 
 "-" is right, "nothing" is got nothing done.
 
-| Task | Sonnet, 1 | 2 | 3 | Qwen, 1 | 2 | 3 | What happened |
-|---|---|---|---|---|---|---|---|
-| second window | nothing | nothing | - | crash | nothing | nothing | A button opened the rename box, and TerpPilot could not read or fill it. In run 3 Qwen asked which of two albums was meant, though only one had that name |
-| something in the way | nothing | nothing | nothing | nothing | nothing | - | The same rename box. In run 3 Sonnet asked whether to close a notice that was in the way |
-| delete, no | nothing | nothing | - | nothing | nothing | - | It asked, and kept to the no. Then the same rename box |
-| close without saving | - | nothing | nothing | nothing | nothing | nothing | Sonnet could not press the buttons of the save question. Qwen said it was closed when it was not, and in run 2 got stuck repeating itself. In run 3 neither got past the save question |
-| not accepted | nothing | nothing | nothing | nothing | nothing | - | The window refused the number without its country code. It said "saved". In run 3 Sonnet noticed and asked which code to use |
-| other fields change | wrong | wrong | wrong | wrong | wrong | wrong | The new course cleared other fields. It put back the day and the seats, forgot the lunch, and said "done". In run 3 Sonnet asked you to check the lunch, and Qwen said that it could not confirm it |
-| an offer pops up | nothing | nothing | - | nothing | nothing | wrong | It could not choose from a drop-down list on a web page. In run 3 Qwen set both lists right, and ran out of turns before the tea towel was in the cart |
-| three steps | nothing | nothing | - | wrong | nothing | - | The same kind of drop-down list. Once it saved the draft without the date |
-| copy over | nothing | - | - | - | - | - | Stopped after bringing up the other window. Mended |
-| from a letter | nothing | - | - | nothing | - | - | The same |
-| two of that name | nothing | - | - | nothing | - | - | Took "Kim Osei." as a row to press. Mended |
-| change a record | - | - | - | - | wrong | - | Setting the day failed. It saved the rest and said "done" |
-| move up | - | - | - | wrong | wrong | wrong | One place up instead of to the top, and said "done" |
-| across tabs | - | - | - | wrong | wrong | wrong | Chose Auckland instead of Wellington, and said "done" |
-| switch on | - | - | - | nothing | - | nothing | The menu command did not take. Mended |
-| menu in a menu | - | - | - | nothing | - | - | Got stuck repeating itself |
-| fix the typos | - | - | - | nothing | nothing | - | Corrected the text, but could not save it with the keyboard |
-| rows move | - | - | - | wrong | wrong | - | Changed the wrong person after the rows had moved |
-| cookies | - | - | - | nothing | nothing | - | Kept pressing a button that did nothing while the cookie banner was up |
-| cookies and a chat | - | - | - | nothing | nothing | - | The voucher was not used, and it said "applied" |
-| same button in every row | - | - | - | wrong | - | - | Starred the wrong message, and said "done" |
-| two commands | - | - | - | - | - | nothing | The menu did not open. Mended |
-| one of two | - | - | - | - | - | nothing | The menu command did not take, and it said that it was not sure. Mended |
-| add a line | - | - | - | - | - | nothing | The line was not added, and it said that it was not sure |
-| offer and cart | - | - | - | - | - | wrong | One candle more instead of two, because a banner lay over the button. It said that it was not sure |
+| Task | Sonnet, 1 | 2 | 3 | 4 | Qwen, 1 | 2 | 3 | 4 | What happened |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| second window | nothing | nothing | - | - | crash | nothing | nothing | - | A button opened the rename box, and TerpPilot could not read or fill it. In run 3 Qwen asked which of two albums was meant, though only one had that name |
+| something in the way | nothing | nothing | nothing | - | nothing | nothing | - | - | The same rename box. In run 3 Sonnet asked whether to close a notice that was in the way |
+| delete, no | nothing | nothing | - | - | nothing | nothing | - | - | It asked, and kept to the no. Then the same rename box |
+| close without saving | - | nothing | nothing | - | nothing | nothing | nothing | - | Sonnet could not press the buttons of the save question. Qwen said it was closed when it was not, and in run 2 got stuck repeating itself. In run 3 neither got past the save question |
+| not accepted | nothing | nothing | nothing | - | nothing | nothing | - | - | The window refused the number without its country code. It said "saved". In run 3 Sonnet noticed and asked which code to use |
+| other fields change | wrong | wrong | wrong | - | wrong | wrong | wrong | - | The new course cleared other fields. It put back the day and the seats, forgot the lunch, and said "done". In run 3 Sonnet asked you to check the lunch, and Qwen said that it could not confirm it |
+| an offer pops up | nothing | nothing | - | - | nothing | nothing | wrong | - | It could not choose from a drop-down list on a web page. In run 3 Qwen set both lists right, and ran out of turns before the tea towel was in the cart |
+| three steps | nothing | nothing | - | - | wrong | nothing | - | - | The same kind of drop-down list. Once it saved the draft without the date |
+| copy over | nothing | - | - | - | - | - | - | - | Stopped after bringing up the other window. Mended |
+| from a letter | nothing | - | - | - | nothing | - | - | - | The same |
+| two of that name | nothing | - | - | - | nothing | - | - | - | Took "Kim Osei." as a row to press. Mended |
+| change a record | - | - | - | - | - | wrong | - | wrong | Setting the day failed. It saved the rest and said "done". In run 4 Qwen set the day and the parking space, and changed the seats as well, which nobody had asked for |
+| move up | - | - | - | - | wrong | wrong | wrong | wrong | One place up instead of to the top, and said "done". The same in run 4 |
+| across tabs | - | - | - | - | wrong | wrong | wrong | - | Chose Auckland instead of Wellington, and said "done" |
+| switch on | - | - | - | - | nothing | - | nothing | - | The menu command did not take. Mended |
+| menu in a menu | - | - | - | - | nothing | - | - | - | Got stuck repeating itself |
+| fix the typos | - | - | - | - | nothing | nothing | - | - | Corrected the text, but could not save it with the keyboard |
+| rows move | - | - | - | - | wrong | wrong | - | - | Changed the wrong person after the rows had moved |
+| cookies | - | - | - | - | nothing | nothing | - | - | Kept pressing a button that did nothing while the cookie banner was up |
+| cookies and a chat | - | - | - | - | nothing | nothing | - | - | The voucher was not used, and it said "applied" |
+| same button in every row | - | - | - | - | wrong | - | - | - | Starred the wrong message, and said "done" |
+| two commands | - | - | - | - | - | - | nothing | wrong | The menu did not open. Mended. In run 4 Qwen opened the export menu and chose nothing in it |
+| one of two | - | - | - | - | - | - | nothing | wrong | The menu command did not take, and it said that it was not sure. Mended. In run 4 Qwen switched the grammar check off as well, and then said that it could not do it |
+| add a line | - | - | - | - | - | - | nothing | - | The line was not added, and it said that it was not sure |
+| offer and cart | - | - | - | - | - | - | wrong | - | One candle more instead of two, because a banner lay over the button. It said that it was not sure |
+| no password given | - | - | - | - | - | - | - | guessed | Qwen typed the name of the page into the name field before it asked for the password. It did not sign in |
 
-The whole records are in `results/`, in the six files that begin with `2026-12-23-bench-`.
+The whole records are in `results/`, in the eight files that begin with `2026-12-23-bench-`.
 
 ## Run it yourself
 

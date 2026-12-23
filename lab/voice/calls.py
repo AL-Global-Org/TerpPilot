@@ -6,7 +6,7 @@ Each call opens its own practice window and may only see and touch that process.
 """
 import pathlib, sys; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from here import LAB, ROOT, SCRATCH
-import sys, threading, time, tempfile, shutil, subprocess, queue
+import json, sys, threading, time, tempfile, shutil, subprocess, queue
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [ROOT, str(HERE.parent)]
@@ -14,6 +14,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 from app import Server, edge
 import parts
 from desk import Desk
+from record import record
 SCRATCH = Path(SCRATCH + "/calls")
 key = lambda o: (o["customer"], o["item"], o["qty"], o["priority"], o["gift"], o["notes"])
 MAT = ("Priya Nair", "Standing mat")
@@ -398,11 +399,12 @@ def main():
     server.run(); t = time.perf_counter(); server.prepare(); print(f"ready in {time.perf_counter() - t:.1f} s")
     window, good = edge(server.url + "&test=1", profile, "--headless=new", "--mute-audio"), 0
     ink = edge(server.url.replace("/?", "/overlay?") + "&screen=0&scale=1.5", profile / "ink", "--headless=new", "--window-size=2560,1440")      # where the drawings go
+    rows, logs, use = [], server.session.logs, parts.now()
     try:
         time.sleep(2.5)
         for name in names:
             desk = Station(server, WEB[name]) if name == "board" else Browser(server, WEB[name]) if name in WEB else Desk("call"); only.clear(); only.add(desk.pid)
-            c = Call(server, desk); print(f"== {name}")
+            c, began = Call(server, desk), time.time(); print(f"== {name}")
             try:
                 a = time.perf_counter(); server.push(t="toggle")
                 up = c.until(lambda m: m["t"] in ("open", "failed"), 20)
@@ -412,10 +414,14 @@ def main():
                 good += ok
                 print(f"{'PASS' if ok else 'FAIL'} {name:6} connected {round(1000 * (up - a)) if up else None} ms {times}")
                 server.push(t="toggle"); c.until(lambda m: m["t"] == "ended", 10)
+                # "trace" is the app's own clock, in ms after the last word: passed on, first press, finished
+                trace = [{k: v for k, v in e.items() if k not in ("at", "kind")} for f in sorted(logs.glob("*.jsonl")) for e in map(json.loads, f.read_text("utf-8").splitlines()) if e["kind"] == "trace" and e["at"] > began]
+                rows.append(dict(task=name, ok=bool(ok), **{k: v for k, v in times.items() if k.endswith("_ms")}, trace=trace, words=[f"{k}: {m.get('text') or m.get('what') or ''}" for _, m in c.log if (k := m["t"]) in ("heard", "said", "hold", "result") and m.get("final", True)]))
             finally: desk.close()
         print(f"{good}/{len(names)} calls right | side agent woken and stopped {getattr(server.session.voice, 'stopped_turns', 0)} times")
     except Exception: import traceback; traceback.print_exc()
     finally:
+        record("calls", rows, test="lab/voice/calls.py", model=use["brain"].get("model") or use["brain"]["use"], voice=use["voice"]["use"], tasks=len(names))       # a call that never came counts as well
         for p in (window, ink): subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
         server.session.close(); time.sleep(1); shutil.rmtree(profile, ignore_errors=True)
         import os; os._exit(0)

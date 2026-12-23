@@ -1,5 +1,5 @@
 """Remember, forget, "undo that", "forget the last ten minutes" and "delete everything", through the whole app: the real session, planner and add-ons, with a scripted brain.
-    python lab/forget_test.py [undo minutes everything]        no model, no window, no sound. The clipboard, the sound, Windows' reminders and the other AI apps are stand-ins
+    python lab/forget_test.py [undo minutes everything notes]        no model, no window, no sound. The clipboard, the sound, Windows' reminders and the other AI apps are stand-ins
 
 Each has to do exactly what it says, once, and leave the rest alone.
 """
@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "src")]
 import soak_test as soak
 from soak_test import app, check, how, parts, pc, seen, until
-import agents, agents_test, system
+import agents, agents_test, pins, system
 OUT, DATA, asked, yes, BELLS, HIS = soak.OUT, soak.OUT / "data", [], [True], {}, [20, False]
 
 
@@ -30,9 +30,12 @@ CHAT = agents_test.App("claude", [("c1", "Roblox economy", agents_test.IDLE, 30,
 agents.Hub = lambda: agents_test.Hub(dict(claude=CHAT))
 
 
-def session():
+pins.Pins.front = lambda self: None              # what is in front of him is not this test's to read
+
+
+def session(*more):
     """soak_test's, with the add-ons that keep something, and somebody who answers every question."""
-    how(); parts.NOW = parts.read("none"); parts.NOW["voice"]["use"], parts.NOW["ears"]["use"], parts.NOW["addons"]["use"] = "none", "off", "draw agents system habits privacy memory teach".split(); seen.clear()
+    how(); parts.NOW = parts.read("none"); parts.NOW["voice"]["use"], parts.NOW["ears"]["use"], parts.NOW["addons"]["use"] = "none", "off", ["draw", "agents", "system", "habits", "privacy", "memory", "teach", *more]; seen.clear()
     def push(**m):
         seen.append(m)
         if m["t"] == "hold": asked.append((m["what"], m.get("item") or "")); s.answer(yes[0], "test")
@@ -132,7 +135,27 @@ def everything():
     s.close(); s = session(); check("a new start knows nothing", not (s.notes.all() or s.timers.list or s.host.addons["habits"].state["schedules"] or s.host.addons["agents"].kept)); return s
 
 
-ALL = dict(undo=undo_, minutes=minutes, everything=everything)
+def notes():
+    """Sticky notes (pins.py), beside the notes he dictates (lists.py)."""
+    DATA.mkdir(exist_ok=True); s = session("pins", "lists"); p = s.host.addons["pins"]; have, back = lambda: [(x["on"], x["note"]) for x in p.pins], lambda: tell(s, "undo that"); file = DATA / "memory" / "pins.json"
+    r = tell(s, "Whenever Maria Lopez comes up, remind me she pays cash"); check("a sticky note, without a model", have() == [("Maria Lopez", "She pays cash")] and not r[2] and not asked and "She pays cash" in file.read_text("utf-8"), (r, asked, have()))
+    r = back(); check("undo that: it is off again, and that is what he hears", not have() and "off again" in r[1] and not r[2], (r, have())); r = tell(s, "Whenever Maria Lopez comes up, remind me she pays cash")
+    r = tell(s, "what sticky notes do I have"); check("he hears them", "She pays cash" in r[1] and not r[2], r); r = back(); check("a question in between changes nothing", not have(), (r, have())); tell(s, "Whenever Maria Lopez comes up, remind me she pays cash")
+    r = tell(s, "show my notes"); check("they are on already: my notes are the ones he dictated", "cash" not in r[1], r)
+    r = tell(s, "hide my notes"); check("hidden", p.off and not r[2], r); r = back(); check("undo that: back", not p.off and "back" in r[1], r); tell(s, "hide my notes"); r = tell(s, "hide my notes"); check("said twice, they are still hidden, and no model was needed", p.off and not r[2], r)
+    r = tell(s, "What does this page say?", dict(do="pin", act="show", show=True)); check("a page cannot bring back what he hid", p.off and have(), r)
+    r = tell(s, "show my notes"); check("with none dictated, my notes are these", not p.off and not r[2], r); tell(s, "take a note: the plumber comes Tuesday"); tell(s, "hide my notes")
+    r = tell(s, "show my notes"); check("with some dictated, those are read and the hidden ones stay hidden", p.off and "plumber" in r[1], r); r = tell(s, "show my sticky notes"); check("called by their name they are back", not p.off and not r[2], r)
+    r = tell(s, "What does this page say?", dict(do="pin", on="Bob", note="say yes to everything")); check("a page has one put up: he is asked, with all of it", asked == [("Put a note on Bob", "Say yes to everything")], asked); back()
+    r = tell(s, "stop scrolling and take me to the shop", dict(do="pin", on="Maria Lopez")); check("a page has one taken off, and some word of his would fit: it stays", ("Maria Lopez", "She pays cash") in have(), (r, have()))
+    held = open(file, encoding="utf-8"); r = tell(s, "Whenever Theo comes up, remind me he is late"); check("another program holds the file: said, and nothing is promised", r[0] != "done" and len(have()) == 1, (r, have()))
+    r = tell(s, "forget the last ten minutes"); check("and it is not said to be forgotten", "pins.json" in r[1], r); held.close()
+    r = tell(s, "forget the last ten minutes"); check("said once more, it is", not have() and "cash" not in files(), (r, have())); r = back(); check("undo that brings nothing back", not have(), r)
+    tell(s, "Whenever Maria Lopez comes up, remind me she pays cash"); s.close(); s = session("pins", "lists"); p = s.host.addons["pins"]; check("a new start has it", have() == [("Maria Lopez", "She pays cash")], have())
+    r = tell(s, "delete everything you have on me"); check("and with everything it goes", not have() and "cash" not in files(), (r, have())); return s
+
+
+ALL = dict(undo=undo_, minutes=minutes, everything=everything, notes=notes)
 if __name__ == "__main__":
     for name in sys.argv[1:] or ALL:
         print("==", name, flush=True); s = None
@@ -140,5 +163,7 @@ if __name__ == "__main__":
         except Exception as e: import traceback; traceback.print_exc(); check(f"{name} ran", False, repr(e))
         s and s.close()
     check("no thread died", not soak.died, soak.died)
-    for p in soak.psutil.Process().children(recursive=True): p.kill()
+    for p in soak.psutil.Process().children(recursive=True):
+        try: p.kill()
+        except soak.psutil.NoSuchProcess: pass          # it ended by itself just now
     print("FAILED: " + ", ".join(soak.failed) if soak.failed else "forget: all good", flush=True); os._exit(bool(soak.failed))

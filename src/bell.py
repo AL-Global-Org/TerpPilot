@@ -99,11 +99,16 @@ def register(root=winreg.HKEY_CURRENT_USER, app=APP):
         winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, str(HERE / "terppilot.ico"))
 
 
+SNOOZE = '<input id="later" type="selection" defaultInput="10">' + "".join(f'<selection id="{m}" content="{m} min"/>' for m in (5, 10, 30)) + "</input>"
+
+
 def looks(title, text, stay):
-    """stay: it waits on the screen until he closes it."""
+    """stay: it waits on the screen until he closes it, with a Snooze of Windows' own. "alarm": and it rings until then."""
     title, text = (re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", x) for x in (title, text))       # one such letter, and Windows takes none of the list
-    return (f'<toast{" scenario=%s" % chr(34) + "reminder" + chr(34) if stay else ""}><visual><binding template="ToastGeneric"><text>{escape(title)}</text><text>{escape(text)}</text></binding></visual>'
-            + ('<actions><action activationType="system" arguments="dismiss" content=""/></actions><audio src="ms-winsoundevent:Notification.Reminder"/>' if stay else "") + "</toast>")
+    alarm = stay == "alarm"
+    return (f'<toast{" scenario=%s" % chr(34) + ("alarm" if alarm else "reminder") + chr(34) if stay else ""}><visual><binding template="ToastGeneric"><text>{escape(title)}</text><text>{escape(text)}</text></binding></visual>'
+            + (f'<actions>{SNOOZE}<action activationType="system" arguments="snooze" hint-inputId="later" content=""/><action activationType="system" arguments="dismiss" content=""/></actions>'
+               + f'<audio src="ms-winsoundevent:Notification.{"Looping.Alarm" if alarm else "Reminder"}"{" loop=%strue%s" % (chr(34), chr(34)) if alarm else ""}/>' if stay else "") + "</toast>")
 
 
 class Bell:
@@ -124,7 +129,7 @@ class Bell:
             return otherwise
 
     def keep(self, rows):
-        """Make Windows' list the same as this one: {name: (when, title, text, stay)}. A name stands for one moment, so another moment needs another name."""
+        """Make Windows' list the same as this one: {name: (when, title, text, stay)}, stay as in looks(). A name stands for one moment, so another moment needs another name."""
         def do(v):
             to = v.get(v.maker(TOASTS, MANAGER), 7, v.text(self.app))
             there = set()

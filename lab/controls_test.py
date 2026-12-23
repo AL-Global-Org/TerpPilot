@@ -174,6 +174,7 @@ def web(hands):
         b.do("page: time", 'set {Spinner:Hours Start} "14:30"', lambda s: s["start"] == "14:30")
         b.do("page: date and time", 'set {Edit:Meeting} "2027-02-01T16:45"', lambda s: s["meet"] == "2027-02-01T16:45")
         b.tells("page: and both say so when they are read", lambda w: {"2027-03-09", "2027-02-01T16:45"} <= {r["value"] for r in w.rows.values() if r["role"] == "Edit"})
+        b.tells("page: a month is read, though its field says December", lambda w: "2026-12" in [r["value"] for r in w.rows.values()]); b.do("page: month", 'set {Edit:Month} "2027-03"', lambda s: s["mon"] == "2027-03")
         b.do("page: midnight", 'set {Edit:Meeting} "2027-02-01T00:00"', lambda s: s["meet"] == "2027-02-01T00:00"); b.tells("page: which is not an empty field", lambda w: "2027-02-01T00:00" in [r["value"] for r in w.rows.values()])
         b.do("page: one field emptied, the others stay", 'set {Spinner:Day Due} ""', lambda s: s["due"] == ""); b.do("page: and filled again", 'set {Spinner:Day Due} "9"', lambda s: s["due"] == "2027-03-09")
         b.do("page: number box", 'set {Spinner:Copies} "42"', lambda s: s["copies"] == "42")

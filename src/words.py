@@ -26,7 +26,7 @@ def names(text):
 
 
 STOP = re.compile(r"^(?:(?:no|wait|okay|ok|hey|terp|terp ?pilot|terp|please|just|whoa|yo) )*(?:stop|cancel|abort|never ?mind|forget it|hold on|"
-                  r"stop (?:it|that|everything|right there|now)|cancel (?:it|that|everything)|forget (?:about )?(?:it|that))(?: (?:please|terp ?pilot|terp|now|it|that|stop))*(?:(?<! stop)(?<!^stop)(?<!cancel)(?<!abort) (?:and|then))?$")
+                  r"stop (?:it|that|everything|everybody|everyone|all of (?:you|them|it)|right there|now)|cancel (?:it|that|everything)|forget (?:about )?(?:it|that))(?: (?:please|terp ?pilot|terp|now|it|that|stop))*(?:(?<! stop)(?<!^stop)(?<!cancel)(?<!abort) (?:and|then))?$")
 
 
 # While a page is scrolling by itself, these end it as well.
@@ -97,7 +97,7 @@ ORDER = re.compile(r"^(?:(?:hey|hi|ok|okay|alright|terp ?pilot|terp|terp|please|
                    r"(?:press (?!release|conference|coverage|is|was)|tap (?!water|dance)|hit (?:the|that|on) (?!gym|road|sack|hay|wall|jackpot)|exit|open(?: up)? \w+|close|launch|play (?!devil|along|it cool)|pause|resume|skip|next (?:song|track|one)|mute|unmute|volume|minimize|maximize|"
                    r"turn (?:it|that|this|the|my|up|down|on|off)|set (?:a|an|the|my|it|volume)|(?:start|cancel|stop) (?:a|an|the|my) (?:timer|alarm|reminder)|"
                    r"wake me|remind me|remember (?!when|the time|how|what)|don't forget|forget (?:that|about|what) \w+|note (?:that|down)|(?:make|take) a note|"
-                   r"write (?:that|this|it) down|search|google|look up|pull up|bring up|go (?:back )?to (?!sleep|bed|hell)|switch (?:to|back|over)|scroll|click|"
+                   r"write (?:that|this|it) down|search|google|look up|pull up|bring up|go (?:back )?to (?!sleep|bed|hell)|switch (?:to|back|over)|scroll|click|insert|"
                    r"clear (?:it|that|this|the)|continue scrolling|(?:keep|start) (?:\w+ )?scrolling|type|post|tweet|send|message|text|reply|delete|add|dictate|refresh|reload|erase|drag|full ?screen|(?:move|put) (?:it|this|that|the|my)|make (?:it|this) full|"
                    r"like (?:every|all)(?: \w+){0,3}? (?:posts?|videos?|comments?|photos?|pictures?|tweets?|replies|messages)\b(?! (?:he|she|they|i|we|is|are|was|were)\b)|unsubscribe|unfollow|"
                    r"(?:tick|untick|uncheck|archive|star|follow) (?:off|all|every|these|those|them)\b|check (?:off|all|every)\b|"
@@ -108,7 +108,7 @@ ORDER = re.compile(r"^(?:(?:hey|hi|ok|okay|alright|terp ?pilot|terp|terp|please|
                    r"(?:(?:un)?install|update|upgrade) (?!(?:is|was|on|of|from|about|size|took|we|i|he|she|they)\b)\w+|spawn|spin up|run (?!that by|it by|out|into)|push|publish|start (?!over)|stop (?!it|that|being|lying)|end (?:the )?(?:stream|recording)|kill|make (?:it|this|that|me|a|all) (?!sense|sick|happy|laugh|think|feel)|"
                    r"clip (?:that|it|this)|record (?:this|that|my|the|it|me)|(?:write|save|upload|answer) (?:me|a|an|back|this|that|it|him|her|the|my|\w+ \w+ \w+ across)|keep (?:it|this|that) (?!real|up bro)|"
                    r"don't (?:let|show)|what's (?:wrong with|eating|taking)|watch (?:this|what|my|the|for)|let me know|every (?:\d+ |morning|day|night|hour|minute|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
-                   r"from now on|when(?:ever)? .+ (?:tell|open|let|play|start|remind|stop) |if .+ (?:tell|open|let|play|start|remind) |(?:do|run) \w+(?: \w+)? (?:but|again)|"
+                   r"from now on|when(?:ever)? .+ (?:tell|open|let|play|start|remind|stop) |(?:every|each|any|the next|next) ?time .+ (?:remind|tell|warn) me |next time i .+ the (?:fix|answer|solution|cause|reason|trick) (?:is|was) |(?:hide|(?:stick|pin) a|forget the|remove the) (?:my )?(?:sticky )?notes?\b|if .+ (?:tell|open|let|play|start|remind) |(?:do|run) \w+(?: \w+)? (?:but|again)|"
                    r"bookmark|block|unfollow|follow (?!your|the money)\w+|repost|schedule|react|invite|hop in|join|cancel|unsubscribe|change (?:my|the|this|that|it)|fix (?:my (?!life)|this|that|it|the)|"
                    r"lock|clean|move|select|copy|throw|what(?:'d| did) (?:he|she|they|i miss)|what's (?:\w+ ){1,2}(?:working on|doing)|where(?:'d| did) (?:that|the|my)|give me (?!a (?:sec|second|minute|break))|"
                    r"go (?:find|do|through|get|check))\b")
@@ -234,6 +234,7 @@ def is_goodbye(text):
 
 
 TRAILS = re.compile(r"(?:\.\.+|\u2026)\W*$|\b(?:for|some|a|an|the|to|and|or|but|because|if|like|uh|um|uhm|with|of|my|your|our|their|saying|says|called|named|titled)\W*$|"
+                    r"(?:^|[.,!?;]|\b(?:you|then|and|just|please|now|to|hey|okay|ok)\b)\s*search (?:up|on|in|through|(?:(?:on|in|through) )?(?:youtube|google|twitter|x|reddit|github|twitch|amazon))\W*$|"
                     r"\b(?:tell|remind|say|write|note|ask|text|message)\b.*\bthat\W*$|\b(?:they|we|whose|every|each|very)\W*$|^\W*(?:can|could|would|will) you (?:please )?(?:add|send|write|open|make|set|find|search|tell|put|change|move|create|show|draw)\W*$", re.I)
 
 
@@ -288,7 +289,7 @@ def wants_advice(text):
 
 
 # He is telling TerpPilot it did something wrong, or how it should have been done.
-COMPLAINT = re.compile(r"\b(?:mistake|you (?:should|could) (?:have|ve|of)|you shouldn't|shouldn't have|wouldn't (?:do|have done|have) (?:it|that)|(?:that's|that was|this is|it's) (?:\w+ ){0,2}(?:annoying|wrong|not what i)|"
+COMPLAINT = re.compile(r"\b(?:(?<!is there a )(?<!did i make a )(?<!do you see a )mistake|you (?:should|could) (?:have|ve|of)|you shouldn't|shouldn't have|wouldn't (?:do|have done|have) (?:it|that)|(?:that's|that was|this is|it's) (?:\w+ ){0,2}(?:annoying|wrong|not what i)|"
                        r"not what i (?:asked|said|meant|wanted)|don't (?:ever )?do that again|you (?:messed|screwed|fucked) (?:it |that )?up|"
                        r"skydive (?:would|wouldn't|does|doesn't|can)|didn't work)\b", re.I)
 
@@ -500,6 +501,12 @@ def called_off(text, doing="", asked=False):
     m = not asked and len(text) < 500 and RATHER.match(" ".join(clean(text)))
     rest = re.sub(r"(?i)[\s,]+instead(?=\W*$)", "", tail(text, len(clean(text)) - len(m[1].split()))) if m else ""
     return rest if has_order(rest) else None
+
+
+def stops_all(text):
+    """Not only the job on the PC, also who works on beside it: "stop, everybody". Whatever stands behind what he takes back is not looked at."""
+    rest, said = called_off(text), clean(text)
+    return rest is not None and bool(re.search(r"\b(?:stop|cancel) (?:everything|everybody|everyone|all of)\b", " ".join(said[:len(said) - len(clean(rest))])))
 
 
 def quotes(text):

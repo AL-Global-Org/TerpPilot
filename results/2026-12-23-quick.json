@@ -1,0 +1,172 @@
+{
+ "about": {
+  "tasks": 23,
+  "test": "lab/quick.py",
+  "model": "none",
+  "version": "0.3.0",
+  "date": "2026-12-23"
+ },
+ "results": [
+  {
+   "task": "next tab",
+   "ok": true,
+   "say": "Done: lofi hip hop - YouTube.",
+   "first_action_ms": 90,
+   "total_ms": 149
+  },
+  {
+   "task": "go to home",
+   "ok": true,
+   "say": "Done: Home.",
+   "first_action_ms": 140,
+   "total_ms": 247
+  },
+  {
+   "task": "go back",
+   "ok": true,
+   "say": "Done: back.",
+   "first_action_ms": 175,
+   "total_ms": 175
+  },
+  {
+   "task": "scroll down",
+   "ok": true,
+   "say": "Done: down.",
+   "first_action_ms": 373,
+   "total_ms": 373
+  },
+  {
+   "task": "scroll to the top",
+   "ok": true,
+   "say": "Done: top.",
+   "first_action_ms": 903,
+   "total_ms": 903
+  },
+  {
+   "task": "open shorts",
+   "ok": true,
+   "say": "Done: Shorts.",
+   "first_action_ms": 1044,
+   "total_ms": 2265
+  },
+  {
+   "task": "go to the GitHub tab",
+   "ok": true,
+   "say": "Done: Issues · microsoft/vscode · GitHub.",
+   "first_action_ms": 42,
+   "total_ms": 78
+  },
+  {
+   "task": "click on pull requests",
+   "ok": true,
+   "say": "Done: Pull requests  (3.5k).",
+   "first_action_ms": 168,
+   "total_ms": 782
+  },
+  {
+   "task": "go to actions",
+   "ok": true,
+   "say": "Done: Actions.",
+   "first_action_ms": 176,
+   "total_ms": 858
+  },
+  {
+   "task": "back",
+   "ok": true,
+   "say": "Done: back.",
+   "first_action_ms": 561,
+   "total_ms": 561
+  },
+  {
+   "task": "okay, now refresh the page",
+   "ok": true,
+   "say": "Done: reload.",
+   "first_action_ms": 571,
+   "total_ms": 571
+  },
+  {
+   "task": "switch to Hacker News",
+   "ok": true,
+   "say": "Done: Hacker News.",
+   "first_action_ms": 43,
+   "total_ms": 78
+  },
+  {
+   "task": "click on past",
+   "ok": true,
+   "say": "Done: past.",
+   "first_action_ms": 281,
+   "total_ms": 606
+  },
+  {
+   "task": "Can you go to new for me",
+   "ok": true,
+   "say": "Done: new.",
+   "first_action_ms": 205,
+   "total_ms": 473
+  },
+  {
+   "task": "click comments",
+   "ok": true,
+   "say": "Done: comments.",
+   "first_action_ms": 191,
+   "total_ms": 436
+  },
+  {
+   "task": "go to the documentation tab",
+   "ok": true,
+   "say": "Done: re — Regular expression operations — Python 3.15.3 documenta.",
+   "first_action_ms": 41,
+   "total_ms": 74
+  },
+  {
+   "task": "click index",
+   "ok": true,
+   "say": "Done: index.",
+   "first_action_ms": 338,
+   "total_ms": 556
+  },
+  {
+   "task": "go back",
+   "ok": true,
+   "say": "Done: back.",
+   "first_action_ms": 342,
+   "total_ms": 342
+  },
+  {
+   "task": "scroll down a little more",
+   "ok": true,
+   "say": "Done: down.",
+   "first_action_ms": 769,
+   "total_ms": 769
+  },
+  {
+   "task": "open the Twitter tab",
+   "ok": true,
+   "say": "Done: (420) Someone on X: \"a long post about nothing much\" / X.",
+   "first_action_ms": 42,
+   "total_ms": 76
+  },
+  {
+   "task": "Go to home",
+   "ok": true,
+   "say": "Done: Home.",
+   "first_action_ms": 1491,
+   "total_ms": 1537
+  },
+  {
+   "task": "check my DMs",
+   "ok": true,
+   "say": "Done: Direct Messages.",
+   "first_action_ms": 64,
+   "total_ms": 111
+  },
+  {
+   "task": "close this tab",
+   "ok": true,
+   "say": "Done: close tab.",
+   "first_action_ms": 266,
+   "total_ms": 266
+  }
+ ]
+}

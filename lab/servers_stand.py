@@ -2,7 +2,7 @@
 
     python lab/servers_stand.py KIND LOG      KIND: notes | web | many | newest (no handshake) | sdk (made with the official package) | dies | silent
 """
-import json, os, sys, time
+import json, msvcrt, os, sys, time
 KIND, LOG = sys.argv[1], sys.argv[2]
 box = lambda *must, **boxes: dict(type="object", properties={n: dict(type=t) if isinstance(t, str) else t for n, t in boxes.items()}, required=list(must))
 tool = lambda name, about, schema=None, **hints: dict(name=name, description=about, inputSchema=schema or box(), **(dict(annotations=hints) if hints else {}))
@@ -19,7 +19,11 @@ TOOLS = dict(notes=NOTES, newest=NOTES, web=WEB, many=MANY).get(KIND, [])
 
 
 def wrote(**m):
-    with open(LOG, "a", encoding="utf-8") as f: f.write(json.dumps(dict(m, server=KIND)) + "\n")
+    with open(LOG + ".lock", "a+b") as one:                     # two servers start at once, and on Windows two appends can land on top of each other
+        while True:
+            try: one.seek(0); msvcrt.locking(one.fileno(), msvcrt.LK_NBLCK, 1); break
+            except OSError: time.sleep(.002)
+        with open(LOG, "a", encoding="utf-8") as f: f.write(json.dumps(dict(m, server=KIND)) + "\n")
 
 
 def out(**m): sys.stdout.write(json.dumps(dict(m, jsonrpc="2.0")) + "\n"); sys.stdout.flush()

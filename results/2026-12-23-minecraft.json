@@ -1,0 +1,227 @@
+{
+ "about": {
+  "what": "Java Edition 26.1.2, own server on the same PC, a new survival world for each run, counted by the server",
+  "date": "2026-12-23",
+  "note": "The program was improved between the runs. Runs 1 to 8 were the first tries and got no ten iron"
+ },
+ "iron": [
+  {
+   "run": 9,
+   "seed": 11,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 5.7
+  },
+  {
+   "run": 10,
+   "seed": 12,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 4.9
+  },
+  {
+   "run": 11,
+   "seed": 5,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 2.3
+  },
+  {
+   "run": 12,
+   "seed": 13,
+   "ok": true,
+   "iron": 11,
+   "deaths": 0,
+   "minutes": 2.6
+  },
+  {
+   "run": 13,
+   "seed": 14,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 2.7
+  },
+  {
+   "run": 14,
+   "seed": 5,
+   "ok": false,
+   "iron": 8,
+   "deaths": 0,
+   "minutes": 3.1
+  },
+  {
+   "run": 15,
+   "seed": 15,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 3.3
+  },
+  {
+   "run": 16,
+   "seed": 16,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 3.1
+  },
+  {
+   "run": 17,
+   "seed": 5,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 3.2
+  },
+  {
+   "run": 18,
+   "seed": 17,
+   "ok": true,
+   "iron": 11,
+   "deaths": 0,
+   "minutes": 2.3
+  }
+ ],
+ "player": [
+  {
+   "seed": 14,
+   "checks": [
+    {
+     "what": "he sees it come into the world",
+     "ok": true
+    },
+    {
+     "what": "come here",
+     "ok": true
+    },
+    {
+     "what": "get three dirt",
+     "ok": true
+    },
+    {
+     "what": "follow me",
+     "ok": true
+    },
+    {
+     "what": "stop",
+     "ok": true
+    },
+    {
+     "what": "give me two dirt",
+     "ok": true
+    },
+    {
+     "what": "it leaves when nobody is there any more",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "seed": 12,
+   "checks": [
+    {
+     "what": "he sees it come into the world",
+     "ok": true
+    },
+    {
+     "what": "come here",
+     "ok": true
+    },
+    {
+     "what": "get three dirt",
+     "ok": true
+    },
+    {
+     "what": "follow me",
+     "ok": true
+    },
+    {
+     "what": "stop",
+     "ok": true
+    },
+    {
+     "what": "give me two dirt",
+     "ok": true
+    },
+    {
+     "what": "it leaves when nobody is there any more",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "seed": 11,
+   "checks": [
+    {
+     "what": "he sees it come into the world",
+     "ok": true
+    },
+    {
+     "what": "come here",
+     "ok": true
+    },
+    {
+     "what": "get three dirt",
+     "ok": false
+    },
+    {
+     "what": "follow me",
+     "ok": true
+    },
+    {
+     "what": "stop",
+     "ok": true
+    },
+    {
+     "what": "give me two dirt",
+     "ok": false
+    },
+    {
+     "what": "it leaves when nobody is there any more",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "seed": 15,
+   "checks": [
+    {
+     "what": "he sees it come into the world",
+     "ok": true
+    },
+    {
+     "what": "come here",
+     "ok": true
+    },
+    {
+     "what": "get three dirt",
+     "ok": true
+    },
+    {
+     "what": "follow me",
+     "ok": false
+    },
+    {
+     "what": "stop",
+     "ok": true
+    },
+    {
+     "what": "give me two dirt",
+     "ok": true
+    },
+    {
+     "what": "it leaves when nobody is there any more",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "seed": 13,
+   "checks": []
+  }
+ ]
+}

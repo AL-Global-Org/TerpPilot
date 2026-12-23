@@ -7,7 +7,7 @@ from here import LAB, ROOT, SCRATCH
 import functools, http.server, statistics as st, sys, threading, time
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
 import lab_chrome as lc, page
-from hands import Hands; from desktop import Desktop; from pilot import TerpPilot
+from hands import Hands; from desktop import Desktop; from pilot import TerpPilot; from record import record
 import app
 
 SITES = ["https://news.ycombinator.com/", "https://www.youtube.com/results?search_query=lofi+hip+hop", "https://github.com/microsoft/vscode/issues", "https://docs.python.org/3/library/re.html", "http://127.0.0.1:47745/slow.html"]
@@ -61,14 +61,15 @@ def main():
     p, hwnd = lc.start(h, *SITES); time.sleep(7)
     d = Desktop(h, only={p.pid}); d.front = hwnd; d.front_of = lambda x: d.at(x)
     L = TerpPilot(h, NoBrain(), lambda what, chosen: False, lambda k, **f: k == "repair" and print("   ", f["why"])); s = app.Session.__new__(app.Session); L.services = dict(pc=s.pc)
-    good, times = 0, []
+    good, times, rows = 0, [], []
     try:
         for said, check in TASKS:
             r = L.run(said, d.current(), 8, d); end = time.time() + 2.5
             while not (ok := check(now := truth(hwnd))) and time.time() < end: time.sleep(.1)
             tidy = len(lc.pages()) <= len(SITES); good += ok and tidy and r["status"] == "done"; times.append(r["first_action_ms"] or 0)
+            rows.append(dict(task=said, ok=bool(ok and tidy and r["status"] == "done"), say=r["say"], first_action_ms=r["first_action_ms"], total_ms=r["total_ms"]))
             print("PASS" if ok and tidy and r["status"] == "done" else "FAIL", f"{said:30} pressed after {r['first_action_ms']} ms, seen after {r['total_ms']} ms | {r['say'][:70]}" + ("" if ok else f" | {now} | tabs {[t['label'][:40] for t in page.tabs(hwnd)]}"))
-        print(f"{good}/{len(TASKS)} | median press {st.median(times):.0f} ms, slowest {max(times)} ms")
+        print(f"{good}/{len(TASKS)} | median press {st.median(times):.0f} ms, slowest {max(times)} ms"); record("quick", rows, test="lab/quick.py", model="none")
     finally: d.watching = False; lc.stop(); h.close()
 
 

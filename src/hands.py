@@ -10,7 +10,10 @@ import threading
 import time
 from pathlib import Path
 
-import privacy
+import gaming
+import parts
+import terminal
+from native import kind
 
 LOOKS = {"list_windows", "list_apps", "get_window_state", "set_agent_cursor_enabled"}       # these change nothing, so they can simply be asked again
 STUCK = 60              # seconds after which it is not slow any more but stuck. The longest real call takes ten
@@ -31,7 +34,7 @@ class Hands:
                                   creationflags=0x08000000,
                                   env=dict(os.environ, CUA_DRIVER_RS_TELEMETRY_ENABLED="false", CUA_TELEMETRY_ENABLED="false"))    # it reports usage unless told not to
         self.trade("initialize", dict(protocolVersion="2025-06-18", capabilities={},
-                                    clientInfo=dict(name="terppilot", version="0.1")))
+                                    clientInfo=dict(name="terppilot", version=parts.version())))
         self.send(dict(jsonrpc="2.0", method="notifications/initialized"))
 
     def watch(self):
@@ -92,9 +95,14 @@ class Hands:
 
     def call(self, tool, **args):
         at = args.get("window_id") or (args.get("target") or {}).get("window_id")
-        private = tool not in ("bring_to_front", "list_windows") and privacy.names.shut(at)
-        if private:                             # not read, not pictured, not touched
-            return dict(ok=False, text=privacy.CLOSED.format(private), data={}, ms=0, image=None, private=private)
+        shut = tool not in ("bring_to_front", "list_windows") and gaming.closed(at, look=tool == "get_window_state" and args.get("include_accessibility_tree") is False)
+        if shut:                                # not read, not pictured, not touched
+            return dict(ok=False, text=shut, data={}, ms=0, image=None, private=True)
+        if tool in ("type_text", "press_key", "hotkey") and terminal.WINDOW.match(kind(at)):
+            return terminal.hands(self.pass_on, tool, args)
+        return self.pass_on(tool, **args)
+
+    def pass_on(self, tool, **args):
         start, params = time.perf_counter(), dict(name=tool, arguments=dict(args, session=self.session))
         if tool == "set_agent_cursor_enabled":
             self.cursor = params                # a new driver has to be told this again

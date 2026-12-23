@@ -1,7 +1,9 @@
 """Small read-only Win32 helpers the driver does not cover."""
 import base64
+import contextlib
 import ctypes as c
 import io
+import threading
 import time
 from ctypes import wintypes as w
 
@@ -200,6 +202,47 @@ def locked():
         t.WTSFreeMemory(p)
 
 
+CALL = c.WINFUNCTYPE(c.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+u.DefWindowProcW.restype, u.DefWindowProcW.argtypes = c.c_ssize_t, [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+u.CreateWindowExW.restype, u.CreateWindowExW.argtypes = w.HWND, [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD] + [c.c_int] * 4 + [w.HWND, w.HMENU, w.HINSTANCE, c.c_void_p]
+plainly = CALL(lambda h, message, a, b: u.DefWindowProcW(h, message, a, b))         # kept for good: Windows calls it as long as the class is there
+
+
+class Class(c.Structure):
+    _fields_ = [("style", w.UINT), ("does", CALL), ("more", c.c_int), ("extra", c.c_int), ("of", w.HINSTANCE), ("icon", w.HANDLE), ("cursor", w.HANDLE), ("back", w.HANDLE), ("menu", w.LPCWSTR), ("name", w.LPCWSTR)]
+
+
+@contextlib.contextmanager
+def lit():
+    """A browser stops drawing and describing its page as soon as other windows cover it, and then nothing can be done in there. It goes on while Windows shows
+    its small previews of all windows, which it knows by a window of this name. So one is there for as long as this lasts: a single point that nobody can see or
+    press. Nothing of his is moved or brought up, and if it does not work, all is as before."""
+    up, over = threading.Event(), threading.Event()
+
+    def stand():
+        name = "TaskListThumbnailWnd"
+        u.RegisterClassW(c.byref(Class(does=plainly, name=name)))        # from the second time on it is there already
+        h = u.CreateWindowExW(0x080800A0, name, "", 0x80000000, 0, 0, 1, 1, None, None, None, None)        # never active, not in the taskbar, clicks go through it
+        u.SetLayeredWindowAttributes(w.HWND(h), 0, 0, 2)
+        u.ShowWindow(w.HWND(h), 4)
+        up.set()
+        message, told = w.MSG(), time.perf_counter()
+        while not over.wait(.03):               # a window that does not answer would hold up others
+            if time.perf_counter() > told + .25:                    # a browser that was minimised listens only from then on
+                told = time.perf_counter()
+                u.NotifyWinEvent(0x8002, w.HWND(h), 0, 0)
+            while u.PeekMessageW(c.byref(message), None, 0, 0, 1):
+                u.DispatchMessageW(c.byref(message))
+        u.ShowWindow(w.HWND(h), 0)
+        u.DestroyWindow(w.HWND(h))
+    threading.Thread(target=stand, daemon=True).start()
+    up.wait(1)
+    try:
+        yield
+    finally:
+        over.set()
+
+
 def ahead():
     """This program goes before the heavy work in the background: "stop" has to get through on a PC where every core is busy. What it starts runs as usual."""
     k.GetCurrentProcess.restype, k.SetPriorityClass.argtypes = w.HANDLE, [w.HANDLE, w.DWORD]
@@ -218,12 +261,17 @@ def title(hwnd):
     return name.value
 
 
+def home(hwnd):
+    """The window that this one belongs to, as a dialog belongs to its program."""
+    return c.WINFUNCTYPE(w.HWND, w.HWND, w.UINT)(("GetWindow", u))(hwnd, 4)
+
+
 def popups(hwnd):
     """The windows that wait for an answer in front of this one, which cannot be used until then."""
     if u.IsWindowEnabled(hwnd):
         return []
-    found, owner = [], c.WINFUNCTYPE(w.HWND, w.HWND, w.UINT)(("GetWindow", u))
-    u.EnumWindows(PROC(lambda h, _: (owner(h, 4) == hwnd and u.IsWindowVisible(h) and u.IsWindowEnabled(h) and found.append(h)) or True), 0)
+    found = []
+    u.EnumWindows(PROC(lambda h, _: (home(h) == hwnd and u.IsWindowVisible(h) and u.IsWindowEnabled(h) and found.append(h)) or True), 0)
     return found
 
 
@@ -266,7 +314,7 @@ def press(hwnd, row):
     f = row.get("frame")
     if row.get("role") != "Button" or not f:
         return False
-    hits = [(h, k) for top in [hwnd] + popups(hwnd) for h, k, r in parts(top) if "BUTTON" in k and
+    hits = [(h, k) for top in [hwnd] * bool(u.IsWindowEnabled(hwnd)) + popups(hwnd) for h, k, r in parts(top) if "BUTTON" in k and
             abs(r[0] - f["x"]) < 3 and abs(r[1] - f["y"]) < 3 and abs(r[2] - r[0] - f["w"]) < 4 and abs(r[3] - r[1] - f["h"]) < 4]
     if len(hits) != 1 or not u.IsWindowEnabled(hits[0][0]):
         return False

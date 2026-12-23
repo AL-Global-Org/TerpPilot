@@ -216,6 +216,7 @@ def way():
     from pilot import GUARDS; check("the button in the window of OBS that ends a stream asks as well", all(GUARDS.search(x) for x in ("Stop Streaming", "End stream")) and not GUARDS.search("How to stop streaming lag"))
     # clips
     o.replay = False; r = said("clip that"); check("no replay was running: nothing is claimed", "was not keeping the last moments" in r[1] and "SaveReplayBuffer" not in orders(), r); o.offers = False; r = said("clip that"); check("switched off in OBS: he hears where", "Settings, Output, Replay Buffer" in r[1], r); o.offers = True
+    obs.game = lambda: ""         # not what he really has full screen while this runs
     r = said("start the replay buffer"); check("start the replay buffer", o.replay, r); r = said("clip that"); check("clip that: saved, and it says which file", o.last.is_file() and o.last.name in r[1] and orders().count("SaveReplayBuffer") == 1, r); check("and \"it\" is that clip now", s.host.media.it() == o.last)
     obs.game, was = lambda: "ELDEN RING", obs.game; r = said("clip that"); obs.game = was; new = s.host.media.it(); check("a clip of a game has its name", new.name.startswith("ELDEN RING 2") and new.is_file() and not o.last.exists() and new.name in r[1], (new, r))
     did = []; keep, s.host.media.serve = s.host.media.serve, lambda step, window=None: did.append(step) or "On it"; r = said("clip that and make it vertical with subtitles"); s.host.media.serve = keep; check("vertical with subtitles goes to the part that cuts videos", did and did[0]["vertical"] and did[0]["subtitles"] and s.host.media.it() == o.last and "On it" in r[1], (did, r))
@@ -283,6 +284,8 @@ elif __name__ == "__main__":
         if hasattr(s, "close"): s.close()
         (soak.OUT / "data/obs.key").unlink(missing_ok=True)
     check("no thread died", not soak.died, soak.died)
-    for p in soak.psutil.Process().children(recursive=True): p.kill()
+    for p in soak.psutil.Process().children(recursive=True):
+        try: p.kill()
+        except soak.psutil.NoSuchProcess: pass          # it ended by itself just now
     shutil.rmtree(MADE, True); shutil.rmtree(os.environ["APPDATA"], True)
     print("FAILED: " + ", ".join(failed) if failed else "obs: all good", flush=True); os._exit(bool(failed))

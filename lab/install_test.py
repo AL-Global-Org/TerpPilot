@@ -10,6 +10,7 @@ import functools
 import hashlib
 import http.server
 import importlib.util
+import io
 import json
 import os
 import re
@@ -45,7 +46,8 @@ def tree(name, venv=None, needs="# nothing to install in a test\n"):
     """A fresh copy, as somebody has it who just unpacked the ZIP. venv: take the Python from that other copy."""
     to = HOME / name
     to.mkdir(parents=True, exist_ok=True)
-    for f in ("install.cmd", "start.cmd", "update.cmd", "remove.cmd", "get.ps1", "README.md"):
+    shutil.copyfile((FLAT or PUBLIC) / "VERSION", to / "VERSION")
+    for f in ("install.cmd", "start.cmd", "update.cmd", "remove.cmd", "get.ps1", "README.md", "CHANGELOG.md"):
         if (PUBLIC / f).is_file():
             shutil.copyfile(PUBLIC / f, to / f)
     shutil.copytree(PUBLIC / "src", to / "src", ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
@@ -78,6 +80,9 @@ function global:Invoke-WebRequest { param([switch]$UseBasicParsing, $Uri, $OutFi
     if ("$Uri" -like 'http://127.0.0.1:*') { return Microsoft.PowerShell.Utility\Invoke-WebRequest -UseBasicParsing $Uri -OutFile $OutFile -ErrorAction Stop }
     Log "web $Uri"
     if ($env:STAND_OFFLINE) { throw 'The remote name could not be resolved' }
+    if ($env:STAND_HUB) {       # GitHub is a small server on this PC then
+        $there = "$Uri" -replace '^https://github\.com/OnlyTerp/TerpPilot/', "$env:STAND_HUB/" -replace '^https://api\.github\.com/repos/OnlyTerp/TerpPilot/', "$env:STAND_HUB/api/"
+        return Microsoft.PowerShell.Utility\Invoke-WebRequest -UseBasicParsing $there -OutFile $OutFile -ErrorAction Stop }
     if ("$Uri" -like '*.zip') { Copy-Item -LiteralPath $env:STAND_ZIP $OutFile } else { [IO.File]::WriteAllText($OutFile, "# $Uri`nparam([switch]`$NoAutoStart, [switch]`$NoConnect)") } }
 function global:New-Object { param($TypeName, $ArgumentList, $ComObject)
     if (-not $ComObject) { if ($null -ne $ArgumentList) { return Microsoft.PowerShell.Utility\New-Object $TypeName -ArgumentList $ArgumentList } else { return Microsoft.PowerShell.Utility\New-Object $TypeName } }
@@ -296,58 +301,143 @@ def starting():
 
 
 def getting():
-    """The one line from the README, and update.cmd. The project on GitHub is a folder here."""
-    here = HOME / "github/TerpPilot-main"
+    """The one line from the README, and update.cmd. GitHub is a small server on this PC, with real releases made by lab/release.py."""
+    git = shutil.which("git")
+    if not git:
+        return print("LOOK  no git here, so getting and updating were not tried")
+    sys.path.insert(0, str((FLAT or PUBLIC) / "lab"))
+    import release
+    os.environ.update(GIT_CONFIG_GLOBAL=str(HOME / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
+    (HOME / "gitconfig").write_text("[user]\nname = t\nemail = t@example.com\n[core]\nautocrlf = false\n[safe]\ndirectory = *\n", "utf-8")
+    here, site = HOME / "github/TerpPilot-main", HOME / "hub"
     shutil.copytree(first, here, ignore=shutil.ignore_patterns(".venv", "data", "node_modules", "__pycache__"))
-    shutil.make_archive(str(HOME / "main"), "zip", here.parent)
+    (here / "LICENSE").write_text("x")
+
+    def commit(text, version, new=""):
+        (here / "README.md").write_text(text, "utf-8")
+        (here / "VERSION").write_text(version + "\n")
+        was = (here / "CHANGELOG.md").read_text("utf-8") if new else ""
+        (here / "CHANGELOG.md").write_text(f'## {version}\n\n### New\n\n- **{new or "The start."}** It is there. Try this: "{version}, hello."\n\n### Known gaps\n\n- Some.\n\n{was}', "utf-8")
+        for a in (["add", "."], ["commit", "-qm", text]):
+            subprocess.run([git, *a], cwd=here, check=True, **HIDDEN)
+
+    def publish(version):
+        for to in site / f"releases/download/v{version}", site / "releases/latest/download":
+            shutil.rmtree(to, ignore_errors=True)
+            release.make(here, to)
+        subprocess.run([git, "tag", f"v{version}"], cwd=here, check=True, **HIDDEN)
+
+    def main_zip():
+        (site / "archive/refs/heads").mkdir(parents=True, exist_ok=True)
+        subprocess.run([git, "archive", "--format=zip", "--prefix=TerpPilot-main/", "-o", str(site / "archive/refs/heads/main.zip"), "HEAD"], cwd=here, check=True, **HIDDEN)
+    subprocess.run([git, "init", "-qb", "main"], cwd=here, check=True, **HIDDEN)
+    commit("one", "1.2.0")
+    main_zip()
+    (site / "api").mkdir()
+    (site / "api/releases").write_text("[]")
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(site)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    hub = dict(STAND_HUB=f"http://127.0.0.1:{server.server_port}")
+    text = lambda p: p.read_text("utf-8") if p.is_file() else ""
+
+    line = HOME / "line/get.ps1"            # alone, as from the internet: inside a whole TerpPilot, and this test may lie in one, it would bring that one up to date
+    line.parent.mkdir()
+    shutil.copyfile(PUBLIC / "get.ps1", line)
+
+    def get(me, script=line, **more):
+        return run(script, home=me, **{**hub, **more})
     me, to = "someone new", HOME / "someone new/TerpPilot"
-    said, code, called = run(PUBLIC / "get.ps1", home=me, STAND_AWAY="git", STAND_OFFLINE="1")
+    said, code, called = get(me, STAND_OFFLINE="1")
     check("no internet: says so, and leaves nothing half behind", code == 1 and "internet connection" in said and not to.exists() and not to.with_name("TerpPilot.part").exists(), said)
+    said, code, called = get("the very first")
+    check("before the first release: the newest state of the project, and it says that nobody checked it", text(HOME / "the very first/TerpPilot/README.md") == "one" and "not a release and has no checksum" in said, said)
+    publish("1.2.0")
+    (site / "api/releases").write_text('[{"id": 1}]')
+    commit("a bad push", "1.2.0")
+    main_zip()
     to.with_name("TerpPilot.part").mkdir(parents=True)
-    said, code, called = run(PUBLIC / "get.ps1", home=me, STAND_AWAY="git")
-    check("without git: the ZIP, into the user folder, then the installer", (to / "src/app.py").is_file() and "-Shortcut" in called and str(to) in called, said + called)
+    said, code, called = get(me)
+    check("the newest release, into the user folder, then the installer", text(to / "README.md") == "one" and "-Shortcut" in called and str(to) in called, said + called)
+    check("  it says which one, before and after", "Getting TerpPilot 1.2.0 into" in said and "It is TerpPilot 1.2.0, in" in said, said)
     check("  no leftovers", not to.with_name("TerpPilot.part").exists() and not list((HOME / me / "AppData/Local/Temp").glob("terppilot-*")))
     check("  a setup that failed ends as failed", code == 1, said)
+    check("a broken push to main reaches nobody", "main.zip" not in called and "a bad push" not in text(to / "README.md"), called)
+    whole, zipped = site / "releases/latest/download/SHA256SUMS.txt", site / "releases/download/v1.2.0/TerpPilot-1.2.0.zip"
+    right = zipped.read_bytes()
+    zipped.write_bytes(right[:5000] + bytes([right[5000] ^ 1]) + right[5001:])
+    said, code, called = get("one byte")
+    check("one byte is wrong: it stops, and nothing was unpacked", code == 1 and "its checksum is another one" in said and "powershell" not in called and not list((HOME / "one byte").glob("TerpPilot*")), said + called)
+    (to / "README.md").write_text("old", "utf-8")
+    said, code, called = get(me, to / "get.ps1")
+    check("  the same in an update: the copy stays as it was", code == 1 and text(to / "README.md") == "old" and "powershell" not in called, said + called)
+    zipped.write_bytes(right)
+    sums = whole.read_bytes()
+    whole.unlink()
+    said, code, called = get("no sums")
+    check("a release without its checksum: not taken, and not main instead", code == 1 and "has no checksum" in said and "zip" not in called and not (HOME / "no sums/TerpPilot").exists(), said + called)
+    whole.write_text("<html>please sign in to this network</html>")
+    said, code, called = get("no sums")
+    check("  nor when something else comes back", code == 1 and "cannot be read" in said and "zip" not in called, said)
+    whole.write_bytes(sums)
     (to / "data").mkdir()
     (to / "data/setup.toml").write_text('[brain]\nuse = "claude"\n', "utf-8")
-    (to / "README.md").write_text("old", "utf-8")
-    said, code, called = run(to / "get.ps1", home=me, STAND_AWAY="git")
-    check("an update by ZIP: new files, same settings", (to / "README.md").read_text("utf-8") != "old" and (to / "data/setup.toml").is_file(), said)
+    commit("three", "1.3.0", "Wings.")
+    publish("1.3.0")
+    said, code, called = get(me, to / "get.ps1")
+    check("an update: new files, same settings", text(to / "README.md") == "three" and (to / "data/setup.toml").is_file(), said)
     check("  it keeps the settings and does not say yes for anybody", "-Keep" in called and "-Yes" not in called, called)
+    check("  it says from what to what, and what to try, only of what is new", "This is TerpPilot 1.3.0. Before, it was 1.2.0." in said and 'Wings. Try this: "1.3.0, hello."' in said and "The start." not in said, said)
+    said, code, called = get(me, to / "get.ps1")
+    check("  once more: the same version, and no news", "This is TerpPilot 1.3.0." in said and "Before" not in said and "Wings" not in said, said)
+    said, code, called = get(me, to / "get.ps1", TERPPILOT_VERSION="1.2.0")
+    check("back to an older one, when asked for by its number", text(to / "VERSION") == "1.2.0\n" and "This is TerpPilot 1.2.0. Before, it was 1.3.0." in said, said)
+    said, code, called = get(me, to / "get.ps1", TERPPILOT_VERSION="9.9.9")
+    check("  one that does not exist: says where all of them are", code == 1 and "There is no release 9.9.9" in said and text(to / "VERSION") == "1.2.0\n", said)
+    said, code, called = get(me, to / "get.ps1", TERPPILOT_VERSION="../../x")
+    check("  something that is no version: nothing is asked for", code == 1 and "It has to be a release" in said and "web" not in called, said + called)
+    (to / "VERSION").write_text("2.0.0\n")
+    said, code, called = get(me, to / "get.ps1")
+    check("a copy that is newer than the newest release: not taken back", text(to / "VERSION") == "2.0.0\n" and "It stays as it is" in said and ".zip" not in called, said + called)
+    (to / "VERSION").unlink()
+    said, code, called = get(me, to / "get.ps1")
+    check("a copy from before there were numbers", "one without a number" in said and text(to / "VERSION") == "1.3.0\n" and "Wings" in said, said)
+    with open(to / "CHANGELOG.md", "rb"), open(to / "README.md", "rb") as held:
+        import msvcrt
+        msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+        said, code, called = get(me, to / "get.ps1", TERPPILOT_VERSION="1.2.0")
+    check("a file that another program holds: says so, and the copy does not call itself the other version", code == 1 and "could not be written" in said and text(to / "VERSION") == "1.3.0\n" and "powershell" not in called, said + called)
     other = HOME / "mine"
     other.mkdir()
     (other / "thesis.txt").write_text("x")
-    said, code, called = run(PUBLIC / "get.ps1", home=me, TERPPILOT_HOME=str(other), STAND_AWAY="git")
+    said, code, called = get(me, TERPPILOT_HOME=str(other))
     check("somebody else's folder is not touched", code == 1 and [p.name for p in other.iterdir()] == ["thesis.txt"], said)
-    git = shutil.which("git")
-    if not git:
-        return
-    alone = dict(os.environ, GIT_CONFIG_GLOBAL=str(HOME / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
-    (HOME / "gitconfig").write_text("[user]\nname = t\nemail = t@example.com\n[core]\nautocrlf = false\n", "utf-8")
-
-    def commit(text):
-        (here / "README.md").write_text(text, "utf-8")
-        for a in (["add", "."], ["commit", "-qm", text]):
-            subprocess.run([git, *a], cwd=here, env=alone, check=True, **HIDDEN)
-    subprocess.run([git, "init", "-qb", "main"], cwd=here, env=alone, check=True, **HIDDEN)
-    commit("one")
+    # copies from before there were releases were made with git, and follow the releases from now on
     source = dict(GIT_CONFIG_GLOBAL=str(HOME / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{here.as_uri()}.insteadOf",
                   GIT_CONFIG_VALUE_0="https://github.com/OnlyTerp/TerpPilot.git", PATH=f"{Path(git).parent};{SYSTEM};{WINDOWS}")
-    me, to = "with git", HOME / "with git/TerpPilot"
-    said, code, called = run(PUBLIC / "get.ps1", home=me, **source)
-    check("with git: a clone", (to / ".git").is_dir() and "web " not in called, said + called)
-    commit("two")
-    said, code, called = run(to / "get.ps1", home=me, **source)
-    check("  and an update", (to / "README.md").read_text("utf-8") == "two", said)
-    commit("three")
+    said, code, called = get("with git", **source)
+    check("with git on the PC: the checked release all the same", text(HOME / "with git/TerpPilot/README.md") == "three" and not (HOME / "with git/TerpPilot/.git").exists(), said)
+    me, to = "a clone", HOME / "a clone/TerpPilot"
+    subprocess.run([git, "clone", "-q", "--depth", "1", here.as_uri(), str(to)], check=True, **HIDDEN)
+    commit("four", "1.4.0", "Four.")
+    publish("1.4.0")
+    commit("another bad push", "1.4.0")
+    said, code, called = get(me, to / "get.ps1", **source)
+    check("a clone: an update brings it to the release, not to what was pushed after it", text(to / "README.md") == "four" and "This is TerpPilot 1.4.0. Before, it was 1.3.0." in said, said)
+    said, code, called = get(me, to / "get.ps1", **source, TERPPILOT_VERSION="1.2.0")
+    check("  asked for an older one: it says how, and that it is not that", "You asked for 1.2.0" in said and text(to / "README.md") == "four", said)
+    ahead = HOME / "ahead/TerpPilot"
+    subprocess.run([git, "clone", "-q", "--depth", "1", here.as_uri(), str(ahead)], check=True, **HIDDEN)
+    said, code, called = get("ahead", ahead / "get.ps1", **source)
+    check("  a clone that is newer than the release: stays, and setup goes on", text(ahead / "README.md") == "another bad push" and "install.ps1" in called and "commits of its own" not in said, said + called)
+    commit("five", "1.5.0", "Five.")
+    publish("1.5.0")
     (to / "README.md").write_text("my own", "utf-8")
-    said, code, called = run(to / "get.ps1", home=me, **source)
-    check("  a file you changed yourself: kept, and it says how to go on", code == 1 and "git stash" in said and (to / "README.md").read_text("utf-8") == "my own", said)
+    said, code, called = get(me, to / "get.ps1", **source)
+    check("  a file you changed yourself: kept, and it says how to go on", code == 1 and "git stash" in said and text(to / "README.md") == "my own", said)
     source["GIT_CONFIG_KEY_0"] = "url.file:///nowhere/.insteadOf"
-    said, code, called = run(to / "get.ps1", home=me, **source)
+    said, code, called = get(me, to / "get.ps1", **source)
     check("  an update without internet: says that, and nothing about your changes", code == 1 and "internet connection" in said and "git stash" not in said, said)
-    said, code, called = run(PUBLIC / "get.ps1", home="blocked", **source)
-    check("  git cannot get out: the ZIP instead", (HOME / "blocked/TerpPilot/src/app.py").is_file() and "web " in called, said)
+    server.shutdown()
 
 
 def removing():
@@ -453,7 +543,7 @@ def the_health_check():
     spec = importlib.util.spec_from_file_location("doctor", PUBLIC / "src/doctor.py")           # the stand-in has the same name
     d = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(d)
-    d.SHORT, d.ARGS, d.HERE = True, types.SimpleNamespace(json=False, ask=False, patience=.3), first / "src"
+    d.SHORT, d.ARGS, d.HERE, d.OUT = True, types.SimpleNamespace(json=False, ask=False, report=False, patience=.3), first / "src", sys.stdout
     real = d.importlib.import_module
     d.importlib.import_module = lambda name: (_ for _ in ()).throw(ImportError("x"))
     d.packages()
@@ -474,6 +564,45 @@ def the_health_check():
     d.microphone(dict(voice=dict(use="local")))
     winreg.OpenKey, winreg.QueryValueEx = had
     check("  allowed: fine, and no microphone at all is only a note", d.rows[n]["ok"] and not d.rows[n + 1]["needed"], d.rows[n:])
+
+    d.HERE = HOME / "ears"
+    d.HERE.mkdir()
+    for device, want in ("auto", "-Gpu off"), ("cpu", "Visual C++"):
+        (d.HERE / "ears.py").write_text("import os\ndef load(*a): os._exit(0xC0000409 - 2**32)\n")          # what a graphics driver does: no error, the program is gone
+        d.ears(dict(ears=dict(use="auto", device=device), voice=dict(use="chatgpt")))
+        check(f"speech recognition takes its program down, {device}: said, with the way around", not d.rows[-1]["ok"] and "it crashed, 0xc0000409" in d.rows[-1]["seen"] and want in d.rows[-1]["fix"], d.rows[-1])
+    (d.HERE / "ears.py").write_text("def load(*a): raise OSError('no such model')\n")
+    d.ears(dict(ears=dict(use="auto", device="auto"), voice=dict(use="local")))
+    check("  an ordinary mistake: its own words", "no such model" in d.rows[-1]["seen"], d.rows[-1])
+    (d.HERE / "ears.py").write_text("import types\nprint('a library says hello')\ndef load(*a): return types.SimpleNamespace(model=types.SimpleNamespace(device='cpu'))\n")
+    d.ears(dict(ears=dict(use="auto", device="cpu"), voice=dict(use="local")))
+    check("  and all well", d.rows[-1]["ok"] and "on the processor, loads in" in d.rows[-1]["seen"], d.rows[-1])
+
+    had, node, users = dict(os.environ), d.platform.node, "C:" + r"\Users"            # in pieces: a finished one in here would be found by the search for private things
+    os.environ.update(USERNAME="Zoë Müller", COMPUTERNAME="ZOES-TOWER", USERDOMAIN="ACMECORP", USERPROFILE=users + r"\Zoë Müller", ACME_API_KEY="plain-words-as-a-key")
+    d.platform.node, d.HERE = lambda: "zoes-tower", first / "src"
+    d.rows.clear()
+    private = [f"FileNotFoundError(2, 'No such file', '{users}" + r"\\Zoë Müller\\Secret Plans\\TerpPilot\\setup.toml')", "file:///C:/" + "Users/Zo%C3%AB/x/y.txt", "sk-" + "ant-api03-aaaabbbbccccdddd", "Authorization: Bearer eyJhbGciOi.x.y", "plain-words-as-a-key",
+               "a0b1c2d3e4f5a6b7c8d9e0f1a2b3", "write to zoe.mueller@acmecorp.example", r"\\nas-at-home\films\private one\a.gguf", "http://den-pc.fritz.box:8080/v1 refused", "http://127.0.0.1.den-pc.example/v1", "10.1." + "2.3 does not answer", "ZOES-TOWER\\zoë müller"]
+    for x in private:
+        d.row(x, False, x, "x")
+    d.row("Model server at http://127.0.0.1:11434/v1", True, "qwen3-coder-30b-a3b-instruct-q4_K_M, build 26100.1")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        d.report(False)
+    d.platform.node = node
+    os.environ.clear(), os.environ.update(had)
+    out = out.getvalue()
+    left = [w for w in ("zoë", "zoe", "müller", "mueller", "zoes", "tower", "acme", "secret", "users", "c:", "sk-ant", "eyj", "plain-words", "a0b1c2", "nas-at", "private one", "den-pc", "fritz", "10.1.", "@", *(os.environ[k].lower() for k in ("COMPUTERNAME",) if k in os.environ)) if w in out.lower()]
+    check("the report: no names, folders, addresses or keys in it", not left and len(d.rows) == 13, (left, out))
+    check("  what helps is still there", all(w in out for w in ("TerpPilot " + (first / "VERSION").read_text().strip(), "Windows 1", "Processor: ", "AVX2", "Memory: ", "Python 3.", "Not right yet: 12", "PASS  Model server at http://127.0.0.1:11434/v1: qwen3-coder-30b-a3b-instruct-q4_K_M, build 26100.1", "setup.toml")), out)
+    os.environ.update(USERNAME="Pat O'Brien", USERPROFILE=users + r"\Pat O'Brien")
+    seen = [d.clean(x) for x in (users + r"\Pat O'Brien\Divorce\m.gguf", "Cannot connect to host tower:8080", "tower.local:8080", "fe80::1c2d:3e4f:5a6b:7c8d", "at 12:30:45, qwen3:8b on [::1]:8080")]
+    os.environ.clear(), os.environ.update(had)
+    check("  an apostrophe in a name, a computer at home, a long address", seen == ["<folder>/m.gguf", "Cannot connect to host <address>:8080", "<address>:8080", "<address>", "at 12:30:45, qwen3:8b on [::1]:8080"], seen)
+    check("  nothing was sent, and the address to go to holds nothing about this PC", "Nothing was sent" in out and re.findall(r"https?://github\S+", out) == ["https://github.com/OnlyTerp/TerpPilot/issues/new?template=problem.yml"], out)
+    check("  the form behind it is there", all((PUBLIC / f".github/ISSUE_TEMPLATE/{n}.yml").is_file() for n in ("problem", "worked")))
+    d.HERE = HOME
 
     ended, had = [], {n: sys.modules.get(n) for n in ("brain", "configure")}
     slow = types.SimpleNamespace(ask=lambda text: time.sleep(30), kill=lambda: ended.append("kill"), close=lambda: ended.append("close"))

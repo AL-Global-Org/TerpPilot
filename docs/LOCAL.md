@@ -12,7 +12,7 @@ With a local brain and the local voice, what you say and what is on your screen 
 
 TerpPilot reads the names of the buttons and fields in a window and writes short JSON steps. So it needs a model that follows rules well. It does not need to see pictures.
 
-**The best one measured so far is Qwen 3.8 27B at Q4, with thinking off.** It fills a 24 GB card and is as quick as the cloud. It made no wrong change in the small order program. In 48 harder jobs it got 37 right and changed something wrong in five, where Claude Sonnet got 44 and one. [Every score is in MODELS.md](MODELS.md), and you can [add yours](#add-your-model-to-the-table).
+**The best one measured so far is Qwen 3.8 27B at Q4, with thinking off.** It fills a 24 GB card and is as quick as the cloud. It made no wrong change in the small order program. In 48 harder jobs it got 43 right and changed something wrong in 4, where Claude Sonnet got 48 and 0. [Every score is in MODELS.md](MODELS.md), and you can [add yours](#add-your-model-to-the-table).
 
 - **24 GB or more:** a 27B to 32B model at Q4. This is where it gets good.
 - **12 to 16 GB:** a 12B to 14B model with thinking **on**. Gemma 4 12B needs about 10 GB with a 32k context. It gets most things right, and you wait for it.
@@ -117,7 +117,7 @@ You can mix. A local brain with ChatGPT's live voice sounds better and keeps you
 | What you see | Why, and what to do |
 |---|---|
 | "only read a part of what I sent" | The context is too short. Ollama: run `install.cmd` again. LM Studio and llama.cpp: load the model again with 32768 |
-| "Nothing answers at ..." | The server is not running, or on another port. `.venv\Scripts\python src\configure.py --servers` shows what it finds |
+| "Waiting for Ollama" (or another name), "Nothing answers at ..." | The server is not running, or on another port. `.venv\Scripts\python src\configure.py --servers` shows what it finds |
 | Ten seconds before anything happens | The model thinks first, or part of it is on the processor. Check `ollama ps`, try `effort = "low"`, or use a smaller model |
 | It says done, but it is not | Too small a model, or thinking is off and yours needs it. Delete the `effort` line, or go one size up |
 | It mishears you | `install.cmd -Keep -Gpu on` with an NVIDIA card, or `use = "large"` under `[ears]` |

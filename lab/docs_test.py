@@ -1,7 +1,8 @@
-"""The guides: every link leads somewhere, the short commands in them are short commands, the scores agree. No window, no model, no internet.
+"""The guides: every link leads somewhere, the short commands in them are short commands, the scores agree with their records. No window, no model, no internet.
 
     python lab/docs_test.py
 """
+import json
 import re
 import sys
 from pathlib import Path
@@ -96,6 +97,34 @@ for s, mode in {"Quiet mode.": "hush", "You can talk again": "loud", "Hold on a 
 # ---- scores stand in two places, and only there ----
 scored = {n for n, t in PAGES.items() if re.search(r"\b\d+ of \d+\b", t)}
 bad += [(n, "has scores. They belong in README.md and docs/MODELS.md") for n in sorted(scored - {"README.md", "docs/MODELS.md"})]
+
+# ---- every number on the front page can be counted again, and what a stranger asks first stands on top ----
+def unproven(line):
+    """What is wrong with the numbers in this line of the README, or nothing. "N of M" is counted from the records the line links, and so is how long setup takes."""
+    said = [(int(a), int(b)) for a, b in re.findall(r"\b(\d+) of (?:the )?(\d+)\b", line)]
+    if not said and not re.search(r"\d(?: to \d+)? (?:minutes|seconds|s\b)", line):
+        return ""
+    files = [find(x) for x in re.findall(r"\]\((results/[^)\s]+\.json)\)", line)]
+    if not files or not all(files):
+        return "has no record beside it" if not files else "names a record that is not there"
+    kept = [d if isinstance(d, dict) else dict(results=d) for d in (json.loads(f.read_text("utf-8")) for f in files)]
+    rows = [r for d in kept for r in d["results"]]
+    minutes = [r["seconds"] / 60 for r in rows if "seconds" in r]
+    if minutes:
+        shown = [tuple(map(int, x)) for x in re.findall(r"\b(\d+) to (\d+)\b", line)]
+        return "" if shown and all(any(a <= m <= b for a, b in shown) for m in minutes) else f"but the record has {min(minutes):.1f} to {max(minutes):.1f}"
+    right = sum(bool(r["ok"]) for r in rows), sum(d.get("about", {}).get("tasks", len(d["results"])) for d in kept)        # one that never ran counts as well
+    return f"but the record has {right[0]} of {right[1]}" if any(x != right for x in said) else ""
+
+
+front = PAGES["README.md"].splitlines()
+bad += [("README.md", repr(line[:90]), why) for line in front if (why := unproven(line))]
+bad += [("README.md", "does not say in its first 40 lines:", x) for x in ("minutes", "GB", "leaves your PC") if x not in "\n".join(front[:40])]
+best = json.loads(find("results/2026-12-23-bench-sonnet56-4.json").read_text("utf-8"))["results"]
+row = f"| 48 jobs | {sum(bool(r['ok']) for r in best)} of 48 | [record](results/2026-12-23-bench-sonnet56-4.json) |"
+for planted in (row.replace("48 of 48", "47 of 48"), row.split("[")[0], row.replace("-4.json", "-9.json")):            # the check itself has to notice
+    if unproven(row) or not unproven(planted):
+        bad.append(("this check let a wrong number pass:", planted))
 
 for b in bad:
     print("WRONG", *b)

@@ -1,7 +1,9 @@
 """Other programs may use the PC through TerpPilot: Claude Code, Codex, a script. They ask through terppilot.py; this is the side that decides.
+callers.py says which program it is.
 
 What holds for all of them:
 - Off until he turns it on in the settings. Only from this PC, and only with the key that is made at that moment.
+- Each program is let in by him once, under the name Windows has for it. One that has changed, or whose name nobody can vouch for, is asked about again.
 - They go through the same checks as his own requests, and none of their words count as his. So whatever has to be asked is asked, always,
   on the same card, with their name on it. There is no way to answer that card from here.
 - He comes first. The moment he wants something, what they are doing ends, and it is not started again by itself.
@@ -22,7 +24,9 @@ import brain as brains
 import effects
 import pilot
 import native
+import pc
 import privacy
+import sent
 import words
 from pilot import DESK, GOING, SYSTEM, TerpPilot, Stop, wording
 
@@ -41,6 +45,7 @@ These goals do not come from the user but from another program on this PC. It ca
 WAITING, EACH = 9, 4    # requests in line, from everybody together and from one program. app.py has 12 threads for them, so a "stop" always gets one
 WHOLE = 4000            # a window with less text than this is always told in full; of a longer one, a program that remembers is told what is new
 NEEDS = dict(set="value", type="text", key="keys", menu="path", point="target", open="app", go="url", tab="id", window="window", pc="act")
+LET, NOT_YET = "Let it look at your windows and work in them", 600        # after a no, a program may bring that question up again after ten minutes
 FILLED = {"Edit", "ComboBox", "Slider", "Spinner", "Document"}
 
 
@@ -57,9 +62,9 @@ def quoted(x, n=80):
 
 
 def name(who):
-    """How a program is called on his screen. It says so itself, so it can not call itself him, or TerpPilot."""
+    """How a program is called on his screen. Whoever made it chose the name, so it can not be his, or TerpPilot's."""
     who = " ".join(re.sub(r"[^\w .+-]", " ", words.plain(who)).split())[:24]
-    return who if who and not re.search(r"(?i)\b(?:terp|terppilot|terp ?pilot|terp|user|you|me|owner|windows|system)\b", who) else "Another program"
+    return who if who and not re.search(r"(?i)\b(?:terp|terppilot|terp ?pilot|terp|user|you|me|owner|windows|system|add-on)\b", who) else "Another program"
 
 
 def seconds(d):
@@ -123,10 +128,10 @@ def holds(window, d, before=None):
 class Job(queue.Queue):
     """One request. The work thread treats it like the way back of a typed request: what comes of it is put in."""
 
-    def __init__(self, who, verb, ask):
+    def __init__(self, caller, verb, ask):
         super().__init__()
-        self.who, self.verb, self.ask, self.id = who, verb, ask, secrets.token_hex(4)
-        self.me, self.call = owner(who, ask), str(ask.get("call") or "")
+        self.caller, self.who, self.verb, self.ask, self.id = caller, name(caller.name), verb, ask, secrets.token_hex(4)
+        self.me, self.call = owner(caller.key, ask), str(ask.get("call") or "")
         self.text = str(ask.get("goal") or "") if verb == "task" else "; ".join(str(s.get("do")) for s in ask.get("steps") or []) if verb == "act" else verb
         self.state, self.result, self.done, self.halted, self.at = "in line", None, threading.Event(), False, time.time()
         self.turn, self.until, self.before = threading.Event(), None, None      # its turn is over; a check: until when, and how the window was
@@ -281,19 +286,22 @@ class Outside:
     def __init__(self, session):
         self.s, self.seen, self.known, self.line, self.turns = session, {}, {}, [], {}
         self.now, self.brain, self.goals, self.lock = None, None, 0, threading.Condition()
+        self.here, self.nos = set(), {}         # who may come in until it closes; whom he said no to, and until when that holds
         session.jobs.first = self.make_way
         threading.Thread(target=self.feed, daemon=True).start()
 
     # ---- the door ---------------------------------------------------------
-    def ask(self, d):
+    def ask(self, d, caller):
         """One call from another program. Gives an answer after `wait` seconds at the latest; a longer job is asked about again by its number.
         With `heard`, a count of the news it had, it also gives one as soon as there is more."""
-        who, verb = name(d.get("who")), str(d.get("verb"))
+        verb = str(d.get("verb"))
+        if caller is None:
+            return dict(status="fail", say="Windows does not say which program this is, so it is not let in.")
         try:
             wait = max(0.0, min(float(d.get("wait", 45)), 55))
         except (TypeError, ValueError):
             wait = 45.0
-        me, heard = owner(who, d), d["heard"] if isinstance(d.get("heard"), int) else None
+        me, heard = owner(caller.key, d), d["heard"] if isinstance(d.get("heard"), int) else None
         if verb == "stop":
             return self.stop(me, str(d.get("call") or ""))
         if verb == "check" and d.get("job"):
@@ -304,7 +312,7 @@ class Outside:
             wrong = self.wrong(verb, d)
             if wrong:
                 return dict(status="fail", say=wrong)
-            job = Job(who, verb, d)
+            job = Job(caller, verb, d)
             with self.lock:
                 busy = [j for j in self.known.values() if not j.done.is_set()]
                 if len(busy) >= WAITING or sum(j.me == me for j in busy) >= EACH:
@@ -370,7 +378,7 @@ class Outside:
         if self.s.terppilot.guest is self:
             self.s.terppilot.halted = True
         p = self.s.pending
-        if p and p.get("who"):
+        if p and p.get("who") and not p.get("lent"):       # that one is not about this job
             self.s.answer(False, "stopped")
 
     def make_way(self):
@@ -387,7 +395,7 @@ class Outside:
                     self.lock.wait()
                 job = min(self.line, key=lambda j: self.turns.get(j.me, 0))     # whoever had the PC longest ago
                 self.line.remove(job)
-            while not job.done.is_set() and not self.free(job.verb in ("look", "check")):
+            while not job.done.is_set() and not self.free(job.verb in ("look", "check") and self.known_to_him(job.caller)):
                 time.sleep(.05)
             if job.done.is_set():
                 continue
@@ -418,10 +426,22 @@ class Outside:
         g = TerpPilot(s.hands, None, lambda what, chosen: self.approve(job, what, chosen), seen)
         g.host, g.roll, g.clear, g.services, g.guest, g.past = s.host, own.roll, own.clear, own.services, self, own.past      # one list, so "undo that" is about whatever changed last
         g.gone = lambda epoch=s.job[0]: epoch != s.epoch         # as it was when the job was handed in
+        try:
+            s.terppilot = g                        # so the question belongs to this request, and not to one of his that he stopped before
+            no = self.let_in(job)
+        except Exception as e:                  # the work thread has to live on
+            s.log("note", text=f"outside: {e!r}"[:300])
+            no = dict(status="error", say="Something broke inside TerpPilot.")
+        finally:
+            s.terppilot = own
+        if no:
+            self.note(job, no, 0)
+            return job.put(no)
         shown = f"{job.who}: {job.text}"[:300]
         s.desktop.more, job.state = None, "running"
         if job.verb in ("act", "task"):
             s.terppilot, s.active = g, shown
+            sent.BOOK.begin(job.text, job.who)
             s.push(t="working", text=shown)
         try:
             r = getattr(self, job.verb)(job, g)
@@ -442,6 +462,7 @@ class Outside:
             n = len(g.steps) if job.verb in ("act", "task") else 0
             r = dict(status="stopped", say="The user needed the PC, or stopped this. " + (f"{n} step{'s' * (n != 1)} had already run. Look before you go on." if n else "Nothing was changed."), **(dict(steps=self.proof(job)) if n else {}))
         if job.verb in ("act", "task"):         # the program is told what to do next, he only what happened
+            sent.BOOK.over(job.text, r["status"], r["say"], took)
             ran = f"{r.get('ran', 0)} step{'s' * (r.get('ran', 0) != 1)} done"
             s.push(t="result", status=r["status"], text=f"{job.who}: {dict(done=ran if job.verb == 'act' else '', stopped='stopped').get(r['status']) or r['say'] or 'done'}"[:300], ms=took)
         self.note(job, r, took)
@@ -463,9 +484,50 @@ class Outside:
             if path.exists() and path.stat().st_size > 2_000_000:
                 path.replace(path.with_suffix(".old.jsonl"))
             with open(path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), who=job.who, verb=job.verb, asked=privacy.scrub(job.text)[:300], status=r["status"], ms=took), ensure_ascii=False) + "\n")
+                f.write(json.dumps(dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), who=job.who, says=str(job.ask.get("who") or "")[:40], verb=job.verb, asked=privacy.scrub(job.text)[:300], status=r["status"], ms=took), ensure_ascii=False) + "\n")
         except OSError as e:
             self.s.log("note", text=f"agents.jsonl: {e}")
+
+    # ---- who they are -----------------------------------------------------
+    def book(self):
+        """The programs he let in. A file that makes no sense lets nobody in."""
+        try:
+            kept = json.loads((self.s.data / "callers.json").read_text("utf-8"))
+            return kept if isinstance(kept, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def known_to_him(self, caller):
+        return caller.key in self.here or caller.lasting and caller.key in self.book()
+
+    def let_in(self, job):
+        """Asks him about a program that is new here. Gives what it is told when it may not come in."""
+        c = job.caller
+        if self.known_to_him(c):
+            return None
+        same = c.key if c.lasting else c.where  # one that is never the same twice cannot ask again by starting anew
+        if time.time() > self.nos.get(same, 0):
+            start = time.perf_counter()
+            yes = self.approve(job, LET + ("" if c.lasting else ", until it closes"), "")
+            if job.halted:
+                return dict(status="stopped", say="The user needed the PC, or stopped this. Nothing was changed.")
+            if yes and key(self.s.data):        # he can have switched all of it off meanwhile
+                if not (c.lasting and trust(self.s.data, c)):       # what stands in the list holds as long as it stands there, and no longer
+                    self.here.add(c.key)
+                return None
+            self.nos[same] = time.time() + (NOT_YET if self.s.answered > start else 30)        # no answer at all: he was not there
+        return dict(status="declined", say="The user has not let this program in, so nothing was done. Do not ask again by yourself; tell the user.")
+
+    def about(self, job):
+        """What stands under its question: who made it and where it lies, by Windows. The first time also what it calls itself."""
+        c = job.caller
+        if self.known_to_him(c):
+            return c.where.split("\n")[0 if c.signed else -1]
+        says = words.shown(job.ask.get("who") or "")[:40]
+        return c.where + (f"\nIt calls itself \u201c{says}\u201d" if says and flat(says) != flat(job.who) else "")
+
+    def forget(self):
+        self.here, self.nos = set(), {}
 
     # ---- what they may do -------------------------------------------------
     def barred(self, step):
@@ -677,9 +739,9 @@ class Outside:
 
 
 # ---- the key ---------------------------------------------------------------
-def key(data, new=False):
+def key(data, new=False, name="agents.key"):
     """The key other programs need. It is made when he turns this on, and gone when he turns it off."""
-    path = data / "agents.key"
+    path = data / name
     if new and not path.exists():
         data.mkdir(parents=True, exist_ok=True)
         path.write_text(secrets.token_urlsafe(32), "utf-8")
@@ -689,7 +751,30 @@ def key(data, new=False):
         return ""
 
 
-def fits(given, data):
+def trust(data, caller):
+    """From now on this program comes in without a question."""
+    path = data / "callers.json"
+    try:
+        kept = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        kept = {}
+    try:
+        pc.keep(path, json.dumps({**(kept if isinstance(kept, dict) else {}), caller.key: dict(name=caller.name, since=time.strftime("%Y-%m-%d"))}, indent=1, ensure_ascii=False))
+        return True
+    except pc.Trouble:
+        return False                            # then he is asked again after the next start
+
+
+def shut(data):
+    """He switched it off: no key, and nobody is let in any more."""
+    for x in ("agents.key", "callers.json"):
+        try:
+            (data / x).unlink(missing_ok=True)
+        except OSError as e:
+            raise pc.Trouble(f"{x} is held open by another program, so the programs you let in are not forgotten") from e
+
+
+def fits(given, data, name="agents.key"):
     """Is this the key?"""
-    real = key(data)
+    real = key(data, name=name)
     return bool(real) and secrets.compare_digest(str(given).encode(), f"Bearer {real}".encode())

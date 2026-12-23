@@ -69,7 +69,7 @@ In a terminal, one step can be said in words, such as `python src/terppilot.py a
 ## What it does not protect from
 
 - A program that runs under your Windows account can already do most things on your PC without TerpPilot, and it can read the key in `data/agents.key`. The key keeps web pages and other PCs out, not a hostile program that you started.
-- Programs say their own name. TerpPilot shows it and cannot prove it.
+- Windows says which program is asking, and you let each one in once. What it calls itself is only shown as what it says. It cannot prove more than that: a program you let in can still be used by another one, and one that is built to deceive can fake the script it seems to run.
 - `look` gives the program the text of your window, and what it does with that is up to the program. Most of them send it to their model.
 
-Switching it off deletes the key, and everybody is locked out at once.
+Switching it off deletes the key and forgets the programs you let in, and everybody is locked out at once.

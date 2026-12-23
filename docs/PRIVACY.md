@@ -1,6 +1,6 @@
 # Privacy
 
-TerpPilot has no server of its own, no account and no statistics. Nothing is sent to its makers. What it sends goes to the services **you** chose in `data/setup.toml`, and to nobody else.
+TerpPilot has no server of its own, no account and no statistics. Nothing is sent to its makers. What it sends goes to the services **you** chose in `data/setup.toml`, and to nobody else. One thing more goes out only when you ask for it: the name of a town, for the weather.
 
 Ask it any time: **"What leaves this PC?"** and **"What do you have on me?"**
 
@@ -11,15 +11,16 @@ Ask it any time: **"What leaves this PC?"** and **"What do you have on me?"**
 | Your microphone, during a call | stays | OpenAI | stays | OpenAI | stays |
 | Your requests and the talk around them | stays | OpenAI, by voice | Anthropic | Anthropic, OpenAI | the service of your key |
 | Text, names and values in the window a request is about, and which windows and tabs are open | stays | stays | Anthropic | Anthropic | the service of your key |
+| Passages of your own documents, when you ask what is in them | stays | stays | Anthropic | Anthropic | the service of your key |
 | The title of the window in front, during a call | stays | OpenAI | with a request, Anthropic | OpenAI, and Anthropic with a request | with a request, the service of your key |
 | What it says to you, and what it asks before a yes | stays | OpenAI | stays | OpenAI | stays |
 | A picture of the window, when a request needs one | stays | stays | Anthropic | Anthropic | the service of your key |
-| What you told it to remember | stays | OpenAI, when a call opens | Anthropic, with each request | both | the service of your key, with each request |
+| What you told it to remember, and the names your sticky notes wait for when you talk about notes | stays | OpenAI, when a call opens | Anthropic, with each request | both | the service of your key, with each request |
 | The last ten lines of the call before, if it was under 12 hours ago | stays | OpenAI, when a call opens | stays | OpenAI, when a call opens | stays |
 
 With ChatGPT as the brain, read OpenAI where it says Anthropic. If you give hard questions to another model in `[thinker]`, those go there. A local model on **another** PC in your home gets everything a brain gets, over your own network.
 
-**Everything local** means `use = "local"` for the brain with an address on this PC (`127.0.0.1`), no other `[thinker]`, and `use = "local"` or `"none"` for the voice. Then nothing is sent at all. `lab/privacy_test.py offline` starts the whole app that way and fails on any connection to anywhere but this PC. In TerpPilot's own process it sees every connection before it opens. The programs it starts are looked at about ten times a second, so there it could miss one that is very short, and it does not see UDP. It types its requests and does not open a call, because the tests never use a microphone. Installing is another matter: that downloads programs and models. What your model server does by itself is up to that server.
+**Everything local** means `use = "local"` for the brain with an address on this PC (`127.0.0.1`), no other `[thinker]`, and `use = "local"` or `"none"` for the voice. Then nothing is sent at all, unless you ask for the weather: that comes from outside, and it tells you so before the first time. `lab/privacy_test.py offline` starts the whole app that way and fails on any connection to anywhere but this PC. In TerpPilot's own process it sees every connection before it opens. The programs it starts are looked at about ten times a second, so there it could miss one that is very short, and it does not see UDP. It types its requests and does not open a call, because the tests never use a microphone. Installing is another matter: that downloads programs and models. What your model server does by itself is up to that server.
 
 Claude Code and Codex are programs of Anthropic and OpenAI. What they report about their own use is in their settings, not in TerpPilot's. Cua Driver, which does the clicking, has statistics as well; TerpPilot starts it with them switched off.
 
@@ -28,13 +29,19 @@ Claude Code and Codex are programs of Anthropic and OpenAI. What they report abo
 ### Only when you ask for it
 
 - **A web page you want opened** is opened by your own browser, as if you had clicked it.
-- **"What is this video about?"** gets the captions from YouTube, without your sign-in. With everything local it only reads the transcript on the page.
+- **"What is this video about?"** and "follow this video with me" get the captions from YouTube, without your sign-in. With everything local it only reads the transcript on the page.
+- **Your calendar**, once you paste its private address in the settings. TerpPilot fetches it from your calendar's own service and only reads it. The address stays on this PC, locked to your Windows account, and what is in the calendar is only in memory. When you ask in a call, the answer goes to the voice that says it, and to the brain if it had to plan that question or plans what you ask for right after it.
+- **The weather** comes from [Open-Meteo](https://open-meteo.com/), without an account or a key. It gets the name of the town, to find it, and then its position rounded to about a kilometer. Not your question, and nothing else about you. Like every website it sees your internet address; [its terms](https://open-meteo.com/en/terms) say that its logs may hold that and the position, and go after 90 days. Nothing is asked before you ask. Your own town is asked for once and kept in `data/weather.json`; "forget my town" deletes it, and "change my town to Lisbon" changes it. A town that you did not name yourself, but a page or the brain did, is only looked up after your yes. When a question needs the web, your town and today's date go along to the service that searches. The switch is in the settings, under Weather. Open-Meteo is free for uses that are not commercial. Weather data by [Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), put into words by TerpPilot; its town names come from [GeoNames](https://www.geonames.org/).
 - **A message to Codex, Claude or another AI app** goes to that app and its service. So does what you ask it about. To know who is working, TerpPilot looks at the chats of those apps now and then; with everything local only when you ask or open that page.
 - **"Install VLC", "what needs updating"** go through winget, Windows' own package manager. It looks the name up in Microsoft's list and gets the program from its maker. What it found is told to your brain and voice, like everything else it does.
-- **Background agents** run on your Claude plan and see the files of their job. Without Claude in your setup there are none.
-- **"Hear what the PC plays"** is a switch, and off until you turn it on. It keeps three minutes in memory, never on disk. Only the words you ask about go to the brain and the voice.
+- **"My internet is down", "the Wi-Fi keeps dropping"** ask two addresses whether they answer: the test page Windows itself uses for that (msftconnecttest.com) and 1.1.1.1. Nothing of yours is sent along. With everything local it asks Windows instead. What it found goes to your voice, like all it says, and to your brain when that asked for it.
+- **Background agents** run on your Claude plan and see the files of their job. One that checks another agent's work also sees what that agent was asked and what it answered, and keeps the changed lines in its folder. Without Claude in your setup there are none.
+- **"Hear what the PC plays"** is a switch, and off until you turn it on. It keeps three minutes in memory, never on disk. Only the words you ask about go to the brain and the voice. Apart from that switch, while a call or a dictation is open the microphone is compared with what other programs play, so that a video cannot give orders. Only how loud that was in 24 pitches, for about eight seconds, is kept in memory for it: no sound and no words, nothing stored and nothing sent.
+- **"Read my notifications"** is a switch, and off until you turn it on. Windows' notifications are looked at when you ask, or while you wait for somebody to write, and are in no log. Programs on your list there are left out. What is read out goes to your voice, and what you ask about them goes to your brain, with the notifications of the last day.
 - **Other programs that may use your PC** through TerpPilot: a switch as well, also off. They get what the windows show, but no password manager and nothing private.
 - **"Tidy up after dictating"** is a switch, and off. With it, or when you say "tidy that up", the text you dictated goes to your brain once, to mend slips.
+- **Text you marked**, when you hold the dictation key and say what to change about it ("shorter", "in Spanish"): what you marked and that order go to your brain. When you dictate other words over it, it stays here.
+- **A skill you name** (the SKILL.md folders of Claude Code and Codex on this PC): after your yes its text goes to the brain, and to a background agent that works by it. Again only after a yes when a file in it has changed. The other skills' names go along when it is not clear which one you mean.
 - **Add-ons that others wrote** may only do what they asked for. The settings page shows it. Those with "web" can reach the internet.
 - **Servers you connected** (`[servers.NAME]` in `data/setup.toml`, none unless you write one there) get what you have them look up or do. They are programs of others with your rights, and what they send on is up to their makers, also with everything local.
 
@@ -63,27 +70,36 @@ Plain files in the `data` folder, for you to open, change or delete.
 | File | What it is | "Delete everything" |
 |---|---|---|
 | `calls/` | One log per call, and one per day for what you typed: what you said, what it said, did and how long it took. **Deleted after 30 days** | deletes it |
-| `agents.jsonl`, `agents.old.jsonl` | Which other program asked for what. No window contents. **Lines go after 30 days** | deletes it |
+| `agents.jsonl`, `agents.old.jsonl` | Which other program asked for what, and what it calls itself. No window contents. **Lines go after 30 days** | deletes it |
 | `memory.md` | What you told it to remember | deletes it |
-| `memory/` | What it learned from how you ask: which button worked for which words, and your last corrections. The settings page shows all of it under Memory | deletes it |
+| `dictation.toml` | Your saved texts, and how dictation writes in each program. Plain text: passwords, keys and card numbers are refused | deletes it |
+| `memory/` | What it learned from how you ask: which button worked for which words, and your last corrections. The settings page shows all of it under Memory. `pins.json` holds your sticky notes and what they wait for: a name, an error, or the address of a page | deletes it |
 | `lists/` | Your lists and quick notes: a text file for each, one thing per line | deletes it |
 | `agents_open.json` | Messages to your AI apps that are not answered yet | deletes it |
-| `timers.json`, `timers.unreadable.json` | Running timers, and a damaged copy of that file if there was one | deletes it |
+| `timers.json`, `timers.unreadable.json` | Timers, reminders and alarms that are set or that nobody has answered yet, and a damaged copy of that file if there was one | deletes it |
 | `habits.json`, `habits.unreadable.json` | Routines, watches, schedules | deletes it |
+| `calendar.json` | The private address of your calendar, encrypted for your Windows account. Nothing of what is in it | deletes it |
 | `feedback.md` | "That was wrong": your words, and what had just happened. Stays until you delete it | deletes it |
 | `media.json` | Names of the clips it made, and old names of files it renamed | deletes it, not the clips |
+| `papers.db` | A copy of the text of your documents, so that a question about them finds its page. Made the first time you ask one, from the usual folders. Card numbers and keys are left out, and files and folders called after passwords, or on your private list, are not read | deletes it, not the documents |
 | `system.json` | Your saved window layouts with the titles of the windows in them, and what was last moved, renamed or binned, so that it can be put back | deletes it |
 | `winget.txt` | What Windows' package manager wrote while it installed, updated or removed the last program. The next one overwrites it | deletes it |
+| `weather.json` | Your town and its position, if you told it for the weather, and that you know where the weather comes from | deletes it |
 | `menus/` | What is in the menus of your apps, with the window's title as file name. **Deleted after 30 days** | deletes it |
-| `addons-data/` | What add-ons by others keep, and what a server you connected writes into the folder it is started in | deletes it |
+| `addons-data/` | What add-ons by others keep, which of your skills you agreed to, and what a server you connected writes into the folder it is started in | deletes it |
 | `installers/` | The setup scripts of Cua Driver and other programs that `install.cmd` started, and what they said | stays |
 | `voices/` | Files of another voice, if you put them there | stays |
 | `settings.json`, `settings.unreadable.json`, `setup.toml`, `setup.before.toml`, `choices.json` | Your switches, a damaged copy of them if there was one, your setup, the setup file before the settings page changed it, and what each choice there was set to | stays |
 | `private.txt` | The apps and sites it leaves alone | stays |
+| `games.txt` | Programs you called a game, or not one | stays |
+| `gaming.json` | How loud a game was and whether pop-ups were on, only until TerpPilot has put both back | stays |
 | `words.txt` | Names and words you want it to hear right, if you made that file | stays |
 | `obs.key` | The password of OBS's remote control, if you gave it one in the settings. OBS gets proof that it is known, never the password itself | deletes it |
 | `agents.key` | The key for other programs, only while that switch is on | stays |
+| `claude.key` | The key with which Claude Code can ask you something here, only while that switch is on | stays |
 | `windows.json` | How the Windows settings it changed for you were before, so they can be put back | stays |
+| `callers.json` | Which programs you let in, only while that switch is on: name, maker or file, and the day | deletes it, and each program has to be let in again |
+| `addons-read.json` | A fingerprint of every file of an added add-on, from when you switched it on | stays: without it, one that was changed would look like the one you switched on |
 | `learned`, `hints.json`, `shell.json`, `shell-*/`, `window/` | How many of the first tips you did, which hints you have had, where the bar sits, and the empty browser profile the bar runs in | stays |
 | `agents/`, `addons/` | An empty folder for new Codex chats, and add-ons you put there | stays |
 
@@ -91,7 +107,7 @@ Another number of days: `"keep": 7` in `data/settings.json`, and `0` keeps logs 
 
 Outside that folder it only writes what you asked for: screenshots, clips, and the work of background agents in `TerpPilot` in your user folder. "Delete everything" leaves these alone, because they are your files. While it cuts a clip there are temporary files, which go when it is done. Timers and reminders also stand on Windows' own list of notifications, with their text, so that they ring when TerpPilot is closed.
 
-Only in memory, and gone when you close it: the last 20 texts you copied, the last requests, the text of the last places you looked at during a call (for "what changed?"), and the sound of a call. No sound is ever written to disk.
+Only in memory, and gone when you close it: the last 20 texts you copied, what message boxes of other programs said in the last half hour (for "what was that error?"), the last requests, what the models were sent and answered for the last ten of them (the page **Last request** shows it, without passwords and private windows), the text of the last places you looked at during a call (for "what changed?"), and the sound of a call. No sound is ever written to disk.
 
 ## Make it forget
 

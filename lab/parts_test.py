@@ -139,6 +139,8 @@ def pretend():
     check("an answer nobody waits for is cut short, and the question stays", time.time() - start < 1.5 and 0 < len(r["text"]) < 60 and not b.gone() and [m["role"] for m in b.talk] == ["system", "user", "assistant"], (time.time() - start, r, b.talk))
     P.plan.update(say=["click 3\n"] + ["MANGO is the word. "] * 5000); c = local(); start = time.time(); why = raises(brain.Down, lambda: c.ask("Loop"))
     check("a model that goes in circles is stopped", "repeating itself" in why and time.time() - start < 3 and len(c.talk) == 1, (why, time.time() - start))
+    ends = '{"do":"done","say":"Yes."}\n{"do":"look"}\n'; P.plan.update(say=['{"do":"click","id":3}\n'] + [ends] * 500); d = local(); d.plans = True
+    check("one that repeats its ending has answered: up to the first of them", d.ask("Loop")["text"].splitlines() == ['{"do":"click","id":3}', '{"do":"done","say":"Yes."}'] and len(d.talk) == 3, d.talk[1:])
     P.plan.update(say=["a", "b"] * 100, slow=.05); c.most = .5; check("and one that takes for ever", "too long" in raises(brain.Down, lambda: c.ask("Long"))); P.plan.clear()
     check("rows of a table or a list are not circles", not brain.circles("\n".join(f"click {i}" for i in range(200))) and not brain.circles("-" * 900))
     b.drop(); check("and the next answer is whole", b.ask("Next")["text"] == "Hello." and len(P.got[-1][2]["messages"]) == 4, b.talk)

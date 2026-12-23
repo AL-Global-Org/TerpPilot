@@ -15,7 +15,7 @@ td{border:1px solid #999;padding:4px 8px;min-width:50px}#tip{position:absolute;b
 <div><label for="country">Country</label><select id="country"></select>
  <label for="city">City</label><input id="city" role="combobox" aria-expanded="false" aria-controls="cities" aria-autocomplete="list" autocomplete="off"><div id="cities" class="list" role="listbox" hidden></div>
  <label id="pl">Plan</label><button id="plan" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="pl plan">Free</button><div id="plans" class="list" role="listbox" hidden></div></div>
-<div><label for="due">Due date</label><input id="due" type="date" value="2026-12-23"><label for="start">Start time</label><input id="start" type="time" value="09:00"><label for="meet">Meeting</label><input id="meet" type="datetime-local" value="2026-12-23T09:00">
+<div><label for="due">Due date</label><input id="due" type="date" value="2026-12-23"><label for="start">Start time</label><input id="start" type="time" value="09:00"><label for="mon">Month</label><input id="mon" type="month" value="2026-12"><label for="meet">Meeting</label><input id="meet" type="datetime-local" value="2026-12-23T09:00">
  <label for="copies">Copies</label><input id="copies" type="number" min="1" max="500" value="1"></div>
 <div><label for="vol">Volume</label><input id="vol" type="range" min="0" max="200" step="5" value="20" style="width:200px"><h4>Warmth</h4><div id="knob" role="slider" tabindex="0" aria-label="Warmth" aria-valuemin="1000" aria-valuemax="6000" aria-valuenow="2000"><i></i></div>
  <h4>Tooltip</h4><button id="info">What is this</button><br><button id="apply" style="margin-top:6px">Apply changes</button><div id="tip" role="tooltip" hidden>A long explanation that lies over the button below it for as long as the mouse is here.</div></div>
@@ -26,7 +26,7 @@ td{border:1px solid #999;padding:4px 8px;min-width:50px}#tip{position:absolute;b
 <div><h4>People</h4><div id="feed" role="list" aria-label="People" tabindex="0"></div></div>
 </div>
 <script>
-const $=s=>document.querySelector(s),S={did:[],file:'',country:'',city:'',plan:'Free',due:'2026-12-23',start:'09:00',meet:'2026-12-23T09:00',copies:'1',volume:'20',warmth:2000,open:[],folder:'',cells:{},page:'General',person:'',loaded:0,search:'',tips:0}
+const $=s=>document.querySelector(s),S={did:[],file:'',country:'',city:'',plan:'Free',due:'2026-12-23',start:'09:00',meet:'2026-12-23T09:00',mon:'2026-12',copies:'1',volume:'20',warmth:2000,open:[],folder:'',cells:{},page:'General',person:'',loaded:0,search:'',tips:0}
 const did=x=>{S.did.push(x);$('#now').textContent=x},el=(t,a={},x='')=>{const e=document.createElement(t);for(const k in a)e.setAttribute(k,a[k]);e.textContent=x;return e}
 let up=[];const shut=(n=0)=>{while(up.length>n)up.pop().remove();if(!n)document.querySelectorAll('[aria-haspopup=menu]').forEach(b=>b.setAttribute('aria-expanded','false'))}
 function menu(items,x,y,path='',level=0){shut(level);const m=el('div',{role:'menu',class:'menu'});m.style.left=x+'px';m.style.top=y+'px'
@@ -43,7 +43,7 @@ const towns=['Miami','Milan','Minsk','Lisbon','Lima','London','Tokyo','Toronto',
 $('#city').oninput=e=>{S.city='';const q=e.target.value.toLowerCase();setTimeout(()=>list($('#city'),$('#cities'),q?towns.filter(t=>t.toLowerCase().startsWith(q)):[],n=>{$('#city').value=n;S.city=n}),120)}
 $('#q').oninput=e=>{S.search=e.target.value;setTimeout(()=>list($('#q'),$('#qs'),e.target.value?[e.target.value,e.target.value+' near me']:[],n=>did('went off to '+n)),80)};$('#q').onkeydown=e=>{if(e.key==='Enter')did('searched '+e.target.value)}
 $('#plan').onclick=()=>{if(!$('#plans').hidden){$('#plans').hidden=true;$('#plan').setAttribute('aria-expanded',false);return}list($('#plan'),$('#plans'),['Free','Pro','Team','Enterprise','Delete account','Delete everything I ever saved in here'],n=>{$('#plan').textContent=n;S.plan=n})}
-for(const k of['due','start','meet','copies'])$('#'+k).onchange=e=>S[k]=e.target.value;$('#copies').oninput=e=>S.copies=e.target.value;$('#vol').oninput=e=>S.volume=e.target.value
+for(const k of['due','start','meet','mon','copies'])$('#'+k).onchange=e=>S[k]=e.target.value;$('#copies').oninput=e=>S.copies=e.target.value;$('#vol').oninput=e=>S.volume=e.target.value
 const knob=$('#knob'),turn=v=>{v=Math.max(1000,Math.min(6000,Math.round(v/50)*50));S.warmth=v;knob.setAttribute('aria-valuenow',v);knob.firstChild.style.left=(v-1000)/50+'%'};turn(2000)
 knob.onpointerdown=e=>{const go=e=>{const r=knob.getBoundingClientRect();turn(1000+5000*(e.clientX-r.left)/r.width)};go(e);onpointermove=go;onpointerup=()=>onpointermove=onpointerup=null};knob.onkeydown=e=>{const d={ArrowRight:50,ArrowUp:50,ArrowLeft:-50,ArrowDown:-50,PageUp:500,PageDown:-500}[e.key];if(d){turn(S.warmth+d);e.preventDefault()}}
 $('#info').onmouseenter=()=>{const r=$('#apply').getBoundingClientRect(),t=$('#tip');S.tips++;t.style.left=r.left-10+scrollX+'px';t.style.top=r.top-10+scrollY+'px';t.hidden=false};$('#info').onclick=()=>did('info');document.addEventListener('mousemove',e=>{if(e.target!==$('#info')&&e.target!==$('#tip'))$('#tip').hidden=true});$('#apply').onclick=()=>did('applied')

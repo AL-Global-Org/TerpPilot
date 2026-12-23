@@ -30,7 +30,10 @@ import psutil
 import win32job
 
 import pc
+import plain
 import accounts
+import deeds
+import envelope
 import undo
 import words
 from brain import DEFAULT, THINKER
@@ -44,7 +47,8 @@ CAP, KEEP, LINGER = 6, 2, 600       # working at once; finished ones kept awake 
 LONGEST = 3600                      # seconds before a job is given up
 SHOWN = 2 * 86400           # seconds: how long results stay known
 LIBRARIES = ("numpy numpy.libs pandas pandas.libs matplotlib mpl_toolkits contourpy cycler kiwisolver fontTools packaging PIL pillow.libs pyparsing "
-             "dateutil six.py tzdata pytz pypdf bs4 soupsieve lxml openpyxl et_xmlfile docx typing_extensions.py").split()
+             "dateutil six.py tzdata pytz pypdf bs4 soupsieve lxml openpyxl et_xmlfile docx typing_extensions.py "
+             "pytest _pytest py.py pluggy iniconfig colorama pygments").split()
 SYSTEM = f"""You are a background worker of Terp, a voice assistant on the owner's Windows PC. You get one job and finish it alone. He is doing something else: he sees one short status line and hears your last sentence, nothing else. Never ask him anything: take the sensible choice and mention it at the end.
 
 Files: always absolute paths. Everything you make goes into your folder, or into the folder he named if the job names one. Good plain file names. Scratch and test files go into the .tmp folder in your folder; it is emptied at the end.
@@ -194,24 +198,31 @@ def follow(out, p, job, seconds):
     return None if late else code.value, b"".join(got).decode("utf-8", "replace")
 
 
+def libraries(here, into):
+    """Those that are not in there yet: a toolbox from an older version gets the new ones."""
+    for n in LIBRARIES:
+        a, b = here / "Lib/site-packages" / n, into / "python/Lib/site-packages" / n
+        if b.exists() or not a.exists():
+            continue
+        new = b.with_name(f".new-{n}")                  # one that was cut off in the middle does not count as there
+        shutil.rmtree(new, ignore_errors=True)
+        b.parent.mkdir(exist_ok=True)
+        shutil.copytree(a, new, ignore=shutil.ignore_patterns("tests", "__pycache__")) if a.is_dir() else shutil.copyfile(a, new)
+        new.rename(b)
+
+
 def toolbox():
     """Python and Node for the box: copies in our own folder, because the box can read neither of his."""
     import sys
+    here = Path(sys.base_prefix)
     if (TOOLS / "ready").exists():
-        return
+        return libraries(here, TOOLS)
     half = TOOLS.with_name(".tools-new")
     shutil.rmtree(half, ignore_errors=True)
     half.mkdir(parents=True)
     icacls(half, "/grant", "*S-1-15-2-1:(OI)(CI)RX")             # any AppContainer may read this folder
-    here = Path(sys.base_prefix)
     shutil.copytree(here, half / "python", ignore=lambda d, names: [n for n in names if (Path(d) == here and n not in ("DLLs", "Lib") and not n.endswith((".exe", ".dll"))) or n in ("site-packages", "test", "idlelib", "__pycache__", "tests")])
-    for n in LIBRARIES:
-        a, b = here / "Lib/site-packages" / n, half / "python/Lib/site-packages" / n
-        if a.is_dir():
-            shutil.copytree(a, b, ignore=shutil.ignore_patterns("tests", "__pycache__"))
-        elif a.is_file():
-            b.parent.mkdir(exist_ok=True)
-            shutil.copyfile(a, b)
+    libraries(here, half)
     if node := shutil.which("node"):
         (half / "node").mkdir()
         shutil.copyfile(node, half / "node/node.exe")
@@ -467,6 +478,7 @@ class Claude:
 NO = "He said no, or did not answer. Do not try another way. Go on without it, and say at the end what was left out."
 BUSY = ("working", "needs_you")
 SKIP = (".git", "node_modules", ".venv", "__pycache__")
+LOOK = "You only check here: change nothing outside your own folder, and run everything in the box."
 
 
 # In a job for an agent these come from him, or he is asked.
@@ -475,10 +487,12 @@ WANTS = re.compile(r"\b(?:agents?|background|team|swarm|research|look into|find 
 
 
 class Worker:
-    def __init__(self, team, name, ask, light=False, folder=None, lead=False, boss=None, said=""):
+    def __init__(self, team, name, ask, light=False, folder=None, lead=False, boss=None, said="", guide=({}, ""), looks=None):
         self.team, self.name, self.ask, self.light, self.lead, self.boss, self.said = team, name, ask, light, lead, boss, said
+        self.guide = guide                          # the texts of a skill he wants it done by, and what to know about them, see skills.py
         self.id, self.state, self.step, self.result, self.details, self.files = uuid.uuid4().hex[:8], "queued", "Waiting for a free place", "", "", []
         self.named, self.begun, self.ended, self.first, self.resting, self.nudged, self.killed = folder, None, None, None, False, False, False
+        self.looks, self.runs = looks, []               # looks: it only checks another agent's work. Its runs are what is believed about the tests
         self.claude, self.kids, self.jobs, self.kept, self.yes, self.changed = None, [], set(), {}, set(), []
         self.order = boss.order if boss else getattr(undo.past(team.host), "job", None)
         self.hosts = set(re.findall(r"[\w-]+(?:\.[\w-]+)+", ask.lower()))
@@ -509,7 +523,7 @@ class Worker:
         self.card()
 
     def fields(self):
-        return dict(id=self.id, name=self.name, state=self.state, step=self.step, seconds=self.seconds(), result=self.result, files=[str(f) for f in self.files],
+        return dict(id=self.id, name=self.name, state=self.state, step=self.step, seconds=self.seconds(), result=self.result, files=[str(f) for f in self.files], at=round(1000 * (self.ended or self.begun or time.time())),
                     **(dict(parent=self.boss.id) if self.boss else {}))
 
     def seconds(self):
@@ -526,8 +540,8 @@ class Worker:
         file = WORK / ".jobs" / f"{self.id}.json"
         try:
             with self.saving:                           # looked up in here too, or an older state could be written over a newer one
-                d = {n: getattr(self, n) for n in "id name ask said light lead state result details begun ended tries".split()}
-                d.update(folder=str(self.named or ""), own=str(self.own), files=[str(f) for f in self.files], changed=[str(f) for f in self.changed], kept=[[str(a), str(b or "")] for a, b in list(self.kept.items())],
+                d = {n: getattr(self, n) for n in "id name ask said light lead looks state result details begun ended tries".split()}
+                d.update(guide=self.guide[1], folder=str(self.named or ""), own=str(self.own), files=[str(f) for f in self.files], changed=[str(f) for f in self.changed], kept=[[str(a), str(b or "")] for a, b in list(self.kept.items())],
                          had=self.had + [x.report() for x in self.kids if x.state == "done"], did=self.did + [x for kid in self.kids for x in kid.did], by=self.team.me, home=self.team.home,
                          open=[[str(x.own), claude.box.text] for x in [self, *self.kids] if (claude := x.claude) and claude.box])
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -543,7 +557,7 @@ class Worker:
             folder = place(d["folder"]) if d["folder"] else None
         except pc.Trouble:                              # gone meanwhile
             folder, d["tries"] = None, 1
-        x = cls(team, d["name"], d["ask"], light=d["light"], folder=folder, lead=d["lead"], said=d["said"])
+        x = cls(team, d["name"], d["ask"], light=d["light"], folder=folder, lead=d["lead"], said=d["said"], guide=({}, d.get("guide") or ""), looks=d.get("looks"))
         for n in "id state result details begun ended tries had did".split():
             setattr(x, n, d[n])
         x.own, x.files, x.changed = Path(d["own"]), [Path(f) for f in d["files"]], [Path(f) for f in d["changed"]]
@@ -577,6 +591,8 @@ class Worker:
         with self.lock:
             if self.state not in BUSY + ("queued",):
                 return False
+            if state == "done" and self.looks:          # what came of the tests is read from its runs, whatever it says
+                result = f"{deeds.verdict(self.runs)} {result}"
             self.state, self.result, self.ended = state, result, time.time()
             self.step = dict(done="Done", failed="Did not work out", stopped="Stopped")[state]
         if state != "done":
@@ -594,7 +610,7 @@ class Worker:
     def begin(self):
         try:
             self.own.mkdir(parents=True, exist_ok=True)
-            if self.named and not self.said_folder() and not self.ask_him(f"Let {self.name} work in this folder", str(self.named)):
+            if self.named and not self.said_folder() and not self.ask_him(f"Let {self.name} {'read this folder and test a copy of it' if self.looks else 'work in this folder'}", str(self.named)):
                 return self.close_with("stopped", "You said no to the folder.")
             claude = self.team.take(3 if self.lead else 1)          # a team needs several soon
             with self.lock:
@@ -608,12 +624,15 @@ class Worker:
             if self.light:
                 claude.ask("set_model", model=DEFAULT)
             order = f"Job: {self.ask}\nYour folder: {self.own}\n"
-            if self.named:
+            if self.looks:
+                order += deeds.order(self)
+            elif self.named:
                 order += f"The folder he named: {self.named}. You may read, write and change files there; the originals are kept for him.\n"
             if self.said:
                 order += f"His own words: {json.dumps(self.said, ensure_ascii=False)}\n"
             if self.lead:
                 order += LEAD.format(n=CAP) + "\n"
+            order += self.taught()
             if self.boss:
                 order += "Your result goes to the agent that puts all parts together, not to him: the facts, each with its link, in `details`, up to 300 words. A file only if the job asks for one.\n"
             if self.half:
@@ -625,7 +644,16 @@ class Worker:
             claude.tell(order + time.strftime("Today is %A, %B %d, %Y."))
         except Exception as e:
             self.team.log(f"{self.name}: {e!r}")
-            self.fail(big(str(e)) + "." if type(e) is RuntimeError and str(e) else sorry(e))
+            self.fail(big(str(e)) + "." if type(e) in (RuntimeError, pc.Trouble) and str(e) else sorry(e))
+
+    def taught(self):
+        """Puts the skill he wants it done by into its folder, and says what it is. After a crash the texts lie there already."""
+        texts, about = self.guide
+        for name, text in texts.items():
+            to = self.own / "skill" / name
+            to.parent.mkdir(parents=True, exist_ok=True)
+            to.write_text(text, "utf-8")
+        return about
 
     def revive(self, claude):
         """Claude Code ended in the middle of it. Once, the job goes on with a new one."""
@@ -650,7 +678,7 @@ class Worker:
     def said_folder(self):
         """Did he name that folder himself? Else he is asked: the words may have come from a page."""
         words = lambda t: set(re.findall(r"[a-z0-9]{3,}", t.lower()))
-        return self.boss is not None or bool(words(self.named.name) & words(self.said))
+        return self.boss is not None or bool(words(self.named.name) & (words(self.said) - words(self.name if self.looks else ""))) and envelope.names(self.named.name, self.said)        # "page" in both is not a folder he named
 
     def on(self, kind, e):
         """Everything Claude Code reports."""
@@ -723,6 +751,9 @@ class Worker:
             if kid.state in BUSY:
                 kid.tell(text)
         self.seen.update(links(text))
+        if self.looks and self.ended:                   # looked at again, it starts from what is there now
+            self.drop()
+            self.runs = []
         with self.lock:
             again, claude = self.state not in BUSY + ("queued",), self.claude
             if again:
@@ -768,6 +799,8 @@ class Worker:
             return "allow", "", a, None                 # a long answer Claude Code set aside for this very worker
         if inside(path, self.own):
             return "allow", "", a, None
+        if writes and self.looks:
+            return "deny", LOOK, a, None
         if private(path):
             return "deny", "Passwords, tokens, app data and browser profiles are off limits, always.", a, None
         if name == "Grep" and path.is_dir() and (hidden := self.secrets(path)):
@@ -815,6 +848,7 @@ class Worker:
         with self.lock:
             if self.state != "working":
                 return False
+            self.wants = what, item
             self.state, before, self.step, claude = "needs_you", self.step, f"{what}: {item}"[:160], self.claude
         self.card()
         yes = False
@@ -851,6 +885,8 @@ class Worker:
         command, seconds = command.strip(), min(max(int(seconds), 1), 900)
         if "\n" in command:
             raise pc.Trouble("One line only. Put longer code in a file and run that.")
+        if outside and self.looks:
+            raise pc.Trouble(LOOK)
         job = bundle()
         self.jobs.add(job)
         try:
@@ -870,6 +906,8 @@ class Worker:
             self.jobs.discard(job)
             end(job)
         out = out.strip()
+        if self.looks:
+            self.runs.append((command, code, out[-100_000:]))
         if len(out) > 12000:
             out = out[:6000] + "\n... cut ...\n" + out[-6000:]
         return f"{f'Took longer than {seconds} s and was ended' if code is None else f'Exit code {code}'}\n{out}"
@@ -927,6 +965,8 @@ class Worker:
         for m in moves:
             a, b = real(m["from"]), real(m["to"])
             b = b / a.name if b.is_dir() else b
+            if self.looks and not (inside(a, self.own) and inside(b, self.own)):
+                raise pc.Trouble(LOOK)
             if private(a) or private(b):
                 raise pc.Trouble(f"{a.name} is private or would go to a private place. Nothing was moved.")
             if inside(b, self.own) and not inside(a, self.own):
@@ -955,6 +995,8 @@ class Worker:
     def do_delete(self, paths):
         from win32com.shell import shell, shellcon as con
         paths = [real(p) for p in paths]
+        if self.looks and not all(inside(p, self.own) for p in paths):
+            raise pc.Trouble(LOOK)
         for p in paths:
             if private(p) or p in (self.own, self.named) or not p.exists():
                 raise pc.Trouble(f"{p} is {'not yours to delete' if p.exists() else 'not there'}. Nothing was deleted.")
@@ -1002,6 +1044,8 @@ class Worker:
     def doubts(self, say, paths, text):
         """What is wrong with a result, before anybody hears it."""
         out = [f"{p.name} does not open: {why}." for p in paths if (why := broken(p))]
+        if self.looks and not self.runs:
+            out.append("Run the project's own tests first. If there are none, or they cannot run here, say so.")
         if not self.boss and (len(say.split()) > 40 or aloud(say) != " ".join(say.split())):
             out.append("`say` is read out loud: at most 25 plain words, no paths, links or markup.")
         if strange := self.strange(paths, text):
@@ -1285,7 +1329,10 @@ After a start say in a few words that an agent is on it, never that the job is d
         if act in ("start", "tell"):
             self.allow(ask, "Start an agent" if act == "start" else f"Tell {name or 'the agent'}")
         if act == "start":
-            job = self.add(name, ask, light=bool(step.get("light")), lead=bool(step.get("team")), folder=place(step["folder"]) if step.get("folder") else None, said=str(self.host.said or ""))
+            skills = step.get("skill") and getattr(self.host, "skills", None)
+            if step.get("skill") and not skills:
+                raise pc.Trouble("skills are switched off in the settings")
+            job = self.add(name, ask, **(dict(guide=skills.hand(str(step["skill"]))) if skills else {}), light=bool(step.get("light")), lead=bool(step.get("team")), folder=place(step["folder"]) if step.get("folder") else None, said=str(self.host.said or ""))
             step["name"] = job.name
             self.todo.put(job)
         elif act == "tell":
@@ -1308,7 +1355,8 @@ After a start say in a few words that an agent is on it, never that the job is d
         now = getattr(self.host, "order", None) or said                 # "have an agent look into it" may have been a request before, and this one is "read me this page"
         new, count = words.strange(ask, now)
         touchy = set(x.lower() for x in TOUCHY.findall(ask)) - set(x.lower() for x in TOUCHY.findall(said))
-        if said and (touchy or count - len(new) < 2 and not WANTS.search(now)) and not self.host.approve(what, whole(ask, 500)):
+        far = envelope.outside(ask, said, getattr(getattr(getattr(self.host, "terppilot", None), "window", None), "text", ""))
+        if said and (touchy or far or count - len(new) < 2 and not WANTS.search(now)) and not self.host.approve(what, whole(ask, 500)):
             raise pc.Trouble("he did not say yes, so no agent was told that")
 
     def open(self, x):
@@ -1330,8 +1378,10 @@ After a start say in a few words that an agent is on it, never that the job is d
                 x.stop()
             elif x and act == "open":
                 self.open(x)
+            elif x and act == "answer":
+                self.host.again(x)
         except (pc.Trouble, OSError) as e:
-            self.push(do="trouble", id=x.id, text=str(e))
+            self.push(do="trouble", id=x.id, text=plain.why(e))
 
     WHO = r"(?:(?:the|my|your|all|of|other) )*(?:agents?|workers?|swarm)"
     ASKS = re.compile(rf"(?:(?:what|how) (?:are|is|re|s)|whats|hows|are|is) {WHO} (?:working on|doing|up to|at|coming along|going|done|done yet|finished|still working|still running)(?: right now| now)?|(?:any news from|status of|check on|check in on) {WHO}|agent status")

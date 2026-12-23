@@ -17,6 +17,7 @@ import psutil
 
 import desktop
 import effects
+import gaming
 import native
 import page
 import reflex
@@ -366,6 +367,8 @@ class Watch:
 
     def under(self, x, y, hwnd):
         """The control at that point. The picture or the words inside a button stand for the button."""
+        if gaming.closed(hwnd):
+            return None
         a, first = page.client(), None
         try:
             el = a.ElementFromPointBuildCache(w.POINT(x, y), a.wanted)

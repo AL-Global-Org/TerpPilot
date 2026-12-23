@@ -10,7 +10,7 @@ from types import SimpleNamespace as Fake
 ROOT = Path(ROOT)
 sys.path.insert(0, str(ROOT)); sys.path.append(LAB)
 sys.stdout.reconfigure(encoding="utf-8")
-import app, outside
+import app, callers, outside
 from desk import Desk
 PORT, HOME = int(os.environ.get("TERPPILOT_PORT", 47733)), Path(tempfile.mkdtemp(prefix="door-", dir=SCRATCH))
 os.environ.update(TERPPILOT_DATA=str(HOME), TERPPILOT_PORT=str(PORT))
@@ -50,6 +50,8 @@ def rules():
 
 def main():
     only = set(); server = app.Server(port=PORT, only=only, logs=HOME / "calls"); server.run(); server.prepare(); s = server.session
+    # one test plays several programs, so here Windows says what each of them calls itself, and he has let them in. The real answer of Windows, and that question: callers_test.py
+    real = s.outside.ask; s.outside.ask = lambda d, _: s.outside.here.add(str(d.get("who"))) or real(d, callers.Caller(str(d.get("who")), str(d.get("who"))))
     desk = Desk("door"); only.add(desk.pid); time.sleep(1); s.desktop.front = None
     pushed = lambda kind: [m for m in seen if m["t"] == kind]; seen = []
     def drain():
@@ -181,7 +183,7 @@ def turns(s, ask):
 def pages(s, only, ask, answers, pushed):
     """The same in a browser, on practice pages."""
     import functools, http.server, lab_chrome as lc
-    (HOME / "pages").mkdir(); (HOME / "pages/social.html").write_bytes((ROOT / "lab/social.html").read_bytes())
+    (HOME / "pages").mkdir(); (HOME / "pages/social.html").write_bytes((Path(__file__).resolve().parent / "social.html").read_bytes())
     (HOME / "pages/long.html").write_text("<title>Long</title><body style='font:9px Arial;margin:4px'><button onclick=\"this.textContent='Pressed'\">Press me</button><input aria-label=Town>" + "".join(f"<a href='#{n}'>Entry number {n}</a> " for n in range(150)), "utf-8")
     quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), dict(log_message=lambda *a: None))
     web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(quiet, directory=str(HOME / "pages"))); web.handle_error = lambda *x: None; threading.Thread(target=web.serve_forever, daemon=True).start()

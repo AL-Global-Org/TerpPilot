@@ -62,6 +62,13 @@ def mine():
         L=json.load(open(HOME/'lab.json')); p=psutil.Process(L['pid'])
         if PROFILE.lower() in ' '.join(p.cmdline()).lower() and u.IsWindow(w.HWND(L['hwnd'])): return L['pid'],L['hwnd']
     except Exception: pass
+def surely(wait=5):
+    """mine(), but on a busy PC one look can fail although it is there. Says so when it is really gone."""
+    end=time.time()+wait
+    while not (m:=mine()):
+        if time.time()>end: raise RuntimeError('the test browser is not open (any more)')
+        time.sleep(.1)
+    return m
 def stop():
     import psutil
     m=mine()
@@ -83,12 +90,14 @@ def owner():
         x=u.GetWindow(w.HWND(x),2)
         if x and x!=m[1] and u.IsWindowVisible(w.HWND(x)) and not u.IsIconic(w.HWND(x)) and u.GetWindowTextLengthW(w.HWND(x)) and native.kind(x) not in('Shell_TrayWnd','Progman'): return x
 def give_back(before):
-    m=mine(); k=ctypes.windll.kernel32.GetCurrentThreadId(); t=u.GetWindowThreadProcessId(w.HWND(m[1]),None); u.AttachThreadInput(k,t,True)
+    m=mine()
+    if not m: return                  # closed meanwhile: then it does not have the keyboard either
+    k=ctypes.windll.kernel32.GetCurrentThreadId(); t=u.GetWindowThreadProcessId(w.HWND(m[1]),None); u.AttachThreadInput(k,t,True)
     u.SetWindowPos(w.HWND(m[1]),w.HWND(1),0,0,0,0,0x13); u.SetForegroundWindow(w.HWND(before)); u.AttachThreadInput(k,t,False)
 class Guard:
     """While tests run: if the test Chrome gets the keyboard, it goes straight back to the window that had it. Counts how long and why."""
     def __init__(s):
-        s.m=mine(); s.ms=0.; s.why=[]; s.now=''; s.on=True; s.before=owner()
+        s.m=surely(); s.ms=0.; s.why=[]; s.now=''; s.on=True; s.before=owner()
         if u.GetForegroundWindow()==s.m[1]: give_back(s.before)
         s.t=threading.Thread(target=s.go,daemon=True); s.t.start()
     def go(s):

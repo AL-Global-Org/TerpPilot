@@ -1066,8 +1066,12 @@ class Scene:
             self.e = e
             box = bounds([tail, tip])
         if text:
-            size = 20 * e
+            far = num(s.get("far"))                             # the caller has found free room on the same line, so far to the right: a small note goes there
+            size = 20 * e if far is None else 15 * e
             rows = wrap(text, size, min(420 * e, fw * .5))
+            if far is not None:
+                wd, hd = wide(rows[0], size) / 2 + 9 * e, 13 * e
+                return parts + [self.chip(x1 + far + wd, cy, wd, hd, 170)] + self.text(x1 + far + wd, cy, rows[:1], size, t=220)
             wd, hd, g = max(wide(r, size) for r in rows) / 2 + 14 * e, len(rows) * size * .62 + 9 * e, 12 * e
             left, right_, mx = box[0] + wd, box[2] - wd, (box[0] + box[2]) / 2
             spots = [(box[2] + g + wd, (box[1] + box[3]) / 2), (left, box[3] + g + hd), (left, box[1] - g - hd), (box[0] - g - wd, (box[1] + box[3]) / 2), (mx, box[3] + g + hd), (mx, box[1] - g - hd),
@@ -1100,6 +1104,26 @@ def box_of_all(parts):
 
 def around_all(b):
     return min(x[0] for x in b), min(x[1] for x in b), max(x[2] for x in b), max(x[3] for x in b)
+
+
+def moved(p, k, dx, dy):
+    """The same part of a drawing k times as large, and moved by so many pixels after that."""
+    out, way = dict(p), lambda q: [round(v * k + (dy if i % 2 else dx), 1) for i, v in enumerate(q)]
+    for name in ("x", "y", "grow"):
+        if p.get(name) is not None:
+            out[name] = round(p[name] * k + (dx if name == "x" else dy), 1)
+    for name in ("w", "h", "s"):
+        if p.get(name) is not None:
+            out[name] = round(p[name] * k, 2)
+    if p.get("p") is not None:
+        out["p"] = [way(q) for q in p["p"]]
+    if p.get("area"):
+        out["area"] = way(p["area"])
+    if isinstance(p.get("r"), list):            # words that stand askew: the angle, and the point they turn around
+        out["r"] = [p["r"][0], *way(p["r"][1:])]
+    elif p.get("r"):
+        out["r"] = round(p["r"] * k, 1)
+    return out
 
 
 def lines(groups):

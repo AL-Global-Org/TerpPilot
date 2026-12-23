@@ -78,6 +78,8 @@ def main():
     import outside
     (DATA / "settings.json").write_text(json.dumps(dict(agents=True)), "utf-8")
     outside.key(DATA, True)
+    import callers
+    outside.trust(DATA, callers.of(os.getpid()))            # this test starts terppilot.py, so it is the program that somebody would have to let in
     if "--signed-out" in sys.argv:
         with running("signed-out") as said:
             picture("signed-out")

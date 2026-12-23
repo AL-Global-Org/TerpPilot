@@ -31,7 +31,7 @@ class Host:
     def __init__(self):
         self.data = Path(tempfile.mkdtemp(prefix="terppilot-practice-"))
         atexit.register(shutil.rmtree, self.data, True)
-        self.yes, self.answer, self.said, self.live = False, "", "", False
+        self.yes, self.answer, self.said, self.live, self.waiting = False, "", "", False, False
         self.asked, self.aloud, self.known, self.shown, self.steps, self.logged, self.minds = [], [], [], [], [], [], []
         self.desktop = self.draw = None
         self.terppilot = SimpleNamespace(act=lambda step, window: self.steps.append(step))

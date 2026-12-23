@@ -22,7 +22,7 @@ It does that with files from the internet. The file is a few lines of text: open
 You started it inside the ZIP. Right-click the ZIP, choose Extract All, and run `install.cmd` in the new folder.
 
 **Do I need to be an administrator?**
-Not for TerpPilot itself: it lives in one folder of yours. Windows may ask when a missing program such as Python or Microsoft's Visual C++ runtime is installed.
+Not for TerpPilot itself: it lives in one folder of yours. Windows may ask when a missing program such as Python or Microsoft's Visual C++ runtime is installed, and before some repairs, such as starting the print service again.
 
 **Does it run on Windows 10? On a Mac or Linux?**
 It was built and measured on Windows 11. The health check accepts Windows 10 from version 2004 on, but nobody has measured it there. Mac and Linux: no.
@@ -32,6 +32,24 @@ Any one of these: a Claude plan, a ChatGPT plan, an API key, or a graphics card 
 
 **It says "Sign in".**
 Click it. That opens Claude Code's or Codex's own sign-in in your browser. TerpPilot never sees your password, and goes on by itself afterwards.
+
+### Setting it up by hand
+
+`install.cmd` does this for you:
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+# Cua Driver, for the clicks and typing: https://cua.ai/docs/cua-driver
+irm https://cua.ai/driver/install.ps1 -OutFile cua-driver.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File cua-driver.ps1 -NoAutoStart -NoConnect -NoTest
+cd src\shell; npm install; npx install-electron; cd ..\..           # the window, with Node.js. Without it, TerpPilot opens in Edge
+.venv\Scripts\python src\configure.py                               # what it runs on
+.venv\Scripts\python src\configure.py --ears cpu                    # the speech models; gpu with an NVIDIA card
+.venv\Scripts\python src\doctor.py                                  # is everything there?
+```
+
+For your plans you also need [Claude Code](https://code.claude.com/docs) and [Codex CLI](https://learn.chatgpt.com/docs/codex/cli), signed in by you. For speech on an NVIDIA card: `.venv\Scripts\python -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10"`.
 
 ## Talking to it
 
@@ -59,7 +77,7 @@ Put it into Settings, "Your words", one to a line.
 ## Doing things
 
 **It pressed the wrong thing.**
-Say "undo that", which puts back your whole last request. Then say "that was wrong, you should have ...". For a second look, open **History** from the icon next to the clock: it lists each step. If it happens again, please [report it](https://github.com/OnlyTerp/TerpPilot/issues/new/choose) with the app's name.
+Say "undo that", which puts back your whole last request. Then say "that was wrong, you should have ...". For a second look, open **History** from the icon next to the clock: it lists each step. **Last request**, below it, shows what the model was sent, what it answered and how long each part took. If it happens again, please [report it](https://github.com/OnlyTerp/TerpPilot/issues/new/choose) with the app's name, and paste what **Copy for a report** gives you: times, sizes and kinds of steps, without names, addresses or typed text.
 
 **It does not see what is in my app.**
 Apps that paint themselves are read from their picture, so small or unusual text can be missed. Programs made with Tk can be read, but they ignore presses from the background. Programs that run as administrator cannot be worked by one that does not. In Firefox it does not read pages the way it does in Chrome or Edge.

@@ -8,7 +8,7 @@ import queue, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import app, dictate, ears, pilot, reflex, speech, system, tongue, undo, words
+import app, dictate, ears, gaming, pilot, reflex, speech, system, tongue, redpen, undo, words
 
 n, bad = 0, []
 def ok(what, true):
@@ -29,7 +29,7 @@ def known(command):
     """Does the program do something for this English sentence, without a model?"""
     said = reflex.plain(command)
     return bool(reflex.find(command, Page(), desktop=Desktop()) or words.mode(command) or words.is_enough(command) or words.is_goodbye(command) or words.SCRATCH.match(said) or words.DONE.match(said)
-                or undo.SAID.match(said) or reflex.PICK.fullmatch(said) or any(p.fullmatch(said) for p, _ in system.CERTAIN)) or command.startswith("click ")
+                or gaming.SAID.fullmatch(said) or undo.SAID.match(said) or redpen.ASKS.fullmatch(said) or reflex.PICK.fullmatch(said) or any(p.fullmatch(said) for p, _ in system.CERTAIN)) or command.startswith("click ")
 
 FILL = dict(n="7", x="Discord", site="youtube", words="lofi beats")
 for w in tongue.WRONG: ok(w, False)
@@ -108,8 +108,8 @@ ok("say", tongue.say("Something of the brain's.") == "Something of the brain's."
 # held on the button itself, in a program of another language than its user's
 class Window(Fake):
     def read(self): return self
-L = pilot.TerpPilot.__new__(pilot.TerpPilot); L.guest = L.typed = None
-def risk(label, role="Button"): return L.risk(dict(do="click", id=1), Window(rows={1: dict(role=role, label=label, value="https://practice.test/a" * (role == "Hyperlink"))}, app="x", at=dict(window_id=0)))      # a link says where it leads; one that does not is a button
+L = pilot.TerpPilot(None, None, None)
+def risk(label, role="Button"): return L.risk(dict(do="click", id=1), Window(rows={1: dict(role=role, label=label, value="https://practice.test/a" * (role == "Hyperlink"))}, app="x", text="", at=dict(window_id=0)))      # a link says where it leads; one that does not is a button
 tongue.use("en")
 for t in "Send,Senden,Löschen,Jetzt kaufen,Enviar,ELIMINAR,Comprar ahora,Envoyer,Supprimer,Passer la commande,Poster,Invia,Elimina,Posta,Excluir,Publicar,Bestellung aufgeben,Papierkorb leeren".split(","): ok(f"{t!r} is not held", risk(t))
 for t in "Menü,Buscar,Abrir,Weiter,Antworten anzeigen?,Suivant,Annuler,Posta in arrivo,Cancelar,Aceptar,Preferiti,Bearbeiten".split(","): ok(f"{t!r} is held", not risk(t) or t.startswith("Antworten"))

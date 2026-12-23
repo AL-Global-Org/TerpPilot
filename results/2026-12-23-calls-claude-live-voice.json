@@ -1,0 +1,253 @@
+{
+ "about": {
+  "tasks": 10,
+  "test": "lab/voice/calls.py",
+  "model": "claude-sonnet-5-6",
+  "voice": "chatgpt",
+  "version": "0.3.0",
+  "date": "2026-12-23"
+ },
+ "results": [
+  {
+   "task": "chat",
+   "ok": true,
+   "voice_ms": 1063,
+   "trace": [],
+   "words": [
+    "heard: Hey. How is it going",
+    "said: Hey, going well. How are you doing?"
+   ]
+  },
+  {
+   "task": "edit",
+   "ok": true,
+   "voice_ms": 3964,
+   "done_ms": 3038,
+   "trace": [
+    {
+     "goal": "Priya actually wants five of those mats, and it is urgent.",
+     "way": "brain",
+     "last_word": 1151,
+     "passed_on": 887,
+     "started": 893,
+     "acted": 3298,
+     "finished": 3893,
+     "status": "done"
+    },
+    {
+     "goal": "Actually. Make it 6. six",
+     "way": "brain",
+     "last_word": 1125,
+     "passed_on": 1326,
+     "started": 851,
+     "acted": 2655,
+     "finished": 2802,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "result: Priya's order is now five standing mats, marked urgent.",
+    "heard: Priya actually wants five of those mats, and it is urgent.",
+    "said: Got it.",
+    "result: Priya's order is now six standing mats.",
+    "heard: Actually, make it six",
+    "said: Updated."
+   ]
+  },
+  {
+   "task": "add",
+   "ok": true,
+   "answer_heard_ms": null,
+   "voice_ms": null,
+   "done_ms": 1488,
+   "trace": [
+    {
+     "goal": "Add an order for Ada Lovelace. Two brass gears High priority Gift wrapped",
+     "way": "brain",
+     "last_word": 1285,
+     "passed_on": 863,
+     "started": 864,
+     "acted": 1772,
+     "finished": 2403,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "result: Added Ada Lovelace's order: two brass gears, high priority, gift wrapped."
+   ]
+  },
+  {
+   "task": "mind",
+   "ok": true,
+   "done_ms": 1842,
+   "trace": [
+    {
+     "goal": "Set the monitor arm to 3.",
+     "way": "brain",
+     "last_word": 837,
+     "passed_on": 1333,
+     "started": 1334,
+     "acted": 2745,
+     "finished": 2948,
+     "status": "done"
+    },
+    {
+     "goal": "No wait. Make that 4. four",
+     "way": "brain",
+     "last_word": 832,
+     "passed_on": 1273,
+     "started": 676,
+     "acted": 2398,
+     "finished": 2550,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "result: The monitor arm order is now three.",
+    "result: The monitor arm order is now four."
+   ]
+  },
+  {
+   "task": "read",
+   "ok": true,
+   "answer_heard_ms": 1731,
+   "voice_ms": 1514,
+   "done_ms": 614,
+   "trace": [
+    {
+     "goal": "What is the biggest order on my screen right now?",
+     "way": "brain",
+     "last_word": 1056,
+     "passed_on": 1219,
+     "started": 1220,
+     "acted": null,
+     "finished": 1351,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "result: The biggest is Theo Lindqvist's order of four cable trays.",
+    "heard: What is the biggest order on my screen right now?",
+    "said: The biggest is Theo Lindqvist’s order of four cable trays."
+   ]
+  },
+  {
+   "task": "yes",
+   "ok": true,
+   "done_ms": 1235,
+   "trace": [
+    {
+     "goal": "Delete the standing mat order",
+     "way": "brain",
+     "last_word": 10815,
+     "passed_on": 766,
+     "started": 767,
+     "acted": 1425,
+     "finished": 11831,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "hold: Delete order",
+    "heard: Delete the standing mat order",
+    "said: I found Priya Nair’s order for three standing mats. Should I delete that order?",
+    "result: Priya Nair's standing mat order is deleted.",
+    "heard: Yes, do it",
+    "said: Done, Priya Nair’s standing mat order is deleted."
+   ]
+  },
+  {
+   "task": "no",
+   "ok": true,
+   "trace": [
+    {
+     "goal": "Delete the standing mat order",
+     "way": "brain",
+     "last_word": 29990,
+     "passed_on": 1006,
+     "started": 1006,
+     "acted": 1699,
+     "finished": 30703,
+     "status": "declined"
+    }
+   ],
+   "words": [
+    "hold: Delete order",
+    "heard: Delete the standing mat order",
+    "said: I found Priya Nair’s order for three standing mats. Should I delete it?",
+    "result: I did not do it: Delete order. Nothing was sent or changed.",
+    "heard: No, leave it",
+    "said: Got it, I’ll leave the order unchanged."
+   ]
+  },
+  {
+   "task": "stop",
+   "ok": true,
+   "stopped_ms": -631,
+   "trace": [
+    {
+     "goal": "Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. an",
+     "whole": "Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. and then add an order for Grace Hopper for one desk lamp.",
+     "way": "brain",
+     "last_word": 1217,
+     "passed_on": 788,
+     "started": 794,
+     "acted": null,
+     "finished": 1654,
+     "status": "stopped"
+    }
+   ],
+   "words": [
+    "result: Stopped before I changed anything.",
+    "heard: Set the monitor arm to three ; put a note on the cable tray saying ship by Friday ; and then add an order for Grace Hopper for one desk lamp. Stop"
+   ]
+  },
+  {
+   "task": "hard",
+   "ok": true,
+   "voice_ms": 3314,
+   "done_ms": 3885,
+   "trace": [
+    {
+     "goal": "(left out here: the question was in the owner's own words)",
+     "whole": "(left out here: the question was in the owner's own words)",
+     "way": "brain",
+     "last_word": 4745,
+     "passed_on": 2028,
+     "started": 2030,
+     "acted": null,
+     "finished": 4751,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "(left out here: the question was in the owner's own words)",
+    "(left out here: the question was in the owner's own words)",
+    "(left out here: the question was in the owner's own words)"
+   ]
+  },
+  {
+   "task": "timer",
+   "ok": true,
+   "set_ms": 1533,
+   "trace": [
+    {
+     "goal": "Set a timer for 8 seconds for the pasta.",
+     "way": "reflex",
+     "last_word": 2039,
+     "passed_on": 2192,
+     "started": 2193,
+     "acted": 2274,
+     "finished": 2350,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Set a timer for eight seconds for the pasta",
+    "result: Okay, 8 seconds, for pasta.",
+    "said: Eight.",
+    "said: Time’s up—pasta."
+   ]
+  }
+ ]
+}

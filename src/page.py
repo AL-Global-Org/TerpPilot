@@ -19,7 +19,9 @@ sys.coinit_flags = 0        # one shared COM apartment, so any thread may use wh
 import comtypes                                                         # noqa: E402
 import comtypes.client                                                  # noqa: E402
 
+import handover                                                         # noqa: E402
 import knobs                                                            # noqa: E402
+import gaming                                                           # noqa: E402
 import native                                                           # noqa: E402
 import overlay                                                          # noqa: E402
 import pc
@@ -81,6 +83,8 @@ def client():
             # Everything in view, and tabs that do not fit. Asking for the kinds as well takes the window half as long again, so rows_of sorts those out
             _client.showing = a.CreateOrCondition(a.CreatePropertyCondition(OFF, False), a.CreatePropertyCondition(KIND, 50019))
             _client.scrolls = a.CreateAndCondition(a.CreatePropertyCondition(SCROLLS, True), a.CreatePropertyCondition(OFF, False))
+            _client.raw = _client.wanted.Clone()            # the usual view leaves out plain boxes, and the words of a line in a list, since its name has them already
+            _client.raw.TreeFilter = a.RawViewCondition
             _client.glimpse = a.CreateCacheRequest()        # enough to know what a row says and where it is
             for p in (RECT, KIND, NAME):
                 _client.glimpse.AddProperty(p)
@@ -187,6 +191,8 @@ def rows_of(found, known, web):
 
 def labels(window_id, most=700):
     """Only the names of what is visible in any window, its tabs included, and what stands in its boxes. Never what is in a password box."""
+    if gaming.closed(window_id):
+        return []
     a = client()
     found = a.ElementFromHandle(window_id).FindAllBuildCache(4, a.visible, a.wanted)
     out = []
@@ -390,6 +396,7 @@ class Page(Window):
     settle_for = 2.5
     kept, keeps = "title doc tabs body url rows options labels text snapshot blind canvas asks".split(), Known
     url, title, body, tabs, doc = "", "", (), (), None              # until it has been read
+    home = None                 # a browser window belongs to no other, see onward() in pilot.py
     loudness = None             # what the video's sound was before it was changed, for undo
     spaced, lists = False, True             # did the app put a space behind the name it filled in; does it offer names at all
     quit = staticmethod(lambda: False)      # did he say stop? Then a slow page is not waited for any longer
@@ -524,8 +531,11 @@ class Page(Window):
         self.body = tidy(body)
         if spins := [r for r in self.body if r["role"] == "Spinner"]:
             for r in self.body:
-                if (now := knobs.says(self, r, spins)) is not None:
-                    r["value"] = now
+                try:
+                    if (now := knobs.says(self, r, spins)) is not None:
+                        r["value"] = now
+                except comtypes.COMError:       # the page has just taken it away
+                    pass
         self.rows = {**{r["id"]: r for r in self.tabs + [r for r in self.body if r["role"] != "Text"]}, **self.painted}
         self.options = self.choices()
         self.labels = [r["label"] for r in self.body if r["role"] == "Text"]
@@ -554,17 +564,17 @@ class Page(Window):
         return self.blind or sum(r["role"] != "Text" for r in self.body) < THIN
     def allow(self, hwnd, url):
         """Stops here when this is an app or a site that he wants left alone. Nothing of it stays, not even its title."""
-        private = privacy.names.shut(hwnd, url)
-        if private:
+        shut = gaming.closed(hwnd, url)
+        if shut:
             self.title, self.url, self.doc, self.tabs, self.body, self.rows, self.options, self.labels, self.text = "(private)", "", None, (), (), {}, {}, [], ""
-            raise Private(privacy.CLOSED.format(private))
+            raise Private(shut)
 
     def choices(self):
         found, a = {}, client()
         for r in [r for r in self.body if r["role"] == "ComboBox"][:8]:
             try:
                 kids = r["el"].FindAllBuildCache(4, a.option, a.wanted)
-                names = [kids.GetElement(i).CachedName for i in range(min(kids.Length, 60))]
+                names = [kids.GetElement(i).CachedName for i in range(min(kids.Length, 300))]
             except comtypes.COMError:
                 names = []
             if names:
@@ -615,8 +625,8 @@ class Page(Window):
         no = (overlay.notice(self.body) or {}).get("no") if self.url.startswith("http") else None
         if no:
             body.append(f"There is a cookie notice. [{no['id']}] turns it down; accept only if he says so.")
-        if any(self.his(r) for r in self.body):
-            body.append("Passwords, codes and proof that he is human are his to give. If the goal needs one, stop with fail and tell him what to do.")
+        if handover.wall(self):
+            body.append("Passwords, codes and proof that he is human are his to give. If the goal needs one, do what comes before it, then end with fail and \"Your turn: \" and what he has to do. You go on after that.")
         if self.painted:
             body.append("Painted part, read from its picture:")
             body += [f"[{i}] {r['role'].lower()}" + (f" {q(r['label'])}" if r["label"] else "") + (f" = {q(r['value'])}" if r["value"] else "")
@@ -637,7 +647,7 @@ class Page(Window):
     @staticmethod
     def his(r):
         """A password box, or the box that says he is not a robot: nobody fills those in for him."""
-        return bool(r.get("is_password")) or r["role"] in ("CheckBox", "Button") and bool(overlay.HUMAN.search(r["label"]))
+        return bool(r.get("is_password")) or r["role"] in ("CheckBox", "Button") and bool(overlay.HUMAN.search(r["label"])) or r["role"] == "Edit" and bool(overlay.LETTERS.search(r["label"]))
     def called(self, r):
         """What the page's own code calls a control, for one that has no name."""
         try:
@@ -670,6 +680,30 @@ class Page(Window):
         except (comtypes.COMError, AttributeError):
             pass
         return near or self.above(self.rows[id], self.body), False      # many pages do not say what belongs together
+
+    def whose(self, id, alone=True):
+        """Which one it is: the nearest words that are not the name of a button. "Delete" stands in every line of a list, and only its line says of what.
+        Not alone: all the words up to where the next one of that name begins, because "Shared" beside the button can stand in every line as well."""
+        a, el, best = client(), self.rows[id].get("el"), ""
+        if self.blind or not self.doc or not el:
+            return self.around(id)[0]
+        names = {r["label"] for r in self.body if r["role"] in ("Button", "SplitButton", "MenuItem")}
+        try:
+            like = a.CreateAndCondition(a.CreatePropertyCondition(KIND, el.CurrentControlType), a.CreatePropertyCondition(NAME, el.CurrentName or ""))
+            for _ in range(25):
+                el = a.ControlViewWalker.GetParentElement(el)
+                if not el or el.CurrentControlType == 50030 or best and el.FindAll(4, like).Length > 1:
+                    break
+                found = el.FindAllBuildCache(4, a.CreatePropertyCondition(KIND, 50020), a.raw)
+                said = [x for i in range(min(found.Length, 200)) for x in [(found.GetElement(i).CachedName or "").strip()] if re.search(r"\w", x) and x not in names]
+                if best and len("".join(said)) > 600:           # no line of a list any more: a whole feed, which never stands still
+                    break
+                best = "\n".join(said) or best
+                if best and alone:
+                    break
+        except (comtypes.COMError, AttributeError):
+            pass
+        return best or self.around(id)[0]
 
     # ---- hands ------------------------------------------------------------
     def point(self, r):
@@ -1065,7 +1099,7 @@ class Page(Window):
             u.SetKeyboardState(now)
             down, up = (0x104, 0x105) if 18 in held and 17 not in held else (0x100, 0x101)
             u.SendMessageTimeoutW(hwnd, down, code, 1 | scan << 16 | wide, 2, 800, c.byref(out))
-            if code == 13 and held == [16]:
+            if code == 13 and held in ([], [16]):
                 u.SendMessageTimeoutW(hwnd, 0x102, 13, 1 | scan << 16, 2, 800, c.byref(out))
             u.SendMessageTimeoutW(hwnd, up, code, 1 | scan << 16 | wide | 3 << 30, 2, 800, c.byref(out))
         finally:
@@ -1433,7 +1467,10 @@ class Page(Window):
         self.chord("ctrl+a")
         self.chars(url)
         time.sleep(.05)
-        if url.split("//")[-1] not in (bars[0].GetCurrentPropertyValue(VALUE) or ""):
+        end, there = time.perf_counter() + 1, lambda: url.split("//")[-1] in (bars[0].GetCurrentPropertyValue(VALUE) or "")
+        while not there() and time.perf_counter() < end:        # a busy PC needs a moment longer
+            time.sleep(.02)
+        if not there():
             self.key("escape")
             raise Stop("the address bar did not take the address")
         self.key("delete")                      # drop what the browser would like to add to it
@@ -1574,9 +1611,11 @@ class Page(Window):
             hit = next((r for r in rows if r["role"] != "Text" and want in (reflex.label(r), reflex.lead(r))), None)
             said = [r for r in rows if f" {want} " in f" {' '.join(words.clean(r['label']))} "]
             return hit or None if exact else hit or next((r for r in said if r["role"] == "Text"), None), None if exact else next(iter(said), None)
+        self.passed = []                        # buttons that came by meanwhile: the one that was meant may be called something else
         if not want:
             return None
         hit, close = best(self.read().body)
+        here = {r["label"] for r in self.body}
         if hit:
             return hit
         end = time.perf_counter() + wait
@@ -1597,6 +1636,7 @@ class Page(Window):
                 for way in (1, -1):
                     for rows in lift.screens(way, lambda: check() or time.perf_counter() > until, not exact):
                         hit, near = best(rows)
+                        self.passed += [r["label"] for r in rows if r["role"] == "Button" and r["label"] and r["label"] not in here and r["label"] not in self.passed]
                         if hit:
                             return self.stands(lift, hit, way, best)
                         like = like or near and near["label"]

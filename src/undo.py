@@ -36,9 +36,11 @@ LOUDNESS, MEDIA = {"volume", "louder", "quieter", "mute", "unmute"}, {"play": "p
 FRAMES = {"minimize", "maximize", "restore", "move", "full screen"}
 # After these nothing is different, so they are not what he means. None: whatever the step says.
 QUIET = {"sys": {"find", "clipboard", "read", "pc", "power", "undo"}, "media": {"info", "stop", "undo"}, "obs": {"status"}, "agent": {"read", "status", "show", "watch", "drop", "waiting", "more", "yet"}, "work": {"open", "status"}, "habit": {"run", "list", "timers"}, "pick": {"download"}, "web": {"find"}, "privacy": {"have", "where", "list"}, "hello": None,
-         "drag": {"pan", "zoom", "hover", "undo", "redo", "double", "right"}, "pc": {"reload", "keep scrolling", "stop scrolling"}, "guide": None, "listen": None, "cells": None, "doc": None, "peek": None, "fill": None, "undo": None, "timer": None, "list": None, "remember": None, "forget": None, "recall": None, "page": None, "tools": None, "tool": None, "teach": None, "tweak": None, "program": {"updates", "stop"}}
+         "drag": {"pan", "zoom", "hover", "undo", "redo", "double", "right"}, "pc": {"reload", "keep scrolling", "stop scrolling"}, "guide": None, "follow": None, "listen": None, "cells": None, "doc": None, "gsheet": None, "gdoc": None, "peek": None, "fill": None, "space": None, "undo": None, "fix": None, "timer": None, "weather": None, "list": None, "remember": None, "forget": None, "recall": None, "page": None, "check": None, "papers": None, "tools": None, "tool": None, "teach": None, "agenda": None, "tweak": None, "skill": None, "pin": {"list", "there"}, "program": {"updates", "stop"}}
+QUIET["drag"] |= {"middle", "pick", "let go"}
 LOOSE = {"files", "files window", "window", "sound", "setting", "clipboard", "timer", "note", "list", "habit"}      # what goes back by itself, whatever was pressed after it
 KEYS = re.compile(r"(?i)(?:shift\+)?(?:tab|escape|esc|home|end|page ?up|page ?down|(?:arrow)?(?:up|down|left|right))|ctrl\+(?:c|a|f|home|end)")
+QUIET["inbox"] = {"", "missed", "read", "from"}
 PICKS = {"ListItem", "TabItem", "TreeItem", "DataItem", "RadioButton", "Text"}      # one of several: pressing it again changes nothing
 # The two names of one switch. "Save" that became "Saved" is none: pressed again, it saves again.
 SIDES = [("like", "liked"), ("follow", "following"), ("star", "starred"), ("bookmark", "bookmarked"), ("upvote", "upvoted"), ("show", "hide"), ("expand", "collapse"), ("play", "pause"), ("on", "off"), ("enable", "disable"), ("add", "remove")]
@@ -280,7 +282,7 @@ def by_addon(me, step, window, do, act):
         add("drawing", "Took my drawing off the board.", again(do="drag", act="undo", mine=True), do=do)
     elif do == "drag" and not step.get("select"):
         canvas = me.host.owner("drag").quick("undo", window)
-        add("drawing", "what I dragged", again(**canvas), do=do) if canvas else add("click", "I dragged something there")
+        add("drawing", "what I dragged", again(**canvas), do=do) if canvas else add("click", "I held something down there" if act == "hold" else "I dragged something there")
     elif do == "media" and act == "rename":
         add("files", "the old file names", again(do="media", act="undo"), do=do)
     elif do == "media":
@@ -384,7 +386,7 @@ def windows(host, was, then=lambda: None, **more):
         text = native.c.create_unicode_buffer(300)
         native.u.GetWindowTextW(native.w.HWND(h), text, 300)
         return short(re.split(r" [-\u2013\u2014] ", text.value)[-1]) or "the window"
-    home = lambda box: (pc.screen_at(box) or [None])[0]
+    home = lambda box: pc.screen_at(box)[0]
     # A window that fills its screen grows into it for a moment, so there only the screen counts.
     like = lambda a, b: a[1] == b[1] and (a[1] == "small" or a[1] == "full" and home(a[2]) == home(b[2]) or all(abs(x - y) < 16 for x, y in zip(a[2], b[2])))
     pairs = [(old, new) for old in was if there(old[0]) and not like(old, new := look(old[0]))]

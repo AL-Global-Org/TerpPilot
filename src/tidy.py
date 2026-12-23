@@ -21,7 +21,9 @@ from pc import Trouble
 P = c.c_void_p
 PLAIN = set("txt md csv tsv json log srt vtt html htm rtf xml ini cfg toml yaml yml tex py js ts lua css ps1 bat sql c h cpp cs java go rs".split())
 PACKED = {"docx": r"word/(?:document|header\d*|footnotes)\.xml", "pptx": r"ppt/slides/slide\d+\.xml", "xlsx": r"xl/(?:sharedStrings|worksheets/sheet\d+)\.xml", "odt": r"content\.xml", "ods": r"content\.xml", "odp": r"content\.xml"}
-READS = PLAIN | set(PACKED) | {"pdf"}
+WINDOWS = {"pdf": ("{6C337B26-3E38-4F98-813B-FBA18BAB64F5}", "{b824b49d-22ac-4161-ac8a-9916e8fa3f7f}", 3), "doc": ("{f07f3920-7b8c-11cf-9be8-00aa004b9986}", "{00000109-0000-0000-C000-000000000046}", 5),
+           "rtf": ("{e2403e98-663b-4df6-b234-687789db8560}", "{00000109-0000-0000-C000-000000000046}", 5)}         # read by a part of Windows itself: which one, how it takes a file, and where that is in its table
+READS = PLAIN | set(PACKED) | set(WINDOWS)
 SMALL = set("the a an my that this file files called named about i of for with where it was is in on and or from to me we our something some thing".split())
 FOLDERS = {"picture": ("Pictures", "images", "photos"), "video": ("Videos", "movies", "clips"), "audio": ("Music", "audio", "sounds"), "document": ("Documents", "docs"), "pdf": ("Documents", "docs"),
            "spreadsheet": ("Documents", "docs"), "presentation": ("Documents", "docs"), "archive": ("Zips", "archives", "zip files"), "app": ("Programs", "installers", "apps", "software"), "": ("Other", "misc")}
@@ -44,37 +46,40 @@ class Stat(c.Structure):
     _fields_ = [("id", w.ULONG), ("brk", c.c_int), ("flags", c.c_int), ("loc", w.ULONG), ("set", c.c_byte * 16), ("kind", w.ULONG), ("prop", P), ("source", w.ULONG), ("start", w.ULONG), ("length", w.ULONG)]
 
 
-def pdf(path, most):
-    """The words of a PDF, from the reader that is part of Windows. No package needed."""
+def pages(path, most):
+    """What a PDF says, page by page, also the empty ones. An old Word file or RTF is one long page. From the readers that are part of Windows, no package needed."""
     page.client()
     guid, filter_, flags = lambda s: c.byref(page.comtypes.GUID(s)), page.comtypes.GUID("{89BCB740-6119-101A-BCB7-00DD010655AF}"), w.ULONG()
     ask = lambda p, i, *a: c.WINFUNCTYPE(c.c_long, P, *[P if isinstance(x, (P, int, type(None))) else type(x) for x in a])(c.cast(c.cast(p, c.POINTER(P))[0], c.POINTER(P))[i])(p, *a) & 0xFFFFFFFF
-    open_, out, n, stat, b = [], [], 0, Stat(), c.create_unicode_buffer(4096)
+    open_, out, n, stat, b, kind = [], [], 0, Stat(), c.create_unicode_buffer(4096), os.path.splitext(path)[1][1:].casefold()
+    which, way, load = WINDOWS[kind]
     try:
         stream, reader, words = P(), P(), P()
         c.OleDLL("shlwapi").SHCreateStreamOnFileEx(w.LPCWSTR(path), 0x40, 0, False, None, c.byref(stream))
         open_.append(stream)
-        c.OleDLL("ole32").CoCreateInstance(guid("{6C337B26-3E38-4F98-813B-FBA18BAB64F5}"), None, 1, guid("{b824b49d-22ac-4161-ac8a-9916e8fa3f7f}"), c.byref(reader))
+        c.OleDLL("ole32").CoCreateInstance(guid(which), None, 1, guid(way), c.byref(reader))
         open_.append(reader)
-        if ask(reader, 3, stream, w.DWORD(0)) or ask(reader, 0, c.addressof(filter_), c.addressof(words)):
-            return ""
+        if ask(reader, load, stream, *[w.DWORD(0)] * (kind == "pdf")) or ask(reader, 0, c.addressof(filter_), c.addressof(words)):
+            return []
         open_.append(words)
         if ask(words, 3, w.ULONG(63), w.ULONG(0), None, c.addressof(flags)):
-            return ""
+            return []
         while n < most and not ask(words, 4, c.addressof(stat)):
+            if stat.flags & 1:
+                out.append("")
             while stat.flags & 1 and n < most:
                 size = w.ULONG(4095)
                 code = ask(words, 5, c.addressof(size), c.addressof(b))
                 if code not in (0, 0x41709):
                     break
-                out.append(b[:size.value])
+                out[-1] += b[:size.value]
                 n += size.value
                 if code:                        # that was the last of this piece
                     break
     finally:
         for x in reversed(open_):
             ask(x, 2)
-    return " ".join(out)
+    return out
 
 
 def away(path):
@@ -88,8 +93,8 @@ def inside(path, most=60_000):
     try:
         if away(path):
             return ""
-        if ext == "pdf":
-            return pdf(path, most).casefold()
+        if ext in WINDOWS:
+            return " ".join(pages(path, most)).casefold()
         if ext in PACKED:
             with zipfile.ZipFile(path) as z:
                 raw = b" ".join(z.open(n).read(most * 8) for n in sorted(z.namelist(), key=len)[:400] if re.fullmatch(PACKED[ext], n))[:most * 12].decode("utf-8", "replace")

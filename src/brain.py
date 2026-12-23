@@ -20,6 +20,7 @@ import chatgpt
 import line
 import parts
 import accounts
+import sent
 import small
 from line import Down
 from steps import wording
@@ -100,9 +101,26 @@ class Warm:
         """What its last answer came down to, written properly."""
 
 
-class ClaudeBrain(Warm):
+class Numbered(Warm):
+    """A brain that can be told to stop writing. Its questions have numbers, so that giving one up, however late that comes, never touches the one after it."""
+    number = asking = unwanted = 0              # of the last question, of the one that is being answered, and of the last one nobody waits for any more
+    dropped = property(lambda self: 0 < self.number == self.unwanted)
+
+    def begin(self):
+        self.number += 1
+        self.asking = self.number
+
+    def drop(self):
+        n = self.asking
+        if n:
+            self.unwanted = n
+            self.cut_off(n)
+        return True                             # cut off or not, the question stays in the conversation
+
+
+class ClaudeBrain(Numbered):
     """One long-lived `claude -p` process per conversation, all tools removed."""
-    long, hurry = LONG, HURRY
+    long, hurry, patience = LONG, HURRY, 10     # patience: seconds for it to say that it heard a stop
 
     def __init__(self, model, system, effort="low", tools=""):
         system = wording(system, self.short)
@@ -121,26 +139,57 @@ class ClaudeBrain(Warm):
              "--system-prompt", system],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
             cwd=tempfile.gettempdir(), creationflags=NOWINDOW)
-        self.asked = False
+        self.asked, self.door = False, threading.Lock()
         self.up()
 
     def up(self):
-        self.p, self.err = self.start(), []
+        self.p, self.err, self.stops, self.stopped = self.start(), [], 0, 0         # how often it was told to stop, and how often it said that it heard
         threading.Thread(target=lambda p=self.p, err=self.err: err.extend(p.stderr), daemon=True).start()
 
+    def cut_off(self, n):
+        """Ends answer n within milliseconds. The next question waits until the program says it has heard this, so it cannot end that one."""
+        if self.door.acquire(timeout=.5):       # else the question is still on its way in, and ask() does this
+            try:
+                if self.asking == n:
+                    self.stops += 1
+                    self.p.stdin.write(json.dumps(dict(type="control_request", request_id=f"stop-{self.stops}", request=dict(subtype="interrupt"))).encode() + b"\n")
+                    self.p.stdin.flush()
+            except (OSError, ValueError):       # it has ended by itself
+                pass
+            finally:
+                self.door.release()
+
     def ask(self, text, on_text=None, picture=None):
+        with self.door:
+            self.begin()
+        try:
+            return self.answer(text, on_text, picture)
+        finally:
+            self.asking = 0
+
+    def answer(self, text, on_text, picture):
         t, fresh, self.asked = Timed(on_text), not self.asked, True
         content = [dict(type="text", text=text)]
         if picture:                 # base64 png
             content.insert(0, dict(type="image", source=dict(type="base64", media_type="image/png", data=picture)))
         message = dict(type="user", message=dict(role="user", content=content))
         line, why, said = json.dumps(message).encode() + b"\n", None, 0
-        while self.late:
+        silent = threading.Timer(self.patience, end, (self.p,))         # one that never says it heard would keep every later question waiting. Without it a new one takes over
+        silent.daemon = True
+        if self.stopped < self.stops:
+            silent.start()
+        while self.late or self.stopped < self.stops:
             got = self.p.stdout.readline()
-            self.late = bool(got) and json.loads(got).get("type") != "result"
+            if not got:
+                self.late = False
+                break
+            kind = json.loads(got).get("type")
+            self.late, self.stopped = self.late and kind != "result", self.stopped + (kind == "control_response")
+        silent.cancel()
         try:
-            self.p.stdin.write(line)
-            self.p.stdin.flush()
+            with self.door:
+                self.p.stdin.write(line)
+                self.p.stdin.flush()
         except OSError:
             if not fresh:
                 raise
@@ -148,9 +197,10 @@ class ClaudeBrain(Warm):
             got = self.p.stdout.readline()
             if not got and fresh:       # it now and then dies at the start, when another Claude is just writing the shared settings file
                 fresh = False
-                self.up()
-                self.p.stdin.write(line)
-                self.p.stdin.flush()
+                with self.door:
+                    self.up()
+                    self.p.stdin.write(line)
+                    self.p.stdin.flush()
                 continue
             fresh = False
             if not got:
@@ -167,8 +217,12 @@ class ClaudeBrain(Warm):
                 elif kind == "message_stop" and why == "end_turn" and t.out[said:]:
                     self.late = True        # the program tidies up for a moment before it reports the same
                     return t.done("".join(t.out[said:]))
+            elif event.get("type") == "control_response":
+                self.stopped += 1
+            elif event.get("type") == "system" and event.get("subtype") == "init" and self.dropped:
+                self.cut_off(self.number)       # it begins only now, and takes no notice of what came before that
             elif event.get("type") == "result":
-                if event.get("is_error"):
+                if event.get("is_error") and not self.dropped:
                     why = str(event.get("result"))[:600]
                     raise Refused(why) if "/legal/aup" in why or "can't help with this" in why else RuntimeError(why)
                 return t.done(event.get("result"))
@@ -187,9 +241,9 @@ class ClaudeBrain(Warm):
             self.p.kill()
 
 
-class CodexBrain(Warm):
+class CodexBrain(Numbered):
     """`codex app-server` over stdio, read-only sandbox, no tools, one thread per conversation."""
-    long = LONG
+    long, hooks, turn = LONG, True, (0, "")     # hooks: are there any of his own; turn: which question it is at, and what Codex calls that
     FINE = {"userMessage", "agentMessage", "reasoning"}
 
     def __init__(self, model, system, effort="low", tier=None, web=False):
@@ -198,13 +252,14 @@ class CodexBrain(Warm):
         self.fine = self.FINE | ({"webSearch"} if web else set())
         self.p = chatgpt.app_server("-c", f'web_search="{"live" if web else "disabled"}"')
         try:
-            self.rpc("initialize", dict(clientInfo=dict(name="terppilot", title="TerpPilot", version="0.3")))
+            self.rpc("initialize", dict(clientInfo=dict(name="terppilot", title="TerpPilot", version=parts.version())))
             self.send(dict(method="initialized"))
             chatgpt.checked(self.rpc)
             params = dict(model=model, cwd=tempfile.gettempdir(), approvalPolicy="never", sandbox="read-only", baseInstructions=system, ephemeral=True)
             if tier:
                 params["serviceTier"] = tier
             self.thread = self.rpc("thread/start", params)["thread"]["id"]
+            self.hooks = chatgpt.hooked(self.rpc, self.thread)
         except Exception:
             self.kill()
             raise
@@ -233,12 +288,31 @@ class CodexBrain(Warm):
                     raise RuntimeError(str(m["error"])[:600])
                 return m["result"] or {}
 
+    def cut_off(self, n):
+        """Ends answer n. Codex then skips the hooks that belong at the end of an answer, so with hooks of his own it may write on."""
+        at, turn = self.turn
+        if at == n and not self.hooks:
+            try:
+                self.send(dict(id=f"stop-{n}", method="turn/interrupt", params=dict(threadId=self.thread, turnId=turn)))
+            except (OSError, ValueError):       # it has ended by itself
+                pass
+
     def ask(self, text, on_text=None, picture=None):
+        self.begin()
+        try:
+            return self.answer(text, on_text, picture)
+        finally:
+            self.asking = 0
+
+    def answer(self, text, on_text, picture):
         t, last = Timed(on_text), ""
         while self.late:
             self.late = self.read().get("method") != "turn/completed"
-        self.rpc("turn/start", dict(threadId=self.thread, effort=self.effort, input=[
-            *([dict(type="image", url="data:image/png;base64," + picture)] if picture else []), dict(type="text", text=text)]))
+        turn = self.rpc("turn/start", dict(threadId=self.thread, effort=self.effort, input=[
+            *([dict(type="image", url="data:image/png;base64," + picture)] if picture else []), dict(type="text", text=text)])).get("turn") or {}
+        self.turn = self.number, turn.get("id")
+        if self.dropped:                        # before it had a name
+            self.cut_off(self.number)
         while True:
             m = self.read()
             method, params = m.get("method", ""), m.get("params", {})
@@ -366,6 +440,9 @@ class AnthropicBrain(Web):
             return e
 
 
+ENDING = re.compile(r'^[ \t]*\{"do": ?"(?:done|ask|fail|look)".*\}[ \t]*$', re.M)
+
+
 def circles(text):
     """Small models can get stuck and say the same thing for ever. Is that what the end of this looks like?"""
     m = re.search(r"(.{3,200}?)\1{7,}$", text[-2400:], re.S)
@@ -452,6 +529,9 @@ class OpenBrain(Web):
                     looked = len(wrote)
                     if circles(wrote):
                         self.stream.close()
+                        if self.plans and (m := ENDING.search("".join(t.out))):       # it wrote its ending and then again and again: up to the first one it is a good answer, and nothing runs after that
+                            t.out[:] = [m.string[:m.end()]]
+                            return
                         raise Down(f"{self.name} got stuck repeating itself. Ask me once more. If it happens often, use a larger model.")
                 if time.perf_counter() - t.start > self.most:
                     self.stream.close()
@@ -533,7 +613,7 @@ def lost(brain, e):
 def make(role, system, web=False, setup=None):
     """A brain for this role, "brain" (plans) or "thinker", as the setup says. web: it may search the web, if this kind can."""
     m = (setup or parts.now())[role]
-    return line.guard(made(m, system, web), parts.where(m))
+    return sent.watch(line.guard(made(m, system, web), parts.where(m)), m, system, web)
 
 
 def made(m, system, web):

@@ -24,7 +24,9 @@ def wrote(what):
 def claude():
     write = lambda text: out(type="stream_event", event=dict(delta=dict(type="text_delta", text=text)))
     for line in sys.stdin:
-        text = json.loads(line)["message"]["content"][-1]["text"]; wrote(text[-3000:]); n = begun = 0
+        m = json.loads(line)
+        if m["type"] == "control_request": out(type="control_response", response=dict(subtype="success", request_id=m["request_id"])); continue
+        text = m["message"]["content"][-1]["text"]; wrote(text[-3000:]); n = begun = 0
         while True:
             say = now(); how = say.get("claude", "ok")
             if how == "half":

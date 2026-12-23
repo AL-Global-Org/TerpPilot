@@ -10,12 +10,14 @@ import re
 import subprocess
 import threading
 import time
-from datetime import date
 from pathlib import Path
 
+import monitors
 import native
+import when
 import words
 from native import u, w
+from when import clock
 
 MEDIA = {"play", "pause", "next", "previous"}
 SOUND = {"volume", "louder", "quieter", "mute", "unmute"}
@@ -146,6 +148,8 @@ def frame(act, window_id):
         while time.time() < end:
             if not u.IsWindow(w.HWND(window_id)) or not u.IsWindowVisible(w.HWND(window_id)):
                 return
+            if boxes := native.popups(window_id):
+                raise Trouble(f"it asks something first: {(native.message(boxes[0])[0] or native.title(boxes[0]))[:200]!r}")
             time.sleep(.05)
         raise Trouble("the window is still open; it may be asking something first")
     u.ShowWindowAsync(w.HWND(window_id), FRAME[act])
@@ -171,13 +175,17 @@ def screens():
         found.append((handle, i.all, i.work, bool(i.flags & 1)))
         return True
     u.EnumDisplayMonitors(None, None, native.c.WINFUNCTYPE(w.BOOL, w.HMONITOR, w.HDC, native.c.POINTER(w.RECT), w.LPARAM)(visit), 0)
-    return sorted(found, key=lambda s: s[1].left)
+    return sorted(found, key=lambda s: (s[1].left, s[1].top))
 
 
-def screen_at(box):
-    """The monitor that has the middle of this box."""
-    x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
-    return next((s for s in screens() if s[1].left <= x < s[1].right and s[1].top <= y < s[1].bottom), None)
+def edges(r):
+    return r.left, r.top, r.right, r.bottom
+
+
+def screen_at(box, all_=None):
+    """The monitor that has the middle of this box, or most of it, or is nearest."""
+    all_ = all_ or screens()
+    return all_[monitors.on([edges(s[1]) for s in all_], box)]
 
 
 def screen_of(window_id):
@@ -185,56 +193,61 @@ def screen_of(window_id):
     return u.MonitorFromWindow(w.HWND(window_id), 2)
 
 
+def scale_of(screen):
+    x, y = w.UINT(), w.UINT()
+    native.c.windll.shcore.GetDpiForMonitor(w.HMONITOR(screen[0]), 0, native.c.byref(x), native.c.byref(y))
+    return (x.value or 96) / 96
+
+
+def frame_of(window_id):
+    r = w.RECT()
+    u.GetWindowRect(w.HWND(window_id), native.c.byref(r))
+    return edges(r)
+
+
 def covers(window_id):
     """Is this window on its whole screen, taskbar and all?"""
-    r, now = w.RECT(), next((s for s in screens() if s[0] == screen_of(window_id)), None)
-    u.GetWindowRect(w.HWND(window_id), native.c.byref(r))
-    return bool(now) and (r.left, r.top, r.right, r.bottom) == (now[1].left, now[1].top, now[1].right, now[1].bottom)
+    now = next((s for s in screens() if s[0] == screen_of(window_id)), None)
+    return bool(now) and frame_of(window_id) == edges(now[1])
 
 
 def pick_screen(all_, now, where):
     """Which monitor he means. "Over" is to the main one, or away from it if the window is already there."""
     if len(all_) < 2:
+        if monitors.word(where) in ("main", "first", "here"):
+            return all_[0]
         raise Trouble("there is only one screen")
-    at, main = next(i for i, s in enumerate(all_) if s[0] == now), next(i for i, s in enumerate(all_) if s[3])
-    away = [i for i in range(len(all_)) if i != at]
-    where = str(where or "over").split()[0]
-    if where in ("main", "primary", "first") or where == "over" and at != main:
-        return all_[main]
-    if where == "second" and at == main:
-        away = [i for i in away if i != main]
-    if where == "second" and at != main and len(all_) == 2:
-        return all_[at]
-    if where in ("left", "right"):
-        side = [i for i in away if (i < at) == (where == "left")]
-        if not side:                                # already as far that way as it goes
-            return all_[0 if where == "left" else -1]
-        return all_[max(side) if where == "left" else min(side)]
-    return all_[away[0]]
+    main = next((i for i, s in enumerate(all_) if s[3]), 0)
+    try:
+        return all_[monitors.which([edges(s[1]) for s in all_], main, next((i for i, s in enumerate(all_) if s[0] == now), main), where)]
+    except ValueError as e:
+        raise Trouble(str(e))
 
 
 def shift(window_id, where):
-    """Put a window on another monitor. It keeps being full size if it was, and the keyboard stays where it is."""
-    h, to = w.HWND(window_id), pick_screen(screens(), screen_of(window_id), where)
-    if screen_of(window_id) == to[0] and not u.IsIconic(h):
+    """Put a window on another monitor: in the same half or corner if it was in one, full size if it was that. The keyboard stays where it is."""
+    import system                               # here, because it needs this file
+    h, all_ = w.HWND(window_id), screens()
+    old = next((s for s in all_ if s[0] == screen_of(window_id)), None) or screen_at(frame_of(window_id), all_)
+    to = pick_screen(all_, old[0], where)
+    if old[0] == to[0] and not u.IsIconic(h):
         return
-    full, r, area = bool(u.IsZoomed(h)), w.RECT(), to[2]
+    full, whole = bool(u.IsZoomed(h)), covers(window_id) and not u.IsZoomed(h)
     if full or u.IsIconic(h):
-        u.ShowWindow(h, 4)                          # to its normal size, without making it the active one
-    rect = lambda: (u.GetWindowRect(h, native.c.byref(r)), (r.right - r.left, r.bottom - r.top))[1]
-    wide, high = rect()
-    u.SetWindowPos(h, None, area.left + 40, area.top + 40, 0, 0, 0x11)          # there first: with another scaling it may change its own size
-    time.sleep(.05)
-    wide, high = (min(a, b) for a, b in zip(rect(), (area.right - area.left, area.bottom - area.top)))
-    u.SetWindowPos(h, None, (area.left + area.right - wide) // 2, (area.top + area.bottom - high) // 2, wide, high, 0x10)
+        u.ShowWindowAsync(h, 4)                 # to its normal size, without making it the active one
+        system.until(lambda: not u.IsZoomed(h) and not u.IsIconic(h), .6)
+    if old[0] != to[0]:
+        k, fixed = scale_of(to) / scale_of(old), not u.GetWindowLongW(h, -16) & 0x40000        # no edge to pull: its size is its own
+        try:
+            system.put(window_id, edges(to[1]) if whole else monitors.land(system.rect(window_id, True), edges(old[2]), edges(to[2]), k, fixed), to)
+        except Trouble:
+            if screen_of(window_id) != to[0]:
+                full and u.ShowWindowAsync(h, 3)
+                raise
     if full:
         u.ShowWindowAsync(h, 3)
-    end = time.time() + 1.5
-    while time.time() < end:
-        if screen_of(window_id) == to[0] and bool(u.IsZoomed(h)) == full:
-            return
-        time.sleep(.03)
-    raise Trouble("the window did not move")
+    if not system.until(lambda: screen_of(window_id) == to[0] and bool(u.IsZoomed(h)) == full, 1.5, .03):
+        raise Trouble("the window did not move")
 
 
 class Notes:
@@ -303,20 +316,14 @@ for f, args, out in ((k.CreateWaitableTimerW, [ctypes.c_void_p, w.BOOL, w.LPCWST
 class Alarm:
     """A moment on the clock that Windows wakes us at. Waiting for it costs nothing, and it also holds when the PC slept meanwhile or its clock was set."""
 
-    def __init__(self):
-        self.handle = k.CreateWaitableTimerW(None, False, None)
+    def __init__(self, wake=False):
+        self.handle, self.wake = k.CreateWaitableTimerW(None, False, None), wake        # wake: also out of sleep, where Windows' power settings allow it
 
     def set(self, at=None):
-        k.SetWaitableTimer(self.handle, ctypes.byref(ctypes.c_int64(int((at + 11644473600) * 10 ** 7))), 0, None, None, False) if at else k.CancelWaitableTimer(self.handle)
+        k.SetWaitableTimer(self.handle, ctypes.byref(ctypes.c_int64(int((at + 11644473600) * 10 ** 7))), 0, None, None, self.wake) if at else k.CancelWaitableTimer(self.handle)
 
     def close(self):
         k.CloseHandle(self.handle)
-
-
-def clock(at):
-    """"6:10 PM", with the day if that is not today."""
-    t, days = time.localtime(at), (date.fromtimestamp(at) - date.today()).days
-    return time.strftime("%I:%M %p", t).lstrip("0") + ("" if days == 0 else " tomorrow" if days == 1 else time.strftime(" on %A" if -7 < days < 7 else " on %B %d", t))
 
 
 def lasting(seconds):
@@ -329,72 +336,117 @@ def lasting(seconds):
 class Timers:
     """Timers and reminders. Kept in a file, so closing this program does not lose them. While it is closed Windows rings instead, see bell.py."""
     AFTER = 5       # seconds Windows waits longer than we do: it only rings if nobody took the timer off its list by then
+    LONG = 600      # seconds something rings aloud, and an alarm keeps the PC awake for it
 
-    def __init__(self, path, ring, bell=None):
+    def __init__(self, path, ring, bell=None, waits=False):
         self.path, self.ring, self.bell, self.lock, self.up = Path(path), ring, bell, threading.RLock(), time.time()
         self.list, self.closed, self.changed, self.trouble = [], False, lambda: None, None          # trouble: what he should know about the last change
+        self.waits, self.ringing = waits, []        # waits: what has rung stays in ringing, and in the file, until he answers it
         try:
-            self.list = [dict(at=float(t["at"]), what=str(t["what"])) for t in json.loads(self.path.read_text("utf-8"))]
+            rows = [when.sound(t) for t in json.loads(self.path.read_text("utf-8"))]
+            self.list, self.ringing = [t for t in rows if "rang" not in t], [t for t in rows if "rang" in t] if waits else []
         except OSError:
             pass
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, LookupError, AttributeError, OverflowError, StopIteration):
             aside(self.path)
-        self.poke, self.alarm = k.CreateEventW(None, False, False, None), Alarm()
+        self.poke, self.alarm, self.waker = k.CreateEventW(None, False, False, None), Alarm(), Alarm(True) if bell else None
         self.thread = threading.Thread(target=self.watch, daemon=True, name="timers")
-        self.thread.start()
+        if not waits:                           # else whoever waits for answers starts it
+            self.thread.start()
 
     def save(self):
         """Gives what he should know, if anything: a timer runs and rings whether or not it can be written down."""
         try:
-            keep(self.path, json.dumps(self.list, ensure_ascii=False))
+            keep(self.path, json.dumps(self.list + self.ringing, ensure_ascii=False))
         except Trouble as e:
             return f"The timer runs, but {e}, so it is lost if I am closed before it rings."
 
     def put(self, new):
         """The new list."""
         with self.lock:
+            new = self.apart(new)
             more, self.list = len(new) > len(self.list), new
             said = self.save()
             self.trouble = said if more else None
         k.SetEvent(self.poke)
         self.changed()
 
-    def add(self, seconds, what):
+    @staticmethod
+    def apart(rows):
+        """Two at the same minute are a thousandth of a second apart, because Windows' list and the panel tell them apart by their moment."""
+        out, seen = [], set()
+        for t in rows:
+            while round(1000 * t["at"]) in seen:
+                t = dict(t, at=t["at"] + .001)
+            seen.add(round(1000 * t["at"]))
+            out.append(t)
+        return out
+
+    def add(self, seconds, what, kind=None):
         seconds = float(seconds)
         if not 1 <= seconds <= 30 * 86400:
             raise Trouble("that is not a time I can set")
-        return self.again(dict(at=time.time() + seconds, what=str(what or "Timer")[:120].encode("utf-8", "ignore").decode()))
+        return self.again(dict(at=time.time() + seconds, what=str(what or kind or "Timer")[:120].encode("utf-8", "ignore").decode(), **({"kind": kind} if kind else {})))
+
+    def set(self, step):
+        """At a time on the clock, once or again and again, see when.py. The same one twice is still one."""
+        try:
+            new = when.row(step, time.time())
+        except (ValueError, TypeError, OverflowError) as e:
+            raise Trouble(str(e))
+        with self.lock:
+            return next((t for t in self.list if dict(t, at=int(t["at"])) == dict(new, at=int(new["at"]))), None) or self.again(new)
+
+    def answer(self, snooze=0):
+        """He has heard it: what rang. snooze: in so many seconds it rings once more."""
+        with self.lock:
+            rang, self.ringing = self.ringing, []
+            if rang:
+                self.put(self.list + [dict(at=time.time() + snooze, what=t["what"], **({"kind": t["kind"]} if t.get("kind") else {})) for t in rang if snooze])
+        return rang
 
     def again(self, t):
-        """One more, or one that was taken off comes back."""
+        """One more, or one that was taken off comes back, for its next time if that is over by now."""
+        if when.often(t) and t["at"] <= time.time():
+            t = dict(t, at=when.following(t, time.time()))
         with self.lock:
             self.put(self.list + [t])
-        return t
+            return self.list[-1]
 
     def drop(self, t):
         """This very one, whatever it is called. False if it has rung already."""
+        same = lambda x: x == t or when.often(t) and dict(x, at=0) == dict(t, at=0)         # one that comes back has another moment by now
         with self.lock:
-            had = t in self.list
+            had = any(same(x) for x in self.list)
             if had:
-                self.put([x for x in self.list if x != t])
+                self.put([x for x in self.list if not same(x)])
         return had
 
-    def cancel(self, what):
+    def cancel(self, what, sure=lambda t: True):
+        """sure: asks him first, for one that comes back."""
         with self.lock:
-            hit = [t for t in self.list if str(what).casefold() in t["what"].casefold()] or (self.list if len(self.list) == 1 else [])
+            hit = [t for t in self.list if str(what).casefold() in t["what"].casefold()] or [t for t in self.list if when.called(t, " ".join(words.clean(str(what))))] \
+                or (self.list if len(self.list) == 1 and ("alarm" not in str(what).casefold() or self.list[0].get("kind") == "alarm") else [])
             if len(hit) != 1:
                 raise Trouble("I could not tell which timer you mean" if self.list else "no timer is running")
-            self.put([t for t in self.list if t is not hit[0]])
+        if when.often(hit[0]) and not sure(hit[0]):
+            raise Trouble("he wants to keep it")
+        if not self.drop(hit[0]):
+            raise Trouble("it has rung already")
         return hit[0]
 
     def describe(self):
-        return [f"{t['what']} at {clock(t['at'])}, in {lasting(t['at'] - time.time())}" for t in sorted(self.list, key=lambda t: t["at"])]
+        return [f"{t['what']} at {clock(t['at'])}, in {lasting(t['at'] - time.time())}" + self.often(t) for t in sorted(self.list, key=lambda t: t["at"])]
+
+    @staticmethod
+    def often(t):
+        return ", " + when.often(t) if when.often(t) else ""
 
     def said(self, some=None):
         """How long is left, for the ear."""
         rows = sorted(self.list if some is None else some, key=lambda t: t["at"])
-        name = lambda t: f"The reminder {t['what']}" if t["what"].startswith("to ") else "The timer" if t["what"] == "Timer" else t["what"][:1].upper() + t["what"][1:]
-        return ". ".join(f"{name(t)} rings in {lasting(t['at'] - time.time())}, at {clock(t['at'])}" for t in rows) + "." if rows else "No timer is running."
+        name = lambda t: f"The reminder {t['what']}" if t["what"].startswith("to ") else f"The {t['what'].lower()}" if t["what"] in ("Timer", "Alarm", "Reminder") else t["what"][:1].upper() + t["what"][1:]
+        return ". ".join(f"{name(t)} rings in {lasting(t['at'] - time.time())}, at {clock(t['at'])}" + self.often(t) for t in rows) + "." if rows else "No timer is running."
 
     @staticmethod
     def name(t):
@@ -402,30 +454,39 @@ class Timers:
         return f"{round(1000 * t['at'])}"[-16:]
 
     def watch(self):
+        due = list(self.ringing)                # these rang, and nobody answered before this program was closed
         while not self.closed:
             now = time.time()
             with self.lock:
-                due = [t for t in self.list if t["at"] <= now]
-                if due:
-                    self.list = [t for t in self.list if t not in due]
+                new = [(t, *when.catch_up(t, now)) for t in self.list if t["at"] <= now]
+                if new:
+                    shown = self.bell.shown() if self.bell and any(now - last > self.AFTER for _, last, _ in new) else ()
+                    rung = [dict(t, at=last, rang=now) for t, last, _ in new if self.name(dict(at=last)) not in shown]        # otherwise Windows rang, while this program was closed or the PC asleep
+                    self.list = self.apart([t for t in self.list if t["at"] > now] + [dict(t, at=next_) for t, _, next_ in new if next_])
+                    if self.waits:
+                        same = lambda t: (t["what"], t.get("days"), t.get("every"), t.get("clock"))
+                        self.ringing = [t for t in self.ringing if not when.often(t) or same(t) not in map(same, rung)] + rung
+                    due += rung
                     self.save()                 # first, so that a crash can never make it ring twice
-                left = list(self.list)
-            shown = self.bell.shown() if self.bell and any(now - t["at"] > self.AFTER for t in due) else ()
+                left, loud = list(self.list), [t["rang"] + self.LONG for t in self.ringing if t.get("kind") == "alarm" and now - t["rang"] < self.LONG]
             for t in due:
-                if self.name(t) not in shown:   # otherwise Windows rang, while this program was closed or the PC asleep
-                    try:
-                        self.ring(t["what"], now - t["at"])
-                    except Exception:           # the timers after this one still have to ring
-                        pass
+                try:
+                    self.ring(t["what"], now - t["at"], *[t][:self.waits])
+                except Exception:               # the timers after this one still have to ring
+                    pass
+            due = []
             if self.bell:
-                self.bell.keep({self.name(t): (t["at"] + self.AFTER, "Time " + t["what"] if t["what"].startswith("to ") else t["what"][:1].upper() + t["what"][1:],
-                                               f"Time's up. It was set for {clock(t['at'])}.", True) for t in left})
-            if due:
+                self.bell.keep({self.name(dict(at=at)): (at + self.AFTER, "Time " + t["what"] if t["what"].startswith("to ") else t["what"][:1].upper() + t["what"][1:],
+                                                         clock(at, False) if t.get("kind") else f"Time's up. It was set for {clock(at, False)}.", "alarm" if t.get("kind") == "alarm" else True) for t in left for at in when.ahead(t)})
+                self.waker.set(min([t["at"] for t in left if t.get("kind") == "alarm"], default=None))
+                k.SetThreadExecutionState(0x80000003 if loud else 0x80000000)       # the PC and its screen stay on while an alarm rings
+            if new:
                 self.changed()
-            self.alarm.set(min([t["at"] for t in left], default=None))
+            self.alarm.set(min([t["at"] for t in left] + loud, default=None))
             k.WaitForMultipleObjects(2, (w.HANDLE * 2)(self.poke, self.alarm.handle), False, 0xFFFFFFFF)
 
     def close(self):
         self.closed = True
         k.SetEvent(self.poke)
-        self.thread.join(2)
+        if self.thread.is_alive():
+            self.thread.join(2)

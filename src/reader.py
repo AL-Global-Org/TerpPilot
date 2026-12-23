@@ -194,10 +194,16 @@ class Reader:
         if web and window.doc:
             got.near = tidy("\n".join(r["label"] for r in window.body if r["role"] in ("Text", "Edit")))
             held = viewer(window.at["window_id"]) if "pdf" in window.url.casefold() or any(r["hint"] == "RootWebArea" for r in window.body) else None
+            google = getattr(self.host, "gdocs", None)
             if held:
                 self.paper(window, got, *held, wait)
-            else:
+            elif not google or not google.fits(window):
                 got.text = tidy(whole(window.doc))
+            else:
+                try:
+                    got.text, got.near, got.gaps = google.text(window)
+                except Trouble as e:
+                    got.gaps.append(f"only what its picture shows, because {e}")
         else:
             boxes, labels = self.boxes(window.at["window_id"]), getattr(window, "labels", None) or []
             rows, labels = ([], []) if boxes and SHELL_WINDOW.match(native.kind(window.at["window_id"])) else (rows, labels)       # a terminal is its text, not the buttons around it
@@ -317,6 +323,8 @@ class Reader:
             return
         at = page.Page(None, 0, hwnd) if doc else type("Shell", (), {})()
         at.at, at.title, at.url = dict(window_id=hwnd), page.tab_name(name), doc and doc.GetCurrentPropertyValue(page.VALUE) or ""
+        if (google := getattr(self.host, "gdocs", None)) and google.fits(at):
+            return                          # its text is not in the page, and to get it a tab has to be opened
         text = tidy(whole(doc) if doc else "\n".join(b[0] for b in self.boxes(hwnd)))
         if text:
             self.keep(self.key(at), text)

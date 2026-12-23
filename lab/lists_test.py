@@ -215,6 +215,8 @@ if __name__ == "__main__":
         except Exception as e: import traceback; traceback.print_exc(); check(f"{name} ran", False, repr(e))
     if "soak_test" in sys.modules:
         import psutil
-        for p in psutil.Process().children(recursive=True): p.kill()
+        for p in psutil.Process().children(recursive=True):
+            try: p.kill()
+            except psutil.NoSuchProcess: pass          # it ended by itself just now
         shutil.rmtree(sys.modules["soak_test"].OUT, ignore_errors=True)
     shutil.rmtree(HOME, ignore_errors=True); print(f"{good} good, {bad} bad", flush=True); os._exit(bool(bad))
