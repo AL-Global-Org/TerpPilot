@@ -2,6 +2,23 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.3.1
+
+One repair, for a fault described very well in [issue 7](https://github.com/OnlyTerp/TerpPilot/issues/7).
+
+### Fixed
+
+- **The tab you see is the one it reads and presses.** A browser window can hold several pages that all say they are visible: tabs behind in Brave, a split view, developer tools at the side. TerpPilot took the first one. In a split view of Chrome a press went to the page on the other side. Now the browser's own page window decides, and the title when there are several.
+
+### Known gaps
+
+- Brave itself has not been tried here. Its tabs behind were rebuilt with stand-ins; the split view and the developer tools were tested in a real Chrome.
+- What 0.3.0 cannot do yet is listed below.
+
+### Thanks
+
+- [specnaz308](https://github.com/specnaz308) found this in Brave, with the exact lines and a way to repair it.
+
 ## 0.3.0
 
 More than 25 new parts, many of them answered at once and without a model, a Minecraft teammate that plays in a real world, and an installer that takes finished releases.

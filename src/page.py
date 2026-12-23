@@ -222,10 +222,51 @@ def depth(doc):
         return None
 
 
+def panes(window_id):
+    """The windows in which a Chromium browser shows its pages. Those of tabs behind are hidden, so mostly there is one."""
+    found = []
+    u.EnumChildWindows(window_id, native.PROC(lambda h, _: found.append(h) or True), 0)
+    return [h for h in found if u.IsWindowVisible(w.HWND(h)) and native.kind(h) == "Chrome_RenderWidgetHostHWND"]
+
+
+def holds(pane, x, y):
+    """Is this window of a page still there, visible, and is this spot in it?"""
+    r = w.RECT()
+    return bool(u.IsWindowVisible(w.HWND(pane)) and u.GetWindowRect(w.HWND(pane), c.byref(r)) and r.left <= x < r.right and r.top <= y < r.bottom)
+
+
+def fits(doc, title):
+    """How well a page goes with the title of its window: 3 the same, 2 the beginning, 1 no name of its own but its address is there, 0 not at all."""
+    name, title = " ".join(tab_name(doc.CurrentName or "").split()).casefold(), " ".join(title.split()).casefold()
+    if name:
+        rest = title[len(name):] if title.startswith(name) else None
+        return 0 if rest is None else 3 if re.match(r"(?: and \d+ more pages?)?(?: [-\u2013\u2014] |$)", rest) else 2
+    at = re.sub(r"^\w+://(?:www\.)?", "", doc.GetCurrentPropertyValue(VALUE) or "").casefold()
+    return 1 if at and (title.startswith(at.rstrip("/")) or title.startswith("untitled")) else 0
+
+
+def showing(root, window_id):
+    """The page he sees. A window can hold several that all say they are visible: tabs behind (Brave), a split view, the developer tools.
+    The first one is not always his, and what is read or pressed there would happen where he is not looking."""
+    a = client()
+    first = root.FindFirst(4, a.document)
+    if not first or native.kind(window_id) != MODERN + "1":
+        return first
+    docs = [d for d in (a.ElementFromHandle(x).FindFirst(7, a.document) for x in panes(window_id)) if d]
+    if len(docs) == 1:                      # the browser's own word, and it holds when two tabs have the same name
+        return docs[0]
+    if not docs:
+        found = root.FindAll(4, a.document)
+        docs = [found.GetElement(i) for i in range(min(found.Length, 16))]
+    title = root.CurrentName or ""
+    best = max(docs, key=lambda d: (fits(d, title), bool(d.CurrentHasKeyboardFocus)))
+    return best if fits(best, title) else first             # nothing goes with the title: an app that is no browser
+
+
 def address(window_id):
     """Only the address of the page that is showing, or nothing."""
     try:
-        doc = client().ElementFromHandle(window_id).FindFirst(4, client().document)
+        doc = showing(client().ElementFromHandle(window_id), window_id)
         return doc and doc.GetCurrentPropertyValue(VALUE) or ""
     except comtypes.COMError:
         return ""
@@ -490,14 +531,14 @@ class Page(Window):
         try:
             root = a.ElementFromHandle(hwnd)
             self.title = tab_name(root.CurrentName or "")
-            self.doc = root.FindFirst(4, a.document)
+            self.doc = showing(root, hwnd)
             if not self.doc and not known.woken:            # some apps only describe themselves once something asks the old way
                 known.woken = True
                 if wake(hwnd):
                     end = time.perf_counter() + 1.5
                     while not self.doc and time.perf_counter() < end:
                         time.sleep(.08)
-                        self.doc = root.FindFirst(4, a.document)
+                        self.doc = showing(root, hwnd)
             self.allow(hwnd, (self.doc.GetCurrentPropertyValue(VALUE) or "") if self.doc else "")        # before anything on it is read
             self.tabs = tabs(hwnd)
             look = lambda doc: rows_of(doc.FindAllBuildCache(4, a.showing, a.wanted), known, True)
@@ -751,10 +792,10 @@ class Page(Window):
 
     def guess(self, x, y):
         """Ask the page what lies there, and do not wait for the answer. Gives whom to ask again."""
-        known, found = self.known_page, []
-        if not known.view or not u.IsWindow(w.HWND(known.view)) or not u.IsWindowVisible(w.HWND(known.view)):
-            u.EnumChildWindows(self.at["window_id"], native.PROC(lambda h, _: found.append(h) or True), 0)
-            known.view = next((h for h in found if native.kind(h) == "Chrome_RenderWidgetHostHWND" and u.IsWindowVisible(w.HWND(h))), None)
+        known = self.known_page
+        if not known.view or not holds(known.view, x, y):
+            there = panes(self.at["window_id"])
+            known.view = next((h for h in there if holds(h, x, y)), there[0] if there else None)     # a split view and the developer tools have one each
         if known.view:
             top = c.POINTER(U.IAccessible)()
             c.oledll.oleacc.AccessibleObjectFromWindow(w.HWND(known.view), 0xFFFFFFFC, c.byref(U.IAccessible._iid_), c.byref(top))

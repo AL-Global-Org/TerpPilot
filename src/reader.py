@@ -317,7 +317,7 @@ class Reader:
     def peek(self, hwnd):
         a = page.client()
         root = a.ElementFromHandle(hwnd)
-        doc = (page.Page(None, 0, hwnd).steady().doc if page.Known.of(hwnd).layers else root.FindFirst(4, a.document)) if page.modern(hwnd) else None
+        doc = (page.Page(None, 0, hwnd).steady().doc if page.Known.of(hwnd).layers else page.showing(root, hwnd)) if page.modern(hwnd) else None
         name = root.CurrentName or ""
         if PRIVATE.search(name):
             return

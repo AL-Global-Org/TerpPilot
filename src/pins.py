@@ -549,6 +549,9 @@ class Pins:
         a, out = page.client(), []
         docs = eye.root.FindAll(4, a.document)
         docs = [docs.GetElement(i) for i in range(min(docs.Length, 12))]
+        if eye.web and len(docs) > 1:                   # his first: a tab behind and the developer tools are pages as well
+            his = page.showing(eye.root, eye.hwnd)
+            docs.sort(key=lambda d: not a.CompareElements(d, his))
         if want is None:
             return [Corner(eye.hwnd, [], doc=docs[0] if eye.web and docs else None)]
         if not eye.web:

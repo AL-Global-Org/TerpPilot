@@ -286,10 +286,10 @@ class Eye:
         try:
             self.root, self.names = a.ElementFromHandle(self.hwnd), None if self.web else set()      # the text of other windows has the names in it already
             root = self.root
-            doc = root.FindFirst(4, a.document)
+            doc = page.showing(root, self.hwnd)
             if self.web and not doc and page.wake(self.hwnd):
                 time.sleep(.1)
-                doc = root.FindFirst(4, a.document)
+                doc = page.showing(root, self.hwnd)
             self.url = (doc.GetCurrentPropertyValue(page.VALUE) or "") if doc and self.web else ""
             if privacy.names.shut(self.hwnd, self.url):
                 self.title, self.tabs, self.url = "", [], ""
@@ -1386,7 +1386,7 @@ After these, end with done and no expect.'''
         """Is what is new in that chat his own message, or an older one that he scrolled to or opened?"""
         enter, came, gone = u.GetAsyncKeyState(0x0D) & 0x8001, collections.Counter(has), collections.Counter(had)      # pressed now, or since the last look
         came, gone = came - gone, gone - came
-        was, info["place"] = info.get("place"), (eye.url, page.depth(eye.root.FindFirst(4, page.client().document)) if eye.web else None)
+        was, info["place"] = info.get("place"), (eye.url, page.depth(page.showing(eye.root, eye.hwnd)) if eye.web else None)
         # what he wrote stood in the box below before it was sent
         return by_hand(eye.hwnd) and bool(enter or sum(came.values()) > 4 or was and was != info["place"] or any(y.startswith(g) for y in came for g in gone))
 
@@ -1415,7 +1415,7 @@ After these, end with done and no expect.'''
         if not news():
             return False
         if by_hand(eye.hwnd) and eye.url == x["on"]["url"] and len(lines) > len(info["lines"]):
-            at = page.depth(eye.root.FindFirst(4, page.client().document))
+            at = page.depth(page.showing(eye.root, eye.hwnd))
             if at != info["scroll"]:                    # he scrolled, and the page brought more
                 info.update(scroll=at, lines=lines, title=title)
                 return False
