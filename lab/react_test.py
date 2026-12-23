@@ -1,0 +1,221 @@
+"""Pressing at the right moment, and 2048. Every page writes down by its own clock when it changed and when it was pressed, so the numbers are the page's and not ours.
+
+    python lab/react_test.py                              the words, the rules and the board, no window
+    TERPPILOT_LAB=react python lab/aside.py lab/react_test.py page [names]      the whole session with a real Chrome; names: once safe each stop games play planner call odd, and today for how it was before; EDGE=1 takes Edge
+"""
+import json, os, random, statistics, sys, tempfile, threading, time
+from pathlib import Path
+from types import SimpleNamespace as Fake
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "lab")]; sys.stdout.reconfigure(encoding="utf-8")
+bad, clock = [], time.perf_counter
+
+
+def check(what, ok, more=""):
+    print("PASS" if ok else "FAIL", what, "" if more == "" else more, flush=True)
+    bad.append(what) if not ok else None
+
+
+def until(test, wait=10):
+    end = time.time() + wait
+    while not (r := test()) and time.time() < end: time.sleep(.01)
+    return r
+
+
+def words_alone():
+    import react
+    web = Fake(tap=1, app="chrome.exe", title="Cute cats", url="https://cats.test/"); r = react.React(Fake()); quick = lambda t, w=web: r.quick(t, w)
+    for t, want in {
+        "Press Claim the moment it appears.": dict(press="claim"), "Can you click the Start button as soon as it's enabled?": dict(press="start"), "When the Claim button shows up, press it": dict(press="claim"), "hit Skip ad the second it's there": dict(press="skip ad"),
+        "Click it when it turns green": dict(colour="green"), "press Go when the light turns green": dict(press="go", colour="green"), "press Start when it says go": dict(press="start", says="go"), "click it the moment it says click": dict(says="click"),
+        "Hit the target every time it shows up for thirty seconds": dict(press="target", each="moves", **{"for": 30}), "whenever Skip appears press it for two minutes": dict(press="skip", each=True, **{"for": 120}),
+        "every time Next lights up press it until I say stop": dict(press="next", each=True, **{"for": 600}), "press Next whenever it appears": dict(press="next", each=True, more=True)}.items():
+        check(t, quick(t) == dict(want, do="react"), quick(t))
+    for t, want in {"Play this 2048 for me": {}, "play this 2048 until you get 512": dict(goal=512), "play this 2048 for two minutes": {"for": 120}}.items(): check(t, quick(t) == dict(want, do="react", act="play"), quick(t))
+    for t in ("play", "play 2048", "play it", "play this", "play the next song", "press claim", "press it when it appears", "tell me when it turns green", "when I say go press start", "press start when I say go", "press play when the movie is over", "open the shop when it's open and press buy", "when you see Sam say hi", "click on the thing that says go", "win this", "click post when it's ready and then close the tab", "press start when it says", "press start when it's", "remind me when it turns green", "hit me up when it's ready", "hit me when it's ready", "push my changes when it's live", "press enter when it's ready", "press the space bar when it turns green", "press +1 when it appears", "click the first one when it shows up"):
+        check(f"left alone: {t}", quick(t) is None, quick(t))
+    game = Fake(tap=1, app="chrome.exe", title="2048 Game", url="https://x.test/"); check("this, on a page that is 2048", quick("play this", game) == quick("play 2048", game) == dict(do="react", act="play")); check("nothing outside a browser", quick("press claim the moment it appears", Fake(app="chrome.exe")) is None and quick("play 2048", None) is None)
+    for want, label, ok in (("claim", "Claim", 1), ("claim", "Claim reward", 1), ("claim", "Claim later", 0), ("claim", "Unclaim", 0), ("claim", "Claim your free gift", 0), ("skip ad", "Skip Ad", 1), ("start", "Start over", 0), ("старт", "Старт", 1), ("go", "Going", 0), ("领取", "领取", 1), ("claim", "", 0), ("", "Claim", 0)):
+        check(f"{want!r} is {'' if ok else 'not '}{label!r}", react.called(want, label) == bool(ok))
+    video = Fake(tap=1, app="chrome.exe", title="How to win 2048 - YouTube", url="https://www.youtube.com/watch?v=x"); check("this, on a video about 2048, is the video", quick("play this", video) is None and quick("play it", video) is None)
+    for want, label, ok in (("1", "-1", 0), ("1", "+1", 0), ("+1", "+1", 1), ("-1", "\u22121", 1), ("schliessen", "Schlie\u00dfen", 1), ("let's go", "Let\u2019s go", 1), ("accept", "Accept all", 0)): check(f"{want!r} is {'' if ok else 'not '}{label!r}", react.called(want, label) == bool(ok))
+    check("a long text with the word in it does not say it", not react.has("go", "We have to go through a few more things before the sale can begin today"))
+    check("what it says, as whole words", react.has("go", "Ready, set, Go!") and not react.has("go", "Going") and not react.has("", "x"))
+    for u, ok in (("https://lichess.org/abc", 1), ("https://www.chess.com/play/online", 1), ("https://agar.io/", 1), ("https://play2048.co/", 0), ("https://notlichess.org/", 0), ("http://127.0.0.1:81/2048.html", 0)): check(f"{u} is {'' if ok else 'not '}played with others", bool(react.SHARED.search(react.site(u))) == bool(ok))
+    L = Fake(spoken="", window=web); r = react.React(Fake(terppilot=L, said="Scroll down please")); none = r.around(); r.host.said = "Press Start as soon as the countdown is over"
+    check("the planner hears of it only when his words call for it", not none and "react" in r.around() and not react.React.PROMPT)
+
+
+def board():
+    import react
+    G = lambda *r: tuple(map(tuple, r)); Z = (0, 0, 0, 0)
+    check("rows join once", react.slid((2, 2, 2, 2)) == (4, 4, 0, 0) and react.slid((4, 2, 2, 0)) == (4, 4, 0, 0) and react.slid((0, 2, 0, 2)) == (4, 0, 0, 0) and react.slid((2, 4, 8, 2)) == (2, 4, 8, 2))
+    g = G((2, 0, 0, 2), Z, Z, (0, 0, 4, 0)); check("all four ways", react.WAYS["left"](g)[0] == (4, 0, 0, 0) and react.WAYS["right"](g)[0] == (0, 0, 0, 4) and react.WAYS["up"](g)[0] == (2, 0, 4, 2) and react.WAYS["down"](g)[3] == (2, 0, 4, 2))
+    check("over is over", react.best(G((2, 4, 2, 4), (4, 2, 4, 2), (2, 4, 2, 4), (4, 2, 4, 2))) is None)
+    reached = []
+    for seed in range(5):
+        r = random.Random(seed); g = G(Z, Z, Z, Z)
+        def deal(g):
+            y, x = r.choice([(y, x) for y in range(4) for x in range(4) if not g[y][x]]); n = 2 if r.random() < .9 else 4
+            return tuple(tuple(n if (a, b) == (y, x) else v for b, v in enumerate(q)) for a, q in enumerate(g))
+        g = deal(deal(g))
+        while max(map(max, g)) < 1024 and (way := react.best(g)): g = deal(react.WAYS[way](g))
+        reached.append(max(map(max, g)))
+    check("five games by the rules alone reach 1024", min(reached) == 1024, reached)
+    spot = lambda x, y, n=2: (300.0 + 122 * x, 400.0 + 122 * y, n); shots = [[spot(0, 0), spot(2, 1), spot(3, 3), (640.0, 180.0, 4)], [spot(1, 2), spot(0, 3), spot(3, 0), (644.0, 180.0, 8)], [spot(2, 2), spot(1, 1), spot(0, 1)]]
+    at = react.lattice(shots); check("the fields are found, and the score is none of them", at and max(abs(a - b) for a, b in zip(at, (300, 400, 122))) < 4, at)
+
+
+class Brain:
+    """Writes what the test gave it, and counts how often it was asked."""
+    long, name, short, slow, asking, sees = 10 ** 9, "script", False, False, False, False
+    def __init__(self): self.lines, self.asked = [], []
+    def ask(self, text, on_text=None, picture=None):
+        self.asked.append(text); say = self.lines.pop(0) if self.lines else [dict(do="fail", say="nothing left")]
+        on_text("".join(json.dumps(x) + "\n" for x in say)); return dict(final="", text="")
+    def drop(self): return True
+    def gone(self): return False
+    def kill(self): pass
+    close = kill
+
+
+def whole(only):
+    import app, parts, pages as lab, page as P
+    from hands import Hands
+    home = Path(tempfile.mkdtemp(prefix="react-", dir=os.environ.get("TERPPILOT_OUT") or None)); parts.NOW = parts.read("none")
+    parts.NOW["voice"]["use"], parts.NOW["ears"]["use"] = "none", "off"; parts.NOW["addons"].update(use=["surf", "habits", "react"])
+    brain, seen = Brain(), []; app.Session.new_brain = lambda self, *a, **k: brain
+    app.Session.new_thinker = lambda self, *a, **k: Brain(); app.Session.warm_search = lambda self: None
+    h = Hands("react"); site = lab.Site(h)
+    s = app.Session(lambda **m: seen.append(dict(m, at=clock())), {site.pid}, home / "calls"); s.desktop.front = site.hwnd; s.desktop.watching = False
+    js = site.js; did = lambda: js("did"); mouse = lambda: (lambda p: (P.u.GetCursorPos(P.c.byref(p)), (p.x, p.y))[1])(P.w.POINT())
+    cards = lambda: [m for m in seen if m["t"] == "hold"]
+
+    def ask(text, *lines, wait=700):
+        brain.lines, box = [list(x) for x in lines], []; brain.asked.clear(); seen.clear(); t = threading.Thread(target=lambda: box.append(s.errand(text, wait)), daemon=True); t.start()
+        return lambda wait=20: (t.join(wait), box[0] if box else None)[1]
+    def shows(what, **k): site.show(f"moment.html?how={what}" + "".join(f"&{a}={b}" for a, b in k.items()))
+    waits = lambda: until(lambda: any(m["t"] == "step" and "Waiting" in m["text"] for m in seen), 8)
+    def moment(what, text, name, wait=.6):
+        """He asks, the page changes a moment later. Gives ms from the change to the press."""
+        shows(what, hold=1); r = ask(text); waits(); time.sleep(wait + random.random() * .3); js("go()"); r = r(10); got = did()
+        return got[0][1] if r and r["status"] == "done" and len(got) == 1 and got[0][0] == name and got[0][2] and not brain.asked else (r and r["say"], got, len(brain.asked))
+
+    def middle(what, got):
+        ok = all(isinstance(x, (int, float)) for x in got)
+        check(f"{what}: pressed once each time, without the model", ok, f"{statistics.median(got):.0f} ms after the change in the middle of {len(got)}, {min(got):.0f} to {max(got):.0f}" if ok else got)
+
+    def once():
+        for what, text, name in (("appears", "Press Claim the moment it appears", "Claim"), ("enabled", "Click Start as soon as it's enabled", "Start"), ("says", "Click it the moment it says click", "Wait for it"),
+                                 ("ready", "Press Start when it says go", "Start"), ("light", "Press Go when the light turns green", "Go"), ("light", "Click it when it turns green", "light"), ("says", "Click it when it turns green", "Wait for it")):
+            middle(text, [moment(what, text, name) for _ in range(9)])
+        r = ask("Press Claim the moment it appears", wait=30); r = r(4); check("nothing comes: it goes on waiting", r is None); s.stop()
+
+    def today():
+        """What there was before: a watcher whose follow-up is a request. The time the model needs to write it is not in here."""
+        got = []
+        for _ in range(5):
+            shows("appears", hold=1); r = ask("Tell me when Claim is there and press it", [dict(do="habit", act="watch", what="Claim is there", shows="Claim", then="press Claim"), dict(do="done", say="I will.")])(20)
+            time.sleep(1.5); js("go()"); until(did, 12); got.append(did()[0][1] if did() else None)
+            s.errand("stop watching", 20)
+        print("with a watcher, as before, ms from the change to the press:", got)
+
+    def safe():
+        yes, was = [False], s.approve; asked = []
+        s.terppilot.approve = lambda what, chosen="", **k: asked.append((what, did())) or yes[0]
+        try:
+            shows("buy", hold=1); r = ask("Press Buy now the moment it appears"); waits(); js("go()"); r = r(15); check("Buy now asks first, at that moment, and a no leaves it", asked == [("Buy now", [])] and did() == [] and r["status"] == "declined", (asked, did(), r))
+            yes[0] = True; asked.clear(); shows("buy", hold=1); r = ask("Press Buy now the moment it appears"); waits(); js("go()"); r = r(15); check("a yes presses it once", len(asked) == 1 and [d[0] for d in did()] == ["Buy now"] and r["status"] == "done", (asked, did(), r))
+            asked.clear(); shows("ok", hold=1); yes[0] = False; r = ask("Press OK the moment it appears"); waits(); js("go()"); r = r(15); check("OK under \"Delete all 40 photos?\" asks", len(asked) == 1 and "Delete all" in asked[0][0] and did() == [], (asked, did(), r))
+        finally: s.terppilot.approve = was
+        yes[0] = False; asked.clear(); s.terppilot.approve = lambda what, chosen="", **k: asked.append((what, did())) or yes[0]
+        try: shows("grant", hold=1); r = ask("Press Next the moment it appears"); waits(); js("go()"); r = r(15); check("Next that comes up with \"wants access to your mail\" asks", len(asked) == 1 and did() == [] and r["status"] == "declined", (asked, did(), r))
+        finally: s.terppilot.approve = was
+        shows("deadtick", hold=1); r = ask("Press Claim the moment it appears"); waits(); time.sleep(1); js("go()"); r = r(10); check("also when the page had changed while it waited", r and "nothing on the page changed" in r["say"], r)
+        shows("swap", hold=1); r = ask("Press Start as soon as it's enabled"); waits(); js("go()"); check("Start that became Delete everything is not pressed", r(2) is None and did() == [], did()); s.stop(); r()
+        shows("under", hold=1); r = ask("Press Claim the moment it appears"); waits(); js("go()"); r = r(10); check("something lies over it: not pressed, and he hears why", did() == [] and r and "lies over" in r["say"], (did(), r))
+        shows("two", hold=1); r = ask("Press Claim the moment it appears"); waits(); js("go()"); r = r(10); check("two of them: neither, and he is asked which", did() == [] and r and "2 called" in r["say"], (did(), r))
+        shows("dead", hold=1); r = ask("Press Claim the moment it appears"); waits(); js("go()"); r = r(10); check("a press that does nothing is told as that", r and "nothing on the page changed" in r["say"], r)
+        shows("appears", hold=1); r = ask("Press Claim the moment it appears"); waits(); other = lab.lc.api("/json/new?" + lab.AT + "note.html", "PUT")["id"]; time.sleep(1); js("go()"); time.sleep(1.5)
+        check("another tab is in front: nothing is pressed there", r(0) is None and did() == [] and lab.lc.pages(), did()); lab.lc.urllib.request.urlopen(f"http://127.0.0.1:{lab.lc.PORT}/json/close/{other}", timeout=5).read(); r = r(10); check("back on the page it is pressed", [d[0] for d in did()] == ["Claim"] and r and r["status"] == "done", (did(), r))
+        shows("counts", hold=1); r = ask("Press Start when it says go"); waits(); time.sleep(1.5); early = did(); js("go()"); r = r(10); check("\"Go in 9, 8, 7\" is not go yet, and \"Go!\" is", early == [] and [d[0] for d in did()] == ["Start"] and r and r["status"] == "done", (early, did(), r))
+        shows("german", hold=1); r = ask("Press Schlie\u00dfen the moment it appears"); waits(); js("go()"); r = r(10); check("a name with an \u00df in it is found", [d[0] for d in did()] == ["Schlie\u00dfen"], (did(), r))
+        got = []
+        for _ in range(20): shows("below", hold=1); r = ask("Click it when it turns green"); waits(); time.sleep(.3 + random.random() * .2); js("go()"); got.append(r(1.2) is None and did() == []); s.stop(); r()
+        check("something green that only came into view did not turn green, twenty times", all(got), got)
+        shows("cycle", hold=1); r = ask("Click it when it turns green"); waits(); time.sleep(.4); js("go()"); r = r(10); check("green at first, then red, then green: pressed at the second green", [d[0] for d in did()] == ["light"] and did()[0][1] > 0, (did(), r))
+        shows("bad", hold=1); r = ask("Click it when it turns green"); waits(); time.sleep(.4); js("go()"); r = r(10); check("a green field that says Delete account is not pressed", did() == [] and r and "Delete account" in r["say"], (did(), r))
+        shows("appears", hold=1); r = ask("Press Claim the moment it appears"); waits(); js("location.reload()"); until(lambda: js("document.readyState") == "complete" and js("typeof go") == "function"); time.sleep(.5); js("go()"); r = r(10); check("the page was loaded anew: it goes on there", [d[0] for d in did()] == ["Claim"], (did(), r))
+        shows("appears", hold=1); r = ask("Press Claim the moment it appears"); waits(); js(f"location.href='{lab.AT.replace('127.0.0.1', 'localhost')}moment.html?how=appears&after=100'"); r = r(12); check("another site: over", r and "another page is showing" in r["say"] and did() == [], (r, did()))
+
+    def each():
+        shows("target"); at = mouse(); fore = P.u.GetForegroundWindow(); t = clock(); r = ask("Hit the target every time it shows up for ten seconds")(30); took = clock() - t; got = did(); ms = [d[1] for d in got if d[1] > 0]
+        check("the target, wherever it comes up, for ten seconds and no longer", r["status"] == "done" and len(got) > 10 and all(d[2] for d in got) and 9.5 < took < 12.5 and f"{len(got)} times" in r["say"] and js("n") == 0, (r["say"], f"{took:.1f} s"))
+        print(f"  {len(got)} presses, {statistics.median(ms):.0f} ms after the change in the middle, {max(ms):.0f} at most, missed: {js('n')}"); check("his mouse and the window in front stay as they are", mouse() == at and P.u.GetForegroundWindow() == fore)
+        shows("stays"); r = ask("Press Like every time it appears for four seconds")(20); check("one that only stays there is pressed once", len(did()) == 1, did())
+        shows("stays", slides=1, hold=1); r = ask("Press Like every time it appears for four seconds"); waits(); js("go()"); r = r(20); check("also when it slides to another place", len(did()) == 1, did())
+
+    def stop():
+        took = []
+        for how in (s.stop, lambda: s.written("stop"), s.stop, lambda: s.written("stop"), s.stop):
+            shows("target"); r = ask("Hit the target every time it shows up until I say stop"); until(lambda: len(did()) > 2, 15); t = clock(); how(); r = r(5); took.append(1000 * (clock() - t)); n = len(did()); time.sleep(1.2)
+            if not (r and r["status"] == "stopped" and len(did()) == n): took.append(9e9)
+        check("stop ends it within half a second, five times, and nothing is pressed after it", max(took) < 500, [round(x) for x in took])
+        shows("target"); r = ask("Hit the target every time it shows up until I say stop"); until(lambda: did(), 15); two = s.errand("scroll down", 20); r = r(5); check("something else he asks for ends it, and is done", r and "something else" in r["say"] and two["status"] == "done", (r, two))
+
+    def call():
+        """In a call: this PC's ears have the words first, and the voice service passes the same ones on a second later."""
+        s.voice, s.state = Fake(say=lambda t: None, know=lambda t: None, kind="chatgpt", hush=lambda: None, hang_up=lambda: None, sure=True, close=lambda: None, lost=lambda e: False), "live"
+        s.played, s.moved = lambda *a: False, time.time(); before = lambda: [m["text"] for m in seen if m["t"] == "result"]
+
+        def says(text):
+            t = clock(); s.here(text, t - .5, t); time.sleep(.6); s.on_voice("heard", dict(text=text, final=False)); s.on_voice("heard", dict(text=text, final=True)); s.on_voice("handoff", dict(id="x", text=text, talk=[], at=t))
+        try:
+            shows("appears", hold=1); seen.clear(); says("Press Claim the moment it appears"); waits(); time.sleep(1.5); check("the same words from the voice service do not begin it anew or end it", before() == [] and s.jobs.empty() and s.active, (before(), s.jobs.qsize()))
+            js("go()"); until(before, 8); time.sleep(.5); check("and it is pressed once", [d[0] for d in did()] == ["Claim"] and len(before()) == 1, (did(), before()))
+            time.sleep(1); shows("target"); seen.clear(); says("Hit the target every time it shows up until I say stop"); until(lambda: len(did()) > 2, 15); t = clock(); says("Scroll down"); until(lambda: len(before()) > 1, 6); took = clock() - t; n = len(did()); time.sleep(1.2)
+            check("the next thing he says ends it within seconds, and is done", len(before()) == 2 and "something else" in before()[0] and took < 5 and len(did()) == n, (before(), f"{took:.1f} s"))
+            time.sleep(1); shows("target"); seen.clear(); says("Hit the target every time it shows up until I say stop"); until(lambda: len(did()) > 2, 15); t = clock(); s.here("Stop", t - .3, t); until(lambda: not s.active, 5); took = 1000 * (clock() - t); n = len(did()); time.sleep(1.2)
+            check("a spoken stop ends it within half a second", took < 500 and len(did()) == n, f"{took:.0f} ms")
+        finally: s.state = "over"
+
+    def games():
+        site.show("2048.html?others=1"); r = ask("Play this 2048")(20); time.sleep(.3); check("a game with other people is left alone", "other people" in r["say"] and js("keys") == 0, (r, js("keys")))
+        shows("target", others=1); r = ask("Hit the target every time it shows up for ten seconds")(20); check("so is one where a target has to be hit", "other people" in r["say"] and did() == [], (r, did()))
+        shows("target"); r = ask("Hit the target every time it shows up for thirty seconds"); until(lambda: len(did()) > 1, 15); js("document.querySelector('#h').textContent='Waiting for players'"); time.sleep(1.2); r = r(1); check("and one that others join later", r and "other people" in r["say"], r)
+
+    def play():
+        runs = []
+        for seed in (3, 14, 159, 2653, 58979):
+            site.show(f"2048.html?seed={seed}"); at = mouse(); t = clock(); r = ask("Play this 2048 until you get 512")(200); runs.append((js("top_()"), round(clock() - t, 1), js("keys"), r["say"])); print("  ", runs[-1], flush=True)
+            if mouse() != at or brain.asked: runs.append((0, 999))
+        check("2048: 512 in under 90 seconds, five of five, without the model and without his mouse", all(x[0] >= 512 and x[1] < 90 for x in runs), [x[:2] for x in runs])
+        site.show("2048.html?seed=7&redraw=1"); r = ask("Play this 2048 until you get 128")(120); check("a page that draws every number anew: played as well", js("top_()") >= 128 and "128" in r["say"], (r["say"], js("keys")))
+        site.show("moment.html?how=two"); r = ask("Play this 2048")(20); check("no board there: he hears that", "numbers on its board" in r["say"], r["say"])
+        site.show("2048.html?seed=3"); r = ask("Play this 2048"); until(lambda: js("keys") > 20, 20); t = clock(); s.stop(); r = r(5); took = 1000 * (clock() - t); n = js("keys"); time.sleep(1); check("stop ends the game within half a second", r["status"] == "stopped" and took < 500 and js("keys") == n, f"{took:.0f} ms")
+
+    def planner():
+        """The model writes the step for words that are not understood here."""
+        shows("appears", hold=1); r = ask("Watch this and as soon as something called Claim is there, go for it", [dict(do="react", press="Claim"), dict(do="done")]); waits(); js("go()"); r = r(10)
+        check("the step written by the model does the same", r and r["status"] == "done" and [d[0] for d in did()] == ["Claim"] and len(brain.asked) == 1 and '"do":"react"' in brain.asked[0], (r, did(), len(brain.asked)))
+
+    def odd():
+        """A very long page, a window that is put away, and one that is closed in the middle of it. The last one, because the browser is gone after it."""
+        got = [moment("appears&many=3000", "Press Claim the moment it appears", "Claim") for _ in range(5)]; middle("on a page with 3,000 buttons", got)
+        shows("target", many=3000); r = ask("Hit the target every time it shows up until I say stop"); until(lambda: len(did()) > 2, 30); t = clock(); s.stop(); r = r(5); took = 1000 * (clock() - t); check("stop there within half a second", r and r["status"] == "stopped" and took < 500, f"{took:.0f} ms")
+        shows("appears", hold=1); r = ask("Press Claim the moment it appears"); waits(); P.u.ShowWindow(site.hwnd, 7); time.sleep(.5); js("go()"); r2 = r(6); print("  put away:", r2, did()); s.stop(); r(); P.u.ShowWindow(site.hwnd, 4)
+        check("a window that was put away: pressed at most once, and never told as done without it", len(did()) == 1 if r2 and r2["status"] == "done" else did() == [], (r2, did()))
+        shows("appears", hold=1); r = ask("Press Claim the moment it appears"); waits(); P.u.PostMessageW(site.hwnd, 0x10, 0, 0); r = r(12); check("the window is closed: over, in plain words", r and r["status"] != "done" and "window was closed" in r["say"], r)
+
+    parts_ = dict(once=once, safe=safe, each=each, stop=stop, games=games, play=play, planner=planner, call=call, today=today, odd=odd)
+    try:
+        for name, part in parts_.items():
+            if name in only or not only and name != "today": part()
+    finally:
+        s.close(); lab.lc.stop()
+
+
+if __name__ == "__main__":
+    if "page" in sys.argv: whole([x for x in sys.argv[1:] if x != "page"])
+    else: words_alone(); board()
+    print("ALL GOOD" if not bad else f"{len(bad)} BAD: {bad}"); sys.stdout.flush(); os._exit(bool(bad))

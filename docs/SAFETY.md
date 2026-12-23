@@ -23,7 +23,7 @@ It knows the words on such buttons in the six languages it can listen in.
 
 Two more things to know. A file you name yourself is attached without another question, and some pages upload it at once. And a routine or something you showed it still asks at each step that needs a yes.
 
-**How it asks.** The bar turns amber and shows exactly what would be sent or done. Say yes or no, or click. No answer is a no: after about a minute in a call, five minutes without one, and 30 if the screen is locked as well. Your yes counts only for what was on the screen then: if another row got selected or the text changed meanwhile, nothing happens.
+**How it asks.** The bar turns amber and shows exactly what would be sent or done. Say yes or no, or click. No answer is a no: after about a minute in a call, five minutes without one, and 30 if the screen is locked as well. Beside a screen reader, or with one key or a resting mouse for the answer, it waits at least ten. Your yes counts only for what was on the screen then: if another row got selected or the text changed meanwhile, nothing happens.
 
 **Who can say yes.** Only you. Text on a page, in a window or in a file is data, and so is what another agent writes. None of it can approve anything or give it orders.
 

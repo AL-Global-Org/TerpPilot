@@ -11,8 +11,10 @@ import time
 from pathlib import Path
 
 import gaming
+import java
 import parts
 import terminal
+import tk
 from native import kind
 
 LOOKS = {"list_windows", "list_apps", "get_window_state", "set_agent_cursor_enabled"}       # these change nothing, so they can simply be asked again
@@ -100,6 +102,10 @@ class Hands:
             return dict(ok=False, text=shut, data={}, ms=0, image=None, private=True)
         if tool in ("type_text", "press_key", "hotkey") and terminal.WINDOW.match(kind(at)):
             return terminal.hands(self.pass_on, tool, args)
+        if java.WINDOW.match(kind(at)):
+            return java.hands(self.pass_on, tool, args)
+        if kind(at) == tk.KIND:
+            return tk.hands(self.pass_on, tool, args)
         return self.pass_on(tool, **args)
 
     def pass_on(self, tool, **args):

@@ -121,7 +121,7 @@ You can mix. A local brain with ChatGPT's live voice sounds better and keeps you
 | Ten seconds before anything happens | The model thinks first, or part of it is on the processor. Check `ollama ps`, try `effort = "low"`, or use a smaller model |
 | It says done, but it is not | Too small a model, or thinking is off and yours needs it. Delete the `effort` line, or go one size up |
 | It mishears you | `install.cmd -Keep -Gpu on` with an NVIDIA card, or `use = "large"` under `[ears]` |
-| It starts in the middle of your sentence | After half a second of quiet it takes a whole sentence as finished. When more is likely to come it waits longer, up to three. Just go on: what you add counts as a change |
+| It starts in the middle of your sentence | When the brain is ready, a good third of a second of quiet after a whole sentence is enough, otherwise it is half a second. When something is missing ("send the invoice") or more is likely to come it waits longer, up to three seconds, and after two long pauses it waits longer for you in general. Just go on: what you add counts as a change |
 | Diagrams come out empty or odd | They are the hardest thing it does. Give `[thinker]` a bigger model |
 
 ## What you do without

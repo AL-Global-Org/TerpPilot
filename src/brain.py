@@ -18,6 +18,7 @@ import time
 
 import chatgpt
 import line
+import meter
 import parts
 import accounts
 import sent
@@ -83,6 +84,7 @@ class Warm:
     slow = False                                # does it take seconds to read a window? Then it gets one ahead of time, and after that only what changed
     hurry = ""                                  # said behind a request for steps, to one that likes to think first
     late = False                                # its last answer was complete, but the program behind it has not said so yet
+    spent = staticmethod(lambda read, cached, wrote, more=True: None)       # how many tokens an answer took. meter.py listens there
 
     def warm(self, ask="Warm up. Reply with the word ok only."):
         """The first answer takes longest, so it is asked before he needs one."""
@@ -99,6 +101,9 @@ class Warm:
 
     def wrote(self, steps):
         """What its last answer came down to, written properly."""
+
+    def rest(self):
+        """Reads what the program still says behind its last answer."""
 
 
 class Numbered(Warm):
@@ -120,7 +125,7 @@ class Numbered(Warm):
 
 class ClaudeBrain(Numbered):
     """One long-lived `claude -p` process per conversation, all tools removed."""
-    long, hurry, patience = LONG, HURRY, 10     # patience: seconds for it to say that it heard a stop
+    long, hurry, patience, cut = LONG, HURRY, 10, 0         # patience: seconds for it to say that it heard a stop; cut: how often the program put a summary in place of the talk so far
 
     def __init__(self, model, system, effort="low", tools=""):
         system = wording(system, self.short)
@@ -137,7 +142,7 @@ class ClaudeBrain(Numbered):
              "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", tools, *(["--allowedTools", tools] if tools else []),
              "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
              "--system-prompt", system],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env | parts.way_out(),        # looked at anew each time: a VPN comes and goes
             cwd=tempfile.gettempdir(), creationflags=NOWINDOW)
         self.asked, self.door = False, threading.Lock()
         self.up()
@@ -174,18 +179,7 @@ class ClaudeBrain(Numbered):
             content.insert(0, dict(type="image", source=dict(type="base64", media_type="image/png", data=picture)))
         message = dict(type="user", message=dict(role="user", content=content))
         line, why, said = json.dumps(message).encode() + b"\n", None, 0
-        silent = threading.Timer(self.patience, end, (self.p,))         # one that never says it heard would keep every later question waiting. Without it a new one takes over
-        silent.daemon = True
-        if self.stopped < self.stops:
-            silent.start()
-        while self.late or self.stopped < self.stops:
-            got = self.p.stdout.readline()
-            if not got:
-                self.late = False
-                break
-            kind = json.loads(got).get("type")
-            self.late, self.stopped = self.late and kind != "result", self.stopped + (kind == "control_response")
-        silent.cancel()
+        self.rest()
         try:
             with self.door:
                 self.p.stdin.write(line)
@@ -212,13 +206,17 @@ class ClaudeBrain(Numbered):
                     t.add(delta["text"])
                 elif kind == "message_start":
                     said = len(t.out)
+                    self.tokens(event["event"].get("message"))
                 elif kind == "message_delta":
                     why = delta.get("stop_reason")
+                    self.tokens(event["event"], more=False)
                 elif kind == "message_stop" and why == "end_turn" and t.out[said:]:
                     self.late = True        # the program tidies up for a moment before it reports the same
                     return t.done("".join(t.out[said:]))
             elif event.get("type") == "control_response":
                 self.stopped += 1
+            elif event.get("subtype") == "compact_boundary":
+                self.cut += 1
             elif event.get("type") == "system" and event.get("subtype") == "init" and self.dropped:
                 self.cut_off(self.number)       # it begins only now, and takes no notice of what came before that
             elif event.get("type") == "result":
@@ -226,6 +224,33 @@ class ClaudeBrain(Numbered):
                     why = str(event.get("result"))[:600]
                     raise Refused(why) if "/legal/aup" in why or "can't help with this" in why else RuntimeError(why)
                 return t.done(event.get("result"))
+            else:
+                self.aside(event)
+
+    def tokens(self, m, more=True):
+        """It says once at the start of an answer what it read, and all of it again at the end."""
+        if u := (m or {}).get("usage"):
+            self.spent(*meter.read(u), more=more)
+
+    def aside(self, event):
+        if event.get("type") == "rate_limit_event":
+            meter.book.claude(event.get("rate_limit_info") or {})
+
+    def rest(self):
+        silent = threading.Timer(self.patience, end, (self.p,))         # one that never says it heard would keep every later question waiting. Without it a new one takes over
+        silent.daemon = True
+        if self.stopped < self.stops:
+            silent.start()
+        while self.late or self.stopped < self.stops:
+            got = self.p.stdout.readline()
+            if not got:
+                self.late = False
+                break
+            event = json.loads(got)
+            kind = event.get("type")
+            self.late, self.stopped = self.late and kind != "result", self.stopped + (kind == "control_response")
+            self.aside(event)
+        silent.cancel()
 
     def gone(self):
         return self.p.poll() is not None
@@ -243,7 +268,7 @@ class ClaudeBrain(Numbered):
 
 class CodexBrain(Numbered):
     """`codex app-server` over stdio, read-only sandbox, no tools, one thread per conversation."""
-    long, hooks, turn = LONG, True, (0, "")     # hooks: are there any of his own; turn: which question it is at, and what Codex calls that
+    long, used, hooks, turn = LONG, None, True, (0, "")     # hooks: are there any of his own; turn: which question it is at, and what Codex calls that
     FINE = {"userMessage", "agentMessage", "reasoning"}
 
     def __init__(self, model, system, effort="low", tier=None, web=False):
@@ -275,8 +300,22 @@ class CodexBrain(Numbered):
                 raise RuntimeError("codex exited")
             m = json.loads(line)
             if "id" not in m or "method" not in m:
+                self.aside(m)
                 return m
             self.send(dict(id=m["id"], error=dict(code=-32000, message="Not available.")))      # it asks for something: always no
+
+    @meter.odd
+    def aside(self, m):
+        if m.get("method") == "thread/tokenUsage/updated":      # all of this conversation so far
+            now, was = m["params"]["tokenUsage"]["total"], self.used or {}
+            self.used = now
+            self.spent(*(now.get(k, 0) - was.get(k, 0) for k in ("inputTokens", "cachedInputTokens", "outputTokens")))
+        elif m.get("method") == "account/rateLimits/updated":
+            meter.book.codex([m["params"]["rateLimits"]])
+
+    def rest(self):
+        while self.late:
+            self.late = self.read().get("method") != "turn/completed"
 
     def rpc(self, method, params):
         self.n += 1
@@ -306,8 +345,7 @@ class CodexBrain(Numbered):
 
     def answer(self, text, on_text, picture):
         t, last = Timed(on_text), ""
-        while self.late:
-            self.late = self.read().get("method") != "turn/completed"
+        self.rest()
         turn = self.rpc("turn/start", dict(threadId=self.thread, effort=self.effort, input=[
             *([dict(type="image", url="data:image/png;base64," + picture)] if picture else []), dict(type="text", text=text)])).get("turn") or {}
         self.turn = self.number, turn.get("id")
@@ -406,6 +444,9 @@ class AnthropicBrain(Web):
                             raise RuntimeError("dropped")
                         t.add(piece)
                     m = self.stream.get_final_message()
+                if u := getattr(m, "usage", None):
+                    old, new = (getattr(u, k, 0) or 0 for k in ("cache_read_input_tokens", "cache_creation_input_tokens"))
+                    self.spent(u.input_tokens + new + old, old, u.output_tokens)
                 if m.stop_reason == "refusal":
                     raise Refused(str(getattr(getattr(m, "stop_details", None), "explanation", "") or "refusal")[:600])
                 self.talk.append(dict(role="assistant", content=m.content))         # as it came, thinking included: the service checks that
@@ -557,6 +598,8 @@ class OpenBrain(Web):
             self.stream = None
         if self.dead:
             raise RuntimeError("stopped")
+        if used:
+            self.spent(used.prompt_tokens, getattr(getattr(used, "prompt_tokens_details", None), "cached_tokens", 0), getattr(used, "completion_tokens", 0))
         hidden.end()
         if self.form and (not small.KEPT.match("".join(t.out)) or self.muses and not mused):
             self.unformed()
@@ -613,7 +656,7 @@ def lost(brain, e):
 def make(role, system, web=False, setup=None):
     """A brain for this role, "brain" (plans) or "thinker", as the setup says. web: it may search the web, if this kind can."""
     m = (setup or parts.now())[role]
-    return sent.watch(line.guard(made(m, system, web), parts.where(m)), m, system, web)
+    return sent.watch(line.guard(meter.watch(made(m, system, web), m), parts.where(m)), m, system, web)
 
 
 def made(m, system, web):

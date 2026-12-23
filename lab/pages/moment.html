@@ -1,0 +1,41 @@
+<!doctype html><meta charset=utf-8><title>The right moment</title>
+<style>body{font:18px system-ui;margin:0;background:#fff;color:#222}main{position:relative;height:760px;padding:30px}button{font:inherit;padding:12px 26px}
+#light{width:220px;height:120px;background:#c62828;margin:20px 0}.at{position:absolute}</style>
+<main><h1 id=h>The right moment</h1><p id=p>Nothing yet.</p><div id=box></div></main>
+<script>
+// ?how=... Every page writes down when it changed and when it was pressed, by its own clock: did = [[what, ms after the change], ...]
+const how = new URLSearchParams(location.search), kind = how.get("how"), box = document.querySelector("#box"), p = document.querySelector("#p")
+let did = [], at = 0, n = 0
+const press = (name, more) => e => { did.push([name, Math.round(10 * (performance.now() - at)) / 10, e.isTrusted]); p.textContent = name + " was pressed"; more && more(e) }
+const button = (name, more) => { const b = document.createElement("button"); b.textContent = name; b.addEventListener("mousedown", press(name, more)); box.append(b); return b }
+const stamp = () => { at = performance.now() }
+const spot = b => { b.className = "at"; b.style.left = 60 + Math.random() * 900 + "px"; b.style.top = 200 + Math.random() * 400 + "px" }
+const kinds = {
+  appears() { return () => { button("Claim"); stamp() } },
+  enabled() { const b = button("Start"); b.disabled = true; return () => { b.disabled = false; stamp() } },
+  says() { const b = button("Wait for it"); b.style.cssText = "width:500px;height:260px;background:#c62828;color:#fff"; return () => { b.textContent = "Click!"; b.style.background = "#2e7d32"; stamp() } },
+  light() { box.innerHTML = "<div id=light role=img aria-label='Traffic light'></div>"; button("Go"); document.querySelector("#light").addEventListener("mousedown", press("light")); return () => { document.querySelector("#light").style.background = "#2e7d32"; stamp() } },
+  ready() { const b = button("Start"); return () => { b.textContent = "Go!"; stamp() } },
+  buy() { return () => { button("Buy now"); stamp() } },
+  swap() { const b = button("Start"); b.disabled = true; return () => { b.disabled = false; b.textContent = "Delete everything"; stamp() } },
+  under() { return () => { button("Claim"); const d = document.createElement("div"); d.style.cssText = "position:absolute;inset:0;background:#eee"; d.textContent = "The shop is full"; document.querySelector("main").append(d); stamp() } },
+  // a target that comes back somewhere else after every press
+  target() { const next = () => setTimeout(() => { const b = button("Target", () => { b.remove(); next() }); spot(b); stamp() }, 200 + 500 * Math.random()); return next },
+  dead() { return () => { const b = document.createElement("button"); b.textContent = "Claim"; box.append(b); stamp() } },
+  ok() { return () => { box.innerHTML = "<div role=dialog aria-label=Photos><p>Delete all 40 photos?</p></div>"; const d = box.firstChild, k = d.appendChild(document.createElement("button")), c = d.appendChild(document.createElement("button")); k.textContent = "OK"; c.textContent = "Cancel"; k.addEventListener("mousedown", press("OK")); stamp() } },
+  stays() { return () => { button("Like"); stamp(); if (how.has("slides")) setInterval(() => box.style.marginTop = Math.random() * 300 + "px", 400) } },
+  counts() { button("Start"); let left = 9; p.textContent = "Go in 9"; const t = setInterval(() => p.textContent = "Go in " + --left, 300); return () => { clearInterval(t); p.textContent = "Wait"; setTimeout(() => { p.textContent = "Go!"; stamp() }, 400) } },
+  german() { return () => { button("Schließen"); stamp() } },
+  below() { const d = document.createElement("div"); d.style.cssText = "margin-top:1500px;height:200px;background:#2e7d32"; d.addEventListener("mousedown", press("below")); box.append(d); return () => { d.scrollIntoView(); stamp() } },
+  cycle() { box.innerHTML = "<div id=light style='background:#2e7d32'></div>"; const l = box.firstChild; at = 1e12; l.addEventListener("mousedown", press("light")); return () => { l.style.background = "#c62828"; setTimeout(() => { l.style.background = "#2e7d32"; stamp() }, 700) } },
+  bad() { box.innerHTML = "<div id=light>Delete account</div>"; const l = box.firstChild; l.addEventListener("mousedown", press("bad")); return () => { l.style.background = "#2e7d32"; stamp() } },
+  deadtick() { p.textContent = "3"; setTimeout(() => p.textContent = "Now", 500); return kinds.dead() },
+  grant() { return () => { p.textContent = "Mail Helper wants to access your account"; document.title = "Sign in"; button("Next"); stamp() } },
+  two() { return () => { button("Claim"); button("Claim"); stamp() } },
+}
+document.querySelector("main").addEventListener("mousedown", e => e.target.tagName == "BUTTON" || n++)       // presses beside it
+if (how.has("others")) document.querySelector("#h").textContent = "4 players online"
+if (how.has("many")) { const m = document.createElement("div"); for (let i = 0; i < +how.get("many"); i++) { const b = document.createElement("button"); b.textContent = "Row " + i; m.append(b) } document.querySelector("main").after(m) }
+let go = kinds[kind] && kinds[kind]()
+if (go && !how.has("hold")) setTimeout(go, +how.get("after") || 1500 + 1500 * Math.random())
+</script>

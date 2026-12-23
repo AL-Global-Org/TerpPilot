@@ -67,15 +67,15 @@ Ask me what it should run on, then keep going until the health check passes.
 
 | | Say | More |
 |---|---|---|
-| **Work in your apps** | "Add an order for Ada, two brass gears, high priority." "Like every post about cats on this page." "Check this before I send it." | [Your apps](docs/APPS.md) |
+| **Work in your apps** | "Add an order for Ada, two brass gears, high priority." "I'll do the first one, you do the rest." "Like every post about cats on this page." "Check this before I send it." | [Your apps](docs/APPS.md) |
 | **Run agents and message yours** | "Have an agent compare these three laptops while I keep working." "Ask Codex what broke the build." | [Agents](docs/TEAM.md) |
 | **Draw and explain** | "Explain how a candlestick chart works, draw it." "Circle the subscribe button." "Show me how to turn on dark mode here." | [Drawing and teaching](docs/DRAW.md) |
-| **Remember and repeat** | "When I say stream mode, open OBS and Discord." "Watch me do this: send the weekly report." "Wake me at half past six." | [Routines and reminders](docs/ROUTINES.md) |
-| **Know your day and your papers** | "What does my day look like?" "What does my lease say about pets?" "What did I miss?" | [What you can say](docs/COMMANDS.md#your-day-and-your-papers) |
+| **Remember and repeat** | "When I say stream mode, open OBS and Discord." "Watch me do this: send the weekly report." "Make a lesson out of that." "Wake me at half past six." | [Routines and reminders](docs/ROUTINES.md) |
+| **Know your day and your papers** | "What does my day look like?" "What does my lease say about pets?" "Fill in this form, my name is Ada Lovelace." "What did I miss?" | [What you can say](docs/COMMANDS.md#your-day-and-your-papers) |
 | **Look after the PC** | "My printer is offline." "What's eating my space?" "What needs updating?" "Clean up my downloads." | [Windows, files and clips](docs/PC.md) |
-| **Play and learn** | "Play some jazz." "Follow this video with me." "Get ten iron", to a Minecraft teammate with a body of its own | [Games](docs/GAMES.md), [Minecraft](docs/MINECRAFT.md) |
+| **Play and learn** | "Play some jazz." "Follow this video with me." "Press Claim the moment it appears." "Get ten iron", to a Minecraft teammate with a body of its own | [Games](docs/GAMES.md), [Minecraft](docs/MINECRAFT.md) |
 
-Short commands such as "next tab", "scroll down" or "volume to thirty" need no AI model, so they work the moment you stop talking. "No wait, make that four" changes what it is doing. "Undo that" puts back your whole last request. Hold **Ctrl+Alt+D** to write with your voice in any window. [What you can say](docs/COMMANDS.md) has everything on one page.
+Short commands such as "next tab", "scroll down" or "volume to thirty" need no AI model, so they work the moment you stop talking. "No wait, make that four" changes what it is doing. "Undo that" puts back your whole last request. "Show numbers" puts a small number on everything that can be pressed, for the one button that has no name. Hold **Ctrl+Alt+D** to write with your voice in any window. [What you can say](docs/COMMANDS.md) has everything on one page.
 
 <p align="center"><img src="docs/media/capsule.png" alt="The small bar TerpPilot shows: working, waiting for your yes, and done" width="860"></p>
 <p align="center"><sub>Unless it draws something for you, this bar is all you see of it.</sub></p>
@@ -104,7 +104,7 @@ The scores of the 48 jobs are the last of four runs: what went wrong in the firs
 
 ### What it cannot do yet
 
-- Programs made with Tk can be read but not pressed. Real Excel and Word and remote desktops have not been tried. In games it never presses anything.
+- In programs made with Tk it cannot choose from menus and drop-down lists. Real Excel and Word and remote desktops have not been tried. In game programs it never presses anything; on a web page it can play 2048.
 - Google Sheets and Docs were tried on practice pages that are built like them, and only read on real ones.
 - Whole lists, copying between windows and drag and drop were tried on practice pages only.
 - Opening a menu can take the keyboard away for up to a second.

@@ -16,7 +16,7 @@
 - "Clean up my downloads." It sorts them into folders by kind, or by month if you say so. Second copies, ZIPs that are unpacked already and installers older than a month go into the Recycle Bin. You see the plan first, and nothing is deleted for good. "Put my downloads back" undoes it.
 - "Take a screenshot of this window." "Zip this folder." "Unzip it."
 
-Deleting always asks, and goes to the Recycle Bin. If a file would replace another one, it asks too.
+Deleting always asks, and goes to the Recycle Bin. Emptying the bin asks too, and that is for good. If a file would replace another one, it asks too.
 
 ## Clips
 
@@ -32,4 +32,4 @@ Ask for everything in one sentence and it is done in one go, in the background. 
 
 - "Read this page to me." "Skip this part." "Go on where you stopped."
 - "Give me the short version of this video." "Jump to where he talks about the price." On YouTube, from the video's own transcript.
-- "What did he just say?" about whatever is playing. This is **off** until you turn on "Hear what the PC plays" in Settings, because it hears the other people in a call as well. It keeps the last three minutes in memory during a call, and never on disk.
+- "What did he just say?" about whatever is playing. This is **off** until you turn on "Hear what the PC plays" in Settings, because it hears the other people in a call as well. It keeps the last three minutes in memory during a call, or while you have it listen for a name, and never on disk.

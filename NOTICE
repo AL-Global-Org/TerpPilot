@@ -30,7 +30,7 @@ Nothing below is included in this repository. You install it yourself, under its
     anthropic, mcp, anyio                   MIT
     openai, opencv-python-headless          Apache-2.0      (OpenCV's wheels contain FFmpeg, LGPL)
     scikit-image (tests only)               BSD-3-Clause
-    numpy, psutil, PyAV                     BSD-3-Clause    (PyAV's wheels contain FFmpeg, LGPL)
+    numpy, psutil, pypdf, PyAV              BSD-3-Clause    (PyAV's wheels contain FFmpeg, LGPL)
     Pillow                                  MIT-CMU
     pywin32                                 PSF-2.0
     nvidia-ml-py                            BSD-3-Clause

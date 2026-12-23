@@ -56,9 +56,17 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 [es.do]
 "this is a game" = ["(esto|eso) es un juego"]
 "this is not a game" = ["(esto|eso) no es un juego"]
+"how much health do i have" = ["cuánta (vida|salud) tengo", "cuánta (vida|salud) me queda"]
+"how much money do i have" = ["cuánto (dinero|oro) tengo"]
+"what's the score" = ["cómo vamos", "cuál es el marcador", "cómo va el marcador"]
+"when do i respawn" = ["cuándo (reaparezco|revivo)", "cuánto falta para (reaparecer|revivir)"]
+"tell me when i respawn" = ["avísame cuando (reaparezca|reviva)", "dime cuando (reaparezca|reviva)"]
 "go back" = ["atrás", "(ve|vuelve|volver|regresa|ir) [hacia ]atrás", "vuelve", "regresa", "vuelve a la página anterior", "página anterior"]
 "go forward" = ["(ve|ir) [hacia ]adelante", "página siguiente"]
 "refresh" = ["(recarga|recargar|actualiza|actualizar|refresca) [la página|la pestaña|esto]"]
+"show numbers" = ["(muestra|muéstrame|enseña|pon) [los ]números"]
+"hide numbers" = ["(quita|oculta|esconde) [los ]números"]
+"grid" = ["[(muestra|pon) la ]cuadrícula"]
 "scroll down" = ["baja [un poco|más|un poco más]", "desplázate [hacia ]abajo", "más abajo"]
 "scroll up" = ["sube [un poco|más|un poco más]", "desplázate [hacia ]arriba", "más arriba"]
 "scroll to the top" = ["(sube|ve|vuelve) (arriba del todo|al principio|hasta arriba)", "arriba del todo"]
@@ -105,10 +113,14 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "be quiet" = ["silencio", "cállate", "no hables", "(quédate|estate) (callado|en silencio)", "modo silencio"]
 "you can talk again" = ["puedes [volver a ]hablar", "habla otra vez"]
 "hold on a second" = ["un (segundo|momento|minuto)", "(dame|espera) un (segundo|momento|minuto)"]
+"say that again" = ["(repítelo|repite eso|repite lo último)", "(dilo|dime eso) otra vez", "qué has dicho", "qué dijiste"]
+"go on" = ["sigue [hablando|contando]", "(continúa|sigue) con lo que decías", "qué decías", "cuéntame el resto"]
 "i'm back" = ["ya estoy aquí", "[ya ]he vuelto", "ya volví", "estoy de vuelta"]
 "type everything i say" = ["escribe [todo ]lo que (diga|digo)", "modo dictado", "empieza a dictar", "voy a dictar", "dictado"]
 "done" = ["listo", "ya está", "terminado", "he terminado", "ya terminé", "fin del dictado", "eso es todo"]
 "scratch that" = ["(borra|quita|elimina) (eso|lo último|la última frase)"]
+"you do the rest" = ["[ahora ](haz|termina) [tú ]el resto", "[ahora ]tú haces el resto", "haz (los demás|las demás)"]
+"watch me do the first one" = ["yo hago (el primero|la primera) y tú (haces el resto|el resto)", "mira cómo hago (el primero|la primera)"]
 "hang up" = ["adiós", "hasta luego", "hasta mañana", "cuelga", "apágate", "deja de escuchar", "termina la llamada", "buenas noches"]
 "check this before i send it" = ["(revisa|comprueba|mira|corrige) (esto|este correo|este mensaje|mi correo) antes de (enviarlo|mandarlo|que lo envíe|que lo mande)", "(hay|tengo|he puesto) (errores|faltas|algún error|alguna falta) en (esto|este correo|este mensaje|mi correo)", "(está|esto está) (listo|bien) para (enviar|enviarlo|mandar|mandarlo)"]
 
@@ -116,6 +128,13 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "That's a game, and I never press or type in one. If it isn't, say: this is not a game." = "Eso es un juego, y ahí nunca pulso ni escribo nada. Si no lo es, di: esto no es un juego."
 "{} is a game now. I leave it alone." = "{} es un juego ahora. No lo toco."
 "{} is not a game. I work in it as usual." = "{} no es un juego. Trabajo ahí como siempre."
+"You have {} health." = "Tienes {} de vida."
+"You are back." = "Has vuelto."
+"You are alive." = "Estás vivo."
+"You are dead until the next round." = "Estás muerto hasta la próxima ronda."
+"You lead {} to {}, in round {}." = "Vais ganando {} a {}, en la ronda {}."
+"You are behind, {} to {}, in round {}." = "Vais perdiendo, {} a {}, en la ronda {}."
+"It is {} all, in round {}." = "Vais {} iguales, en la ronda {}."
 "Okay, I go on leaving it alone." = "De acuerdo, sigo sin tocarlo."
 "That did not work: {}." = "Eso no funcionó: {}."
 "That did not work: it does not scroll any further that way." = "Por ahí ya no se puede desplazar más."
@@ -141,9 +160,12 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "{}. Should I let it do that?" = "{}. ¿Lo hago?"
 "{} wants something." = "{} quiere algo."
 "Something changed there meanwhile." = "Algo ha cambiado ahí mientras tanto."
+"That was quick. Read it first, and then yes once more." = "Qué rápido. Léelo primero y luego di que sí otra vez."
 "Stopped. {} step had already run." = "Parado. Ya se había hecho {} paso."
 "Stopped. {} steps had already run." = "Parado. Ya se habían hecho {} pasos."
 "Stopped before I changed anything." = "Parado antes de cambiar nada."
+"Stopped in the middle of a step, so part of it may be there." = "Parado a mitad de un paso, así que puede haber quedado una parte."
+"Stopped in the middle of a step, so part of it may be there. Say undo that and I take it back." = "Parado a mitad de un paso, así que puede haber quedado una parte. Di deshazlo y lo quito."
 "I did not do it: {}. Nothing was sent or changed." = "No lo he hecho: {}. No se ha enviado ni cambiado nada."
 "Okay, I left that page alone." = "Vale, no he abierto esa página."
 "I did not do it: {}. What I had done before that stays." = "No lo he hecho: {}. Lo que hice antes se queda."
@@ -200,6 +222,12 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "Done. {} word typed" = "Listo. {} palabra escrita"
 "Done. {} words typed" = "Listo. {} palabras escritas"
 "Was that you? Say it again, a little louder." = "¿Has sido tú? Dilo otra vez, un poco más alto."
+"Only the key counts for a yes. Press {} when Yes is marked." = "Para un sí solo cuenta la tecla. Pulsa {} cuando Yes esté marcado."
+"A spoken yes does not count here. Rest the mouse on Yes." = "Aquí no cuenta un sí hablado. Deja el ratón quieto sobre Yes."
+"I heard the screen reader there. Say it again when it is quiet." = "Ahí he oído el lector de pantalla. Dilo otra vez cuando esté callado."
+"I cannot tell you from the screen reader. Press {}, then Alt + Y for yes." = "No te distingo del lector de pantalla. Pulsa {} y luego Alt + Y para el sí."
+"{} is running, so it reads and I stay quiet" = "{} está en marcha, así que lee él y yo me callo"
+"{} belongs to another program, so the key stays {}" = "{} es de otro programa, así que la tecla sigue siendo {}"
 "Somebody else can be heard on this PC, so this one needs a click." = "En este PC se oye a otra persona, así que esto necesita un clic."
 "The window this was for is gone, so I did nothing." = "La ventana ya no está, así que no he hecho nada."
 "You wanted {} at {}. I was closed then, or the PC was asleep." = "Querías {}, a las {}. Yo estaba cerrado o el PC en reposo."
@@ -224,6 +252,7 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "Your turn: do your part here, then say done." = "Te toca: haz tu parte aquí y luego di listo."
 "Your turn: Windows asks whether to allow this, and only you can say yes or no." = "Te toca: Windows pregunta si permites esto, y solo tú puedes decir sí o no."
 "Your turn: this window runs as administrator, so only you can press anything in it. Say done when I should go on." = "Te toca: esta ventana se ejecuta como administrador, así que solo tú puedes pulsar algo en ella. Di listo cuando deba seguir."
+"Your turn: this program asks something, and only you can answer it there." = "Te toca: este programa pregunta algo, y solo tú puedes responder ahí."
 "Something else needs you now, so I let that one go." = "Ahora te necesita otra cosa, así que dejo la anterior."
 "I waited ten minutes and let it go. Ask me again if you still want it." = "He esperado diez minutos y lo dejo. Pídemelo otra vez si aún lo quieres."
 "The page I waited for is closed, so I let it go." = "La página que esperaba está cerrada, así que lo dejo."
@@ -279,9 +308,17 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 [de.do]
 "this is a game" = ["das ist ein spiel"]
 "this is not a game" = ["das ist kein spiel"]
+"how much health do i have" = ["wie viel (leben|gesundheit) (habe|hab) ich [noch]", "wie viele (leben|lebenspunkte) (habe|hab) ich [noch]"]
+"how much money do i have" = ["wie viel (geld|gold) (habe|hab) ich [noch]"]
+"what's the score" = ["wie steht es", "wie steht's", "wie ist der (spielstand|stand)"]
+"when do i respawn" = ["wann (lebe|spawne) ich wieder", "wann respawne ich"]
+"tell me when i respawn" = ["sag mir [bescheid] wenn ich wieder (lebe|da bin)", "sag bescheid wenn ich wieder (lebe|da bin)", "sag mir wenn ich respawne"]
 "go back" = ["zurück", "(geh|gehe) [eine seite ]zurück", "eine seite zurück", "zurückgehen"]
 "go forward" = ["(geh|gehe) [eine seite ](vor|vorwärts|weiter)", "eine seite vor", "vorwärts"]
 "refresh" = ["(aktualisier|aktualisiere|aktualisieren) [die seite|das|den tab]", "(lad|lade) [die seite |das |den tab ]neu", "[die ]seite (neu laden|aktualisieren)", "neu laden"]
+"show numbers" = ["(zeig|zeige|zeig mir) [die ]nummern", "[die ]nummern (anzeigen|einblenden)"]
+"hide numbers" = ["(versteck|verstecke|entfern|entferne) [die ]nummern", "[die ]nummern (weg|ausblenden|verstecken)"]
+"grid" = ["[(zeig|zeige) das ]raster"]
 "scroll down" = ["[weiter ](runter|nach unten)", "(scroll|scrolle|geh|scrollen) [ein bisschen |etwas |weiter ](runter|nach unten)", "runterscrollen", "(runter|nach unten) scrollen"]
 "scroll up" = ["[weiter ](hoch|nach oben)", "(scroll|scrolle|geh|scrollen) [ein bisschen |etwas |weiter ](hoch|nach oben)", "hochscrollen", "(hoch|nach oben) scrollen"]
 "scroll to the top" = ["[(scroll|scrolle|geh) ](ganz nach oben|ganz hoch|an den anfang)"]
@@ -328,10 +365,14 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 "be quiet" = ["sei (still|leise|ruhig)", "ruhe", "nicht reden", "(red|rede) nicht", "halt die klappe", "halt den mund"]
 "you can talk again" = ["du (kannst|darfst) wieder (reden|sprechen)", "(red|rede|sprich) wieder"]
 "hold on a second" = ["[einen |ein ](moment|augenblick)", "[eine ]sekunde", "warte (kurz|mal|einen moment|eine sekunde)"]
+"say that again" = ["(sag|sage) das (noch mal|nochmal|noch einmal)", "(wiederhole|wiederhol) das", "was hast du gesagt"]
+"go on" = ["(rede|red|sprich|erzähl|mach) weiter", "was wolltest du sagen", "und der rest"]
 "i'm back" = ["[ich ][bin ]wieder da", "da bin ich wieder"]
 "type everything i say" = ["(schreib|schreibe|tipp|tippe) (alles was ich sage|was ich sage|mit was ich sage|mit)", "diktat", "diktat starten", "diktiermodus", "ich diktiere"]
 "done" = ["fertig", "ich bin fertig", "das war's", "das wars", "diktat beenden", "diktat ende", "ende"]
 "scratch that" = ["(lösch|lösche|streich|streiche) (das|den letzten satz)"]
+"you do the rest" = ["[jetzt ](mach|mache|erledige) [du ]den rest", "[jetzt |und jetzt |und ]du machst [jetzt ]den rest", "(mach|mache) (die anderen|die übrigen)"]
+"watch me do the first one" = ["ich mache (das erste|die erste|den ersten|die erste zeile) und du (machst den rest|den rest)", "schau [mir ]zu wie ich (das erste|die erste|den ersten|die erste zeile) mache"]
 "hang up" = ["tschüss", "auf wiedersehen", "leg auf", "auflegen", "bis später", "bis morgen", "gute nacht", "schalt dich (ab|aus)", "hör auf zuzuhören", "gespräch beenden"]
 "check this before i send it" = ["(prüf|prüfe|check|kontrollier|kontrolliere) (das|die mail|diese mail|die nachricht|meine mail) bevor ich (sie|es|das) (abschicke|sende|verschicke|schicke)", "(sind|gibt es) [da |hier ](fehler|tippfehler) in (der|dieser|meiner) (mail|nachricht)", "(schau|lies) (das|die mail|diese mail) [auf fehler |nochmal ]durch", "kann ich (das|die mail) so (abschicken|senden|verschicken)"]
 
@@ -339,6 +380,13 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 "That's a game, and I never press or type in one. If it isn't, say: this is not a game." = "Das ist ein Spiel, und darin drücke und tippe ich nie etwas. Wenn es keins ist, sag: Das ist kein Spiel."
 "{} is a game now. I leave it alone." = "{} ist jetzt ein Spiel. Ich lasse es in Ruhe."
 "{} is not a game. I work in it as usual." = "{} ist kein Spiel. Ich arbeite darin wie sonst auch."
+"You have {} health." = "Du hast {} Leben."
+"You are back." = "Du bist wieder da."
+"You are alive." = "Du lebst."
+"You are dead until the next round." = "Du bist tot bis zur nächsten Runde."
+"You lead {} to {}, in round {}." = "Ihr führt {} zu {}, in Runde {}."
+"You are behind, {} to {}, in round {}." = "Ihr liegt hinten, {} zu {}, in Runde {}."
+"It is {} all, in round {}." = "Es steht {} beide, in Runde {}."
 "Okay, I go on leaving it alone." = "Gut, ich lasse es weiter in Ruhe."
 "That did not work: {}." = "Das hat nicht geklappt: {}."
 "That did not work: it does not scroll any further that way." = "Weiter geht es in diese Richtung nicht."
@@ -364,9 +412,12 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 "{}. Should I let it do that?" = "{}. Soll ich das tun?"
 "{} wants something." = "{} möchte etwas."
 "Something changed there meanwhile." = "Dort hat sich inzwischen etwas geändert."
+"That was quick. Read it first, and then yes once more." = "Das ging schnell. Lies es erst, und dann noch einmal ja."
 "Stopped. {} step had already run." = "Gestoppt. {} Schritt war schon fertig."
 "Stopped. {} steps had already run." = "Gestoppt. {} Schritte waren schon fertig."
 "Stopped before I changed anything." = "Gestoppt, bevor sich etwas geändert hat."
+"Stopped in the middle of a step, so part of it may be there." = "Mitten in einem Schritt gestoppt, ein Teil davon kann also schon da sein."
+"Stopped in the middle of a step, so part of it may be there. Say undo that and I take it back." = "Mitten in einem Schritt gestoppt, ein Teil davon kann also schon da sein. Sag mach das rückgängig, dann nehme ich es zurück."
 "I did not do it: {}. Nothing was sent or changed." = "Ich habe es nicht getan: {}. Nichts wurde gesendet oder geändert."
 "Okay, I left that page alone." = "Okay, ich habe die Seite nicht geöffnet."
 "I did not do it: {}. What I had done before that stays." = "Ich habe es nicht getan: {}. Was ich davor gemacht habe, bleibt."
@@ -423,6 +474,12 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 "Done. {} word typed" = "Fertig. {} Wort geschrieben"
 "Done. {} words typed" = "Fertig. {} Wörter geschrieben"
 "Was that you? Say it again, a little louder." = "Warst du das? Sag es noch einmal, etwas lauter."
+"Only the key counts for a yes. Press {} when Yes is marked." = "Für ein Ja zählt nur die Taste. Drück {}, wenn Yes markiert ist."
+"A spoken yes does not count here. Rest the mouse on Yes." = "Ein gesprochenes Ja zählt hier nicht. Lass die Maus auf Yes ruhen."
+"I heard the screen reader there. Say it again when it is quiet." = "Da habe ich den Screenreader gehört. Sag es noch einmal, wenn er still ist."
+"I cannot tell you from the screen reader. Press {}, then Alt + Y for yes." = "Ich kann dich nicht vom Screenreader unterscheiden. Drück {}, dann Alt + Y für Ja."
+"{} is running, so it reads and I stay quiet" = "{} läuft, also liest es vor und ich bin still"
+"{} belongs to another program, so the key stays {}" = "{} gehört einem anderen Programm, die Taste bleibt also {}"
 "Somebody else can be heard on this PC, so this one needs a click." = "Auf diesem PC ist noch jemand zu hören, darum brauche ich hierfür einen Klick."
 "The window this was for is gone, so I did nothing." = "Das Fenster dafür ist weg, also habe ich nichts getan."
 "You wanted {} at {}. I was closed then, or the PC was asleep." = "Du wolltest {}, um {}. Da war ich geschlossen, oder der PC hat geschlafen."
@@ -447,6 +504,7 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 "Your turn: do your part here, then say done." = "Du bist dran: Mach hier deinen Teil und sag dann fertig."
 "Your turn: Windows asks whether to allow this, and only you can say yes or no." = "Du bist dran: Windows fragt, ob das erlaubt ist, und nur du kannst ja oder nein sagen."
 "Your turn: this window runs as administrator, so only you can press anything in it. Say done when I should go on." = "Du bist dran: Dieses Fenster läuft als Administrator, darum kannst nur du darin etwas drücken. Sag fertig, wenn ich weitermachen soll."
+"Your turn: this program asks something, and only you can answer it there." = "Du bist dran: Dieses Programm fragt etwas, und nur du kannst dort antworten."
 "Something else needs you now, so I let that one go." = "Jetzt braucht dich etwas anderes, darum lasse ich das von vorhin."
 "I waited ten minutes and let it go. Ask me again if you still want it." = "Ich habe zehn Minuten gewartet und lasse es jetzt. Frag mich noch einmal, wenn du es noch willst."
 "The page I waited for is closed, so I let it go." = "Die Seite, auf die ich gewartet habe, ist zu, darum lasse ich es."
@@ -502,9 +560,17 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 [fr.do]
 "this is a game" = ["c'est un jeu", "ceci est un jeu"]
 "this is not a game" = ["ce n'est pas un jeu", "c'est pas un jeu"]
+"how much health do i have" = ["combien de (vie|vies|points de vie) j'ai", "combien il me reste de vie", "j'ai combien de vie"]
+"how much money do i have" = ["combien d'(argent|or) j'ai", "j'ai combien d'(argent|or)"]
+"what's the score" = ["quel est le score", "c'est quoi le score", "on en est où au score"]
+"when do i respawn" = ["quand (est-ce que je réapparais|je réapparais)", "dans combien de temps je réapparais"]
+"tell me when i respawn" = ["(dis-moi|préviens-moi) quand je réapparais"]
 "go back" = ["retour", "(reviens|retourne|va|revenir) en arrière", "[(reviens|retourne) à la ]page précédente", "reviens"]
 "go forward" = ["(va|avance) (en avant|d'une page)", "page suivante"]
 "refresh" = ["(actualise|actualiser|recharge|recharger|rafraîchis) [la page|l'onglet|ça]"]
+"show numbers" = ["(affiche|montre|afficher|montrer) les numéros"]
+"hide numbers" = ["(cache|masque|enlève|cacher|masquer) les numéros"]
+"grid" = ["[affiche la ]grille"]
 "scroll down" = ["descends [un peu|encore|encore un peu|plus bas]", "plus bas", "[(défile|fais défiler) ]vers le bas"]
 "scroll up" = ["remonte [un peu|encore|encore un peu|plus haut]", "plus haut", "[(défile|fais défiler) ]vers le haut"]
 "scroll to the top" = ["(remonte|va|retourne) (tout en haut|en haut de la page|au début)", "tout en haut"]
@@ -551,10 +617,14 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 "be quiet" = ["silence", "tais-toi", "chut", "ne parle (pas|plus)", "reste silencieux", "mode silencieux"]
 "you can talk again" = ["tu peux (parler|reparler) [à nouveau]", "(parle|reparle) à nouveau"]
 "hold on a second" = ["[attends ]une (seconde|minute)", "[attends ]un (instant|moment)", "[attends ]deux secondes"]
+"say that again" = ["(répète|répète ça|redis-le|redis ça)", "qu'est-ce que tu as dit", "tu as dit quoi"]
+"go on" = ["continue [à parler]", "vas-y continue", "tu disais [quoi]", "dis-moi la suite"]
 "i'm back" = ["je suis (de retour|revenu|revenue|là)", "me revoilà"]
 "type everything i say" = ["(écris|tape) [tout ]ce que je dis", "mode dictée", "dictée", "commence la dictée", "je vais dicter"]
 "done" = ["terminé", "fini", "j'ai (fini|terminé)", "c'est (fini|terminé|tout)", "fin de la dictée", "arrête la dictée"]
 "scratch that" = ["(efface|supprime|enlève) (ça|la dernière phrase)"]
+"you do the rest" = ["[maintenant ](fais|termine) le reste", "[maintenant ]tu fais le reste", "fais (les autres|tous les autres)"]
+"watch me do the first one" = ["je fais (le premier|la première) et tu fais le reste", "regarde comment je fais (le premier|la première)"]
 "hang up" = ["au revoir", "raccroche", "à plus tard", "à demain", "bonne nuit", "éteins-toi", "arrête d'écouter"]
 "check this before i send it" = ["(vérifie|relis|corrige) (ça|ce mail|ce message|mon mail) avant que je (l'envoie|l'envoies)", "(vérifie|relis|corrige) (ça|ce mail|ce message|mon mail) avant (l'envoi|de l'envoyer)", "(il y a|est-ce qu'il y a) des (fautes|erreurs) dans (ce mail|ce message|mon mail)"]
 
@@ -562,6 +632,13 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 "That's a game, and I never press or type in one. If it isn't, say: this is not a game." = "C'est un jeu, et je n'y appuie ni n'y écris jamais rien. Si ce n'en est pas un, dites : ce n'est pas un jeu."
 "{} is a game now. I leave it alone." = "{} est un jeu maintenant. Je n'y touche pas."
 "{} is not a game. I work in it as usual." = "{} n'est pas un jeu. J'y travaille comme d'habitude."
+"You have {} health." = "Vous avez {} points de vie."
+"You are back." = "Vous êtes de retour."
+"You are alive." = "Vous êtes en vie."
+"You are dead until the next round." = "Vous êtes mort jusqu'à la prochaine manche."
+"You lead {} to {}, in round {}." = "Vous menez {} à {}, manche {}."
+"You are behind, {} to {}, in round {}." = "Vous êtes menés, {} à {}, manche {}."
+"It is {} all, in round {}." = "{} partout, manche {}."
 "Okay, I go on leaving it alone." = "D'accord, je continue à ne pas y toucher."
 "That did not work: {}." = "Ça n'a pas marché : {}."
 "That did not work: it does not scroll any further that way." = "Ça ne défile pas plus loin par là."
@@ -587,9 +664,12 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 "{}. Should I let it do that?" = "{}. Je le fais ?"
 "{} wants something." = "{} veut quelque chose."
 "Something changed there meanwhile." = "Quelque chose a changé entre-temps."
+"That was quick. Read it first, and then yes once more." = "C'était rapide. Lis d'abord, puis encore une fois oui."
 "Stopped. {} step had already run." = "Arrêté. {} étape était déjà faite."
 "Stopped. {} steps had already run." = "Arrêté. {} étapes étaient déjà faites."
 "Stopped before I changed anything." = "Arrêté avant de changer quoi que ce soit."
+"Stopped in the middle of a step, so part of it may be there." = "Arrêté au milieu d'une étape, il peut donc en rester une partie."
+"Stopped in the middle of a step, so part of it may be there. Say undo that and I take it back." = "Arrêté au milieu d'une étape, il peut donc en rester une partie. Dis annule ça et je l'enlève."
 "I did not do it: {}. Nothing was sent or changed." = "Je ne l'ai pas fait : {}. Rien n'a été envoyé ni changé."
 "Okay, I left that page alone." = "D'accord, je n'ai pas ouvert cette page."
 "I did not do it: {}. What I had done before that stays." = "Je ne l'ai pas fait : {}. Ce que j'ai fait avant reste."
@@ -646,6 +726,12 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 "Done. {} word typed" = "Terminé. {} mot écrit"
 "Done. {} words typed" = "Terminé. {} mots écrits"
 "Was that you? Say it again, a little louder." = "C'était toi ? Redis-le, un peu plus fort."
+"Only the key counts for a yes. Press {} when Yes is marked." = "Pour un oui, seule la touche compte. Appuie sur {} quand Yes est marqué."
+"A spoken yes does not count here. Rest the mouse on Yes." = "Un oui parlé ne compte pas ici. Laisse la souris posée sur Yes."
+"I heard the screen reader there. Say it again when it is quiet." = "Là, j'ai entendu le lecteur d'écran. Redis-le quand il se tait."
+"I cannot tell you from the screen reader. Press {}, then Alt + Y for yes." = "Je ne te distingue pas du lecteur d'écran. Appuie sur {}, puis Alt + Y pour oui."
+"{} is running, so it reads and I stay quiet" = "{} est lancé, donc il lit et je me tais"
+"{} belongs to another program, so the key stays {}" = "{} appartient à un autre programme, donc la touche reste {}"
 "Somebody else can be heard on this PC, so this one needs a click." = "On entend quelqu'un d'autre sur ce PC, alors il me faut un clic pour ça."
 "The window this was for is gone, so I did nothing." = "La fenêtre n'est plus là, donc je n'ai rien fait."
 "You wanted {} at {}. I was closed then, or the PC was asleep." = "Tu voulais {}, à {}. J'étais fermé, ou le PC était en veille."
@@ -670,6 +756,7 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 "Your turn: do your part here, then say done." = "À toi : fais ta part ici, puis dis terminé."
 "Your turn: Windows asks whether to allow this, and only you can say yes or no." = "À toi : Windows demande s'il faut autoriser cela, et toi seul peux dire oui ou non."
 "Your turn: this window runs as administrator, so only you can press anything in it. Say done when I should go on." = "À toi : cette fenêtre tourne en administrateur, donc toi seul peux y appuyer. Dis terminé quand je dois continuer."
+"Your turn: this program asks something, and only you can answer it there." = "À toi : ce programme demande quelque chose, et toi seul peux y répondre."
 "Something else needs you now, so I let that one go." = "Autre chose a besoin de toi maintenant, alors je laisse la demande d'avant."
 "I waited ten minutes and let it go. Ask me again if you still want it." = "J'ai attendu dix minutes et je laisse tomber. Redemande-moi si tu le veux encore."
 "The page I waited for is closed, so I let it go." = "La page que j'attendais est fermée, alors je laisse tomber."
@@ -725,9 +812,17 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 [pt.do]
 "this is a game" = ["isto é um jogo", "isso é um jogo"]
 "this is not a game" = ["(isto|isso) não é um jogo"]
+"how much health do i have" = ["quanta vida eu tenho", "quanta vida tenho", "quanta vida me resta"]
+"how much money do i have" = ["quanto (dinheiro|ouro) eu tenho", "quanto (dinheiro|ouro) tenho"]
+"what's the score" = ["qual é o placar", "quanto está o jogo", "como está o placar"]
+"when do i respawn" = ["quando eu (renasço|volto a viver)", "quando (renasço|volto a viver)"]
+"tell me when i respawn" = ["(me avisa|me avise|avisa-me) quando eu renascer"]
 "go back" = ["(volta|volte|voltar) [uma página|para trás|pra trás]", "página anterior"]
 "go forward" = ["(avança|avance) [uma página]", "página seguinte", "próxima página"]
 "refresh" = ["(atualiza|atualize|atualizar|recarrega|recarregue|recarregar) [a página|a aba|isso]"]
+"show numbers" = ["(mostra|mostre|mostrar) [os ]números"]
+"hide numbers" = ["(esconde|esconda|tira|tire) [os ]números"]
+"grid" = ["[(mostra|mostre) a ]grade"]
 "scroll down" = ["(desce|desça) [mais|um pouco|mais um pouco|para baixo|pra baixo]", "(rola|role) (para baixo|pra baixo)", "mais (para|pra) baixo"]
 "scroll up" = ["(sobe|suba) [mais|um pouco|mais um pouco|para cima|pra cima]", "(rola|role) (para cima|pra cima)", "mais (para|pra) cima"]
 "scroll to the top" = ["(sobe|suba|vai|volta|vá) (até o topo|para o topo|pro topo|para o início|até o início)", "topo da página"]
@@ -774,10 +869,14 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "be quiet" = ["silêncio", "(fica|fique) (quieto|calado|em silêncio)", "cala a boca", "não fala [nada]", "modo silencioso"]
 "you can talk again" = ["pode [voltar a ]falar [de novo]", "fala de novo"]
 "hold on a second" = ["[só |espera |espere ]um (momento|segundo|instante|minuto)"]
+"say that again" = ["(repete|repita) [isso|o que (disseste|você disse)]", "(diz|diga) isso (outra vez|de novo)", "o que (disseste|você disse)"]
+"go on" = ["(continua|continue) [a falar|falando]", "o que (estavas a|você ia|ias) dizer", "conta o resto"]
 "i'm back" = ["[já ]voltei", "(estou|tô) de volta"]
 "type everything i say" = ["(escreve|escreva|digita|digite) [tudo ](o que|que) eu (disser|falar|digo)", "modo ditado", "ditado", "vou ditar"]
 "done" = ["pronto", "terminei", "acabei", "terminado", "fim do ditado", "é só isso", "é isso"]
 "scratch that" = ["(apaga|apague|tira) (isso|a última frase|a última parte)"]
+"you do the rest" = ["[agora ](faz|faça|termina|termine) o resto", "[agora ](você faz|tu fazes) o resto"]
+"watch me do the first one" = ["eu faço (o primeiro|a primeira) e (você faz|tu fazes) o resto", "(olha|veja) como eu faço (o primeiro|a primeira)"]
 "hang up" = ["tchau", "adeus", "até logo", "até mais", "até amanhã", "boa noite", "desliga a chamada", "para de ouvir", "encerra a chamada"]
 "check this before i send it" = ["(verifica|verifique|confere|confira|revisa|revise|corrige) (isto|isso|este email|este e-mail|esta mensagem|meu email|o email) antes de (eu enviar|enviar|mandar|eu mandar)", "(tem|há) (erros|algum erro) (neste email|nesse email|nesta mensagem|no meu email)", "(está|isso está|isto está) pronto para (enviar|mandar)"]
 
@@ -785,6 +884,13 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "That's a game, and I never press or type in one. If it isn't, say: this is not a game." = "Isso é um jogo, e eu nunca clico nem escrevo nele. Se não for, diga: isso não é um jogo."
 "{} is a game now. I leave it alone." = "{} é um jogo agora. Não mexo nele."
 "{} is not a game. I work in it as usual." = "{} não é um jogo. Trabalho nele como sempre."
+"You have {} health." = "Você tem {} de vida."
+"You are back." = "Você voltou."
+"You are alive." = "Você está vivo."
+"You are dead until the next round." = "Você está morto até a próxima rodada."
+"You lead {} to {}, in round {}." = "Vocês estão ganhando de {} a {}, na rodada {}."
+"You are behind, {} to {}, in round {}." = "Vocês estão perdendo, {} a {}, na rodada {}."
+"It is {} all, in round {}." = "Está empatado em {}, na rodada {}."
 "Okay, I go on leaving it alone." = "Certo, continuo sem mexer nele."
 "That did not work: {}." = "Isso não funcionou: {}."
 "That did not work: it does not scroll any further that way." = "Não dá para rolar mais nessa direção."
@@ -810,9 +916,12 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "{}. Should I let it do that?" = "{}. Posso fazer?"
 "{} wants something." = "{} quer algo."
 "Something changed there meanwhile." = "Entretanto mudou algo ali."
+"That was quick. Read it first, and then yes once more." = "Foi rápido. Lê primeiro e depois diz sim outra vez."
 "Stopped. {} step had already run." = "Parei. {} passo já tinha sido feito."
 "Stopped. {} steps had already run." = "Parei. {} passos já tinham sido feitos."
 "Stopped before I changed anything." = "Parei antes de mudar qualquer coisa."
+"Stopped in the middle of a step, so part of it may be there." = "Parei no meio de um passo, então pode ter ficado uma parte."
+"Stopped in the middle of a step, so part of it may be there. Say undo that and I take it back." = "Parei no meio de um passo, então pode ter ficado uma parte. Diga desfaz isso e eu tiro."
 "I did not do it: {}. Nothing was sent or changed." = "Não fiz: {}. Nada foi enviado nem mudado."
 "Okay, I left that page alone." = "Certo, não abri essa página."
 "I did not do it: {}. What I had done before that stays." = "Não fiz: {}. O que fiz antes fica."
@@ -869,6 +978,12 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "Done. {} word typed" = "Pronto. {} palavra escrita"
 "Done. {} words typed" = "Pronto. {} palavras escritas"
 "Was that you? Say it again, a little louder." = "Foste tu? Diz outra vez, um pouco mais alto."
+"Only the key counts for a yes. Press {} when Yes is marked." = "Para um sim só conta a tecla. Carrega em {} quando Yes estiver marcado."
+"A spoken yes does not count here. Rest the mouse on Yes." = "Um sim falado não conta aqui. Deixa o rato parado em Yes."
+"I heard the screen reader there. Say it again when it is quiet." = "Aí ouvi o leitor de ecrã. Diz outra vez quando ele estiver calado."
+"I cannot tell you from the screen reader. Press {}, then Alt + Y for yes." = "Não te distingo do leitor de ecrã. Carrega em {} e depois Alt + Y para sim."
+"{} is running, so it reads and I stay quiet" = "{} está a correr, por isso lê ele e eu fico calado"
+"{} belongs to another program, so the key stays {}" = "{} é de outro programa, por isso a tecla continua a ser {}"
 "Somebody else can be heard on this PC, so this one needs a click." = "Ouve-se outra pessoa neste PC, por isso preciso de um clique para isto."
 "The window this was for is gone, so I did nothing." = "A janela já não existe, por isso não fiz nada."
 "You wanted {} at {}. I was closed then, or the PC was asleep." = "Querias {}, às {}. Eu estava fechado ou o PC estava suspenso."
@@ -893,6 +1008,7 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "Your turn: do your part here, then say done." = "Sua vez: faça sua parte aqui e depois diga pronto."
 "Your turn: Windows asks whether to allow this, and only you can say yes or no." = "Sua vez: o Windows pergunta se pode permitir isso, e só você pode dizer sim ou não."
 "Your turn: this window runs as administrator, so only you can press anything in it. Say done when I should go on." = "Sua vez: esta janela roda como administrador, então só você pode clicar nela. Diga pronto quando eu puder continuar."
+"Your turn: this program asks something, and only you can answer it there." = "Sua vez: este programa pergunta algo, e só você pode responder ali."
 "Something else needs you now, so I let that one go." = "Agora outra coisa precisa de você, então deixei o pedido anterior."
 "I waited ten minutes and let it go. Ask me again if you still want it." = "Esperei dez minutos e desisti. Peça de novo se ainda quiser."
 "The page I waited for is closed, so I let it go." = "A página que eu esperava foi fechada, então desisti."
@@ -948,9 +1064,17 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 [it.do]
 "this is a game" = ["questo è un gioco"]
 "this is not a game" = ["questo non è un gioco"]
+"how much health do i have" = ["quanta vita ho", "quanta vita mi resta"]
+"how much money do i have" = ["quanti soldi ho", "quanto oro ho"]
+"what's the score" = ["qual è il punteggio", "quanto stiamo", "a quanto stiamo"]
+"when do i respawn" = ["quando (rinasco|torno in vita)", "tra quanto rinasco"]
+"tell me when i respawn" = ["(avvisami|dimmi) quando rinasco"]
 "go back" = ["indietro", "(torna|vai|tornare) indietro", "[torna alla ]pagina precedente"]
 "go forward" = ["(vai|andare) avanti", "avanti di una pagina", "pagina successiva"]
 "refresh" = ["(aggiorna|aggiornare|ricarica|ricaricare) [la pagina|la scheda|questo]"]
+"show numbers" = ["(mostra|mostrami|metti) i numeri"]
+"hide numbers" = ["(nascondi|togli) i numeri"]
+"grid" = ["[mostra la ]griglia"]
 "scroll down" = ["scendi [un po'|ancora|ancora un po'|più giù]", "scorri (giù|in basso|verso il basso)", "più (giù|in basso)"]
 "scroll up" = ["sali [un po'|ancora|ancora un po'|più su]", "scorri (su|in alto|verso l'alto)", "più (su|in alto)"]
 "scroll to the top" = ["(torna|vai|sali|scorri) (all'inizio|in cima|fino in cima)", "in cima"]
@@ -997,10 +1121,14 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 "be quiet" = ["silenzio", "[stai ]zitto", "non parlare", "fai silenzio", "modalità silenziosa"]
 "you can talk again" = ["puoi parlare [di nuovo]", "(puoi tornare|torna) a parlare", "parla di nuovo"]
 "hold on a second" = ["[aspetta |dammi ]un (attimo|momento|secondo|minuto)"]
+"say that again" = ["(ripeti|ripetilo|ripeti quello che hai detto)", "dillo (di nuovo|ancora una volta)", "cosa hai detto", "che hai detto"]
+"go on" = ["continua [a parlare]", "cosa stavi dicendo", "dimmi il resto"]
 "i'm back" = ["sono (tornato|tornata)", "eccomi", "rieccomi", "sono di nuovo qui"]
 "type everything i say" = ["scrivi [tutto ]quello che dico", "dettatura", "modalità dettatura", "inizia la dettatura", "ti detto"]
 "done" = ["fatto", "finito", "ho finito", "è tutto", "fine dettatura", "termina la dettatura"]
 "scratch that" = ["(cancella|togli|elimina) (questo|l'ultima frase|l'ultima parte)"]
+"you do the rest" = ["[ora |adesso ](fai|finisci) [tu ]il resto", "[ora |adesso ]tu fai il resto"]
+"watch me do the first one" = ["[io ]faccio (il primo|la prima) e tu (fai il resto|il resto)", "guarda come faccio (il primo|la prima)"]
 "hang up" = ["arrivederci", "ciao ciao", "riaggancia", "riattacca", "a più tardi", "a domani", "buonanotte", "buona notte", "spegniti", "smetti di ascoltare"]
 "check this before i send it" = ["(controlla|rileggi|correggi) (questo|questa mail|questa email|questo messaggio|la mail|la mia mail) prima (che lo mandi|che la mandi|che lo invii|che la invii|di mandarla|di mandarlo|di inviarla|di inviarlo)", "ci sono (errori|refusi) in (questa mail|questa email|questo messaggio|questo testo)", "(posso mandarla|posso inviarla|è pronta da mandare|è pronta da inviare) così"]
 
@@ -1008,6 +1136,13 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 "That's a game, and I never press or type in one. If it isn't, say: this is not a game." = "È un gioco, e lì non premo e non scrivo mai niente. Se non lo è, di': questo non è un gioco."
 "{} is a game now. I leave it alone." = "{} ora è un gioco. Non lo tocco."
 "{} is not a game. I work in it as usual." = "{} non è un gioco. Ci lavoro come sempre."
+"You have {} health." = "Hai {} di vita."
+"You are back." = "Sei tornato."
+"You are alive." = "Sei vivo."
+"You are dead until the next round." = "Sei morto fino al prossimo round."
+"You lead {} to {}, in round {}." = "Siete in vantaggio {} a {}, al round {}."
+"You are behind, {} to {}, in round {}." = "Siete sotto, {} a {}, al round {}."
+"It is {} all, in round {}." = "Siete {} pari, al round {}."
 "Okay, I go on leaving it alone." = "Va bene, continuo a non toccarlo."
 "That did not work: {}." = "Non ha funzionato: {}."
 "That did not work: it does not scroll any further that way." = "In quella direzione non si scorre oltre."
@@ -1033,9 +1168,12 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 "{}. Should I let it do that?" = "{}. Lo faccio?"
 "{} wants something." = "{} vuole qualcosa."
 "Something changed there meanwhile." = "Nel frattempo lì è cambiato qualcosa."
+"That was quick. Read it first, and then yes once more." = "Che velocità. Leggilo prima, e poi ancora un sì."
 "Stopped. {} step had already run." = "Fermato. {} passo era già stato fatto."
 "Stopped. {} steps had already run." = "Fermato. {} passi erano già stati fatti."
 "Stopped before I changed anything." = "Fermato prima di cambiare qualcosa."
+"Stopped in the middle of a step, so part of it may be there." = "Fermato a metà di un passo, quindi può esserne rimasta una parte."
+"Stopped in the middle of a step, so part of it may be there. Say undo that and I take it back." = "Fermato a metà di un passo, quindi può esserne rimasta una parte. Di' annulla e la tolgo."
 "I did not do it: {}. Nothing was sent or changed." = "Non l'ho fatto: {}. Niente è stato inviato o cambiato."
 "Okay, I left that page alone." = "Va bene, non ho aperto quella pagina."
 "I did not do it: {}. What I had done before that stays." = "Non l'ho fatto: {}. Quello che ho fatto prima resta."
@@ -1092,6 +1230,12 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 "Done. {} word typed" = "Fatto. {} parola scritta"
 "Done. {} words typed" = "Fatto. {} parole scritte"
 "Was that you? Say it again, a little louder." = "Eri tu? Ripetilo, un po' più forte."
+"Only the key counts for a yes. Press {} when Yes is marked." = "Per un sì conta solo il tasto. Premi {} quando Yes è segnato."
+"A spoken yes does not count here. Rest the mouse on Yes." = "Un sì detto a voce qui non conta. Tieni il mouse fermo su Yes."
+"I heard the screen reader there. Say it again when it is quiet." = "Lì ho sentito lo screen reader. Ripetilo quando tace."
+"I cannot tell you from the screen reader. Press {}, then Alt + Y for yes." = "Non ti distinguo dallo screen reader. Premi {}, poi Alt + Y per il sì."
+"{} is running, so it reads and I stay quiet" = "{} è in funzione, quindi legge lui e io sto zitto"
+"{} belongs to another program, so the key stays {}" = "{} appartiene a un altro programma, quindi il tasto resta {}"
 "Somebody else can be heard on this PC, so this one needs a click." = "Su questo PC si sente qualcun altro, quindi per questo serve un clic."
 "The window this was for is gone, so I did nothing." = "La finestra non c'è più, quindi non ho fatto nulla."
 "You wanted {} at {}. I was closed then, or the PC was asleep." = "Volevi {}, alle {}. Ero chiuso, o il PC era in sospensione."
@@ -1116,6 +1260,7 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 "Your turn: do your part here, then say done." = "Tocca a te: fai la tua parte qui, poi di' fatto."
 "Your turn: Windows asks whether to allow this, and only you can say yes or no." = "Tocca a te: Windows chiede se consentirlo, e solo tu puoi dire sì o no."
 "Your turn: this window runs as administrator, so only you can press anything in it. Say done when I should go on." = "Tocca a te: questa finestra gira come amministratore, quindi solo tu puoi premere qualcosa. Di' fatto quando devo continuare."
+"Your turn: this program asks something, and only you can answer it there." = "Tocca a te: questo programma chiede qualcosa, e solo tu puoi rispondere lì."
 "Something else needs you now, so I let that one go." = "Adesso serve la tua attenzione altrove, quindi lascio la richiesta di prima."
 "I waited ten minutes and let it go. Ask me again if you still want it." = "Ho aspettato dieci minuti e lascio perdere. Chiedimelo di nuovo se lo vuoi ancora."
 "The page I waited for is closed, so I let it go." = "La pagina che aspettavo è chiusa, quindi lascio perdere."

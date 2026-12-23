@@ -1,5 +1,6 @@
 /* TerpPilot's windows. Python (app.py) is the program; this only shows its pages as if they were part of Windows.
      electron.exe <this folder> --port=47615 --key-stdin [--data=<folder>] [--show-in-captures=1|0] [--test]
+     The line on stdin is the key, and behind it, if that was not known yet at the start, 1 or 0 for --show-in-captures. Nothing is shown before it comes.
    capsule    a clear stage that never changes size; the page grows and shrinks inside it, so nothing can flicker, jump or be cut off
    overlays   one per monitor, hidden until something is drawn, never in the way of a click
    panel      a normal window
@@ -152,7 +153,7 @@ function look() {
   }
   if (want !== solid) {
     solid = want; capsule.setIgnoreMouseEvents(!want)
-    capsule.webContents.sendInputEvent({ type: want ? 'mouseMove' : 'mouseLeave', x: Math.round(x), y: Math.round(y) })       // hover starts and ends with it, even when the mouse rests
+    capsule.webContents.sendInputEvent({ type: want ? 'mouseMove' : 'mouseLeave', x: Math.round(x), y: Math.round(y), globalX: Math.round(c.x), globalY: Math.round(c.y) })       // hover starts and ends with it, even when the mouse rests
   }
   looking = setTimeout(look, clamp(far / 8, 12, 120))
 }
@@ -289,6 +290,7 @@ const ORDER = {
   'open-panel': m => openPanel(m.page), 'close-panel': () => panel && panel.hide(),
   'capture': m => { captured = m.on !== false; for (const w of BrowserWindow.getAllWindows()) w.setContentProtection(!captured) },      // on: he can record it
   'full': m => { film = m.box || null; full() },
+  'reader': m => app.setAccessibilitySupportEnabled(!!m.on),        // beside a screen reader the pages tell Windows what is on them, without waiting to be found
   'avoid': m => avoid(m), 'avoid-end': () => avoid(null), 'quit': () => leave('asked')
 }
 function connect(until = Date.now() + 10000) {
@@ -332,8 +334,8 @@ if (!app.requestSingleInstanceLock()) app.exit(0)
 app.on('second-instance', () => { if (capsule) { capsule.showInactive(); capsule.moveTop() } })
 app.on('window-all-closed', () => leave('closed'))
 app.on('web-contents-created', (_, page) => page.on('will-attach-webview', e => e.preventDefault()))
-Promise.all([secret, app.whenReady()]).then(([k]) => {
-  key = k; mark('ready')
+Promise.all([secret, app.whenReady()]).then(([line]) => {
+  let shown; [key, shown = +captured] = line.split(' '); captured = +shown !== 0; mark('ready')
   const s = session.defaultSession, mic = (o, d) => { try { return new URL(o).origin === ORIGIN && d } catch { return false } }
   s.setPermissionRequestHandler((_, what, done, d) => done(what === 'media' && mic(d.securityOrigin || d.requestingUrl, d.mediaTypes?.length && d.mediaTypes.every(t => t === 'audio'))))
   s.setPermissionCheckHandler((_, what, origin, d) => what === 'media' && mic(origin, d.mediaType === 'audio'))

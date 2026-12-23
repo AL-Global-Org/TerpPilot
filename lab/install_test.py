@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -139,7 +140,7 @@ def clean_install():
     check("  what did not arrive is said, with another way", "It is not there yet" in said and "https://code.claude.com/docs/en/setup" in said, said)
     out = subprocess.run([POWERSHELL, "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:L); $l.TargetPath; $l.Arguments"],
                          env=dict(os.environ, L=str(HOME / "icon.lnk")), **HIDDEN).stdout
-    check("  the icon starts this copy", str(first / ".venv/Scripts/pythonw.exe") in out and str(first / "src/start.py") in out, out)
+    check("  the icon starts this copy", str(first / ".venv/Scripts/pythonw.exe") in out and str(first / "src/start.py") in out and "-E " in out, out)
     said, code, called = setup(first, "-Keep")
     check("twice: only what is missing is asked for, and it ends well", code == 0 and "Making a Python" not in said, said)
     check("  without -Yes and with nobody there, nothing is installed", not re.search("winget|npm|powershell|web", called) and "nobody is here to answer" in said, called + said)
@@ -291,6 +292,20 @@ def starting():
             break
         time.sleep(.1)
     check("start.cmd starts the app", r.returncode == 0 and end.exists() and end.read_text("utf-8").endswith("app.py"), r.stdout + r.stderr)
+    end.unlink()
+    old = dict(PYTHONHOME=str(HOME / "an old Python"), PYTHONPATH=str(HOME / "an old Python/Lib"))
+    os.environ.update(old)
+    r = cmd(root / "start.cmd")
+    for _ in range(100):
+        if end.exists() and end.read_text("utf-8"):
+            break
+        time.sleep(.1)
+    check("  also where an old Python has set itself up for all of them", r.returncode == 0 and end.exists() and end.read_text("utf-8").endswith("app.py"), r.stdout + r.stderr)
+    end.unlink(missing_ok=True)
+    r = subprocess.run([str(root / ".venv/Scripts/python.exe"), "-E", str(root / "src/start.py")], **HIDDEN)          # the way the icon does
+    check("  and with the icon", end.exists() and end.read_text("utf-8").endswith("app.py"), r.stdout + r.stderr)
+    for name in old:
+        del os.environ[name]
     (root / ".venv/unfinished").write_text("")
     r = cmd(root / "start.cmd")
     check("start.cmd after a cut-off setup: says what to run", r.returncode == 1 and "Run install.cmd" in r.stdout, r.stdout)
@@ -565,6 +580,24 @@ def the_health_check():
     winreg.OpenKey, winreg.QueryValueEx = had
     check("  allowed: fine, and no microphone at all is only a note", d.rows[n]["ok"] and not d.rows[n + 1]["needed"], d.rows[n:])
 
+    s, way, admin = parts.read(HOME / "none.toml"), os.environ.pop("HTTPS_PROXY", None), d.ctypes.windll.shell32.IsUserAnAdmin
+    os.environ["HTTPS_PROXY"] = "http://127.0.0.1:9"
+    d.the_way(s)
+    check("a proxy that is gone: said, and what to do", not d.rows[-1]["ok"] and d.rows[-1]["needed"] and "nothing answers at 127.0.0.1, port 9" in d.rows[-1]["seen"] and "HTTPS_PROXY" in d.rows[-1]["fix"], d.rows[-1])
+    with socket.create_server(("127.0.0.1", 0)) as door:
+        os.environ["HTTPS_PROXY"] = "http://127.0.0.1:%d" % door.getsockname()[1]
+        d.the_way(s)
+    check("  one that answers: fine", d.rows[-1]["ok"], d.rows[-1])
+    del os.environ["HTTPS_PROXY"]
+    if way is not None:
+        os.environ["HTTPS_PROXY"] = way
+    d.ctypes.windll.shell32.IsUserAnAdmin, had = lambda: 1, d.registry
+    for value, want in (0, "User Account Control is off"), (1, "not 'as administrator'"):
+        d.registry = lambda *a: (value, 1)
+        d.rights()
+        check("started with all rights: said, and it works anyway", not d.rows[-1]["needed"] and want in d.rows[-1]["fix"], d.rows[-1])
+    d.registry, d.ctypes.windll.shell32.IsUserAnAdmin = had, admin
+    check("the report names every screen", re.search(r"[0-9]+ x [0-9]+ at [0-9]+ percent", d.screens()), d.screens())
     d.HERE = HOME / "ears"
     d.HERE.mkdir()
     for device, want in ("auto", "-Gpu off"), ("cpu", "Visual C++"):

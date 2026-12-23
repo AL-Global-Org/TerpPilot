@@ -189,11 +189,11 @@ class Skills:
     # ---- what the planner is told --------------------------------------------
     def guide(self, goal):
         """What it should know for this request: the skill itself if he agreed to it before, how to open one if not, and nothing for nearly every request."""
-        terppilot = self.host.terppilot
-        if getattr(terppilot, "guest", None) or not goal:         # another program's words open nothing of his
+        pilot = self.host.terppilot
+        if getattr(pilot, "guest", None) or not goal:         # another program's words open nothing of his
             return ""
-        now = goal, getattr(terppilot, "began", 0)             # the same words an hour later are another request, and the file may be another one
-        if self.using and (self.using[0] == now or getattr(terppilot, "open", False) and not SKILL.search(goal)):       # the answer to a question about it
+        now = goal, getattr(pilot, "began", 0)             # the same words an hour later are another request, and the file may be another one
+        if self.using and (self.using[0] == now or getattr(pilot, "open", False) and not SKILL.search(goal)):       # the answer to a question about it
             self.using = now, self.using[1]
             return self.sheet(self.using[1])
         self.using = None

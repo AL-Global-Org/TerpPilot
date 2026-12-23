@@ -317,6 +317,14 @@ def told(t, now=None):
     return (f"the alarm rings {at}" if t.get("kind") == "alarm" else f"I'll remind you {at}") + (f" {yours(what)}" if what.startswith("to ") else what and f": {yours(what)}")
 
 
+def brief(step):
+    """A step of the planner, for the bar while it works: "Set a timer for 20 minutes", "Set an alarm for 06:30"."""
+    if step.get("cancel"):
+        return f"Cancelled {step['cancel']}"
+    kind = "an alarm" if step.get("alarm") is True else "a reminder" if step.get("at") or step.get("every") or str(step.get("for")).startswith("to ") else "a timer"
+    return f"Set {kind} " + (f"every {step['every']} minutes" if step.get("every") else f"for {step.get('at') or reflex.lasting(round(60 * float(step.get('minutes') or 0) + float(step.get('seconds') or 0)))}")
+
+
 def called(t, name):
     """Does he mean this one by "7 am", "laundry", "daily"? A number is its time, to the minute."""
     said = [str(reflex.number(x) or x) for x in re.sub(r"\b([ap]) m\b", r"\1m", name).split() if x not in ("the", "my", "o'clock", "clock", "o", "at", "for", "00")]

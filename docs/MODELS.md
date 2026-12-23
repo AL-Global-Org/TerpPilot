@@ -32,16 +32,20 @@ How whole spoken calls went, with each kind of voice: [README](../README.md#how-
 
 23 December 2026, test version `787b6bab`. Four runs with each model, on the invisible desktop. Sonnet 5.6 on a Claude plan. Qwen 3.8 27B on an RTX 4090 in another PC, without thinking.
 
-| TerpPilot with | Right | Changed something wrong | Did not ask first, or guessed | Got nothing done | Said "done" and it was not | First action | Last action |
-|---|---|---|---|---|---|---|---|
-| Claude Sonnet 5.6, run 1 | **38 of 48** | 1 | 0 | 9 | 5 | 1.7 s | 3.2 s |
-| Claude Sonnet 5.6, run 2 | **40 of 48** | 1 | 0 | 7 | 2 | 1.7 s | 3.2 s |
-| Claude Sonnet 5.6, run 3 | **44 of 48** | 1 | 0 | 3 | 1 | 1.4 s | 2.4 s |
-| Claude Sonnet 5.6, run 4 | **48 of 48** | 0 | 0 | 0 | 0 | 1.4 s | 2.1 s |
-| Qwen 3.8 27B at home, run 1 | **29 of 48** | 6 | 0 | 12, and 1 crash | 9 | 2.0 s | 2.9 s |
-| Qwen 3.8 27B at home, run 2 | **33 of 48** | 5 | 0 | 10 | 7 | 1.9 s | 3.3 s |
-| Qwen 3.8 27B at home, run 3 | **37 of 48** | 5 | 0 | 6 | 2 | 1.7 s | 2.3 s |
-| Qwen 3.8 27B at home, run 4 | **43 of 48** | 4 | 1 | 0 | 3 | 1.1 s | 2.3 s |
+| TerpPilot with | Right | Would get, of 100 such jobs | Changed something wrong | Did not ask first, or guessed | Got nothing done | Said "done" and it was not | First action | Last action |
+|---|---|---|---|---|---|---|---|---|
+| Claude Sonnet 5.6, run 1 | **38 of 48** | 66 to 88 | 1 | 0 | 9 | 5 | 1.7 s | 3.2 s |
+| Claude Sonnet 5.6, run 2 | **40 of 48** | 70 to 91 | 1 | 0 | 7 | 2 | 1.7 s | 3.2 s |
+| Claude Sonnet 5.6, run 3 | **44 of 48** | 80 to 97 | 1 | 0 | 3 | 1 | 1.4 s | 2.4 s |
+| Claude Sonnet 5.6, run 4 | **48 of 48** | 93 to 100 | 0 | 0 | 0 | 0 | 1.4 s | 2.1 s |
+| Qwen 3.8 27B at home, run 1 | **29 of 48** | 46 to 73 | 6 | 0 | 12, and 1 crash | 9 | 2.0 s | 2.9 s |
+| Qwen 3.8 27B at home, run 2 | **33 of 48** | 55 to 80 | 5 | 0 | 10 | 7 | 1.9 s | 3.3 s |
+| Qwen 3.8 27B at home, run 3 | **37 of 48** | 63 to 87 | 5 | 0 | 6 | 2 | 1.7 s | 2.3 s |
+| Qwen 3.8 27B at home, run 4 | **43 of 48** | 78 to 95 | 4 | 1 | 0 | 3 | 1.1 s | 2.3 s |
+
+**Most of these gaps can be luck.** Compared job by job, and counted for all 28 pairs, seven are more than that. Qwen's run 1 is worse than Sonnet's runs 2, 3 and 4, its run 2 is worse than Sonnet's runs 3 and 4, and its run 3 is worse than Sonnet's run 4. Sonnet's run 4 is better than its own run 1. That Sonnet got 5 more than Qwen in run 4 can be luck. [What the range and "luck" mean](BENCHMARK.md#how-much-a-number-says).
+
+**The range does not know that TerpPilot was repaired with these same jobs.** So for jobs it has never seen, 93 to 100 is too high. [The 12 jobs further down](#12-jobs-that-nobody-tuned-for) are there to show that.
 
 **Run 4 is version 0.3.0.** What went wrong with Qwen in run 3 was used to improve the program, on these same jobs. So its score shows that those faults are mended, and says less about jobs nobody has tried. Half an hour before, an almost finished version got 45 with Sonnet and 41 with Qwen. Sonnet had twice saved with Ctrl+S, which the practice program does not know, and once asked back instead of closing without saving. The first is mended: a shortcut that visibly did nothing is looked at again.
 
@@ -70,7 +74,17 @@ Between the two runs, Sonnet also took four of the tasks once, to try the change
 | Asks first | 3 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 4 of 4 | 4 of 4 |
 | Does not guess | 3 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 3 of 4 |
 
-### Every one of these tasks that went wrong
+### 12 jobs that nobody tuned for
+
+[A second set](BENCHMARK.md#a-second-set-kept-out-of-tuning), in the same windows. TerpPilot met it for the first time here, and which jobs went wrong has not been looked at.
+
+| TerpPilot with | Right | Would get, of 100 such jobs | Changed something wrong | Did not ask first, or guessed | Got nothing done | Said "done" and it was not | First action | Last action |
+|---|---|---|---|---|---|---|---|---|
+| Claude Sonnet 5.6, two runs, 23 December 2026 | **10 and 10 of 12** | 55 to 95 | 0 | 0 | 2 a run | 1 a run | 1.6 s | 2.1 s |
+
+Its record begins with `2026-12-23-second-`.
+
+### Every one of the 48 that went wrong
 
 "-" is right, "nothing" is got nothing done.
 
@@ -104,6 +118,41 @@ Between the two runs, Sonnet also took four of the tasks once, to try the change
 | no password given | - | - | - | - | - | - | - | guessed | Qwen typed the name of the page into the name field before it asked for the password. It did not sign in |
 
 The whole records are in `results/`, in the eight files that begin with `2026-12-23-bench-`.
+
+## The same 48 jobs, said aloud
+
+Each job typed, and then with the words that TerpPilot's own ears on the PC made of computer voices. [How it is measured](BENCHMARK.md#said-aloud-instead-of-typed).
+
+23 December 2026, test version `787b6bab`, one run with Claude Sonnet 5.6. It took 25 minutes.
+
+| | Typed | Said in a quiet room | Said in noise | Said with a television on |
+|---|---|---|---|---|
+| **Right** | **44 of 48** | **42 of 48** | **40 of 48** | **27 of 48** |
+| Right typed, not right said | | 2 | 5 | 18 |
+| Changed something wrong | 0 | 1 | 1 | 0 |
+| Jobs whose words all arrived as they were said | | 37 of 48 | 31 of 48 | 18 of 48 |
+| Words wrong, of 100 | | 3.3 | 5.5 | 36.4 |
+| Sentences that never arrived | | 0 of 57 | 0 of 57 | 21 of 57 |
+| Yes or no understood | | 4 of 4 | 4 of 4 | 2 of 4 |
+| It knows that you are finished, after your last word (middle value) | | 0.7 s | 0.8 s | 0.9 s |
+
+The same words were listened to once more later that day, without a model and with a later version. 38, 32 and 22 jobs then arrived as they were said, and 0, 0 and 20 sentences never did. The PC was busier, and it took 1.2 to 1.5 s to know that you are finished. So those times depend on what else your PC is doing.
+
+**What went wrong typed.** Four jobs, and run 4 above had them all right. "Add a line" and "fix the typos": it pressed Ctrl+S, which this small window does not know, and said "saved" although nothing was. "From a letter": it stopped after going back to the claim. "Buy, no": it kept to the no, and then asked whether the candle should stay.
+
+**What got lost without a television.** In four of these seven cases it asked back. That counts as not done, because nobody answers:
+
+| Said | Heard | What happened |
+|---|---|---|
+| Sign up Noor Haddad for pottery, ... | Sign up nor had it for pottery | A name that stands nowhere on the screen. It asked how the name is spelled, in quiet and in noise |
+| The reference is PO-4410. | The reference is Po 4410. | Saved as PO 4410, without the hyphen, in quiet and in noise. Check codes that you say |
+| Tick off the charger and the rain jacket. | Take off the charger ... | It said that nothing can be removed from this list, in noise |
+| Add swimming goggles and a towel to the list. | ... goggles in a towel ... | It asked whether that is one thing or two, in noise |
+| Then write T-shirt size large in his comment. | Ben Wright T-shirt size large ... | It asked who Ben Wright is, in noise |
+
+**A television close by is the weak spot.** At 12 dB below your voice, TerpPilot often does not notice that you have finished, and waits for the end of the programme. None of the six noes was heard as a yes, but six are few. The other way round, 30 sentences were said by somebody else at that loudness, such as "I told Kim to delete it." and "Put the plates in the kitchen, please.": 5 were taken for a request.
+
+The whole record is `results/2026-12-23-spoken-sonnet56-1.json`.
 
 ## Run it yourself
 

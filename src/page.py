@@ -235,6 +235,12 @@ def holds(pane, x, y):
     return bool(u.IsWindowVisible(w.HWND(pane)) and u.GetWindowRect(w.HWND(pane), c.byref(r)) and r.left <= x < r.right and r.top <= y < r.bottom)
 
 
+def size(pane):
+    r = w.RECT()
+    u.GetWindowRect(w.HWND(pane), c.byref(r))
+    return (r.right - r.left) * (r.bottom - r.top)
+
+
 def fits(doc, title):
     """How well a page goes with the title of its window: 3 the same, 2 the beginning, 1 no name of its own but its address is there, 0 not at all."""
     name, title = " ".join(tab_name(doc.CurrentName or "").split()).casefold(), " ".join(title.split()).casefold()
@@ -762,7 +768,29 @@ class Page(Window):
             raise Stop(f"{r['label']!r} is not visible")
         if r["role"] == "TreeItem":
             return knobs.spot(r)
-        return (box.left + box.right) // 2, (box.top + box.bottom) // 2
+        return self.within(r, box)
+
+    def within(self, r, box):
+        """The middle of a control. One that the edge of the page cuts counts as visible, and its middle can lie outside, where a press reaches nothing: it is brought in first."""
+        spot = (box.left + box.right) // 2, (box.top + box.bottom) // 2
+        if not r.get("web") or not self.doc:
+            return spot
+        try:
+            for again in (False, True):
+                b, d = r["el"].CurrentBoundingRectangle, self.doc.CurrentBoundingRectangle
+                spot = (b.left + b.right) // 2, (b.top + b.bottom) // 2
+                if d.left <= spot[0] < d.right and d.top <= spot[1] < d.bottom:
+                    return spot
+                p = None if again else r["el"].GetCurrentPattern(10017)
+                if p:
+                    p.QueryInterface(U.IUIAutomationScrollItemPattern).ScrollIntoView()
+                    time.sleep(.15)
+            left, top, right, bottom = max(b.left, d.left), max(b.top, d.top), min(b.right, d.right), min(b.bottom, d.bottom)
+            if right - left > 3 and bottom - top > 3:       # it cannot be moved: the middle of what is there
+                return (left + right) // 2, (top + bottom) // 2
+        except (comtypes.COMError, ValueError, AttributeError):
+            pass
+        return spot
 
     def named(self, r):
         """What the control says at this very moment, however old the reading is."""
@@ -775,7 +803,7 @@ class Page(Window):
     def lands(self, box, x, y):
         """Does a press here arrive in this box? True, or the boxes that would get it, from the inside out. The page is asked itself, so it also
         works behind other windows. Its first answer to a question is a guess, the next one, a moment later, is right."""
-        top, out = self.felt[1] if self.felt and self.felt[0] == (x, y) else None, []
+        top, out, self.docs = self.felt[1] if self.felt and self.felt[0] == (x, y) else None, [], []       # docs: which of them are pages
         if not top:
             top = self.guess(x, y)
             time.sleep(.016)
@@ -787,6 +815,7 @@ class Page(Window):
             out.append((left, up, left + wide, up + high))
             if inside(out[-1], box):
                 return True
+            self.docs.append(hit.accRole(0) == 15)
             hit = hit.accParent
         return out or True
 
@@ -795,7 +824,7 @@ class Page(Window):
         known = self.known_page
         if not known.view or not holds(known.view, x, y):
             there = panes(self.at["window_id"])
-            known.view = next((h for h in there if holds(h, x, y)), there[0] if there else None)     # a split view and the developer tools have one each
+            known.view = min((h for h in there if holds(h, x, y)), key=size, default=there[0] if there else None)     # a split view has one each; that of the developer tools lies around the page's own
         if known.view:
             top = c.POINTER(U.IAccessible)()
             c.oledll.oleacc.AccessibleObjectFromWindow(w.HWND(known.view), 0xFFFFFFFC, c.byref(U.IAccessible._iid_), c.byref(top))
@@ -839,21 +868,16 @@ class Page(Window):
             got = self.lands(box, x, y)
             if got is True:
                 return x, y
+            got = [*zip(got, self.docs)]
             for a, b in ((.85, .25), (.15, .75), (.12, .5), (.88, .5), (.5, .15), (.5, .85)):        # a link over two lines has nothing of itself in the middle
                 spot = round(box[0] + a * (box[2] - box[0])), round(box[1] + b * (box[3] - box[1]))
                 if self.lands(box, *spot) is True:
                     return spot
-            holds, up, walk = set(), r["el"], client().RawViewWalker
+            holds, up, walk = [], r["el"], client().RawViewWalker
             while up := walk.GetParentElement(up):
                 q = up.CurrentBoundingRectangle
-                holds.add((q.left, q.top, q.right, q.bottom))
-                if up.CurrentControlType == 50030:
-                    break
-            over = None
-            for q in got:
-                if any(max(abs(m - n) for m, n in zip(q, h)) < 3 for h in holds):
-                    break                       # from here on it is what holds both
-                over = q
+                holds.append(((q.left, q.top, q.right, q.bottom), up.CurrentControlType == 50030))
+            over = layer(got, holds)
             if over is None or inside(over, (box[0] - 40, box[1] - 40, box[2] + 40, box[3] + 40)):
                 return x, y                     # only its own decoration, such as the drawn part of a tick box
             if knobs.clear_view(self, x, y) and self.lands(box, x, y) is True:      # a bubble that the pointer had brought up
@@ -871,10 +895,25 @@ class Page(Window):
             return self.reach(now, False)
         if clear and over[3] - over[1] < .45 * (box_of(self.doc)[3] - box_of(self.doc)[1]) and self.middle(y):
             return self.reach(r, False)         # a bar at the edge
-        words = " ".join(o["label"] for o in self.body if o["role"] == "Text" and inside(o["at"], over))[:120]
+        words = self.lying(over)
         no = (overlay.notice(self.body) or {}).get("no")
         out = [f"[{o['id']}] {o['label']}" for o in ([no] if no else []) + overlay.closer(self.body, over)][:3]
         raise Stop(f"something lies over {r['label'][:60]!r}" + (f": {words!r}" if words else "") + (f"; close it first, with {' or '.join(out)}" if out else ""))
+
+    def lying(self, over):
+        """The words on what lies there. A popup often darkens the whole page, so its box holds all the words of the page behind it as well: only those count that a press would arrive at."""
+        mid, found = ((over[0] + over[2]) / 2, (over[1] + over[3]) / 2), []
+        off = lambda r: abs(r["at"][0] + r["at"][2] - 2 * mid[0]) + abs(r["at"][1] + r["at"][3] - 2 * mid[1])
+        there, end = [r for r in self.body if r["role"] == "Text" and inside(r["at"], over)], time.perf_counter() + .3
+        for r in sorted(there, key=off):        # what asks him something stands in the middle of it
+            if len(found) > 3 or time.perf_counter() > end:
+                break
+            try:
+                if self.lands(r["at"], round((r["at"][0] + r["at"][2]) / 2), round((r["at"][1] + r["at"][3]) / 2)) is True:
+                    found.append(r)
+            except (comtypes.COMError, OSError, ValueError, AttributeError, TypeError):     # it is gone meanwhile
+                continue
+        return " ".join(r["label"] for r in there if r in found or not found)[:120]
 
     def clear_way(self, over=None, popups=True):
         """Turn down the cookie notice or close the popup that lies there. Says what it pressed, or nothing.
@@ -887,10 +926,10 @@ class Page(Window):
             if FIRST.search(r["label"]) or STRONG.search(r["label"]):
                 continue
             try:
+                what = self.lying(over)         # first, because it takes a moment, and between looking and pressing there must be none
                 x, y = self.point(r)
                 if self.lands(r["at"], x, y) is not True:
                     continue
-                what = " ".join(o["label"] for o in self.body if o["role"] == "Text" and inside(o["at"], over))[:120]
                 self.tap(x, y)
                 end = time.perf_counter() + 1.5
                 while time.perf_counter() < end:
@@ -970,7 +1009,7 @@ class Page(Window):
                 return
         raise Stop("the tab is still open; the page may be asking something first")
 
-    def tap(self, x, y, hwnd=None):
+    def tap(self, x, y, hwnd=None, pause=.012):
         self.stir()
         hwnd, p = hwnd or self.at["window_id"], w.POINT(x, y)
         u.ScreenToClient(hwnd, c.byref(p))
@@ -993,7 +1032,7 @@ class Page(Window):
                 u.AttachThreadInput(me, them, False)
         for message, keys in ((0x200, 0), (0x201, 1), (0x202, 0)):
             u.PostMessageW(hwnd, message, keys, spot)
-            time.sleep(.012)
+            time.sleep(pause)
 
     def hover(self, x=None, y=None):
         """Point at the upper middle of the page, where a video is, so that it shows its buttons. His own mouse stays where it is."""
@@ -1799,6 +1838,19 @@ def inside(a, b):
 def box_of(el):
     b = el.CurrentBoundingRectangle
     return b.left, b.top, b.right, b.bottom
+
+
+def layer(got, holds):
+    """What lies over a control, or nothing. got: what a press there arrives in; holds: what the control stands in. Both from the inside out, each with its box and whether it is a page.
+    From the first that is in both on, it is what holds both. A dark layer over the whole page has the size of the page, so then there is one more of that size than the control has around it."""
+    in_page = lambda those: those[:max((n for n, (_, page) in enumerate(those, 1) if page), default=len(those))]        # a frame in a page is a page as well. The window around the outermost one does not count
+    alike = lambda q, those: sum(q[1] == h[1] and max(abs(m - n) for m, n in zip(q[0], h[0])) < 3 for h in in_page(those))
+    over = None
+    for q in got:
+        if 0 < alike(q, holds) >= alike(q, got):
+            break
+        over = q[0]
+    return over
 
 
 def tidy(rows):
