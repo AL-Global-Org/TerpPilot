@@ -685,7 +685,7 @@ class TerpPilot:
                 window.read()
                 missing = [x for x in expect if not holds(x)]
             except Stop:
-                closed = not native.u.IsWindow(native.w.HWND(window.at["window_id"]))       # then all that was in it is gone, and nothing else can be said of it
+                closed = not native.u.IsWindow(native.w.HWND(window.at["window_id"])) or not native.u.IsWindowVisible(native.w.HWND(window.at["window_id"]))       # then all that was in it is gone, and nothing else can be said of it
                 missing = [x for x in expect if not (closed and isinstance(x, dict) and ("gone" in x or "changed" in x))]
             now = time.perf_counter()
             if not missing:

@@ -1014,36 +1014,63 @@ class System:
 
     def enter(self, window, label):
         """Double-click for File Explorer: opens what is shown there under this name. A folder opens in the same window; a file has the same question before it as anywhere else."""
+        out = []
+
+        def go():                               # Explorer only says which tab is showing to a thread of the old kind, and the others here are not
+            try:
+                out.append(self.step_in(window.at["window_id"], label))
+            except Exception as e:
+                out.append(e)
+        t = threading.Thread(target=go, daemon=True)
+        t.start()
+        t.join(12)
+        if not out:
+            raise Trouble("File Explorer does not answer")
+        if isinstance(out[0], Trouble):
+            raise out[0]
+        if isinstance(out[0], Exception):
+            raise Trouble("File Explorer did not let me do that")
+        return self.open(out[0]) if out[0] else None
+
+    @staticmethod
+    def step_in(h, label):
+        """Goes into the folder of this name in the tab that is showing. For anything else its path comes back, and nothing was opened."""
         import pythoncom
         import win32com.client
+        from win32com.shell import shell as com
         pythoncom.CoInitialize()
-        h, name = window.at["window_id"], label.casefold()
-
-        def tabs():                             # each tab of the window counts as a window of its own here
-            for x in win32com.client.Dispatch("Shell.Application").Windows():
+        try:
+            name, top = label.casefold(), pythoncom.MakeIID("{4C96BE40-915C-11CF-99D3-00AA004AE837}")
+            u.FindWindowExW.restype, u.FindWindowExW.argtypes = H, [H, H, w.LPCWSTR, w.LPCWSTR]
+            front = u.FindWindowExW(h, None, "ShellTabWindowClass", None)       # the tab that is showing comes first
+            x = None
+            for one in win32com.client.Dispatch("Shell.Application").Windows():       # each tab counts as a window of its own here
                 try:
-                    if int(x.HWND) == h:
-                        yield x, x.Document.Folder
-                except (pythoncom.com_error, AttributeError):       # Internet Explorer's old kind, or one that is just closing
+                    if int(one.HWND) == h and one._oleobj_.QueryInterface(pythoncom.IID_IServiceProvider).QueryService(top, com.IID_IShellBrowser).GetWindow() == front:
+                        x = one
+                except (pythoncom.com_error, AttributeError):   # one that is just closing
                     continue
-        title = next((x[3] for x in self.windows() if x[0] == h), "").casefold()
-        there = [(x, f) for x, f in tabs() if title.startswith(str(f.Title).casefold())]
-        hits = [(x, i) for x, f in there for i in f.Items() if name and name in (str(i.Name).casefold(), os.path.basename(str(i.Path)).casefold())]
-        if len(hits) != 1:
-            raise Trouble(f"{label!r} is there more than once" if hits else f"I do not see {label!r} in this folder")
-        x, item = hits[0]
-        path = str(item.Path)
-        if not item.IsFolder or os.path.isfile(path):           # Windows counts a zip as a folder
-            return self.open(path)
-        x.Navigate2(path)
+            if x is None:
+                raise Trouble("I cannot tell which folder is showing")
+            hits = [i for i in x.Document.Folder.Items() if name and name in (str(i.Name).casefold(), os.path.basename(str(i.Path)).casefold())]
+            if len(hits) != 1:
+                raise Trouble(f"{label!r} is there more than once" if hits else f"I do not see {label!r} in this folder")
+            path = str(hits[0].Path)
+            if not hits[0].IsFolder or os.path.isfile(path):    # Windows counts a zip as a folder
+                return path
+            x.Navigate2(path)
 
-        def arrived():
-            try:
-                return os.path.normcase(str(x.Document.Folder.Self.Path)) == os.path.normcase(path)
-            except (pythoncom.com_error, AttributeError):       # between two folders
-                return False
-        if not until(arrived, 4, .05):
-            raise Trouble(f"{label} did not open")
+            def arrived():
+                try:
+                    return os.path.normcase(str(x.Document.Folder.Self.Path)) == os.path.normcase(path)
+                except (pythoncom.com_error, AttributeError):   # between two folders
+                    return False
+            if not until(arrived, 4, .05):
+                raise Trouble(f"{label} did not open")
+            return None
+        finally:
+            x = one = hits = None               # let go of Explorer before COM ends
+            pythoncom.CoUninitialize()
 
     def allowed(self, how, what):
         """His own words were clear, or he says yes now."""
