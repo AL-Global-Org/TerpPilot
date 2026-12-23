@@ -21,7 +21,7 @@ import native
 import page                                 # sets up COM and the accessibility client the same way everywhere
 import pc
 import reflex
-from pc import Trouble
+from pc import Declined, Trouble
 
 # handles of its own, so the types set here change nothing for the other parts
 u, k, g, dwm, shell = c.WinDLL("user32"), c.WinDLL("kernel32"), c.WinDLL("gdi32"), c.WinDLL("dwmapi"), c.WinDLL("shell32")
@@ -527,7 +527,7 @@ class Files:
                 flat = re.sub(r"[^a-z0-9]+", "", name.casefold()) if want else ""
                 hits = [x in flat for x in want]
                 if all(h or x in low for h, x in zip(hits, want)):
-                    found[os.path.join(d, name)] = (sum(hits) + ("".join(want) in flat), max(made, changed), n)
+                    found[os.path.join(d, name)] = (sum(hits) + ("".join(want) in flat) + (ext == "folder" and "".join(want) == flat), max(made, changed), n)      # "the corridor folder" is Corridor, not a newer corridor_old
         best = sorted(found.items(), key=lambda x: x[1][:2], reverse=True)
         return [(p, n, t) for p, (_, t, n) in best[:8]], len(best), behind
 
@@ -628,7 +628,7 @@ BRIGHT = re.compile(r"(?:(?:set|turn|put) )?(?:the |my )?(?:screen |monitor )?br
 SETTING = re.compile(r"(?:(?:open|go to|show me|show|take me to|bring up|pull up) )?(?:up )?(?:the |my )?(windows )?(.+?) settings?(?: (?:page|menu))?")
 SEEK = re.compile(rf"(find|open|show me|pull up|bring up|where(?:'s| is)|play|look for)(?: me)? (?:the |that |my |a |an )*?(?:(last|latest|newest|most recent|recent) )?({THINGS})s?(?: (?:that )?(?:i|we)(?: (?:just|have|had))? (recorded|downloaded|made|took|saved|got|edited|worked on|exported|had))?"
                   rf"(?: (?:from|in|on) (?:the |my )?(downloads|documents|desktop|pictures|videos|recordings)(?: folder)?)?(?: (?:from |on )?({WHEN}))?")
-AGAIN = re.compile(r"(open|play|show|copy) (?:it|that|that one|(?:the )?(first|second|third|fourth)(?: one)?)|(show) (?:it|me|that|me where it is)(?: in (?:the|its) folder)")
+AGAIN = re.compile(r"(open|play|show|copy) (?:it|that|that one|(?:that|this|the) (?:file|folder|picture|photo|image|screenshot|recording|video|document|pdf)|(?:the )?(first|second|third|fourth)(?: one)?)|(show) (?:it|me|that|me where it is)(?: in (?:the|its) folder)")
 CLEAR = {"move": r"\b(?:move|put|drag|send|throw|stick|transfer|organi[sz]e|sort|clean|tidy)\b", "rename": r"\b(?:rename|call|name)\b"}
 
 
@@ -959,7 +959,7 @@ class System:
             raise Trouble("the cursor is in no box; click into one first")
         if self.host.terppilot.risk(dict(do="type", text="", id=row and row.get("id", step.get("id"))), window):       # a terminal runs what is typed into it
             if not self.host.approve(f"Paste the copied {'text, ' + str(len(text.splitlines())) + ' lines,' if kind == 'text' else kind} into {row and row.get('label') or window.app or 'the terminal'}"):
-                raise Trouble("the user said no, so nothing was pasted")
+                raise Declined("the user said no, so nothing was pasted")
         if web:
             if step.get("id") is not None:
                 window.tap(*window.point(row))
@@ -1002,9 +1002,9 @@ class System:
 
     def open(self, path):
         ext = os.path.splitext(path)[1].casefold()
-        if ext in RUNS or c.WinDLL("shlwapi").AssocIsDangerous(w.LPCWSTR(ext)):
+        if not os.path.isdir(path) and (ext in RUNS or c.WinDLL("shlwapi").AssocIsDangerous(w.LPCWSTR(ext))):         # Windows calls a name without an ending dangerous, and folders have none
             if not self.host.approve(f"Run {os.path.basename(path)}", "This file is a program"):
-                raise Trouble("the user said no, so it was not opened")
+                raise Declined("the user said no, so it was not opened")
         before, stem = {x[0]: x[3] for x in self.windows()}, os.path.splitext(os.path.basename(path))[0].casefold()[:30]
         os.startfile(path)
         new = lambda: next((x[0] for x in self.windows() if x[0] not in before or before[x[0]] != x[3] and stem in x[3].casefold()), None)
@@ -1012,10 +1012,43 @@ class System:
             return f"Windows took {os.path.basename(path)}, but no window has come up for it yet."
         self.front(new())
 
+    def enter(self, window, label):
+        """Double-click for File Explorer: opens what is shown there under this name. A folder opens in the same window; a file has the same question before it as anywhere else."""
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        h, name = window.at["window_id"], label.casefold()
+
+        def tabs():                             # each tab of the window counts as a window of its own here
+            for x in win32com.client.Dispatch("Shell.Application").Windows():
+                try:
+                    if int(x.HWND) == h:
+                        yield x, x.Document.Folder
+                except (pythoncom.com_error, AttributeError):       # Internet Explorer's old kind, or one that is just closing
+                    continue
+        title = next((x[3] for x in self.windows() if x[0] == h), "").casefold()
+        there = [(x, f) for x, f in tabs() if title.startswith(str(f.Title).casefold())]
+        hits = [(x, i) for x, f in there for i in f.Items() if name and name in (str(i.Name).casefold(), os.path.basename(str(i.Path)).casefold())]
+        if len(hits) != 1:
+            raise Trouble(f"{label!r} is there more than once" if hits else f"I do not see {label!r} in this folder")
+        x, item = hits[0]
+        path = str(item.Path)
+        if not item.IsFolder or os.path.isfile(path):           # Windows counts a zip as a folder
+            return self.open(path)
+        x.Navigate2(path)
+
+        def arrived():
+            try:
+                return os.path.normcase(str(x.Document.Folder.Self.Path)) == os.path.normcase(path)
+            except (pythoncom.com_error, AttributeError):       # between two folders
+                return False
+        if not until(arrived, 4, .05):
+            raise Trouble(f"{label} did not open")
+
     def allowed(self, how, what):
         """His own words were clear, or he says yes now."""
         if not re.search(CLEAR[how], self.host.said or "", re.I) and not self.host.approve(what):
-            raise Trouble("the user said no, so nothing was changed")
+            raise Declined("the user said no, so nothing was changed")
 
     def do_file(self, step, window):
         n, how, to = step.get("n") or 1, str(step.get("how") or "open"), str(step.get("to") or "").strip()
@@ -1037,7 +1070,7 @@ class System:
             return self.clip.files(paths)
         if how == "delete":
             if not self.host.approve(f"Move {len(paths)} things to the Recycle Bin" if len(paths) > 1 else f"Move {names} to the Recycle Bin", names[:500]):
-                raise Trouble("the user said no, so nothing was deleted")
+                raise Declined("the user said no, so nothing was deleted")
             for p in paths:
                 recycle(p)
             return None
@@ -1067,7 +1100,7 @@ class System:
         same = os.path.normcase(a) == os.path.normcase(b)
         if os.path.exists(b) and not same:
             if not self.host.approve(f"Replace {os.path.basename(b)} in {os.path.basename(os.path.dirname(b))}", "The old one goes to the Recycle Bin"):
-                raise Trouble(f"{os.path.basename(b)} already exists there, so I left both as they are")
+                raise Declined(f"{os.path.basename(b)} already exists there, so I left both as they are")
             recycle(b)
         size_, far, self.halt = os.path.getsize(a), os.path.splitdrive(a)[0].casefold() != os.path.splitdrive(b)[0].casefold(), False
         try:
@@ -1355,7 +1388,7 @@ class System:
         for _ in range(4):
             mine |= {p[0] for p in every if p[4] in mine and simple(p[1]) not in KEEP and p[0] != os.getpid()}
         if not self.host.approve(f"Force {nice(exe)} to close", "It is not responding" if u.IsHungAppWindow(h) else "Anything unsaved in it is lost"):
-            raise Trouble("the user said no, so it was left alone")
+            raise Declined("the user said no, so it was left alone")
         for p in mine:
             if x := k.OpenProcess(1, False, p):
                 k.TerminateProcess(x, 1)
@@ -1368,7 +1401,7 @@ class System:
         to = dict(shutdown="shut down", reboot="restart").get(to, to)
         if to in ("restart", "shut down"):
             if not self.host.approve("Restart the PC" if to == "restart" else "Shut the PC down", "Open apps are asked to close first"):
-                raise Trouble("the user said no, so the PC stays on")
+                raise Declined("the user said no, so the PC stays on")
             ok = self.power.down(to == "restart")
             if ok:
                 self.down = time.time()

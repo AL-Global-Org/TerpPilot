@@ -624,6 +624,9 @@ class TerpPilot:
                 self.told.append(back[:6000])
         except Halt:
             raise
+        except pc.Declined as e:
+            self.emit("step", step=step, ok=False, ms=0, name=None)
+            raise PermissionError(str(e)) from e
         except Exception as e:
             self.emit("step", step=step, ok=False, ms=0, name=None)
             raise Stop(str(e)[:200])
@@ -670,15 +673,20 @@ class TerpPilot:
                     x = dict(x, id=same[0])
             if isinstance(x, dict) and "changed" in x:      # the control itself looks different, or went away
                 now = looks(window.rows.get(x["changed"]))
+                if not page:            # here the numbers are counted anew with each look, so the control is found by its name
+                    was = before and before.rows.get(x["changed"])
+                    same = [r for r in window.rows.values() if (r["role"], r.get("label")) == (was["role"], was.get("label"))] if was and was.get("label") else None
+                    return same is not None and looks(was) not in map(looks, same)
                 old = [r for r in (before and looks(before.rows.get(x["changed"])), self.prior.get(x["changed"])) if r]
-                return page and any(r != now for r in old)
+                return any(r != now for r in old)
             return window.holds(x)
         while True:
             try:
                 window.read()
                 missing = [x for x in expect if not holds(x)]
             except Stop:
-                missing = list(expect)
+                closed = not native.u.IsWindow(native.w.HWND(window.at["window_id"]))       # then all that was in it is gone, and nothing else can be said of it
+                missing = [x for x in expect if not (closed and isinstance(x, dict) and ("gone" in x or "changed" in x))]
             now = time.perf_counter()
             if not missing:
                 return missing
@@ -850,7 +858,7 @@ class TerpPilot:
                 except Halt:
                     return finish("stopped", "")
                 except PermissionError as e:
-                    ending = dict(do="declined", say=f"I did not do it: {str(e).split(': ')[0]}. Nothing was sent or changed.")
+                    ending = dict(do="declined", say="Okay, I left it." if isinstance(e.__cause__, pc.Declined) else f"I did not do it: {str(e).split(': ')[0]}. Nothing was sent or changed.")
                 except (Stop, KeyError, TypeError, ValueError) as e:
                     trouble = str(e)
             if misheard:                    # nothing was done for it yet, so it simply starts over with the right words
@@ -1054,6 +1062,8 @@ class TerpPilot:
                 self.past.keep(step, undo.inverse(step, was), page)
         except Halt:
             return end("stopped", "")
+        except PermissionError as e:
+            return end("declined", "Okay, I left it." if isinstance(e.__cause__, pc.Declined) else f"I did not do it: {str(e).split(': ')[0]}.")
         except Exception as e:
             if not pressed:
                 self.emit("repair", why=f"reflex: {e!r}"[:300])
