@@ -1,0 +1,285 @@
+import Foundation
+
+/// A brain that is reached over HTTP: Anthropic with a key, or anything that speaks OpenAI's chat protocol, on this Mac or elsewhere.
+public final class WebBrain: Brain, @unchecked Sendable {
+    public enum Maker: String, Codable, Sendable { case anthropic, openai }
+    public let name: String, room: Int, sees: Bool
+    @Locked private var address: String
+    private let lock = NSLock()
+    private var talk: [[String: Any]] = [], age = 0, job: Task<String, Error>?          // behind the lock. age: which conversation this is
+    private let maker: Maker, key: String, rules: String, web: Bool
+    /// It writes steps, which have to come quickly. `thinks`: the user wants it to think before them all the same.
+    private let steps: Bool, thinks: Bool
+    public let near: Bool
+    @Locked private var plain = false                       // the server does not know the words for that
+
+    public init(maker: Maker, address: String, key: String, model: String, rules: String, room: Int = 48_000, sees: Bool = true, web: Bool = false, steps: Bool = false, thinks: Bool = true) {
+        near = maker == .openai && key.isEmpty && Self.isHome(address); self.steps = steps; self.thinks = thinks
+        self.maker = maker; self.key = key; name = model; self.rules = rules; self.room = room; self.sees = sees; self.web = web && maker == .anthropic
+        _address = Locked(wrappedValue: address.hasSuffix("/") ? String(address.dropLast()) : address)
+    }
+    /// "bigbox" may be a name only ssh knows. In a home network the same machine goes by "bigbox.local". Gives that address, or nothing if it does not apply.
+    static func inNetwork(_ address: String) -> String? {
+        guard var c = URLComponents(string: address), let h = c.host, !h.isEmpty, h != "localhost", !h.contains("."), !h.contains(":") else { return nil }
+        c.host = h + ".local"
+        return c.string
+    }
+    /// This Mac, or a machine in the same private network.
+    static func isHome(_ address: String) -> Bool {
+        guard let h = URL(string: address)?.host?.lowercased() else { return false }
+        if !h.contains("."), !h.contains(":") || h == "::1" { return true }
+        if [".local", ".lan", ".home.arpa", ".internal", ".ts.net"].contains(where: h.hasSuffix) { return true }
+        let n = h.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) ?? -1 }
+        guard n.count == 4, n.allSatisfy({ (0...255).contains($0) }) else { return false }
+        return n[0] == 127 || n[0] == 10 || n[0] == 192 && n[1] == 168 || n[0] == 172 && (16...31).contains(n[1]) || n[0] == 100 && (64...127).contains(n[1])
+    }
+    static func why(_ e: URLError, _ who: String, _ model: String) -> String {
+        switch e.code {
+        case .cannotFindHost, .dnsLookupFailed: "This Mac can't find a machine called \(who). A name from your ssh settings does not count here; use its IP address."
+        case .appTransportSecurityRequiresSecureConnection: "macOS does not allow plain http to \(who). Use https, or a machine in your own network."
+        case .notConnectedToInternet: "macOS did not let me reach \(who). Check TerpPilot under Privacy & Security, Local Network."
+        case .timedOut: "\(model) took too long to answer."
+        default: "\(who) is there, but no model answers at that port. Is it running?"
+        }
+    }
+    /// The models an OpenAI-style server offers, and the address that worked.
+    public static func models(address: String, key: String) async throws -> (address: String, names: [String]) {
+        var at = address.hasSuffix("/") ? String(address.dropLast()) : address
+        while true {
+            guard let url = URL(string: at + "/models"), let h = url.host else { throw Down("That is not a working address for a model.") }
+            var r = URLRequest(url: url, timeoutInterval: 8)
+            if !key.isEmpty, url.scheme != "https", !["127.0.0.1", "localhost", "::1"].contains(h) { throw Down("I will not send your key to \(h) without https.") }
+            if !key.isEmpty { r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+            do {
+                let (d, a) = try await URLSession.shared.data(for: r)
+                let code = (a as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 else { throw Down(code == 401 || code == 403 ? "\(h) wants a key." : "\(h) answered, but gave no list of models (\(code)). Does the address end in /v1?") }
+                let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
+                return (at, ((o?["data"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String })
+            } catch let e as URLError {
+                if e.code == .cannotFindHost, let other = inNetwork(at) { at = other; continue }
+                throw Down(e.code == .timedOut ? "\(h) did not answer. Is it running, and is the name right?" : why(e, h, "It"))
+            }
+        }
+    }
+
+    private var host: String { URL(string: address)?.host ?? address }
+    private var local: Bool { ["127.0.0.1", "localhost", "::1"].contains(host) }
+
+    /// `most`: how many words it may write, for what nobody reads.
+    func request(_ text: String, _ picture: Data?, most: Int? = nil) throws -> URLRequest {
+        let talk = lock.withLock { self.talk }
+        guard let url = URL(string: address + (maker == .anthropic ? "/v1/messages" : "/chat/completions")), let h = url.host else { throw Down("That is not a working address for a model.") }
+        // A key is never sent in the clear to another machine.
+        if url.scheme != "https" && !local && !key.isEmpty { throw Down("I will not send your key to \(h) without https.") }
+        var r = URLRequest(url: url, timeoutInterval: 180)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var content: Any = text, body: [String: Any]
+        if maker == .anthropic {
+            r.setValue(key, forHTTPHeaderField: "x-api-key")
+            r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            var parts: [[String: Any]] = [["type": "text", "text": text]]
+            if let picture { parts.insert(["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": picture.base64EncodedString()]], at: 0) }
+            content = parts
+            body = ["model": name, "max_tokens": 16000, "stream": true, "output_config": ["effort": "low"],
+                    "system": [["type": "text", "text": rules, "cache_control": ["type": "ephemeral"]]], "messages": talk + [["role": "user", "content": content]]]
+            if web { body["tools"] = [["type": "web_search_20260318", "name": "web_search", "max_uses": 2]] }
+        } else {
+            if !key.isEmpty { r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+            if let picture, sees { content = [["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + picture.base64EncodedString()]], ["type": "text", "text": text]] }
+            body = ["model": name, "stream": most == nil, "messages": [["role": "system", "content": rules]] + (most == nil ? talk : []) + [["role": "user", "content": content]]]
+            if let most { body["max_tokens"] = most }
+            if extras {
+                body["temperature"] = 0.3
+                if !thinks { body["reasoning_effort"] = "none"; body["chat_template_kwargs"] = ["enable_thinking": false] }          // the one is for Ollama and the like, the other for vLLM and SGLang
+            }
+        }
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return r
+    }
+
+    private var extras: Bool { near && steps && !plain }
+
+    // MARK: before the question
+
+    /// Some models write their thoughts first and mark only where those end. Whether this is one is known after its first answer; until then nothing in it counts before it is complete.
+    enum Habit { case plain, thinks }
+    @Locked private static var habits: [String: Habit] = [:]
+    private var habit: String { "\(address) \(name) \(extras && !thinks)" }
+    /// The answer without the thoughts before it, if there are any.
+    static func bare(_ all: String) -> String { all.range(of: "</think>", options: .backwards).map { String(all[$0.upperBound...]) } ?? all }
+
+    /// Something nobody waits for. Gives what it wrote, or nothing.
+    private func aside(_ text: String, _ most: Int) async -> String? {
+        for _ in 0..<2 {
+            let had = extras
+            guard let r = try? request(text, nil, most: most), let (d, a) = try? await URLSession.shared.data(for: r, delegate: Stay()), let code = (a as? HTTPURLResponse)?.statusCode else { return nil }
+            if code == 400 || code == 422, had { plain = true; continue }
+            guard code == 200, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let c = (o["choices"] as? [[String: Any]])?.first else { return nil }
+            return (c["message"] as? [String: Any])?["content"] as? String ?? ""
+        }
+        return nil
+    }
+    private var warmed = Date.distantPast, reading: Task<Void, Never>?, read = ""          // behind the lock
+    /// The model is loaded and has read its rules when the first question comes.
+    public func warm() async throws {
+        guard near, lock.withLock({ let old = Date().timeIntervalSince(warmed) > 120; if old { warmed = Date() }; return old }) else { return }
+        guard let a = await aside("Reply with the word ready only.", 300) else { return }
+        if a.contains("</think>") { Self.habits[habit] = .thinks } else if !a.contains("<think>"), a.count < 40, a.lowercased().contains("ready"), Self.habits[habit] == nil { Self.habits[habit] = .plain }
+    }
+    /// Servers keep what they have read. Some use it again only if the next question goes on exactly where the last one ended, so the window is a message of its own.
+    public func ahead(_ window: String) {
+        guard near else { return }
+        lock.withLock {
+            guard job == nil, window != read || reading == nil else { return }
+            reading?.cancel(); read = window
+            reading = Task { _ = await self.aside(window, 1); self.lock.withLock { if self.read == window { self.reading = nil } } }
+        }
+    }
+    public var opening: String? { lock.withLock { read.isEmpty ? nil : read } }
+    public func start(_ window: String) {
+        lock.withLock { age += 1; read = read == window ? read : ""; talk = [["role": "user", "content": window], ["role": "assistant", "content": #"{"do":"ask","say":"What should I do?"}"#]] }
+    }
+    /// If it is reading just now what this conversation begins with, it is quicker to let it finish. Never for long.
+    private func readOn(_ window: String?) async {
+        let (r, t) = lock.withLock { let x = (reading, read); reading = nil; return x }
+        guard let r else { return }
+        if window != t { return r.cancel() }
+        let late = Task { try await Task.sleep(for: .seconds(4)); r.cancel() }
+        await withTaskCancellationHandler { await r.value } onCancel: { r.cancel() }
+        late.cancel()
+    }
+
+    enum Bit: Equatable { case text(String), refused(String), failed(String), nothing }
+    /// One line of the event stream, from either maker.
+    static func read(_ line: String, _ maker: Maker) -> Bit {
+        guard line.hasPrefix("data:"), let o = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8)) as? [String: Any] else { return .nothing }
+        if let e = o["error"] as? [String: Any] { return .failed(e["message"] as? String ?? "unknown") }
+        if maker == .anthropic {
+            let d = o["delta"] as? [String: Any]
+            if d?["type"] as? String == "text_delta" { return .text(d?["text"] as? String ?? "") }
+            if d?["stop_reason"] as? String == "refusal" { return .refused("refusal") }
+            return .nothing
+        }
+        guard let c = (o["choices"] as? [[String: Any]])?.first else { return .nothing }
+        let d = c["delta"] as? [String: Any]
+        if let no = d?["refusal"] as? String, !no.isEmpty { return .refused(no) }
+        if c["finish_reason"] as? String == "content_filter" { return .refused("content filter") }
+        return (d?["content"] as? String).map { .text($0) } ?? .nothing
+    }
+
+    public func ask(_ text: String, picture: Data?, onText: @escaping @Sendable (String) -> Void) async throws -> String {
+        let r = try request(text, picture), maker = maker, who = host, model = name, elsewhere = Self.inNetwork(address), extras = extras, habit = habit
+        let (mine, first) = lock.withLock { (age, talk.first?["content"] as? String) }
+        let job = Task { () throws -> String in
+            var all = "", hidden = Hidden()
+            // Thoughts are no steps, so nothing is passed on while these may be thoughts.
+            var held: String? = near && Self.habits[habit] != .plain ? "" : nil
+            func give(_ t: String) {
+                all += t
+                guard held != nil else { return onText(t) }
+                held! += t
+                if let e = held!.range(of: "</think>") { let rest = String(held![e.upperBound...]); held = nil; Self.habits[habit] = .thinks; if !rest.isEmpty { onText(rest) } }
+            }
+            await readOn(first)
+            try Task.checkCancellation()
+            do {
+                let (bytes, answer) = try await URLSession.shared.bytes(for: r, delegate: Stay())
+                let code = (answer as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 else {
+                    var why = ""
+                    for try await l in bytes.lines { why += l; if why.count > 2000 { break } }
+                    if extras, code == 400 || code == 422 { throw Unknown() }
+                    switch code {
+                    case 300..<400: throw Down("\(who) points to another address. Enter that one in Settings.")
+                    case 401, 403: throw Down("\(who) did not accept the key.")
+                    case 404: throw Down("\(who) has no model called \(model).")
+                    case 429: throw Down("\(who) says that is too much right now.")
+                    default: throw Down(why.contains("credit balance") ? "The key's account has no credit left." : "\(who) had a problem (\(code)).")
+                    }
+                }
+                for try await l in Whole(bytes: bytes) {
+                    switch Self.read(l, maker) {
+                    case .text(let t): let shown = hidden.add(t); if !shown.isEmpty { give(shown) }
+                    case .refused: throw Down("\(model) turned that one down.")
+                    case .failed(let why): throw Down("\(who) had a problem: \(why.cut(120))")
+                    case .nothing: break
+                    }
+                }
+                let rest = hidden.rest(); if !rest.isEmpty { give(rest) }
+                if let held { if Self.habits[habit] == nil { Self.habits[habit] = .plain }; if !held.isEmpty { onText(held) } }
+                else if near, all.contains("</think>") { Self.habits[habit] = .thinks }
+            } catch let e as URLError where e.code != .cancelled {
+                if e.code == .cannotFindHost, let elsewhere { throw Elsewhere(address: elsewhere) }
+                throw Down(Self.why(e, who, model))
+            }
+            return near ? Self.bare(all) : all
+        }
+        lock.withLock { self.job = job }
+        defer { lock.withLock { if self.job == job { self.job = nil } } }          // a newer question may be on its way
+        let all: String
+        do { all = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() } } catch is Unknown {
+            plain = true                                    // asked again without what it does not know
+            return try await ask(text, picture: picture, onText: onText)
+        } catch let e as Elsewhere {        // nothing was sent yet, so it can be asked again
+            var probe = URLRequest(url: URL(string: e.address)!, timeoutInterval: 6)
+            probe.httpMethod = "HEAD"
+            do { _ = try await URLSession.shared.data(for: probe) } catch let x as URLError { throw x.code == .cancelled ? x : Down(Self.why(URLError(.cannotFindHost), host, name)) }
+            address = e.address
+            return try await ask(text, picture: picture, onText: onText)
+        }
+        lock.withLock { if age == mine { talk += [["role": "user", "content": text], ["role": "assistant", "content": all.isEmpty ? "(nothing)" : all]] } }
+        return all
+    }
+    /// A question, and the key with it, goes to the address that was entered and nowhere else.
+    private final class Stay: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest n: URLRequest) async -> URLRequest? { nil }
+    }
+    private struct Elsewhere: Error { let address: String }
+    private struct Unknown: Error {}
+    public func stop() { lock.withLock { job }?.cancel() }
+    public func fresh() { lock.withLock { talk = []; age += 1 } }
+    public func close() { stop(); lock.withLock { reading }?.cancel() }
+}
+
+/// Lines that end only where the protocol ends them. `lines` also cuts at characters like U+2028, which may stand in the middle of an answer.
+struct Whole<S: AsyncSequence>: AsyncSequence where S.Element == UInt8 {
+    typealias Element = String
+    let bytes: S
+    struct Iterator: AsyncIteratorProtocol {
+        var from: S.AsyncIterator
+        mutating func next() async throws -> String? {
+            var line: [UInt8] = []
+            while let b = try await from.next() {
+                if b == 10 { return String(decoding: line.last == 13 ? line.dropLast() : line[...], as: UTF8.self) }
+                line.append(b)
+            }
+            return line.isEmpty ? nil : String(decoding: line, as: UTF8.self)
+        }
+    }
+    func makeAsyncIterator() -> Iterator { Iterator(from: bytes.makeAsyncIterator()) }
+}
+
+/// Some local models write their thoughts between <think> marks. Those are not the answer.
+struct Hidden {
+    private var inside = false, held = ""
+    /// Nothing more is coming: what looked like the start of a mark was just text.
+    mutating func rest() -> String { defer { held = "" }; return inside ? "" : held }
+    mutating func add(_ t: String) -> String {
+        held += t
+        var out = ""
+        while true {
+            let mark = inside ? "</think>" : "<think>"
+            if let r = held.range(of: mark) {
+                if !inside { out += held[..<r.lowerBound] }
+                held = String(held[r.upperBound...]); inside.toggle()
+                continue
+            }
+            let keep = (1..<mark.count).reversed().first { held.hasSuffix(String(mark.prefix($0))) } ?? 0      // the mark may be cut in two
+            if !inside { out += held.dropLast(keep) }
+            held = String(held.suffix(keep))
+            return out
+        }
+    }
+}

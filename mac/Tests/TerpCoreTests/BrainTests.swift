@@ -1,0 +1,128 @@
+import Foundation
+import Testing
+@testable import TerpCore
+
+@Suite struct PlanBrains {
+    private func folder() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("terp-brains-\(UUID().uuidString)") }
+    private func program(_ at: URL, _ text: String = "#!/bin/sh\nexit 0\n") throws {
+        try FileManager.default.createDirectory(at: at.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: at); try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: at.path)
+    }
+
+    @Test func claudeInsideTheClaudeApp() throws {
+        let f = folder(), in_ = "claude.app/Contents/MacOS/claude"; defer { try? FileManager.default.removeItem(at: f) }
+        #expect(Program.newest(in: f) == nil)
+        try program(f.appendingPathComponent("2.1.99/abc/\(in_)")); try program(f.appendingPathComponent("2.1.355/def/\(in_)")); try program(f.appendingPathComponent("2.1.40/\(in_)"))
+        try FileManager.default.createDirectory(at: f.appendingPathComponent("2.1.400/half"), withIntermediateDirectories: true)            // still being downloaded
+        try Data("x".utf8).write(to: f.appendingPathComponent("predownload-version"))
+        #expect(Program.newest(in: f)?.path.hasSuffix("2.1.355/def/\(in_)") == true)
+        try FileManager.default.removeItem(at: f.appendingPathComponent("2.1.355")); try FileManager.default.removeItem(at: f.appendingPathComponent("2.1.99"))
+        #expect(Program.newest(in: f)?.path.hasSuffix("2.1.40/\(in_)") == true)
+    }
+    @Test func claudeStartsClean() {
+        #expect(Set(ClaudeBrain.drop(["CLAUDECODE", "CLAUDE_CODE_MESSAGING_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "HOME", "PATH"])) == ["CLAUDECODE", "CLAUDE_CODE_MESSAGING_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"])
+        #expect("\(ClaudeBrain.down("Not logged in · Please run /login"))".contains("signed out"))
+    }
+    @Test func signingIn() async throws {
+        let f = folder(), exe = f.appendingPathComponent("tool"); defer { try? FileManager.default.removeItem(at: f) }
+        try program(exe, "#!/bin/sh\nif [ \"$1\" = in ]; then touch \"$(dirname \"$0\")/yes\"; else [ -e \"$(dirname \"$0\")/yes\" ]; fi\n")
+        let l = Login(find: { exe }, check: ["status"], start: ["in"], drop: { [] })
+        #expect(l.installed); #expect(await !l.signedIn()); #expect(await l.signIn()); #expect(await l.signedIn())
+        let none = Login(find: { nil }, check: [], start: [], drop: { [] })
+        #expect(!none.installed); #expect(await !none.signIn())
+        try program(exe, "#!/bin/sh\nexec sleep 30\n"); let from = Date()
+        #expect(await Program.once(exe, [], seconds: 0.3) == nil && Date().timeIntervalSince(from) < 5)
+    }
+
+    private func read(_ s: String, web: Bool = false) -> AntigravityBrain.Event { AntigravityBrain.read(try! JSONSerialization.jsonObject(with: Data(s.utf8)) as! [String: Any], web: web) }
+    @Test func antigravityAnswers() {
+        #expect(read(#"{"event":"init","init":{"tools":["run_command"]}}"#) == .nothing)
+        #expect(read(#"{"event":"step_update","step_update":{"step_type":"user_input","state":"DONE"}}"#) == .nothing)
+        #expect(read(#"{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":"rea"}}"#) == .text("rea"))
+        #expect(read(#"{"event":"result","result":{"status":"SUCCESS","response":"ready\n"}}"#) == .done("ready"))
+        #expect(read(#"{"event":"result","result":{"status":"ERROR","response":"","error":"quota exceeded"}}"#) == .failed("quota exceeded"))
+        #expect(read(#"{"event":"result","result":{"status":"CANCELED"}}"#) == .failed("CANCELED"))
+    }
+    @Test func antigravityGetsNoTools() throws {
+        let run = #"{"event":"step_update","step_update":{"step_type":"tool","state":"ERROR","tool_name":"run_command"}}"#, search = #"{"event":"step_update","step_update":{"step_type":"tool","state":"DONE","tool_name":"search_web"}}"#
+        #expect(read(run) == .tool && read(run, web: true) == .tool && read(search) == .tool && read(search, web: true) == .nothing)
+        #expect(read(#"{"event":"step_update","step_update":{"step_type":"agent_response","subagent_info":{}}}"#, web: true) == .tool)
+        let a = AntigravityBrain.agent("Rules.", web: false), b = AntigravityBrain.agent("Rules.", web: true)
+        #expect(a.text.contains("\ntools: []\n") && a.text.contains("excludeDefaultComponents: true") && a.text.contains("name: \(a.name)\n") && a.text.hasSuffix("---\nRules.\n"))
+        #expect(b.text.contains("\ntools: [search_web]\n") && a.name != b.name && a.name == AntigravityBrain.agent("Rules.", web: false).name && a.name != AntigravityBrain.agent("Other.", web: false).name)
+        let s = try JSONSerialization.jsonObject(with: Data(AntigravityBrain.locked.utf8)) as! [String: Any], p = s["permissions"] as! [String: [String]]
+        #expect(p["allow"] == [] && Set(p["deny"]!).isSuperset(of: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(*)"]))
+    }
+    @Test func antigravityTroubles() {
+        func t(_ s: String) -> String { "\(AntigravityBrain.down(s, model: "m1"))" }
+        #expect(t("invalid model selection (--model \"m1\")").contains("no model called m1")); #expect(t("error: authentication required").contains("signed out"))
+        #expect(t("RESOURCE_EXHAUSTED: quota").contains("limit")); #expect(t("boom").contains("once more"))
+        #expect(AntigravityBrain.models(in: "Fetching available models...\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-3.1-pro-high           Gemini 3.1 Pro (High)\n").map(\.id) == ["gemini-4-neon-low", "gemini-3.1-pro-high"])
+        #expect(AntigravityBrain.models(in: "gemini-4-neon-low\tGemini Neon (Low)").first?.title == "Gemini Neon (Low)")
+    }
+}
+
+@Suite struct TracesTests {
+    /// A made-up Antigravity: conversations and transcripts, and a delete command that notes what it was asked for.
+    private final class Asked: @unchecked Sendable { let lock = NSLock(); var all: [[String]] = []; func add(_ i: [String]) { lock.withLock { all.append(i) } } }
+    private func made(_ ids: [String], works: Bool = true) throws -> (Traces, URL, URL, Asked) {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("terp-traces-\(UUID().uuidString)"), list = home.appendingPathComponent("opened.txt"), asked = Asked()
+        for i in ids {
+            try FileManager.default.createDirectory(at: home.appendingPathComponent("brain/\(i)/logs"), withIntermediateDirectories: true); try FileManager.default.createDirectory(at: home.appendingPathComponent("conversations"), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: home.appendingPathComponent("conversations/\(i).db"))
+        }
+        return (Traces(list: list, home: home) { ids in asked.add(ids); if works { for i in ids { try? FileManager.default.removeItem(at: home.appendingPathComponent("conversations/\(i).db")) } } }, home, list, asked)
+    }
+    private func id() -> String { UUID().uuidString.lowercased() }
+    private func there(_ home: URL, _ i: String) -> [Bool] { ["conversations/\(i).db", "brain/\(i)"].map { FileManager.default.fileExists(atPath: home.appendingPathComponent($0).path) } }
+
+    @Test func onlyItsOwnAndOnlyWhenOver() async throws {
+        let mine = id(), running = id(), yours = id(), (t, home, list, asked) = try made([mine, running, yours]); defer { try? FileManager.default.removeItem(at: home) }
+        t.began(mine); t.began(running); await t.tidy()
+        #expect(asked.all.isEmpty && there(home, mine) == [true, true])
+        await t.ended(mine)
+        #expect(asked.all == [[mine]] && there(home, mine) == [false, false] && there(home, running) == [true, true] && there(home, yours) == [true, true])
+        await t.ended(running); await t.tidy()
+        #expect(asked.all == [[mine], [running]] && there(home, yours) == [true, true] && !FileManager.default.fileExists(atPath: list.path))
+    }
+    @Test func neverWithoutAnID() async throws {
+        let yours = id(), (t, home, list, asked) = try made([yours]); defer { try? FileManager.default.removeItem(at: home) }
+        for bad in ["", "*", "..", "../\(yours)", yours.uppercased(), "--older-than"] { #expect(!Traces.good(bad)); t.began(bad); await t.ended(bad) }
+        try Data("\n * 999999\n.. 999999\n\(yours)\n\(yours) x\n--yes 999999\n".utf8).write(to: list); await t.tidy()
+        #expect(asked.all.isEmpty && there(home, yours) == [true, true])
+        #expect(AntigravityBrain.opened(#"{"event":"init","conversation_id":"\#(yours)","init":{}}"#) == yours && AntigravityBrain.opened(#"{"event":"init","conversation_id":"","init":{}}"#) == nil && AntigravityBrain.opened(#"{"event":"result","result":{"response":"\"init\""},"conversation_id":"\#(yours)"}"#) == nil)
+    }
+    @Test func leftBehind() async throws {
+        let old = id(), other = id(), (t, home, list, asked) = try made([old, other]); defer { try? FileManager.default.removeItem(at: home) }
+        try Data("\(old) 99999999\n\(other) 1\n".utf8).write(to: list); await t.tidy()            // of a Terp that is gone, and of a program that runs
+        #expect(asked.all == [[old]] && there(home, old) == [false, false] && there(home, other) == [true, true])
+        #expect(try String(contentsOf: list, encoding: .utf8) == "\(other) 1\n")
+    }
+    @Test func triedAgain() async throws {
+        let mine = id(), (t, home, list, asked) = try made([mine], works: false); defer { try? FileManager.default.removeItem(at: home) }
+        t.began(mine); await t.ended(mine)
+        #expect(there(home, mine) == [true, true] && FileManager.default.fileExists(atPath: list.path)); await t.tidy(); #expect(asked.all.count == 2)
+        // A link in place of the folder is left alone.
+        try FileManager.default.removeItem(at: home.appendingPathComponent("conversations/\(mine).db")); try FileManager.default.removeItem(at: home.appendingPathComponent("brain/\(mine)"))
+        let away = home.appendingPathComponent("away"); try FileManager.default.createDirectory(at: away, withIntermediateDirectories: true); try FileManager.default.createSymbolicLink(at: home.appendingPathComponent("brain/\(mine)"), withDestinationURL: away)
+        await t.tidy(); #expect(FileManager.default.fileExists(atPath: away.path))
+    }
+}
+
+@Suite struct SpotTests {
+    let area = CGRect(x: 100, y: 50, width: 1500, height: 900)
+    @Test func staysAndFits() {
+        for (x, y, side, top) in [(110.0, 60.0, -1, false), (820, 60, 0, false), (1500, 60, 1, false), (110, 880, -1, true), (820, 880, 0, true), (1500, 880, 1, true), (-300, 2000, -1, true)] as [(Double, Double, Int, Bool)] {
+            let bar = CGRect(x: x, y: y, width: 60, height: 44), s = Spot(bar, in: area, screen: "a"), p = s.point(in: area, wide: 420)
+            #expect(s.side == side && s.top == top)
+            let wide = CGRect(x: side < 0 ? p.x : side > 0 ? p.x - 420 : p.x - 210, y: top ? p.y - 200 : p.y, width: 420, height: 200)
+            #expect(area.contains(wide), "\(x), \(y)")
+            if x > 0, y < 900 { let edge = CGPoint(x: side < 0 ? bar.minX : side > 0 ? bar.maxX : bar.midX, y: top ? bar.maxY : bar.minY); #expect(hypot(edge.x - p.x, edge.y - p.y) < 0.01, "\(x), \(y)") }
+        }
+    }
+    @Test func anotherScreen() throws {
+        let s = Spot(CGRect(x: 1500, y: 880, width: 60, height: 44), in: area, screen: "a"), small = CGRect(x: 0, y: 0, width: 1280, height: 700)
+        #expect(small.contains(s.point(in: small, wide: 420)) && s.point(in: small, wide: 420).x > 1200)
+        #expect(try JSONDecoder().decode(Spot.self, from: JSONEncoder().encode(s)) == s)
+    }
+}

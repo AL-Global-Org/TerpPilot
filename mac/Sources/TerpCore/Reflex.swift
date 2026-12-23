@@ -1,0 +1,440 @@
+import Foundation
+
+/// Short commands about what is on the screen, done at once and without a model.
+///
+/// "Go home" on X means the Home button in front of the user, not a new tab. The words are matched against the controls
+/// that are visible right now. Anything longer, unclear or risky gives nothing here, and the brain takes it instead.
+public enum Reflex: Equatable {
+    case click(Row)
+    case step([String: String])             // one of the services: sound, windows, playing
+    case page(String)                       // back, forward, reload
+    case scroll(String)
+    case app(String)
+    case go(String, String)                 // an address and what to call it
+    case search(Row?, String, String?)      // the page's own box, the words, the results address
+    case quit(String)
+    case menu([String])
+    case erase
+    case roll(String, Bool)                 // scrolls by itself: which way, and slowly?
+    case pace(Bool)                         // faster?
+    case mark(Row)
+    case unmark
+    case choose([Row])                      // several have that name
+    case numbers
+    case seek(String, Bool)                 // the words, and upwards?
+    case onward
+    case arrange([Reflexes.Spot])
+    case aloud
+    case watch(String?)                     // the words that will show up, or a progress bar
+    case unwatch
+    case how(String, [String])              // asked for, and the menu command
+}
+
+public enum Reflexes {
+    private static let start = Rule(#"^(?:(?:hey|hi|okay|ok|alright|all right|cool|perfect|nice|great|now|and|then|so|yo|please|terp ?pilot|terp|just|also|here|man|bro|dude|actually|uh|um|uhm|er|hmm|oh|well|thanks|thank you|gotcha|got it|sorry|my bad|no|yeah|yep|yes|can you|could you|would you|will you|i want you to|i need you to|i want to|let's|lets|go ahead and|try to|try and) )+"#)
+    private static let end = Rule(#"(?: (?:please|too|as well|for me|now|right now|real quick|quickly|thanks|thank you|bro|man|dude|terp ?pilot|terp|on (?:the|this|that) (?:page|screen|site|website)|(?:in|on) (?:the|my|that) (?:\w+ )?tab|(?:in|on|from|using|with) (?:google )?(?:chrome|safari)|(?:in|on|from|using) (?:the|my) browser|on here|right there|over there|there|up there))+$"#)
+    private static let verb = #"(?:open|go|close|click|play|search|scroll|switch|turn|pause|show|move|drag|put|bring|refresh|reload)"#
+    private static let again = Rule("^(" + verb + #")\b(?: (?!and\b|then\b|but\b)[\w']+){0,3}? (?=\1\b(?! (?:box|bar|field)\b))"#)      // "go to the, um, go to the YouTube tab": started over
+    private static let misheard = Rule(#"\bvolume (?:but|too|two) (?=\w)"#)
+
+    private static let thanks = Rule(#"(?: (?:please|for me|now|right now|real quick|quickly|thanks|thank you|terp ?pilot|terp))+$"#)
+    /// Without the politeness, but still with where: "on this page" is no politeness.
+    static func civil(_ text: String) -> String { thanks.replace(start.replace(Words.joined(text), ""), "") }
+
+    /// The command without the politeness around it, and without a false start.
+    public static func plain(_ text: String) -> String {
+        var t = misheard.replace(Words.joined(text), "volume to ")
+        t = start.replace(t + " ", "").trimmingCharacters(in: .whitespaces)
+        let told = things.replace(t, "")
+        if told != t { t = start.replace(told + " ", "").trimmingCharacters(in: .whitespaces) }
+        while let m = again.start(t) { t = String(t[m.range.upperBound...]) }
+        return end.replace(t, "").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// "Two things. One, go mute the radio": how it is counted is no part of it.
+    private static let things = Rule(#"^(?:i (?:need|want|have|got) (?:you to do )?)?(?:two|three|a few|a couple(?: of)?|\d) things(?: for you)?(?: (?:one|first|number one|first of all))? (?=\w)"#)
+
+    // MARK: fixed phrases
+
+    private static let song = #"(?: (?:it|this|that|the (?:music|song|video|track|stream|podcast|movie|show)|my music|music|(?:this|that) (?:song|video|stream)))?"#
+    private static let it = #"(?: (?:it|this|that|the window|this window))?"#
+    private static let bit = #"(?: (?:a (?:little|bit)(?: more)?|a little bit(?: more)?|some more|more|again|further))?"#
+    private static let loudness = #"(?:it|that|this|(?:the |my )?(?:(?:mac|computer|system) )?(?:volume|music|sound|video))"#
+
+    private static let fixed: [(Rule, Reflex)] = [
+        (#"(?:go |take me |navigate )?back(?: (?:a|one) page| to the (?:last|previous) page)?"#, .page("back")),
+        (#"(?:go |take me |navigate )?forward(?: (?:a|one) page)?"#, .page("forward")),
+        (#"(?:refresh|reload)(?: (?:it|this|that|the page|this page|the tab|this tab))?"#, .page("reload")),
+        (#"(?:scroll|keep scrolling|page|go)(?: down| further down)"# + bit + "|scroll", .scroll("down")),
+        (#"(?:scroll|page|go)(?: back)? up"# + bit, .scroll("up")),
+        (#"(?:scroll |go )?(?:all the way |back )?(?:up )?to the (?:very )?top(?: of (?:the|this) page)?"#, .scroll("top")),
+        (#"(?:scroll |go )?(?:all the way )?(?:down )?to the (?:very )?bottom(?: of (?:the|this) page)?"#, .scroll("bottom")),
+        (#"(?:next|skip)(?: (?:to the )?(?:next )?(?:song|track))|skip(?: this| this one| that)?"#, pc("next")),
+        (#"(?:previous|last) (?:song|track)|go back a (?:song|track)"#, pc("previous")),
+        ("pause" + song, pc("pause")), ("(?:resume|unpause)" + song + "|play(?: (?:it|music|the music|my music))", pc("play")),
+        (#"mute(?: (?:it|this|that|the (?:sound|volume|mac|computer|video|stream|music)))?"#, pc("mute")),
+        (#"unmute(?: (?:it|this|that|the (?:sound|volume|mac|computer|video|stream|music)))?"#, pc("unmute")),
+        ("(?:turn " + loudness + " up|turn up(?: the (?:volume|music|sound))|volume up|louder)" + bit, pc("louder")),
+        ("(?:turn " + loudness + " down|turn down(?: the (?:volume|music|sound))|volume down|quieter)" + bit, pc("quieter")),
+        ("(?:minimize|minimise)" + it, pc("minimize")),
+        ("(?:maximize|maximise|full ?size|zoom)" + it, pc("maximize")),
+        (#"(?:make |put |get )?(?:it |this |that |the video )?(?:in |on |into |to |go )?full ?screen(?: (?:it|this|that|mode))?"#, pc("full screen")),
+        (#"(?:exit|leave|get out of|end|close)(?: the)? full ?screen(?: mode)?"#, pc("leave full screen")),
+        (#"close (?:this|that|the) tab"#, pc("close tab")), (#"close (?:it|this|that|the window|this window)"#, pc("close")),
+        (#"(?:go to (?:the )?|switch to (?:the )?|the )?next tab"#, pc("next tab")),
+        (#"(?:go to (?:the )?|switch to (?:the )?|the )?(?:previous|last) tab"#, pc("previous tab")),
+        (#"(?:open (?:a )?)?new tab"#, pc("new tab")),
+        (#"(?:turn on |switch to |go |enable )?dark mode(?: on)?"#, pc("dark mode")), (#"(?:turn on |switch to |go |enable )?light mode(?: on)?|turn off dark mode"#, pc("light mode")),
+        (#"(?:take (?:a )?)?screen ?shot(?: (?:this|that|it))?"#, pc("screenshot")), (#"lock (?:the |my )?(?:screen|mac|computer)"#, pc("lock")),
+        (#"(?:erase|clear|delete|remove|scratch)(?: all)?(?: of)? (?:the text|that text|what (?:you|i)(?: just)? (?:wrote|typed|said))"#, .erase),
+        (#"undo(?: (?:it|that|this|everything|all of (?:it|that)))?(?: again)?|take (?:it|that) back|put (?:it|them|that|everything) back(?: (?:the way|how) (?:it was|they were))?"#, .step(["do": "undo"])),
+        (#"(?:clear|remove|erase|get rid of|hide) (?:the )?(?:marks?|circles?|drawings?|arrows?|numbers|hints|labels)|clear (?:it|that|the screen)"#, .unmark),
+    ].map { (Rule($0.0), $0.1) }
+
+    private static func pc(_ act: String) -> Reflex { .step(["do": "pc", "act": act]) }
+
+    // MARK: numbers
+
+    private static let small: [String: Int] = Dictionary(uniqueKeysWithValues: "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(separator: " ").enumerated().map { (String($1), $0) })
+    private static let tens: [String: Int] = Dictionary(uniqueKeysWithValues: "twenty thirty forty fifty sixty seventy eighty ninety".split(separator: " ").enumerated().map { (String($1), 10 * ($0 + 2)) })
+
+    /// "Forty seven", "47", "half", "max": 0 to 100, or nothing.
+    public static func number(_ text: String) -> Int? {
+        if ["max", "full", "a hundred", "one hundred", "hundred"].contains(text) { return 100 }
+        if ["half", "halfway"].contains(text) { return 50 }
+        let p = text.split(separator: " ").map(String.init)
+        var n: Int?
+        if p.count == 1 { n = Int(p[0]) ?? small[p[0]] ?? tens[p[0]] }
+        else if p.count == 2, let t = tens[p[0]], let s = small[p[1]], (1...9).contains(s) { n = t + s }
+        return n.flatMap { (0...100).contains($0) ? $0 : nil }
+    }
+
+    private static let level = Rule(#"(?:(?:set|turn|put) )?(?:the |my )?(?:(?:whole |entire )?(?:mac|computer|system)(?:'s|s)? )?(?:volume|sound) (?:up |down |back )?(?:to |at )?([a-z0-9 ]+?)(?: percent)?|turn (?:it|that|this|the (?:volume|sound|music|video|song|stream)) (?:up |down |back )?(?:to |at )([a-z0-9 ]+?)(?: percent)?"#)
+
+    // MARK: timers
+
+    private static let span = #"(?:[\w.]+(?: [\w.]+)? and a half (?:hours?|minutes?|mins?)|(?:half an|an?|[\d.]+|\w+(?: \w+)?) (?:hours?|minutes?|mins?|seconds?|secs?)(?: and a half)?)"#
+    private static let spans = "(\(span)(?:(?: and)? \(span)){0,2})", oneSpan = Rule(span), allSpans = Rule(spans), dashed = Rule(#"(?<=\w)-(?=(?:hour|minute|min|second|sec))"#)
+    private static let begin = "(?:(?:set|start|make|put on|give me|add|create) )?(?:me )?", named = "(?: (?:for|called|named|labeled) (?:the |my |an? )?(.+))?"
+    /// Each with the time, and before or after it what it is for.
+    private static let clocks = [
+        begin + "(?:(?:an?|another|the|my) )?(?:([a-z]+(?: [a-z]+)?) )?timer (?:for|of|to) " + spans + named,
+        begin + "(?:(?:an?|another) )?" + spans + " timer" + named,
+        begin + "(?:(?:an?|another) )?timer " + spans + named,
+        "remind me in " + spans + " ((?:to|about|that) .+)", "remind me ((?:to|about) .+) in " + spans,
+    ].map { Rule($0) }
+    private static let reminds = Rule("^remind me ")
+    private static let twice = Rule("\\b(?:timer|and|then|but|\(span))\\b")
+
+    /// "Set a ten minute timer for the pasta": how many seconds, and what for. Nothing unless every word of it is understood.
+    static func clock(_ text: String) -> (seconds: Int, what: String)? {
+        let said = dashed.replace(text, " ")
+        guard let m = clocks.lazy.compactMap({ $0.full(said) }).first, let i = m.groups.indices.dropFirst().first(where: { m[$0].map { allSpans.full($0) != nil } ?? false }) else { return nil }
+        var total = 0.0
+        for x in oneSpan.all(m[i]!) {
+            var s = String(m[i]![x.range])
+            let more = s.contains(" and a half") ? 0.5 : 0
+            s = s.replacingOccurrences(of: " and a half", with: "")
+            guard let cut = s.lastIndex(of: " ") else { return nil }
+            var n = String(s[..<cut]); if n.hasPrefix("and ") { n.removeFirst(4) }
+            guard let many = n == "half an" ? 0.5 : n == "a" || n == "an" ? 1 : Double(n) ?? number(n).map(Double.init) else { return nil }
+            total += (many + more) * (["h": 3600, "m": 60, "s": 1][s[s.index(after: cut)]] ?? 0)
+        }
+        var what = m.groups.indices.dropFirst().filter { $0 != i }.compactMap { m[$0] }.first ?? ""
+        if what.hasPrefix("about ") || what.hasPrefix("that ") { what = Rule(#"^(?:about|that) (?:the |my |an? )?"#).replace(what, "") }
+        guard (1...86400).contains(total), !twice.has(what) else { return nil }          // two of them, or something else as well: that is for the brain
+        return (Int(total.rounded()), what)
+    }
+    /// 90 is "1 minute 30 seconds".
+    static func lasting(_ s: Int) -> String {
+        [(s / 3600, "hour"), (s % 3600 / 60, "minute"), (s % 60, "second")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }.joined(separator: " ")
+    }
+
+    // MARK: naming a thing
+
+    private static let aim = Rule(#"(?:(click|press|tap|hit|push)(?: on)?|(?:go|take me|bring me|get me|get)(?: back)?(?: over)? (?:to|on)|(?:go)|open(?: up)?|show(?: me)?|switch(?: back| over)? to|check|pull up|bring up|launch|start|select|choose) (?:(?:the|my|that|this|a) )?(.+)"#)
+    private static let point = Rule(#"(?:circle|highlight|mark|point (?:at|to)|underline|show me where|where(?:'s| is)|find me)(?: (?:the|my|that|this))? (.+?)(?: is)?"#)
+    private static let close = Rule(#"(?:quit|exit|close)(?: out of)? (?:the |my |this |that )?(.+?)(?: (?:app|window|program))?"#)
+    private static let kindWord = Rule(#" (button|link|icon|page|section|option|menu|feed|timeline|screen|tab|field|box|checkbox)$"#)
+    private static let joinedUp = Rule(#"\b(?:and|then|but)\b"#)
+    private static let unfinished: Set<String> = ["the", "a", "an", "my", "to", "on", "of", "in", "for", "at", "with", "this", "that", "new", "um", "uh", "like"]
+    private static let files: Set<String> = ["file", "folder", "document", "picture", "photo", "image", "video", "screenshot", "recording", "pdf"]
+    static let itself: Set<String> = ["it", "this", "that", "this window", "that window", "window", "this one", "that one", "everything", "all"]
+
+    private static let same: [Set<String>] = [["home", "homepage", "home page"], ["messages", "dms", "direct messages", "my dms", "chat", "inbox"], ["notifications", "notifs", "alerts"],
+                                              ["settings", "preferences"], ["profile", "account", "my profile"], ["explore", "search and explore"], ["subs", "subscriptions"], ["trash", "bin"]]
+    private static let noise: Set<String> = ["unread", "new", "items", "item"]
+    private static let count = Rule(#"\d+[kmb]?"#)
+    private static let unread = Rule(#"\(\s*\d[\d,.]*[kmb+]*(?:\s+(?:unread|new|notifications?|messages?|items?|mentions?|updates?|requests?|alerts?))*\s*\)"#, .caseInsensitive)
+
+    /// "Notifications (3 unread)" is the Notifications button. "new" on its own is a name.
+    static func label(_ row: Row) -> String {
+        let said = Words.clean(unread.replace(row.label, " "))
+        let left = said.filter { count.full($0) == nil }
+        let bare = left.filter { !noise.contains($0) }
+        return (left.count < said.count && !bare.isEmpty ? bare : left).joined(separator: " ")
+    }
+
+    /// The name itself, where a control says more than that: "Robin (direct message), Offline".
+    private static let pieces = Rule(#"\s*[(,]\s*"#)
+    static func lead(_ row: Row) -> String {
+        pieces.split(row.label).map(Words.joined).first { !Set($0.split(separator: " ").map(String.init)).subtracting(noise).isEmpty && count.full($0) == nil } ?? ""
+    }
+
+    /// The same name in another spelling. Not "follow" and "unfollow", "subscribe" and "subscribed", "on" and "off".
+    static func nearly(_ want: String, _ name: String) -> Bool {
+        let a = want.split(separator: " ").map(String.init), b = name.split(separator: " ").map(String.init)
+        return !a.isEmpty && a.count == b.count && zip(a, b).allSatisfy { x, y in
+            x == y || min(x.count, y.count) > 4 && x.first == y.first && !x.hasPrefix(y) && !y.hasPrefix(x) && alike(x, y) >= 0.84
+        }
+    }
+
+    /// The one visible control with that name. Two different ones are the brain's business.
+    static func named(_ want: String, _ rows: [Row], going: Bool = false, any: Bool = false) -> Row? { let c = candidates(want, rows, going: going, any: any); return c.count == 1 ? c[0] : nil }
+    /// Everything with that name, each place once.
+    static func candidates(_ want: String, _ rows: [Row], going: Bool = false, any: Bool = false) -> [Row] {
+        var wanted: Set<String> = [want, want.replacingOccurrences(of: " ", with: "")]
+        for group in same where group.contains(want) { wanted.formUnion(group) }
+        let able = rows.filter { ($0.kind.pressable || any && $0.kind != .other) && ($0.enabled || any) && !$0.label.isEmpty }
+        var hits = able.filter { wanted.contains(label($0)) }
+        if hits.isEmpty { hits = able.filter { lead($0) == want } }
+        if hits.isEmpty { hits = able.filter { nearly(want, label($0)) || nearly(want, lead($0)) } }
+        let strict = hits.filter { Words.joined($0.label) == want }
+        if !strict.isEmpty { hits = strict }
+        let links = hits.filter { $0.kind == .link }
+        if going && !links.isEmpty { hits = links }
+        if any, let press = Optional(hits.filter { $0.kind.pressable || $0.kind.holdsText }), !press.isEmpty { hits = press }
+        var places = Set<String>()
+        return hits.filter { places.insert($0.kind == .link && !$0.url.isEmpty ? $0.url : String($0.id)).inserted }
+    }
+
+    // MARK: places on the web
+
+    static let engines: [String: String] = ["youtube": "https://www.youtube.com/results?search_query=", "twitter": "https://x.com/search?q=", "x": "https://x.com/search?q=",
+                                            "google": "https://www.google.com/search?q=", "reddit": "https://www.reddit.com/search/?q=", "github": "https://github.com/search?q=",
+                                            "twitch": "https://www.twitch.tv/search?term=", "amazon": "https://www.amazon.com/s?k=", "wikipedia": "https://en.wikipedia.org/w/index.php?search="]
+    static let homes: [String: String] = [
+        "twitter": "x.com/home", "x": "x.com/home", "youtube": "www.youtube.com", "gmail": "mail.google.com", "reddit": "www.reddit.com", "github": "github.com", "hacker news": "news.ycombinator.com",
+        "chatgpt": "chatgpt.com", "claude": "claude.ai", "twitch": "www.twitch.tv", "netflix": "www.netflix.com", "google": "www.google.com", "tiktok": "www.tiktok.com", "instagram": "www.instagram.com",
+        "excalidraw": "excalidraw.com", "tldraw": "www.tldraw.com", "figma": "www.figma.com", "canva": "www.canva.com", "notion": "www.notion.so", "linear": "linear.app", "vercel": "vercel.com/dashboard",
+        "stack overflow": "stackoverflow.com", "wikipedia": "en.wikipedia.org", "amazon": "www.amazon.com", "ebay": "www.ebay.com", "facebook": "www.facebook.com", "linkedin": "www.linkedin.com",
+        "pinterest": "www.pinterest.com", "whatsapp": "web.whatsapp.com", "telegram": "web.telegram.org", "discord": "discord.com/channels/@me", "spotify": "open.spotify.com", "soundcloud": "soundcloud.com",
+        "google docs": "docs.google.com/document/", "google sheets": "docs.google.com/spreadsheets/", "google slides": "docs.google.com/presentation/", "google drive": "drive.google.com",
+        "google maps": "www.google.com/maps", "google calendar": "calendar.google.com", "google translate": "translate.google.com", "youtube music": "music.youtube.com", "gemini": "gemini.google.com",
+        "perplexity": "www.perplexity.ai", "hugging face": "huggingface.co", "openai": "openai.com", "anthropic": "www.anthropic.com", "product hunt": "www.producthunt.com", "icloud": "www.icloud.com",
+    ].mapValues { "https://" + $0 }
+
+    private static let whereTo = engines.keys.sorted { $0.count > $1.count }.joined(separator: "|")
+    private static let inBox = "(?: (?:in|on|with|using) (?:the |this |that )?search (?:box|bar|field))?", boxed = Rule(#"\bsearch (?:box|bar|field)\b"#)
+    private static let trails = Rule(#"(?:\.\.+|…)\W*$|\b(?:for|some|a|an|the|to|and|or|like|uh|um|uhm)\W*$"#, .caseInsensitive)
+    private static let hunt = Rule("(?:search|look)(?: up)?(?: (?:on )?(\(whereTo)))?\(inBox) for (.+?)\(inBox)(?: on (\(whereTo)))?|search(?: up)? (?!for\\b)(.+?)(?: on (\(whereTo)))?|look up (.+?) on (\(whereTo))|(google) (.+)")
+    private static let odd = Rule(#"[+#@$%&/\\*=<>]"#)           // "C++" does not survive being cut to plain words
+    private static let question = Rule(#"^(?:what|who|how|why|where|when|which|is|are|do|does|did|can|could|will|would|should|tell|read)\b"#)
+    private static let spelledOut = Rule(#"^\W*(?:(?:hey|terp|can you|could you|please|just|now|ok|okay)[ ,]+)*(?:open|go to|take me to|bring up|pull up)(?: up)? ((?:[a-z0-9-]+(?:\.| dot ))+(?:com|org|net|io|ai|gg|dev|app|fun|tv|xyz|co|so|us|uk|edu|gov))(?: (?:for me|please))*\W*$"#, .caseInsensitive)
+
+    /// "Go to tradingview dot com": the address itself, or nothing.
+    static func spelled(_ text: String) -> String? {
+        spelledOut.find(text.trimmingCharacters(in: .whitespaces))?[1].map { "https://" + $0.replacingOccurrences(of: " dot ", with: ".", options: .caseInsensitive).lowercased() + "/" }
+    }
+
+    static func query(_ s: String) -> String {
+        var ok = CharacterSet.alphanumerics; ok.insert(charactersIn: "-_.~ ")
+        return (s.addingPercentEncoding(withAllowedCharacters: ok) ?? s).replacingOccurrences(of: " ", with: "+")
+    }
+
+    private static func searchBox(_ rows: [Row]) -> Row? {
+        let hits = rows.filter { $0.kind == .field && $0.enabled && Rule(#"^\W*search\b"#, .caseInsensitive).has($0.label.isEmpty ? $0.hint : $0.label) && !Rule(#"\b(?:message|chat|reply|comment|ask|post)\b"#, .caseInsensitive).has($0.label + " " + $0.hint) }
+        return hits.count == 1 ? hits[0] : nil
+    }
+
+    // MARK: more than one thing in a sentence
+
+    private static let then = Rule(#"[\s,.;]*\b(?:and then|and|then)\b,?\s+(?=(?:(?:can|could) you |please |also |just |go ahead and |maybe )*(tell|open|go|click|play|search|scroll|refresh|reload|pause|read|write|close|quit|show|find|type|press|turn|what|give|like|check|look|summarize|explain|mute|skip|drag|move|switch|let me know|see|describe|full ?screen|maximize|minimize|put|make|set|start|post|send|reply|delete|buy|follow)\b)"#, .caseInsensitive)
+    private static let sentence = Rule(#"[.!;]+\s+(?=(?:(?:can|could) you |please |also |just |then |now )*(open|go to|click|play|pause|search|scroll|close|switch|mute|refresh|reload|tell me|read|show me|press)\b)"#, .caseInsensitive)
+    private static let firm = Rule(#"^(?:open|go to|go back|click|play|pause|search|scroll|close|switch to|mute|unmute|refresh|reload)\b"#)
+    private static let more = Rule(#"(?:\b(?:and|then)\b|,)(?: (?:and|then|also|please|just|there|in it|can you|could you))* (?:draw|sketch|paint|write|type|jot|put|add|make|create|set|start|play|pause|search|find|look|go|open|close|click|press|scroll|read|tell|show|send|post|save|copy|paste|fill|turn|move|change|rename|delete|remove|pick|select|calculate|check|give|summarize|explain)\b"#, .caseInsensitive)
+    private static let hello = Rule(#"^\W*(?:(?:no|nah|nope|okay|ok|yes|yeah|wait|actually|hey|alright|cool|so|and|then|just|please|instead)\b\W*)+"#, .caseInsensitive)
+    /// "Open Notes and write hello in it": there is more to do once the window is up.
+    static func goesOn(_ text: String) -> Bool {
+        let t = hello.replace(text, "")
+        return more.find(t).map { Words.clean(String(t[..<$0.range.lowerBound])).count > 1 } ?? false          // "No, just open the folder" is one thing
+    }
+    private static let afterSearch: Set<String> = ["tell", "open", "click", "play", "read", "scroll", "what", "summarize", "explain", "give"]
+
+    /// "Open Hacker News and tell me the top story" is two requests, "search for salt and pepper" is one.
+    public static func parts(_ text: String) -> [String] {
+        if arrange(plain(text))?.count == 2 { return [text] }          // "put Safari left and move Notes right": both or none
+        if reminds.has(plain(text)) { return [text] }                  // "remind me in ten minutes to check the page and tell Ada": all of it is for then
+        var out: [String] = [], at = text.startIndex, hunting = hunt.start(plain(text)) != nil
+        // "Open Discord. Click general." The first has to be a command: "my sister moves on Monday. Write her a card" is one request.
+        let ends = firm.has(plain(text)) ? sentence.all(text) : []
+        for m in (then.all(text) + ends).sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where m.range.lowerBound > at {
+            if hunting, out.isEmpty, !afterSearch.contains((m[1] ?? "").lowercased()) { continue }
+            out.append(String(text[at..<m.range.lowerBound]))
+            at = m.range.upperBound
+            hunting = hunt.start(plain(String(text[at...]))) != nil
+        }
+        return (out + [String(text[at...])]).filter { !plain($0).isEmpty }
+    }
+
+    private static let rollStart = Rule(#"^(?=(?:scroll|keep|continue|start|begin|auto ?scroll|slowly|automatically|continuously|go)\b)(?=.*\b(?:auto ?)?scroll(?:ing)?\b)(?=.*(?:\b(?:keep|continue|start|begin|auto|autoscroll|automatically|continuous|continuously|constantly|slowly|smoothly|non ?stop|forever)\b|\buntil (?:i|you hear)\b|\b(?:by itself|on (?:its|your) own)\b)).+$"#)
+    private static let rollNot = Rule(#"\b(?:and|then|but|find|see|look|tell|don't)\b"#)
+    private static let paces = Rule(#"(?:(?:go|scroll|make it(?: go)?|keep going) )?(?:a (?:little|bit|little bit) |much |way |even )?(faster|slower|quicker)(?: (?:a (?:little|bit)|a little bit))?|(speed|slow)(?: (?:it|this|that))? (?:up|down)|slow it down"#)
+
+    static func rolls(_ said: String) -> Bool {
+        let w = said.split(separator: " ")
+        return rollStart.start(said) != nil && w.count <= 18 && !unfinished.contains(String(w.last ?? "")) && !rollNot.has(said)
+    }
+
+    /// Do these words look like a finished short command? Then it can be tried without waiting for a longer pause.
+    public static func shaped(_ text: String) -> Bool {
+        let said = plain(text), w = said.split(separator: " ").map(String.init)
+        if said.isEmpty { return false }
+        if spelled(text) != nil || rolls(said) || paces.full(said) != nil { return true }
+        if fixed.contains(where: { $0.0.full(said) != nil }) || longer(said) { return true }
+        if let a = arrange(said) { return a.count == 2 }               // after one window there may come another
+        if parts(text).count > 1 || w.count > 6 || joinedUp.has(said) || unfinished.contains(w.last!) || hunt.full(said) != nil { return false }
+        if let l = level.full(said)?.first { return number(l) != nil }
+        return aim.full(said) != nil || point.full(said) != nil || close.full(said) != nil
+    }
+
+    // MARK: things to keep
+
+    private static let note = Rule(#"^(?:(?:hey|ok|okay|please|terp|and|also),? )*(?:remember|keep in mind|don['’]t forget|make a note)(?: that|:|,)? (?!to\b|me\b|when\b|how\b|what\b|where\b|who\b|the time\b)(.+?)[.!]*$"#, .caseInsensitive)
+    private static let phrase = Rule(#"^(?:(?:hey|ok|okay|please|terp|and|also),? )*(?:when|whenever|every time|if) i say ["“'‘]?([^,"”“:]{2,40}?)["”'’]?[,:]["”]? *(?:then |please |you should |i want you to |do this:? )*(.+?)[.!]*$"#, .caseInsensitive)
+    private static let between = Rule(#"[,;]? (?:and then|then|and) (?=VERB\b)|[,;] *(?=VERB\b)"#.replacingOccurrences(of: "VERB", with: #"(?:open|go|close|click|press|play|pause|search|scroll|switch|set|turn|mute|unmute|show|start|stop|quit|tell|read|write|type|find|take|lock|make|put|check|bring|minimi[sz]e|maximi[sz]e|enable|disable|launch|resume|refresh|give|remind)"#), .caseInsensitive)
+
+    // What Terp stays out of. "Never" is meant for good; "don't look at the price" may only be about now, so that counts for an app or a site.
+    private static let lead = #"(?:(?:please|hey|ok|okay|and|also|terp),? )*"#, tail = #"(?:,? (?:again|any ?more|ever|please|from now on|thanks|thank you))*[.!]*"#
+    private static let shut = Rule(lead + #"(?:(never(?: ever)?|(?:don['’]?t|do not) ever) look (?:at|into|inside)|(?:don['’]?t|do not|stop) look(?:ing)? (?:at|into|inside)|(?:stay|keep) out of) (.+?)("# + tail + ")", .caseInsensitive)
+    private static let kept1 = Rule(lead + #"(?:(this (?:window|app|site|website|page|tab)) is private|keep (this (?:window|app|site|website|page|tab)) private)"# + tail, .caseInsensitive)
+    private static let reopen = Rule(lead + #"(?:you (?:can|may)|you['’]re allowed to|you are allowed to|it['’]?s (?:ok|okay|fine) to) look (?:at|into|inside) (.+?),? again[.!]*|"# + lead + #"(.+?) (?:is not|isn['’]?t) private(?: any ?more)?[.!]*"#, .caseInsensitive)
+    private static let shutList = Rule(#"what(?:'s| is| do you keep) private|what (?:do you stay out of|don't you look at|do you not look at|are you not looking at|are you not allowed to look at)"#)
+    private static let noName: Set<String> = ["me", "him", "her", "them", "us", "you", "screen", "display", "everything", "anything", "all", "way", "up", "down", "trouble", "touch", "sight", "reach", "mind", "window", "app", "site", "page"]
+    private static func thing(_ t: String) -> String? {
+        var n = Rule(#"^(?:the |my |our )|(?: (?:app|website|site|web site|page|window|windows))$"#, .caseInsensitive).replace(t.trimmingCharacters(in: CharacterSet(charactersIn: " \"“”")), "").trimmingCharacters(in: .whitespaces)
+        n = Rule(#" dot (?=[a-z]{2,}$)"#, .caseInsensitive).replace(n, ".")
+        let w = Words.clean(n)
+        if ["this", "that", "it", "here"].contains(w.first ?? ""), w.count < 3 { return Words.clean(t).contains("app") ? "this app" : "this" }
+        return w.isEmpty || w.count > 5 || w.joined().count < 3 || w.count == 1 && noName.contains(w[0]) ? nil : n
+    }
+    private static func privacy(_ t: String) -> Step? {
+        if shutList.full(Words.joined(t)) != nil { return Step(["do": "private", "list": true]) }
+        guard !t.contains("?") else { return nil }
+        if let m = kept1.full(t), let n = m.first.flatMap(thing) { return Step(["do": "private", "name": n, "sure": true]) }
+        // "My account is not private" is only a remark, unless that name is on the list.
+        if let m = reopen.full(t), let n = m.first.flatMap(thing) { return Step(["do": "private", "name": n, "off": true, "sure": m[1] != nil && !n.hasPrefix("this")]) }
+        guard let m = shut.full(t), let n = m[2].flatMap(thing) else { return nil }
+        let sure = m[1] != nil || n.hasPrefix("this") || Shut.isSite(n) || Rule(#"\b(?:again|any ?more|ever|from now on)\b"#, .caseInsensitive).has(m[3] ?? "") || Rule(#" (?:app|website|site)$"#, .caseInsensitive).has(m[2] ?? "")
+        return Step(["do": "private", "name": n, "sure": sure])
+    }
+    /// "Remember that ..." and "when I say ..., do ...": both have a fixed shape, so they need no model. Only for finished sentences.
+    public static func kept(_ text: String) -> Step? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let p = privacy(t) { return p }
+        if let m = phrase.full(t), let name = m[1].map({ Words.joined($0) }), let rest = m[2] {
+            guard !name.isEmpty, name.split(separator: " ").count <= 5, !Words.isStop(name), Words.verdict(name) == nil else { return nil }
+            let goals = between.split(rest).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return goals.isEmpty ? nil : Step(["do": "routine", "name": name, "goals": goals])
+        }
+        if !t.contains("?"), parts(t).count == 1, let n = note.full(t)?[1] { return Step(["do": "remember", "note": n.capital]) }
+        return nil
+    }
+
+    // MARK: finding the one thing to do
+
+    /// What to do for these words in this window, or nothing. `rows` is only asked for when the words are about something in it.
+    static func isErase(_ text: String) -> Bool { fixed.contains { $0.1 == .erase && $0.0.full(plain(text)) != nil } }
+    public static func find(_ text: String, screen: Screen?, desktop: Desktop?, rolling: Bool = false, rows look: () -> [Row]) -> Reflex? {
+        let said = plain(text), w = said.split(separator: " ").map(String.init)
+        if said.isEmpty { return nil }
+        if let url = spelled(text) { return .go(url, String(url.dropFirst(8).dropLast())) }
+        if numbering.full(said) != nil { return screen == nil ? nil : .numbers }
+        if enough2.full(said) != nil { return .unwatch }
+        if aloud.full(said) != nil { return screen?.selection == nil ? nil : .aloud }
+        if screen != nil, let e = toEdge(text) { return .scroll(e) }
+        if screen != nil, let (what, up) = seek(text) { return .seek(what, up) }
+        if screen != nil, let w = waits(said) { return .watch(w) }
+        if let a = arrange(said), a.allSatisfy({ itself.contains($0.name) ? screen != nil : desktop?.has($0.name) == true || desktop?.isRunning($0.name) == true }) { return .arrange(a) }
+        if let want = asksHow(said), let s = screen, let path = command(want, s.menuCommands()) { return .how(want, path) }
+        if desktop?.has(said) != true, let url = homes[said], said.contains(" ") { return .go(url, said) }          // "Google Maps" is a place, not a search for maps
+        if screen != nil, ponders(text) { return nil }
+        if let m = hunt.full(said) { return hunting(m, text, screen, look) }
+        if let (seconds, what) = clock(said) { return .step(["do": "timer", "seconds": String(seconds), "for": what]) }
+        if screen != nil, rolls(said) { return .roll(Rule(#"\bup\b"#).has(said) ? "up" : "down", said.contains("slow")) }
+        if w.count > 9 || joinedUp.has(said) { return nil }
+        if paces.full(said) != nil { return rolling ? .pace(!said.contains("slow")) : nil }
+        for (rule, what) in fixed where rule.full(said) != nil {
+            if case .page = what, screen?.isBrowser != true { return screen.flatMap { menuMatch(said, $0) } }
+            if case .scroll(let way) = what { return screen == nil ? nil : rolling && ["up", "down"].contains(way) ? .roll(way, false) : what }
+            return what
+        }
+        if let l = level.full(said)?.first, let n = number(l) { return .step(["do": "pc", "act": "volume", "to": String(n)]) }
+        if let want = point.full(said)?[1] {
+            let rows = look()
+            if let r = named(want, rows, any: true) ?? named(kindWord.replace(want, ""), rows, any: true) { return .mark(r) }
+            return screen.flatMap { s in command(want, s.menuCommands()).map { .how(want, $0) } }          // not in the window, but in a menu
+        }
+        if let m = close.full(said), let name = m[1], !itself.contains(name) {
+            if let d = desktop, d.isRunning(name) {
+                if !said.hasSuffix(" window") { return .quit(name) }
+                return screen.map { Words.joined($0.app) == name } == true ? pc("close") : nil          // one window, not the whole app
+            }
+            if said.hasPrefix("close "), let r = named(said, look()) { return .click(r) }
+            return screen.flatMap { menuMatch(said, $0) }
+        }
+        guard let m = aim.full(said) else {             // just "notifications", or "no, the home button", or a menu command by its name
+            let alone = kindWord.replace(Rule(#"^(?:the|my) "#).replace(said, ""), "")
+            if alone.split(separator: " ").count <= 3, let r = named(alone, look()) { return .click(r) }
+            return screen.flatMap { menuMatch(said, $0) }
+        }
+        let press = m[1] != nil, want = m[2] ?? "", bare = kindWord.replace(want, "")
+        if itself.contains(want) { return nil }
+        // "Open that file" means one of the user's, not the File menu. "Click file" does mean the menu.
+        let theirs = !press && files.contains(want)
+        if theirs, Rule(#"\b(?:the|my|that|this|a) \w+$"#).has(said) { return nil }
+        if !press {
+            let name = Rule(#" (?:app|website|site|tab)$"#).replace(want, "")
+            if let s = screen, homes[name] != nil || want.hasSuffix(" tab"), s.isBrowser, case _ = look(), let t = tab(name, s.tabs) { return .click(t) }
+            let local = same.contains { $0.contains(name) }
+            if let d = desktop, !local, d.has(name) { return .app(name) }
+            if !local, let url = homes[name] { return .go(url, name) }
+        }
+        if theirs { return nil }
+        let rows = look()
+        if let r = named(want, rows, going: !press) ?? named(bare, rows, going: !press) { return .click(r) }
+        let several = [want, bare].lazy.map { candidates($0, rows, going: !press) }.first { $0.count > 1 } ?? [], which = (2...9).contains(several.count) ? Reflex.choose(inOrder(several)) : nil
+        return press && which != nil ? which : screen.flatMap { menuMatch(said, $0) ?? menuMatch(want, $0) } ?? which
+    }
+
+    /// The one open tab of that name.
+    private static func tab(_ want: String, _ tabs: [Row]) -> Row? {
+        let esc = NSRegularExpression.escapedPattern(for: want)
+        let rule = Rule("^\(esc)\\b|\\b\(esc)$")
+        let hits = tabs.filter { want.count > 0 && rule.has(Words.joined($0.label)) }
+        return hits.count == 1 ? hits[0] : nil
+    }
+
+    /// A menu command said by its name: "new folder", "show sidebar". Only the exact words, and only when there is one of them.
+    static func menuMatch(_ want: String, _ screen: Screen) -> Reflex? {
+        guard want.count > 2 else { return nil }
+        let hits = screen.menuCommands().filter { $0.count > 1 && Words.joined($0.last!) == want }
+        return hits.count == 1 ? .menu(hits[0]) : nil
+    }
+
+    private static func hunting(_ m: Rule.Match, _ text: String, _ screen: Screen?, _ look: () -> [Row]) -> Reflex? {
+        if odd.has(text) || trails.has(text) || parts(text).count > 1 { return nil }          // "search for some...": the rest is still to come
+        guard let what = [m[2], m[4], m[6], m[9]].compactMap({ $0 }).first.map({ Words.original($0, in: text) }) else { return nil }
+        let site = [m[1], m[3], m[5], m[7], m[8]].compactMap { $0 }.first
+        if question.has(Words.joined(what)) || what.split(separator: " ").count > 12 || itself.contains(Words.joined(what)) { return nil }      // an answer is wanted, not results
+        let rows = screen == nil ? [] : look()               // first, or the address is the one of the tab before
+        let host = screen.flatMap { URL(string: $0.url)?.host } ?? ""
+        let here = engines.first { URL(string: $0.value)?.host.map { host == $0 || ("." + host).hasSuffix("." + $0.replacingOccurrences(of: "www.", with: "")) } ?? false }?.key
+        if let site, site != here { return .search(nil, what, engines[site]! + query(what)) }
+        let address = here.map { engines[$0]! + query(what) }
+        let box = screen == nil ? nil : searchBox(rows)
+        if box == nil, boxed.has(Words.joined(text)) { return nil }          // the one that was meant is not to be found so easily
+        if box != nil || address != nil { return .search(box, what, address) }
+        return .search(nil, what, engines["google"]! + query(what))
+    }
+}

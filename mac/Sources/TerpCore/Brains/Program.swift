@@ -1,0 +1,132 @@
+import Foundation
+
+/// A program this app starts and talks to line by line.
+final class Program: @unchecked Sendable {
+    private let p = Process(), into = Pipe(), out = Pipe(), err = Pipe()
+    private let lock = NSLock()
+    private var buffer = Data(), waiting: [CheckedContinuation<String?, Never>] = [], ready: [String] = [], over = false, trouble = Data()
+
+    private let heard: (@Sendable (String) -> Void)?
+
+    /// `heard` gets every line as it comes, `gone` is told once when the program has ended.
+    init(_ exe: URL, _ args: [String], drop: [String] = [], add: [String: String] = [:], at folder: URL? = nil, heard: (@Sendable (String) -> Void)? = nil, gone: (@Sendable () -> Void)? = nil) throws {
+        self.heard = heard
+        p.executableURL = exe
+        p.arguments = args
+        var env = ProcessInfo.processInfo.environment.filter { !drop.contains($0.key) }
+        // An app opened from the Finder has a bare PATH, and these programs start helpers of their own.
+        env["PATH"] = ([exe.deletingLastPathComponent().path] + Program.places + [env["PATH"] ?? "/usr/bin:/bin"]).joined(separator: ":")
+        p.environment = env.merging(add) { $1 }
+        p.currentDirectoryURL = folder ?? FileManager.default.temporaryDirectory
+        p.standardInput = into; p.standardOutput = out; p.standardError = err
+        out.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; self?.ended() } else { self?.got(d) }
+        }
+        err.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil } else { self?.lock.withLock { if (self?.trouble.count ?? 0) < 20000 { self?.trouble.append(d) } } }
+        }
+        _ = fcntl(into.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)          // writing to a program that is gone is an error, not the end of this app
+        p.terminationHandler = { [weak self] _ in gone?(); DispatchQueue.global().asyncAfter(deadline: .now() + 1) { self?.ended() } }         // after its last words
+        try p.run()
+    }
+
+    static let places: [String] = {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.claude/local", "\(home)/.npm-global/bin", "\(home)/.bun/bin", "\(home)/.volta/bin"]
+    }()
+    /// Where a command line program is installed, if it is.
+    static func find(_ name: String) -> URL? {
+        let env = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        return (places + env).map { URL(fileURLWithPath: $0).appendingPathComponent(name) }.first { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0.path, isDirectory: &d) && !d.boolValue && FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    /// The `claude` program: installed for the Terminal, or else the copy that the Claude app brings along.
+    static func claude() -> URL? {
+        find("claude") ?? newest(in: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude/claude-code"))
+    }
+    /// The app keeps it in VERSION/SOMETHING/claude.app, and older ones in VERSION/claude.app.
+    static func newest(in folder: URL) -> URL? {
+        func inside(_ u: URL) -> [URL] { ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil)) ?? []).sorted { $0.path < $1.path } }
+        let versions = inside(folder).filter { $0.lastPathComponent.first?.isNumber == true }.sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedDescending }
+        return versions.lazy.flatMap { [$0] + inside($0) }.map { $0.appendingPathComponent("claude.app/Contents/MacOS/claude") }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+    /// Runs it to its end: whether it was content, and what it wrote. Nothing if it could not start or took too long.
+    static func once(_ exe: URL, _ args: [String], drop: [String] = [], seconds: Double) async -> (ok: Bool, said: String)? {
+        guard let p = try? Program(exe, args, drop: drop) else { return nil }
+        let late = Task { try await Task.sleep(for: .seconds(seconds)); p.kill() }
+        defer { late.cancel() }
+        var said: [String] = []
+        while let l = await p.line() { said.append(l) }
+        for _ in 0..<150 where p.running { try? await Task.sleep(for: .milliseconds(20)) }         // it closed its mouth, now it goes
+        guard !p.running else { p.kill(); return nil }
+        guard p.p.terminationReason == .exit else { return nil }         // it was ended
+        return (p.p.terminationStatus == 0, said.joined(separator: "\n"))
+    }
+
+    private func got(_ d: Data) {
+        lock.lock()
+        buffer.append(d)
+        while let i = buffer.firstIndex(of: 10) {
+            let l = String(decoding: buffer[buffer.startIndex..<i], as: UTF8.self)
+            heard?(l); ready.append(l)
+            buffer = Data(buffer[(i + 1)...])
+        }
+        var wake: [(CheckedContinuation<String?, Never>, String)] = []
+        while !waiting.isEmpty, !ready.isEmpty { wake.append((waiting.removeFirst(), ready.removeFirst())) }
+        lock.unlock()
+        wake.forEach { $0.0.resume(returning: $0.1) }
+    }
+    private func ended() {
+        lock.lock(); over = true; let w = waiting; waiting = []; lock.unlock()
+        w.forEach { $0.resume(returning: nil) }
+    }
+
+    /// The next line, or nothing once the program is gone.
+    func line() async -> String? {
+        await withCheckedContinuation { c in
+            lock.lock()
+            if !ready.isEmpty { let l = ready.removeFirst(); lock.unlock(); c.resume(returning: l) }
+            else if over { lock.unlock(); c.resume(returning: nil) }
+            else { waiting.append(c); lock.unlock() }
+        }
+    }
+    func json() async throws -> [String: Any] {
+        while let l = await line() {
+            if let o = try? JSONSerialization.jsonObject(with: Data(l.utf8)) as? [String: Any] { return o }
+        }
+        throw Down("It stopped: " + said.flat.suffix(200))
+    }
+    func send(_ o: [String: Any]) throws {
+        guard p.isRunning else { throw Down("It is not running.") }
+        try into.fileHandleForWriting.write(contentsOf: JSONSerialization.data(withJSONObject: o, options: .withoutEscapingSlashes) + [10])
+    }
+    var said: String { lock.withLock { String(decoding: trouble, as: UTF8.self) } }
+    var running: Bool { p.isRunning }
+    /// Whoever still waits for a line hears that there will be none, also if a helper of it keeps the pipe open.
+    func kill() {
+        ended()
+        guard p.isRunning else { return }
+        p.terminate()
+        let p = p
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { Darwin.kill(p.processIdentifier, SIGKILL) } }
+    }
+    deinit { kill() }
+}
+
+/// How the user signs in to a program that brings a plan of theirs. It opens its own page in the browser; Terp sees neither password nor key.
+public struct Login: Sendable {
+    let find: @Sendable () -> URL?, check: [String], start: [String], drop: @Sendable () -> [String]
+    public var installed: Bool { find() != nil }
+    public func signedIn() async -> Bool {
+        guard let exe = find() else { return false }
+        return await Program.once(exe, check, drop: drop(), seconds: 15)?.ok ?? false
+    }
+    /// Waits until it is done in the browser, for five minutes at most.
+    public func signIn() async -> Bool {
+        guard let exe = find() else { return false }
+        _ = await Program.once(exe, start, drop: drop(), seconds: 300)
+        return await signedIn()
+    }
+}
