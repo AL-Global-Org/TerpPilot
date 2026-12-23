@@ -29,6 +29,7 @@ $Half = Join-Path $Venv 'unfinished'            # there while packages go in. St
 $User = $env:USERPROFILE                        # not $HOME, which is a network drive on some company PCs
 $Stopped = 'The security software on this PC stopped this step. TerpPilot does not work around that.'
 $env:PYTHONUTF8 = '1'
+$env:PYTHONHOME = $env:PYTHONPATH = $null         # another Python on this PC may have set these for all of them, and then none but that one starts
 
 function Say($text) { Write-Host ''; Write-Host "  $text" -ForegroundColor Green }
 function Note($text) { Write-Host "    $text" -ForegroundColor DarkGray }
@@ -312,7 +313,7 @@ if ($Shortcut) {
     try {
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'TerpPilot.lnk'))
         $link.TargetPath = Join-Path $Venv 'Scripts\pythonw.exe'
-        $link.Arguments = '"' + $start + '"'
+        $link.Arguments = '-E "' + $start + '"'         # not what another Python has set for all of them
         $link.WorkingDirectory = $Root
         $link.IconLocation = Join-Path $Root 'src\terppilot.ico'
         $link.Save()

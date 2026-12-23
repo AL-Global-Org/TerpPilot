@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path.insert(0, ROOT)
 from app import Session
+from host import Host
 import words
 
 
@@ -16,7 +17,7 @@ def fresh():
     s = Session.__new__(Session)
     s.pushed, s.told = [], []
     s.push = lambda **m: s.pushed.append(m)
-    s.voice, s.terppilot = Fake(say=s.told.append, know=lambda t: None, kind="chatgpt"), Fake(halted=False, sent=0, brain=Fake(long=10 ** 9, drop=lambda: False, slow=False), clear=threading.Event(), roll=Rolling())
+    s.voice, s.terppilot = Fake(say=s.told.append, know=lambda t: None, kind="chatgpt"), Fake(coming=lambda: None, halted=False, sent=0, brain=Fake(long=10 ** 9, drop=lambda: False, slow=False), clear=threading.Event(), roll=Rolling())
     s.jobs, s.pending, s.answered, s.active, s.state, s.epoch = queue.Queue(), None, 0.0, None, "live", 1
     s.ears = Fake(talking=False, since=0.0, level=.08); s.lane = threading.RLock(); s.outcome, s.asked, s.log = None, (0.0, 0.0), lambda *a, **k: None
     s.host, s.asking = Fake(stop=lambda: None, busy=lambda: False, heard=lambda t: None, noted=lambda g, r: None, shown=0, doing=lambda t: False, addons={}, around=lambda: ''), threading.Lock()
@@ -57,6 +58,33 @@ def silent_voice_is_told_again():
     s = fresh(); hear(s, "Who won"); hand(s, "Who won"); s.tell("Max won."); hand(s, "Who won"); return s.told == ["Max won."] * 2 and s.jobs.qsize() == 1
 def not_told_twice():
     s = fresh(); hear(s, "Who won"); hand(s, "Who won"); s.tell("Max won."); time.sleep(.25); says(s, "Max won."); hand(s, "Who won"); return s.told == ["Max won."]
+def swallowed():
+    """The voice is given the answer of an agent, and says nothing or something else."""
+    s = fresh(); s.voice.sure, s.call, s.mode = False, 1, ""; s.host = Host.__new__(Host); s.host.s, s.host.push, s.host.addons, s.host.log = s, s.push, {}, s.log; a = dict(heard=False); s.host.say(NEWS, of=a); return s, a
+NEWS = "Billing says: All 212 passed."
+def waits(what, long): end = time.time() + long; [time.sleep(.02) for _ in iter(lambda: time.time() < end and not what(), False)]; return what()
+def swallowed_answer_is_told_again():
+    """Five times: silence, a filler, the end of another sentence, a word of his in between, and work that has to end first. On the second try he hears it, and never a third time."""
+    all_ = [swallowed() for _ in range(5)]
+    says(all_[1][0], "One moment."); all_[2][0].on_voice("said", dict(text="and the lamp is on.", final=True)); all_[4][0].active = "job"; time.sleep(9); early = len(all_[4][0].told); all_[4][0].active = None
+    if early != 1 or not waits(lambda: all(s.told == [NEWS] * 2 for s, _ in all_), 9): return False
+    for s, _ in all_: says(s, "Your billing chat says all 212 tests passed.")
+    time.sleep(8.5); return all(s.told == [NEWS] * 2 and a["heard"] and not s.news for s, a in all_)
+def heard_answer_is_not_told_again():
+    (s, a), (q, b), (k, c) = (swallowed() for _ in range(3)); s.on_voice("said", dict(text="Billing is back", final=False)); q.state = "idle"
+    two = waits(lambda: len(k.told) == 2, 14); time.sleep(9); return s.told == q.told == [NEWS] and a["heard"] and not b["heard"] and two and k.told == [NEWS] * 2 and not c["heard"] and not k.news       # swallowed twice, or the call ended: the next one begins with it
+def report_after_a_stop():
+    """What he hears after "stop" is what is there."""
+    def heard(midway, *steps):
+        class Over(BaseException): pass
+        s = fresh(); line = [(1, "draw it", [], None)]; s.speak, s.goals, s.wrote = s.told.append, 0, 0; s.refresh = s.rests = lambda: None
+        s.jobs = Fake(get=lambda: line.pop() if line else (_ for _ in ()).throw(Over()), empty=lambda: True); s.desktop = Fake(current=lambda: None)
+        s.terppilot.midway = lambda: midway; s.terppilot.run = lambda *a, **k: (setattr(s, "epoch", 2), dict(status="stopped", say="", steps=list(steps), calls=0, total_ms=9))[1]
+        try: s.carry_out()
+        except Over: return s.told[-1]
+    nothing, part, stays, two = heard((False, False)), heard((True, True)), heard((True, False), dict(do="click")), heard((False, False), dict(do="click"), dict(do="click"))
+    ok = nothing == "Stopped before I changed anything." and "before" not in part and part.endswith("Say undo that and I take it back.") and "part of it may be there" in stays and "undo" not in stays and two == "Stopped. 2 steps had already run."
+    return ok or print("   ", nothing, part, stays, two)
 def yes_after():
     s = fresh(); t, out = asked(s); says(s, "Delete the standing mat?"); hear(s, "Yes, do it."); t.join(2); return out == [True]
 def yes_before():
@@ -526,9 +554,9 @@ def cancel_with_the_local_voice():
 
 bad = 0
 came = {}
-CALLS = (question_after_an_order_is_what_runs, words_after_a_pause_do_not_run_the_first_ones_again, order_is_pressed_once_with_the_real_planner, cancel_reaches_the_real_planner, new_order_ends_the_old_one, cancel_and_the_new_order_in_two_breaths, order_without_a_cancel_waits_its_turn)
+CALLS = (swallowed_answer_is_told_again, heard_answer_is_not_told_again, question_after_an_order_is_what_runs, words_after_a_pause_do_not_run_the_first_ones_again, order_is_pressed_once_with_the_real_planner, cancel_reaches_the_real_planner, new_order_ends_the_old_one, cancel_and_the_new_order_in_two_breaths, order_without_a_cancel_waits_its_turn)
 side = [threading.Thread(target=lambda f=f: came.update({f: f()}), daemon=True) for f in CALLS]; [t.start() for t in side]; [t.join(90) for t in side]        # mostly waiting, so side by side
-TESTS = (*CALLS, half_a_word_is_waited_for, what_this_pc_has_not_heard_yet_is_waited_for, cancel_is_told_from_content, stop_said_more_than_once, cancel_in_a_message_with_the_local_voice, cancel_in_a_message_after_a_pause, cancel_in_other_languages, cancel_at_a_question_is_a_no, cancel_typed_in_the_bar, every_stop_counts, stop_counts_while_the_window_is_found, cancel_with_the_local_voice, taken_back_is_told_unless_something_new_began, two_things, the_rest_is_still_to_come, press_is_an_order, thinks_then_draws, said_like_news_but_meant_as_a_change, half_a_second_version_replaces_nothing, advice_goes_to_the_thinker, a_fact_for_the_voice_never_waits, half_a_sentence_corrects_nothing, on_hold_nothing_is_a_request, hold_on_while_it_works_is_no_hold, quiet_still_works_and_shows, yes_counts_while_quiet, dictation_types_and_ends, no_dictation_into_a_terminal, heard_twice_but_said_once, misheard_search_is_done_again, chatter_before_it_as_a_phrase_of_its_own, chatter_in_front, misheard_words_are_put_right, brain_starts_over_with_the_right_words, scrolling_ends_when_told, missed_request_still_runs, answered_instead_of_passed_on, odd_spacing_loses_no_words, still_talking_is_left_alone, passed_on_in_time_runs_once, order_after_a_remark, chat_is_left_alone, missed_answer_is_not_a_request, yes_to_another_question, right_question, button_that_changed_is_left_alone, quick_press_lands_on_the_button, quick_press_follows_a_button_that_moved, quick_press_drops_a_button_that_changed, quick_press_drops_when_something_lies_over_it, end_of_a_done_request_is_no_request, quick_press_drops_when_the_tab_changed, quick_press_obeys_stop, short_command_runs_before_the_voice_passes_it_on, passed_on_while_it_is_being_tried, not_for_here_goes_the_usual_way, same_short_command_twice, he_was_not_done_yet, short_command_and_then_some, heard_here_first, heard_here_and_a_bit_differently, heard_here_and_then_some, heard_here_twice, heard_here_in_the_middle_of_a_sentence, heard_here_behind_a_longer_request, heard_here_but_not_for_here, heard_here_while_the_voice_talks, heard_here_stops_at_once, two_spellings_of_a_number, long_order_starts_before_the_voice_passes_it_on, long_order_waits_while_he_goes_on, voice_was_faster_with_a_long_order, remark_after_the_deed, reacting_to_an_event_never_waits, complaint_is_not_a_request, heard_here_is_no_yes, complaint_is_written_down, late_goodbye_spares_the_next_call, deaf_call_starts_over, once, twice_if_said_twice, nothing_said, goes_on, late_word, stop_in_same_breath, stop_after_a_pause, yes_in_an_open_turn, leftover_of_a_yes, old_request_again, silent_voice_is_told_again, not_told_twice, yes_after, yes_before, yes_overlapping, voice_cannot_say_yes, unclear, no, stop, stop_when_idle, freezes, frozen_then_stopped, terminal_needs_a_yes, asked_to_hear_it_so_it_is_said, long_message_is_asked_about_shortly, a_call_starts_with_what_came_in_before)
+TESTS = (report_after_a_stop, *CALLS, half_a_word_is_waited_for, what_this_pc_has_not_heard_yet_is_waited_for, cancel_is_told_from_content, stop_said_more_than_once, cancel_in_a_message_with_the_local_voice, cancel_in_a_message_after_a_pause, cancel_in_other_languages, cancel_at_a_question_is_a_no, cancel_typed_in_the_bar, every_stop_counts, stop_counts_while_the_window_is_found, cancel_with_the_local_voice, taken_back_is_told_unless_something_new_began, two_things, the_rest_is_still_to_come, press_is_an_order, thinks_then_draws, said_like_news_but_meant_as_a_change, half_a_second_version_replaces_nothing, advice_goes_to_the_thinker, a_fact_for_the_voice_never_waits, half_a_sentence_corrects_nothing, on_hold_nothing_is_a_request, hold_on_while_it_works_is_no_hold, quiet_still_works_and_shows, yes_counts_while_quiet, dictation_types_and_ends, no_dictation_into_a_terminal, heard_twice_but_said_once, misheard_search_is_done_again, chatter_before_it_as_a_phrase_of_its_own, chatter_in_front, misheard_words_are_put_right, brain_starts_over_with_the_right_words, scrolling_ends_when_told, missed_request_still_runs, answered_instead_of_passed_on, odd_spacing_loses_no_words, still_talking_is_left_alone, passed_on_in_time_runs_once, order_after_a_remark, chat_is_left_alone, missed_answer_is_not_a_request, yes_to_another_question, right_question, button_that_changed_is_left_alone, quick_press_lands_on_the_button, quick_press_follows_a_button_that_moved, quick_press_drops_a_button_that_changed, quick_press_drops_when_something_lies_over_it, end_of_a_done_request_is_no_request, quick_press_drops_when_the_tab_changed, quick_press_obeys_stop, short_command_runs_before_the_voice_passes_it_on, passed_on_while_it_is_being_tried, not_for_here_goes_the_usual_way, same_short_command_twice, he_was_not_done_yet, short_command_and_then_some, heard_here_first, heard_here_and_a_bit_differently, heard_here_and_then_some, heard_here_twice, heard_here_in_the_middle_of_a_sentence, heard_here_behind_a_longer_request, heard_here_but_not_for_here, heard_here_while_the_voice_talks, heard_here_stops_at_once, two_spellings_of_a_number, long_order_starts_before_the_voice_passes_it_on, long_order_waits_while_he_goes_on, voice_was_faster_with_a_long_order, remark_after_the_deed, reacting_to_an_event_never_waits, complaint_is_not_a_request, heard_here_is_no_yes, complaint_is_written_down, late_goodbye_spares_the_next_call, deaf_call_starts_over, once, twice_if_said_twice, nothing_said, goes_on, late_word, stop_in_same_breath, stop_after_a_pause, yes_in_an_open_turn, leftover_of_a_yes, old_request_again, silent_voice_is_told_again, not_told_twice, yes_after, yes_before, yes_overlapping, voice_cannot_say_yes, unclear, no, stop, stop_when_idle, freezes, frozen_then_stopped, terminal_needs_a_yes, asked_to_hear_it_so_it_is_said, long_message_is_asked_about_shortly, a_call_starts_with_what_came_in_before)
 for f in TESTS:
     ok = came.get(f) if f in CALLS else f(); bad += not ok; print("PASS" if ok else "FAIL", f.__name__)
 print(f"{len(TESTS) - bad}/{len(TESTS)}"); sys.exit(bool(bad))

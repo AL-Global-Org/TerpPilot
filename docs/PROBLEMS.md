@@ -63,7 +63,7 @@ In Windows Settings, Privacy and security, Microphone, allow desktop apps to use
 With an NVIDIA card, run `.\install.cmd -Keep -Gpu on`: the larger speech model is the more accurate one. Or write `use = "large"` under `[ears]` in `data/setup.toml`.
 
 **It starts before I am finished.**
-With the local voice, half a second of quiet ends a whole sentence. When more is likely to come it waits longer. Just go on talking: what you add counts as a change.
+With the local voice, a whole sentence ends after a third to half a second of quiet. When something is missing or more is likely to come it waits longer, and it gets used to somebody who pauses for long. Just go on talking: what you add counts as a change.
 
 **The call ended by itself.**
 If the connection drops, it calls back within two minutes when it can. After sleep, press the keys again.
@@ -80,7 +80,7 @@ Put it into Settings, "Your words", one to a line.
 Say "undo that", which puts back your whole last request. Then say "that was wrong, you should have ...". For a second look, open **History** from the icon next to the clock: it lists each step. **Last request**, below it, shows what the model was sent, what it answered and how long each part took. If it happens again, please [report it](https://github.com/OnlyTerp/TerpPilot/issues/new/choose) with the app's name, and paste what **Copy for a report** gives you: times, sizes and kinds of steps, without names, addresses or typed text.
 
 **It does not see what is in my app.**
-Apps that paint themselves are read from their picture, so small or unusual text can be missed. Programs made with Tk can be read, but they ignore presses from the background. Programs that run as administrator cannot be worked by one that does not. In Firefox it does not read pages the way it does in Chrome or Edge.
+Apps that paint themselves are read from their picture, so small or unusual text can be missed. In programs made with Tk it cannot choose from menus and drop-down lists. Programs that run as administrator cannot be worked by one that does not. In Firefox it does not read pages the way it does in Chrome or Edge.
 
 **It is slow.**
 With a local model, look at [LOCAL.md](LOCAL.md#when-it-does-not-work): usually part of the model is on the processor. With a plan, the connection and the hour of the day matter. Short commands should always be quick; if they are not, run the health check.

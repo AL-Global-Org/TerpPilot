@@ -243,6 +243,23 @@ def door(host, port):
     return u.hostname, u.port or 80
 
 
+def way_out():
+    """The proxy that stands in Windows' settings, as the variables Claude Code goes by: it does not look into those settings, and behind a company's proxy or a VPN program it would reach
+    nobody. Nothing where he set the variables himself, or when that proxy does not answer: a VPN that was closed leaves its address behind."""
+    import socket, urllib.request
+    if os.environ.get("HTTPS_PROXY") or os.environ.get("ALL_PROXY"):
+        return {}
+    way = urllib.request.getproxies_registry().get("https", "")
+    u = urlsplit(way)
+    if u.scheme not in ("http", "https") or not u.hostname or urllib.request.proxy_bypass_registry("api.anthropic.com"):
+        return {}
+    try:
+        socket.create_connection((u.hostname, u.port or 80), 1).close()
+    except (OSError, ValueError):
+        return {}
+    return dict(HTTPS_PROXY=way, HTTP_PROXY=way, NO_PROXY=os.environ.get("NO_PROXY") or "localhost,127.0.0.1,::1")
+
+
 def addons(names, setup=None):
     """Which of these add-ons are wanted."""
     s = setup or now()

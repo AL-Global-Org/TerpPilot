@@ -250,12 +250,13 @@ class Draw:
             raise pc.Trouble(f"I cannot find {missing[0]!r} in this window" if missing else "that drawing made no sense")
         return "Drawn, except on these, which are not in the window: " + json.dumps(missing) if missing else None
 
-    def diagram(self, what, change, window, step={}):
-        """A whole diagram on a board of its own: thought up by the model that knows the craft, laid out by diagram.py. The headline is there long before the rest."""
+    def diagram(self, what, change, window, step={}, ready=None):
+        """A whole diagram on a board of its own: thought up by the model that knows the craft, laid out by diagram.py. The headline is there long before the rest.
+        ready: one that is thought up already, and that the board in Excalidraw did not take."""
         if change and not self.script:
             raise pc.Trouble("there is no diagram of mine to change")
         self.host.shown = time.time() + 14
-        draft = self.sheet = Draft(self.host, what, change, self.script["script"] if change else "")
+        draft = self.sheet = ready or Draft(self.host, what, change, self.script["script"] if change else "")
         at = self.place(step, window, self.script["batch"] if change else None)
         s, W, H = at["scale"], at["w"], at["h"]
         bh = min(H - 130 * s, .86 * H)
@@ -1053,6 +1054,12 @@ class Draw:
     def doing(self, text):
         """"Explain how it works. Draw it.": the second sentence asks for what is already on its way."""
         return bool(self.lesson and not self.lesson.over.is_set() and THAT.fullmatch(text))
+
+    def noted(self, goal, r):
+        """He asked for something else and nobody is talking, so the bar is the only place for both: a lesson does not write its next line over the answer.
+        "Louder" is not something else, and neither is the next line of a routine."""
+        if self.lesson and not self.host.live and r.get("calls") and not undo.routine(self.host) and not any(s.get("do") == "draw" for s in r.get("steps") or []):
+            self.lesson.stop()
 
     def busy(self):
         """Is there anything "stop" would take away?"""

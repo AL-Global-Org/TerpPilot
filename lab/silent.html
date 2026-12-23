@@ -12,7 +12,7 @@ const good=()=>{row();clear();say('Saved.')},popup=h=>{$('top').innerHTML=h;cons
 const how={
  good, quiet:()=>row(), zero:()=>{row();say('1 guest saved, 0 errors.')},
  disabled:good, dead:()=>{}, unticked:()=>$('terms').checked&&good(),
- covered:good, cookie:good, hydrate:good,
+ covered:good, veil:good, cookie:good, hydrate:good,
  slow:()=>{say('Saving…');later(good,3200)}, slowquiet:()=>later(good,2600),
  red:()=>$('email').value.includes('@')?good():say('Please enter an email address.',1),
  marked:()=>{if($('email').value.includes('@'))return good();$('email').setAttribute('aria-invalid','true');$('email').style.border='2px solid #c00'},
@@ -28,6 +28,7 @@ $('more').onclick=()=>{S.shown++;const l=document.createElement('li');l.textCont
 if(kind==='disabled')$('save').disabled=true,$('terms').onchange=e=>$('save').disabled=!e.target.checked;
 if(kind==='dead'||kind==='unticked')$('save').className='off';
 if(kind==='covered')popup('<div class=over><div class=card><h3>Join our newsletter</h3><p>Ten percent off your first dinner.</p><button>No thanks</button></div></div>');
+if(kind==='veil')popup('<div class=over><div class=card><h3>Choose your language</h3><p>You can change it later.</p><button>English</button></div></div>');
 if(kind==='cookie')popup('<div class=bar><p>We use cookies to improve this site.</p><button>Reject all</button></div>');
 if(kind==='bubble')$('f').noValidate=false,$('email').required=true,$('table').required=true;
 if(kind==='hydrate'){const f=$('save').onclick;$('save').onclick=null;later(()=>$('save').onclick=f,12000)}

@@ -88,6 +88,10 @@ def others():
     three = T("away"); a.wait(three, "3", [], queue.Queue(), 0); time.sleep(1.3); check("somewhere else is not done", a.turn is three); three.now = "clear"; until(lambda: len(went) == 2, 3); check("done is done", went[-1] is three and not a.busy())
     late, back = T(), queue.Queue(); late.end = time.monotonic() + .5; a.wait(late, "4", [], back, 0); check("it does not wait for ever", "ten minutes" in back.get(timeout=3)["say"] and not a.busy())
     lost, back = T("lost"), queue.Queue(); a.wait(lost, "5", [], back, 0); check("a page that was closed ends it", "closed" in back.get(timeout=3)["say"])
+    said, kept = [], []; host.live, host.say = True, said.append           # in a call with him it is said, and only written while others would hear it
+    lost, back = T("lost"), queue.Queue(); a.wait(lost, "6", [], back, 0); back.get(timeout=3); time.sleep(.3); check("with a call open he hears that it let go", len(said) == 1 and "closed" in said[0], said)
+    host.addons = dict(meetings=Fake(hold=lambda text, exact=False, of=None: kept.append(text) or text)); lost, back = T("lost"), queue.Queue(); a.wait(lost, "7", [], back, 0); back.get(timeout=3); time.sleep(.3)
+    check("in his video call it is written instead", len(said) == 1 and len(kept) == 1, (said, kept)); host.live, host.addons = False, {}
     many = T(); many.rounds = h.ROUNDS + 1; check("and not again and again for the same request", a.wait(many, "6", [], None, 0) is False and not a.busy())
     back = queue.Queue(); a.wait(T("clear"), "7", [], back, -1); check("a stop just before it began to wait counts", back.get(timeout=2)["status"] == "stopped" and not a.busy() and len(went) == 2)
 

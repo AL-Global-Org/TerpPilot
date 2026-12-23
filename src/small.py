@@ -112,6 +112,7 @@ LINES = dict(
     habits='''{"do":"habit","act":"run","name":"stream mode"}   a saved routine. {"do":"habit","act":"list"} says which there are
 {"do":"habit","act":"watch","what":"the render is done","shows":"Finished"}   say so when this text appears
 {"do":"habit","act":"schedule","request":"open my calendar","at":"09:00","days":"weekdays"}   then done without expect''',
+    lesson='''{"do":"lesson","act":"make","name":"pay the invoice"}   what the user showed becomes a lesson file for somebody else. "play" opens such a file and shows its steps''',
     guide='''{"do":"guide","goal":"turn on dark mode"}   when the user wants to be shown how ("show me how to"), instead of doing it. {"do":"guide","where":"the export button"} for "where is". Then {"do":"done"} without say''',
     follow='''{"do":"follow"}   "follow this video with me": it stops after each step until he did it. Then done without say''',
     media='''{"do":"media","act":"edit","first":10}   cut 10 seconds off the newest recording. Also "last":5, "vertical":true, "subtitles":true, "speed":1.5, "as":"gif". It runs in the background: done, and say you are on it''',
@@ -123,6 +124,7 @@ LINES = dict(
     bulk='''{"do":"each","id":12,"only":"about cats"}   one press on every item of a list, from three items on, instead of single steps. id: the button or box of one of them. only: which ones; without it all
 {"do":"each","rows":"clipboard","then":[14]}   a form filled and saved once per row. then: the button that saves. It asks and reports by itself: after it only done''',
     surf='''{"do":"web","act":"tab","text":"invoice"}   the open tab with this on its page. {"do":"web","act":"no cookies"}   {"do":"web","act":"zoom","to":"in"}''',
+    meetings='''{"do":"call","act":"mute"}   the user's own video call. act can also be unmute, camera on, camera off, leave''',
     tunes='''{"do":"play","what":"calm piano"}   find music and play it in the background. "on":"spotify" only if the user names it''',
     weather='''{"do":"weather","day":"saturday","place":"Rome"}   the forecast. Leave out what the user did not name''',
     agenda='''{"do":"agenda","when":"friday afternoon"}   the user's calendar. Or "next"''',
@@ -130,8 +132,10 @@ LINES = dict(
     lists='''{"do":"list","act":"add","list":"shopping","items":["2 eggs"]}   the user's own lists and "notes". act can also be remove, read, clear, copy, open''',
     fixit='''{"do":"fix","what":"printer"}   also wifi, internet, sound, update, or slow for a slow PC: finds what is wrong and repairs it. It asks the user and reports by itself''',
     space='''{"do":"space","act":"full"}   what fills the disk. act can also be "free" (make room), "copies" (files that are there twice), "startup" (what starts with Windows; "app":"Discord","to":"off" stops one). It asks the user by itself''',
+    chores='''{"do":"chore","act":"small"}   the pictures the user marked or found, made smaller to send. act can also be "jpg", "pdf" (all in one file), "empty bin", or "bluetooth" and "wifi" with "to":"on" or "off". It asks the user by itself''',
     tweaks='''{"do":"tweak","what":"ads in Start","to":"off"}   Windows' ads, tips, file endings, the old right-click menu, Start on the left. to: on, off or back''',
     programs='''{"do":"program","act":"install","name":"VLC"}   also remove, update ("all" for every one) and updates, which lists them. It asks the user by itself''',
+    pdfform='''{"do":"pdf","act":"fill"}   fills in the PDF form in front from what the user said, saves a copy and reports by itself. "file":"lease" for one that is not open, "window":3 when the details are there. "act":"sign","picture":"my signature" puts in the picture the user named, and asks first''',
     pins='''{"do":"pin","on":"Maria Lopez","note":"pays cash"}   a note that shows beside that name, error or "this page" whenever it comes up. Without note: take it off''',
     skills='''{"do":"skill","name":"..."}   opens a skill of the user, only when one is named below''',
 )
@@ -139,7 +143,7 @@ LINES = dict(
 
 def get(url, send=None):
     ask = urllib.request.Request(url, json.dumps(send).encode() if send is not None else None, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(ask, timeout=3) as r:
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=3) as r:        # past every proxy, as the questions go
         return json.loads(r.read() or b"{}")
 
 
@@ -242,6 +246,8 @@ def tidy(step, owner=None):
             step.update(dict(inside, do=called))
         elif k := next((k for k in ("action", "step", "type") if isinstance(step.get(k), str)), None):
             step["do"] = step.pop(k)
+        elif step.get("role") in ("CheckBox", "RadioButton") and isinstance(step.get("id"), int) and isinstance(step.get("selected"), bool):      # it wrote the line of the window as it should be
+            step.update(do="set", value="on" if step.pop("selected") else "off")
     do = step.get("do")
     if not isinstance(do, str) or owner and owner(do):
         return step
@@ -359,7 +365,7 @@ class Guard:
         has = flat((row or {}).get("label"))
         if not want or row and (not has or want == has) and (step["do"] == "click" or row["role"] != "Text"):       # a field is meant, not the label beside it
             return
-        fits = [i for i, r in rows.items() if flat(r.get("label")) == want and (r["role"] in FIELDS if step["do"] == "set" else r["role"] != "Text")]
+        fits = [i for i, r in rows.items() if flat(r.get("label")) == want and (r["role"] in ({step["role"]} if step.get("role") in ("CheckBox", "RadioButton") else FIELDS) if step["do"] == "set" else r["role"] != "Text")]
         if len(fits) == 1:
             self.note(f"{step['do']} {step.get('id')} is not {step['name']!r}, but {fits[0]} is"[:200])
             step["id"] = fits[0]
@@ -383,8 +389,10 @@ class Guard:
         better = {x for x in has if mine < said & has[x]}
         if len(better) == 1:
             self.back("row", f"{q(better.pop())} fits the user's words better than {q(label)}. Click that one, if it is what they mean")
+        every = set.intersection(*has.values())
+        if not mine - every and 1 < len(better) < 4:
+            self.back("row", f"the user's words fit {' and '.join(q(x) for x in has if x in better)}, and not {q(label)}. Click one of those, if it is what they mean")
         same = [x for x in has if said & has[x] == mine and more & has[x] == more & has[label]]
-        every = set.intersection(*has.values())                 # "Trip (214 photos)" is all that was said, "Road trip (66 photos)" is more than that
         exact = [x for x in same if not stems(re.sub(r"\([^)]*\)", "", x)) - more - every]          # "Invoice 7" is more than "the invoice"
         if mine and len(same) > 1 and len(exact) == 1:
             if exact[0] != label:

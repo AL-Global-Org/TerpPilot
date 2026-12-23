@@ -1,0 +1,10 @@
+<!doctype html><meta charset=utf-8><title>Kitchen stock - Shop list</title>
+<style>body{font:15px Segoe UI,sans-serif;margin:24px}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:4px 10px;text-align:left}input{border:0;width:90px;font:inherit}</style>
+<body><h1>Kitchen stock</h1><button id=sort>Sort by name</button><table id=t></table><script>
+// Practice list for counting out loud. S is what a test looks at, no page shows it: the rows, and when which cell changed.
+const S={log:[]},items='Blue mugs,Red mugs,Tea towels,Dish brushes,Napkins,Salt shakers,Pepper mills,Bread knives,Cutting boards,Wine glasses,Water jugs,Egg cups,Soup bowls,Dinner plates,Side plates,Table mats,Candle holders,Oven gloves,Aprons,Cake tins,Baking trays,Mixing bowls,Wooden spoons,Whisks,Graters,Peelers,Colanders,Measuring cups,Kitchen scales,Timers,Storage jars,Lunch boxes,Water bottles,Coffee filters,Tea strainers,Sugar pots,Milk jugs,Butter dishes,Toast racks,Cooling racks'.split(',');
+S.rows=items.map((x,i)=>[x,'Shelf '+(1+Math.floor(i/8)),String(12+i*7%31),'']);
+const draw=()=>{t.innerHTML='<tr><th>Item<th>Shelf<th>Last count<th>Counted</tr>'+S.rows.map((r,i)=>`<tr><td>${r[0]}<td>${r[1]}<td>${r[2]}<td><input data-r=${i} value="${r[3]}">`).join('')};draw();
+t.oninput=e=>{S.rows[e.target.dataset.r][3]=e.target.value;S.log.push([Date.now(),S.rows[e.target.dataset.r][0],e.target.value])};
+sort.onclick=()=>{S.rows.sort((a,b)=>a[0]<b[0]?-1:1);draw()};
+</script>

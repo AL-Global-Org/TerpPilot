@@ -16,6 +16,7 @@ import time
 import numpy as np
 
 from likely import Judge
+import light
 import parts
 import tongue
 import words
@@ -38,7 +39,7 @@ MANY = dict(large=("large-v3-turbo", "large-v3", "small", "base"), small=("small
 
 def many(use="auto", device="auto"):
     """Where the model for other languages is on this PC, or nothing."""
-    from faster_whisper import download_model
+    download_model = light.whisper().download_model
     for name in MANY.get(use, MANY["small" if device == "cpu" else "large"]):
         try:
             return download_model(name, local_files_only=True)
@@ -50,7 +51,8 @@ def load(use="auto", device="auto", other=False):
     """auto: the large model on a graphics card, a small one without. Only models that are already on this PC are used; nothing is downloaded here.
     other: he does not speak English, or not only."""
     os.environ.setdefault("HF_HUB_OFFLINE", "1")            # only models that are already here
-    found = importlib.util.find_spec("torch")
+    with light.LOCK:                                        # not while it is hidden
+        found = importlib.util.find_spec("torch")
     lib = Path(found.submodule_search_locations[0]) / "lib" if found else None
     if lib and lib.is_dir():                                # the graphics card's libraries, without starting torch itself
         os.add_dll_directory(str(lib))
@@ -63,7 +65,7 @@ def load(use="auto", device="auto", other=False):
             for lib in Path(place).glob("*/bin"):
                 os.add_dll_directory(str(lib))
                 os.environ["PATH"] = str(lib) + os.pathsep + os.environ["PATH"]
-    from faster_whisper import WhisperModel
+    WhisperModel = light.whisper().WhisperModel
     if other and not many(use, device):
         raise RuntimeError("the speech model for other languages is not on this PC")
     try:
@@ -121,8 +123,7 @@ def voices():
     """Tells a person talking from a cough, a door, a keyboard and music, for 32 ms of sound at a time. It is a small model that comes along
     with faster-whisper and needs a tenth of a millisecond. Without it there is nothing here, and loudness alone has to do."""
     try:
-        from faster_whisper.vad import get_vad_model
-        run, new = get_vad_model().session.run, lambda: np.zeros((2, 1, 1, 128), np.float32)
+        run, new = light.whisper(".vad").get_vad_model().session.run, lambda: np.zeros((2, 1, 1, 128), np.float32)
         (h, c), last, calm = new(), np.zeros(64, np.float32), 0
 
         def talks(frame):
@@ -140,12 +141,16 @@ def voices():
 
 
 class Ears:
-    def __init__(self, heard, model=None, whole=False, begins=lambda: None, nothing=lambda: None, watch=lambda: False, partly=lambda text: None, want=None):
+    def __init__(self, heard, model=None, whole=False, begins=lambda: None, nothing=lambda: None, watch=lambda: False, partly=lambda text: None, want=None, ending=None):
         """want: another [ears] table than the one in force. whole: there is nobody else to listen, so long sentences count as well. begins: somebody is really talking now. nothing: there were no words in it.
-        watch: is it worth knowing what he says before he has said it all? Then partly gets the words so far, a few times in the first two seconds."""
+        watch: is it worth knowing what he says before he has said it all? Then partly gets the words so far, a few times in the first two seconds.
+        ending: the place for a small model that hears whether a sentence is over. It gets the phrase so far, 16,000 numbers a second, and gives 0 to 1; words.patience() makes the wait of it.
+        There is none yet: the pitch and loudness of the last word did not tell an end from a pause in computer-made speech."""
         self.heard, self.model, self.sound, self.failed = heard, model, queue.Queue(), None
         self.begins, self.nothing, self.watch, self.partly = begins, nothing, watch, partly
+        self.ending, self.sure = ending, None   # sure: what it said about the latest phrase
         self.names = None                       # what is on the screen, see likely.Around
+        self.apart = lambda: False              # is only the far louder part of a phrase wanted, and not the voice's own words before it? See count.py
         self.whole, self.longest = whole, 28 * RATE if whole else LONGEST
         self.want = want or parts.now()["ears"]
         self.up = threading.Event()             # set once it listens, or cannot
@@ -158,7 +163,12 @@ class Ears:
         """He chose another language. English has a model of its own, all others share one."""
         if self.other == (tongue.pick != "en"):
             return
-        old, self.sound, self.model, self.failed, self.other = self.sound, queue.Queue(), None, None, not self.other
+        self.other = not self.other
+        self.anew()
+
+    def anew(self):
+        """The model is loaded again."""
+        old, self.sound, self.model, self.failed = self.sound, queue.Queue(), None, None
         self.up.clear()
         old.put(None)
         threading.Thread(target=self.listen, daemon=True).start()
@@ -202,7 +212,7 @@ class Ears:
             return ""
         before, phrase, rest = collections.deque(maxlen=8), [], np.zeros(0, np.float32)
         lately, loud, quiet, began, text = collections.deque(maxlen=110), 0, 0, 0.0, ""     # how loud the last 3.5 s were
-        talks, top, levels, closer, first, burst = voices(), 0.0, [], 0, 0, 0
+        talks, top, levels, closer, first, burst, near_at = voices(), 0.0, [], 0, 0, 0, -99
 
         def tell(who, *what):
             try:
@@ -235,20 +245,21 @@ class Ears:
                         self.talking, self.since = True, time.perf_counter()
                         self.peak = near
                         phrase, quiet, text, began, top, self.level, levels, closer = list(before), 0, "", at - 2 * FRAME / RATE, held, 1.0, [], 0
-                        burst = 0
+                        burst, near_at = 0, -99
                         if self.names:
                             self.names.look()
                     continue
                 phrase.append(frame)
                 if talks and talking and len(levels) > 8 and level > 3.5 * usual(levels):
-                    first, closer = first if closer else len(phrase), closer + 1
+                    first = first if closer or len(phrase) - near_at < 12 else len(phrase)          # "four-teen" has a gap in it, and he is no other one after that
+                    near_at, closer = len(phrase), closer + 1
                     burst = first if closer == 4 else burst
                 else:
                     closer = max(0, closer - 2)
                 if closer > 8:                  # somebody much closer talks now, longer than a cough: that one counts, not what was going on behind
                     phrase = phrase[max(0, first - 5):]
                     loud, text, began, top, levels, closer = closer, "", at - (len(phrase) - 4) * FRAME / RATE, 0.0, [], 0
-                    burst = 0
+                    burst, near_at = 0, -99
                 top, self.peak = max(top, held), max(self.peak, near)
                 if talking and not closer:
                     levels.append(level)
@@ -262,11 +273,16 @@ class Ears:
                     tell(self.partly, words_in(np.concatenate(phrase)))
                 full = self.whole and len(phrase) * FRAME > self.longest        # he talks and talks: what there is goes on its way, and the rest follows
                 if full or quiet == READ:       # too long for a short command: nothing, and not just its first half
+                    self.sure = None
+                    if self.ending and not full:
+                        tell(lambda: setattr(self, "sure", float(self.ending(np.concatenate(phrase)))))
                     text = words_in(np.concatenate(phrase), self.names) if self.whole or len(phrase) * FRAME <= self.longest else ""
                     if text and burst and quiet == READ and len(phrase) - burst < 48:     # a short "stop" right on top of its own voice: read by itself as well
                         last = words_in(np.concatenate(phrase[max(0, burst - 5):]))
                         if words.quiets(last):
                             text += " " + last
+                        elif last and self.apart():
+                            text = last
                 if full or quiet >= OVER:
                     before.clear()
                     before.extend(phrase[-(OVER - READ):] if quiet >= OVER else ())     # not in what was read: if he goes on softly, his next word began here

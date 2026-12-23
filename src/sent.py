@@ -23,6 +23,7 @@ HEADS = [(re.compile(r), title) for r, title in (
     (r"What came back|What they brought back|What was looked up", "What its steps brought back"), (r"Steps that already ran", "What was done already"), (r"The picture shows", "The picture"),
     (r"Window: |The window (?:now:|is as|in front|cannot)", "The window"), (r"Window \d+ was read|Read just now|This goal reaches", "Another window"), (r"Open windows:", "What else is open"),
     (r"Now: ", "The time, the PC and what it remembers"), (r"What you know about", "What it remembers about you"), (r"What they want now: ", "What you asked"))]
+SIGN = re.compile(r'^[-+ ] (?=[\[{"])')           # what is new and what is gone, where only the changes were told
 CONTROL = re.compile(r'^\[(\d+)\] (\w+)(?: ("(?:[^"\\]|\\.)*"))?')
 # ---- all that may stand in a report ------------------------------------------
 ROLES = set("button checkbox combobox edit hyperlink image listitem menuitem radiobutton slider spinner tabitem treeitem group dataitem splitbutton tab document pane text icon".split())
@@ -201,6 +202,8 @@ class Book:
             time.sleep(.02)
         cover = Cover(r, calls, self.veiled, rows[n + 1:])
         out, names, shut, ms = [], {}, False, lambda t: round(1000 * (t - r.at))
+        for c in (c for q in rows[:n:-1] for c in q.calls if not cover.shuts(c.windows)):           # a number can be one it was told in an earlier request
+            names.update(controls(c.text))
         for c in calls:
             names.update(controls(c.text))
             shut = shut or cover.shuts(c.windows)           # the questions after it tell what was read and done there
@@ -266,7 +269,7 @@ class Cover:
         for h, (_, title, _) in (x for c in calls for x in c.windows[0].items()):
             if self.veils.get(h, True) is not False:
                 self.titles.add(title)
-        for c in calls:
+        for c in (*calls, *(c for q in before for c in q.calls)):          # of a large window the model may have got only the changes this time, and know a title from before
             for line in c.text.split("\n"):
                 if row := listed(line):
                     if self.veils.get(c.windows[1].get(row["window"]), False) is not False:
@@ -291,6 +294,7 @@ class Cover:
 # ---- for people ----------------------------------------------------------------
 def listed(line):
     """A window in the list of open ones, or nothing."""
+    line = SIGN.sub("", line)
     try:
         row = json.loads(line) if line.startswith('{"window":') else None
     except ValueError:
@@ -314,6 +318,9 @@ def pieces(text):
 
 
 def readable(line):
+    if sign := SIGN.match(line):
+        first, *more = readable(line[2:])
+        return [sign[0] + first, *more]
     if row := listed(line):
         return [f"{row['window']}: {row['app']}, {row.get('title', '')}" + (" (this one)" if row.get("current") else ""), *(f"    tab {i}: {t}" for i, t in (row.get("tabs") or {}).items())]
     try:
@@ -332,7 +339,7 @@ def readable(line):
 def controls(text):
     """{number: what it is called} in a window as a model got it."""
     out = {}
-    for line in text.split("\n"):
+    for line in (SIGN.sub("", x) for x in text.split("\n") if not x.startswith("- ")):
         try:
             if m := CONTROL.match(line):
                 out[int(m[1])] = m[2], json.loads(m[3] or '""')
