@@ -916,7 +916,7 @@ class TerpPilot:
                     self.served += 1            # the host itself saw it come up
                     self.emit("step", step=ending, ok=True, ms=round(1000 * (time.perf_counter() - t)), name=name)
                     self.first = self.first or round(1000 * (time.perf_counter() - start - self.waited))
-                    if ending.get("say") and not (kind == "open" and words.goes_on(goal)):       # the host itself saw the tab, page or window come up, and that was all of it
+                    if ending.get("say") and not (kind != "go" and words.goes_on(goal)):       # the host itself saw the tab, page or window come up, and that was all of it
                         return finish("done", ending["say"], proof=[kind])
                 except Halt:
                     return finish("stopped", "")
