@@ -111,6 +111,8 @@ Another number of days: `"keep": 7` in `data/settings.json`, and `0` keeps logs 
 
 Outside that folder it only writes what you asked for: screenshots, clips, and the work of background agents in `TerpPilot` in your user folder. "Delete everything" leaves these alone, because they are your files. If you said yes to Java's bridge, one line stands in `.accessibility.properties` in your user folder until you say "switch Java's bridge off". Screenshots go to `TerpPilot` in your Pictures folder; where OneDrive keeps that folder, it copies them to Microsoft like your other pictures. While it cuts a clip there are temporary files, which go when it is done. Timers and reminders also stand on Windows' own list of notifications, with their text, so that they ring when TerpPilot is closed.
 
+What Claude is told at the start of a conversation is too long for a command line once you add something. Then it waits in a file in your temp folder, `terppilot-told-*.txt`, for the second or two until Claude has read it.
+
 Only in memory, and gone when you close it: the last 20 texts you copied, what message boxes of other programs said in the last half hour (for "what was that error?"), the last requests, what the models were sent and answered for the last ten of them (the page **Last request** shows it, without passwords and private windows), the text of the last places you looked at during a call (for "what changed?"), and the sound of a call. No sound is ever written to disk.
 
 ## Make it forget

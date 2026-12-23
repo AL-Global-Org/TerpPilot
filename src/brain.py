@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 import chatgpt
 import line
@@ -29,6 +30,7 @@ from steps import wording
 NOWINDOW = 0x08000000
 DEFAULT, THINKER = parts.MODELS["claude"]      # the user's choice, 2026-12-21. Use full names: the alias "sonnet" gives an older model here.
 HURRY = "\nAnswer directly without deliberating."      # Claude thinks before some easy requests even at the lowest effort, for up to two seconds, and no switch ends that
+ROOM = 24_000                                  # characters of instructions a command line is given. Windows starts no program whose whole line has more than 32,767
 LONG = 160_000                                 # characters after which a conversation gets slow
 
 
@@ -125,6 +127,7 @@ class Numbered(Warm):
 
 class ClaudeBrain(Numbered):
     """One long-lived `claude -p` process per conversation, all tools removed."""
+    paper = None                                # the file with its instructions, until it has read them
     long, hurry, patience, cut = LONG, HURRY, 10, 0         # patience: seconds for it to say that it heard a stop; cut: how often the program put a summary in place of the talk so far
 
     def __init__(self, model, system, effort="low", tools=""):
@@ -141,11 +144,35 @@ class ClaudeBrain(Numbered):
             [str(exe), "-p", "--model", model, "--effort", effort, "--input-format", "stream-json",
              "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", tools, *(["--allowedTools", tools] if tools else []),
              "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
-             "--system-prompt", system],
+             *self.told(system)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env | parts.way_out(),        # looked at anew each time: a VPN comes and goes
             cwd=tempfile.gettempdir(), creationflags=NOWINDOW)
         self.asked, self.door = False, threading.Lock()
         self.up()
+
+    def told(self, system):
+        """How it gets its instructions. Too long for a command line, they wait in a file that is gone as soon as it says its first word."""
+        self.read()
+        if len(subprocess.list2cmdline([system])) <= ROOM:
+            return "--system-prompt", system
+        for old in Path(tempfile.gettempdir()).glob("terppilot-told-*.txt"):       # left behind when this program or the PC stopped in between
+            try:
+                if time.time() - old.stat().st_mtime > 86400:
+                    old.unlink()
+            except OSError:
+                pass
+        at, self.paper = tempfile.mkstemp(prefix="terppilot-told-", suffix=".txt")
+        with open(at, "w", encoding="utf-8", newline="") as f:
+            f.write(system)
+        return "--system-prompt-file", self.paper
+
+    def read(self):
+        """It has its instructions, or will never need them."""
+        paper, self.paper = self.paper, None
+        try:
+            paper and os.unlink(paper)
+        except OSError:
+            pass                                # the next long one clears it away
 
     def up(self):
         self.p, self.err, self.stops, self.stopped = self.start(), [], 0, 0         # how often it was told to stop, and how often it said that it heard
@@ -197,6 +224,7 @@ class ClaudeBrain(Numbered):
                     self.p.stdin.flush()
                 continue
             fresh = False
+            self.paper and self.read()
             if not got:
                 raise RuntimeError("claude exited: " + b"".join(self.err).decode("utf-8", "replace")[-600:])
             event = json.loads(got)
@@ -257,6 +285,7 @@ class ClaudeBrain(Numbered):
 
     def kill(self):
         end(self.p)
+        self.read()
 
     def close(self):
         try:
@@ -264,6 +293,7 @@ class ClaudeBrain(Numbered):
             self.p.wait(5)
         except (subprocess.TimeoutExpired, OSError):
             self.p.kill()
+        self.read()
 
 
 class CodexBrain(Numbered):

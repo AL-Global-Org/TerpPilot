@@ -2,6 +2,18 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.1
+
+One repair. In 0.4.0 the bar could say "Could not start".
+
+### Fixed
+
+- **It starts again, however much you add.** What Claude is told at the start had grown to 515 characters below the longest line Windows can start a program with. Switch on the Minecraft teammate, connect a server or put in an add-on of your own, and it was too long: the bar said "Could not start. My brain stopped working on that." Now long instructions wait in a file until Claude has read them. ChatGPT and models at home never had this.
+
+### Known gaps
+
+- What 0.4.0 could not do yet is listed below.
+
 ## 0.4.0
 
 It starts sooner, reads and fills in more, and does the rest of a job you began.
