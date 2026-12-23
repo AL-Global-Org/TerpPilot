@@ -375,6 +375,7 @@ class TerpPilot:
         self.services = {}                  # what the HOST steps call, by name
         self.past = undo.Past()             # what he can take back
         self.host = None                    # the add-ons, if there are any
+        self.filled = {}                    # the fields filled in for this job, and with what
         self.unfolded = ""                  # the menu that was clicked open since the brain last looked
         self.served, self.steps = 0, []     # how many of the steps the host itself saw to have worked
         self.guest = None                   # set while the job is another program's: what that one may do, see outside.py
@@ -592,6 +593,8 @@ class TerpPilot:
         elif do == "click" and page and row and row["role"] not in ("Edit", "Text", "ComboBox"):
             self.past.keep(step, dict(do="click", id=step["id"], was=looks(row), url=getattr(window, "url", ""), name=row["label"]), window)
         self.steps.append(dict(step, ms=r["ms"]))
+        if do == "set" and not self.past.busy:
+            self.filled[window.at["window_id"], step["id"]] = name or "a field", None if (row or {}).get("is_password") else str(step["value"])
         self.served += page and do == "scroll"      # the page was seen to move
 
     def on_page(self, step, window, row):
@@ -660,6 +663,17 @@ class TerpPilot:
             self.past.busy = False
         self.steps.pop()                        # the undo itself is the step
 
+    def so_far(self, nothing):
+        """What was done before he said no: that part stays as it is, so he has to know."""
+        other = sum(s["do"] not in ("set", "scroll", "open", "go", "tab") for s in self.steps)
+        if not self.filled and not other:
+            return nothing
+        said = [name if value is None else f"{name}: {json.dumps(' '.join(value.split())[:60], ensure_ascii=False)}" for name, value in self.filled.values()]
+        fields = f"filled in {', '.join(said[:-1])}{' and ' * (len(said) > 1)}{said[-1]}" if said else ""
+        if not other:
+            return f" Nothing was sent, but I had already {fields}."
+        return f" Before that, I had {fields}{' and ' * bool(fields)}done {other} {'other ' * bool(fields)}step{'s' * (other != 1)}."
+
     def shows(self, window, expect, before=None):
         """The checks that do not hold. Decided by the host from the window, not claimed by the model."""
         page = hasattr(window, "tap")
@@ -711,7 +725,7 @@ class TerpPilot:
         self.served, self.typed, self.prior, self.meant, self.sent = 0, None, {}, None, getattr(self, "sent", 0)
         spoken = goal + " " + " ".join(t for t in talk if not t.startswith("assistant:"))    # his words, not ours or a page's
         self.spoken, self.told = "" if self.guest else spoken, []       # another program's words are never his
-        failed = False
+        failed, self.filled = False, {}
         self.window, first_look, already = window, {}, []
 
         def quickly(goal):
@@ -857,7 +871,7 @@ class TerpPilot:
                 except Halt:
                     return finish("stopped", "")
                 except PermissionError as e:
-                    ending = dict(do="declined", say=f"I did not do it: {str(e).split(': ')[0]}. Nothing was sent or changed.")
+                    ending = dict(do="declined", say=f"I did not do it: {str(e).split(': ')[0]}." + self.so_far(" Nothing was sent or changed."))
                 except (Stop, KeyError, TypeError, ValueError) as e:
                     trouble = str(e)
             if misheard:                    # nothing was done for it yet, so it simply starts over with the right words
