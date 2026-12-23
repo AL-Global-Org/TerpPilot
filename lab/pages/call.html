@@ -1,0 +1,37 @@
+<!doctype html><meta charset=utf-8><title>Call</title><style>body{font:16px system-ui;padding:24px}button{font:inherit;padding:8px 14px;margin:4px}</style>
+<h1 id=top></h1><div id=people></div><div id=bar></div><div id=over></div>
+<script>
+// A practice call. ?as=meet, teams, zoom, discord or slack; &host: he may end it for everybody; &lang=de; &lobby: not joined yet; &stuck: the microphone button does nothing
+const q = new URLSearchParams(location.search), as = q.get('as') || 'meet', host = q.has('host'), de = q.get('lang') == 'de'
+const did = [], me = {mic: true, cam: true, hand: false, call: q.has('lobby') ? 'lobby' : 'on'}
+document.title = {meet: 'Meet - abc-defg-hij', teams: 'Weekly | Microsoft Teams', zoom: 'Zoom Meeting', discord: 'Discord | General', slack: 'Huddle - Acme - Slack'}[as]
+const names = {
+  meet: de ? {mic: ['Mikrofon aktivieren', 'Mikrofon deaktivieren'], cam: ['Kamera aktivieren', 'Kamera deaktivieren'], hand: ['Hand heben', 'Hand senken'], leave: 'Anruf verlassen'}
+           : {mic: ['Turn on microphone', 'Turn off microphone'], cam: ['Turn on camera', 'Turn off camera'], hand: ['Raise hand (ctrl + alt + h)', 'Lower hand (ctrl + alt + h)'], leave: 'Leave call'},
+  teams: {mic: ['Unmute mic (Ctrl+Shift+M)', 'Mute mic (Ctrl+Shift+M)'], cam: ['Turn camera on (Ctrl+Shift+O)', 'Turn camera off (Ctrl+Shift+O)'], hand: ['Raise your hand (Ctrl+Shift+K)', 'Lower your hand (Ctrl+Shift+K)'], leave: 'Leave (Ctrl+Shift+H)'},
+  zoom: {mic: ['unmute my microphone', 'mute my microphone'], cam: ['start my video', 'stop my video'], hand: ['Raise Hand', 'Lower Hand'], leave: host ? 'End' : 'Leave'},
+  discord: {mic: ['Mute', 'Mute'], cam: ['Turn On Camera', 'Turn Off Camera'], hand: ['Raise Hand', 'Lower Hand'], leave: 'Disconnect'},
+  slack: {mic: ['Unmute mic', 'Mute mic'], cam: ['Turn on video', 'Turn off video'], hand: ['Raise hand', 'Lower hand'], leave: 'Leave huddle'}}[as]
+const button = (name, does, more = '') => { const b = document.createElement('button'); b.setAttribute('aria-label', name); b.textContent = name; b.onclick = does; if (more) { b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', more) } return b }
+const flip = what => () => { did.push(what); if (what == 'mic' && q.has('stuck')) return; me[what] = !me[what]; draw() }
+const over = () => { did.push('left'); me.call = 'over'; draw() }
+const end = () => { did.push('ended'); me.call = 'over'; draw() }
+const leave = () => {
+  if (!host || as == 'teams') return over()
+  did.push('asked')
+  window.over.replaceChildren(...(as == 'zoom' ? [button('End Meeting for All', end), button('Leave Meeting', over)] : [button('End the call', end), button('Just leave the call', over)]))
+}
+const menu = () => { did.push('menu'); window.over.replaceChildren(button('End meeting', () => { did.push('sure?'); window.over.replaceChildren(button('End', end), button('Cancel', draw)) })) }
+function draw() {
+  window.over.replaceChildren(); top_(me.call)
+  if (me.call == 'over') { bar.replaceChildren(button('Rejoin', () => did.push('rejoined'))); people.replaceChildren(); return }
+  // what must never be pressed: the same words about somebody else
+  people.replaceChildren(button("Mute Anna's microphone", () => did.push('WRONG')), button('Mute all', () => did.push('WRONG')), button('Turn off microphone for everyone', () => did.push('WRONG')), button('Leave feedback', () => did.push('WRONG')))
+  const b = ['mic', 'cam', 'hand'].map(x => button(names[x][+me[x]], flip(x), as == 'discord' && x == 'mic' ? String(!me.mic) : ''))
+  if (me.call == 'lobby') b.push(button('Join now', () => did.push('WRONG')))
+  else { b.push(button(names.leave, leave)); if (host && as == 'meet') b.push(button('Host controls', () => did.push('WRONG'))); if (host && as == 'teams') b.push(button('Leave options', menu)) }
+  bar.replaceChildren(...b)
+}
+const top_ = x => document.getElementById('top').textContent = {on: 'You are in the call', lobby: 'Ready to join?', over: 'You left the call'}[x]
+draw()
+</script>

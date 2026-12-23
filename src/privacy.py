@@ -14,6 +14,7 @@ from ctypes import wintypes as w
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import meter
 import parts
 import pc
 import reflex
@@ -27,11 +28,12 @@ KEEP = 30                       # days a log stays, unless settings.json says "k
 FILES = [("calls", "call logs", True), ("agents.jsonl", "what other programs did", True), ("agents.old.jsonl", "what other programs did before", True),
          ("feedback.md", "complaints written down", True), ("memory.md", "things to remember", True), ("dictation.toml", "saved texts and how dictation writes", True), ("memory", "what I learned from how you ask, and your sticky notes", True), ("lists", "your lists and notes", True), ("agents_open.json", "agents that are not finished", True), ("timers.json", "timers", True), ("timers.unreadable.json", "a damaged copy of the timers", True),
          ("papers.db", "a copy of the text of your documents, to find answers in", True), ("habits.json", "routines, watches and schedules", True), ("habits.unreadable.json", "a damaged copy of the routines", True),
-         ("calendar.json", "calendars I can read", True), ("media.json", "names of the clips made", True), ("system.json", "window layouts and the last file changes", True), ("winget.txt", "what winget wrote about the last program", True), ("menus", "menus of apps", True), ("addons-data", "what added add-ons and connected servers keep, and which skills you agreed to", True),
+         ("calendar.json", "calendars I can read", True), ("media.json", "names of the clips made", True), ("usage.json", "how much was used, in numbers", True), ("system.json", "window layouts and the last file changes", True), ("winget.txt", "what winget wrote about the last program", True), ("menus", "menus of apps", True), ("addons-data", "what added add-ons and connected servers keep, and which skills you agreed to", True),
          ("agents", "an empty folder where new Codex chats start", False), ("settings.json", "the switches in the settings", False), ("settings.unreadable.json", "a damaged copy of them", False), ("setup.toml", "which parts it runs on", False), ("setup.before.toml", "the same, before the settings page changed it", False), ("choices.json", "what each choice on the settings page was set to", False),
-         ("private.txt", "apps and sites to leave alone", False), ("agents.key", "the key for other programs, while that switch is on", False), ("callers.json", "which programs you let in", True), ("addons-read.json", "how each added add-on was when you switched it on", False), ("claude.key", "the key with which Claude Code asks him something, while that switch is on", False), ("obs.key", "the password of OBS", True), ("words.txt", "your own list of words", False), ("games.txt", "programs you called a game, or not one", False), ("gaming.json", "how loud a game was, and whether pop-ups were on, before I changed it", False), ("choices.json", "which model each source last used", False),
-         ("learned", "how many of the first tips are done", False), ("hints.json", "which tips he has had", False), ("shell.json", "where the bar sits", False), ("shell-*", "the bar's own browser profile", False),
+         ("private.txt", "apps and sites to leave alone", False), ("agents.key", "the key for other programs, while that switch is on", False), ("callers.json", "which programs you let in", True), ("addons-read.json", "how each added add-on was when you switched it on", False), ("claude.key", "the key with which Claude Code asks him something, while that switch is on", False), ("obs.key", "the password of OBS", True), ("stream.json", "where you stream", True), ("words.txt", "your own list of words", False), ("games.txt", "programs you called a game, or not one", False), ("gaming.json", "how loud a game was, and whether pop-ups were on, before I changed it", False), ("choices.json", "which model each source last used", False),
+         ("learned", "how many of the first tips are done", False), ("hints.json", "which tips he has had", False), ("shell.json", "where the bar sits", False), ("port", "where other programs reach me on this PC, when the usual port was taken", False), ("shell-*", "the bar's own browser profile", False),
          ("window", "the same, without Electron", False), ("windows.json", "how your Windows settings were before I changed them", False), ("addons", "add-ons he put there", False)]
+FILES.append(("games.key", "the key with which your games tell me your numbers", True))
 
 # ---- secrets --------------------------------------------------------------
 BOX = re.compile(r"(?i)pass ?(?:word|code|phrase)|\bpin\b|\bcv[vc]2?\b|security code|card (?:number|no)|\botp\b|one[- ]time|verification code|(?:2fa|two[- ]factor|authenticat\w+|auth) code|"
@@ -417,6 +419,8 @@ class Privacy:
             system.kept, system.found, system.every = dict(layouts={}, done=[]), [], []
         if agenda := self.host.addons.get("agenda"):
             agenda.forget()
+        if stream := self.host.addons.get("onair"):
+            stream.state, stream.on = {}, None
         left = [name for name, _, goes in FILES if goes and not self.gone(data / name)]
         if left:
             raise Trouble(f"most of it is deleted, but another program is holding {', '.join(left)}")
@@ -499,10 +503,11 @@ class Privacy:
         for note, at in list(s.notes.new.items()):
             if at >= since and note in s.notes.all():
                 s.notes.drop(note)
+        since or meter.book.forget()
         past = s.terppilot.past
         with past.lock:
             past.done = [d for d in past.done if d.at < since]
-        s.recent, s.handed, s.outcome, s.last, s.raw, s.kept, s.piece = [], [], None, None, "", "", ("", 0.0)
+        s.recent, s.handed, s.outcome, s.last, s.raw, s.kept, s.piece, s.lastly, s.rest = [], [], None, None, "", "", ("", 0.0), "", None
         for name, a in self.host.addons.items():
             if name == "habits":
                 a.recent = [r for r in a.recent if r[0] < since]
@@ -516,13 +521,17 @@ class Privacy:
                 except Trouble:
                     held.append("system.json")
             elif name == "listen":
-                a.ring.clear()
-            elif name == "inbox":
+                a.forget()
+            elif name in ("inbox", "hearsay"):
                 a.forget()
             elif name == "memory":
                 a.lately(since)
+            elif name == "narrate":
+                a.forget(since)
             elif name in ("lists", "pins"):
                 held += a.lately(since)
+            elif name == "rest":
+                a.plan = a.kept = a.open = None
             elif name == "weather" and not a.lately(since):
                 held.append("weather.json")
             elif name == "teach":

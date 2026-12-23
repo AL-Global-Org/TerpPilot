@@ -12,7 +12,7 @@ With a local brain and the local voice, what you say and what is on your screen 
 
 TerpPilot reads the names of the buttons and fields in a window and writes short JSON steps. So it needs a model that follows rules well. It does not need to see pictures.
 
-**The best one measured so far is Qwen 3.8 27B at Q4, with thinking off.** It fills a 24 GB card and is as quick as the cloud. It made no wrong change in the small order program. In 48 harder jobs it got 43 right and changed something wrong in 4, where Claude Sonnet got 48 and 0. [Every score is in MODELS.md](MODELS.md), and you can [add yours](#add-your-model-to-the-table).
+**The best one measured so far is Qwen 3.8 27B at Q4, with thinking off.** It fills a 24 GB card and is as quick as the cloud. It made no wrong change in the small order program. In 48 harder jobs it got 46 right and changed something wrong in 1, where Claude Sonnet got 47 and 0. [Every score is in MODELS.md](MODELS.md), and you can [add yours](#add-your-model-to-the-table).
 
 - **24 GB or more:** a 27B to 32B model at Q4. This is where it gets good.
 - **12 to 16 GB:** a 12B to 14B model with thinking **on**. Gemma 4 12B needs about 10 GB with a 32k context. It gets most things right, and you wait for it.
@@ -121,7 +121,7 @@ You can mix. A local brain with ChatGPT's live voice sounds better and keeps you
 | Ten seconds before anything happens | The model thinks first, or part of it is on the processor. Check `ollama ps`, try `effort = "low"`, or use a smaller model |
 | It says done, but it is not | Too small a model, or thinking is off and yours needs it. Delete the `effort` line, or go one size up |
 | It mishears you | `install.cmd -Keep -Gpu on` with an NVIDIA card, or `use = "large"` under `[ears]` |
-| It starts in the middle of your sentence | After half a second of quiet it takes a whole sentence as finished. When more is likely to come it waits longer, up to three. Just go on: what you add counts as a change |
+| It starts in the middle of your sentence | When the brain is ready, a good third of a second of quiet after a whole sentence is enough, otherwise it is half a second. When something is missing ("send the invoice") or more is likely to come it waits longer, up to three seconds, and after two long pauses it waits longer for you in general. Just go on: what you add counts as a change |
 | Diagrams come out empty or odd | They are the hardest thing it does. Give `[thinker]` a bigger model |
 
 ## What you do without

@@ -20,6 +20,7 @@ import accounts
 import brain as brains
 import ears
 import extras
+import light
 import line
 import parts
 import pc
@@ -40,16 +41,21 @@ OURS = "# Written by the settings page. setup.example.toml shows everything that
 PARTS = dict(tunes=("Music", "Finds music and plays it, without leaving what you work on"),
              draw=("Drawing", "Circles, diagrams and lessons on your screen"), strokes=("Drag and draw in apps", "Sliders, maps, shapes in drawing apps"),
              agents=("Messages to AI apps", "Writes to your other AI apps and reads their answers"), workers=("Background agents", "Research, writing and code while you go on, done by Claude"),
+             pdfform=("PDF forms", "Fills in a copy of a PDF form from what you say or what is on the screen"),
+             meetings=("Video calls", "Mutes you, camera off, leaves the call. Writes instead of talking while you are in one"),
              fixit=("Fixing the PC", "Finds why the printer, Wi-Fi, sound or updates fail or the PC is slow, and repairs it after your yes"), space=("Disk and start", "What fills the disk, copies of files, what starts with Windows"), system=("Windows and files", "Arranging windows, finding files, clipboard, screenshots"), habits=("Routines", "Several steps with one word, watching for things, timers"),
-             guide=("Show me how", "Points at each step and waits for you"), follow=("Follow a video with you", "A YouTube lesson stops after each step until you did it"), media=("Video and files", "Cuts, subtitles, conversions"), obs=("OBS", "Scenes, sources, your microphone, clips and the stream"),
+             guide=("Show me how", "Points at each step and waits for you"), lesson=("Lessons", "What you showed it as a file for somebody else, and lessons others made"), follow=("Follow a video with you", "A YouTube lesson stops after each step until you did it"), media=("Video and files", "Cuts, subtitles, conversions"), obs=("OBS", "Scenes, sources, your microphone, clips and the stream"),
              listen=("Reading out loud", "Reads pages to you. Hears what the PC plays as well, once you switch that on below"), hello=("What you can say", "Tells you what fits where you are, and gives a tip now and then"),
              privacy=("Forgetting", "Forgets when you ask, and deletes old call logs. Apps you keep private stay private either way"),
+             hearsay=("Listening for a name", "Tells you when this PC plays your name or a word you wait for, and plays the last seconds again, slower. Only after you ask, and the bar shows it"),
              styles=("Dictation fits the program", "Chats, mails, searches and code each in their way, and saved texts"),
              inbox=("Notifications", "What did I miss, and who wrote. Has a switch of its own below"),
-             teach=("Learn by watching", "Do it once while it watches, and it becomes a routine"), pickers=("Dates, colors and files", "Calendars, long lists, color fields and attaching files"),
+             teach=("Learn by watching", "Do it once while it watches, and it becomes a routine"), rest=("You do the rest", "Put one row of a list into a form while it watches, and it does the other rows after your yes"), pickers=("Dates, colors and files", "Calendars, long lists, color fields and attaching files"),
              office=("Word, Excel, Outlook", "Works in Office itself, so big jobs take a moment"), bulk=("Whole lists", "Archives, ticks or answers many at once, after you see how many"),
-             across=("From one app to another", "Copies names, prices and rows between a page, a sheet and a form"), gdocs=("Google Sheets and Docs", "Reads all of it and fills in cells and text in the browser"), surf=("Browser", "Tabs, cookie notices, zoom, going back"),
+             count=("Counting out loud", "You call out names and numbers, it fills in the list and says them back"), across=("From one app to another", "Copies names, prices and rows between a page, a sheet and a form"), gdocs=("Google Sheets and Docs", "Reads all of it and fills in cells and text in the browser"), surf=("Browser", "Tabs, cookie notices, zoom, going back"),
              servers=("Connected servers", "Uses the MCP servers named in data/setup.toml. Asks before anything is sent or changed"),
+             chores=("Pictures, bin, Bluetooth", "Pictures smaller, as JPG or in one PDF, the Recycle Bin, Bluetooth and Wi-Fi. Your own pictures stay as they are"),
+             narrate=("Say it again", "Repeats itself, goes on after you cut in, tells you what it did and what is on the screen. Has a switch of its own below"),
              lists=("Lists and notes", "Shopping, to-do and quick notes, in plain text files"),
              weather=("Weather", "The forecast for your town or any other. Only the town goes out. Weather data by Open-Meteo.com"),
              reader=("Reading pages", "Answers about what a page says, also the part you do not see"), redpen=("Check before sending", "Marks wrong dates, sums, names and typos in what you wrote"), papers=("Your documents", "Answers from your PDFs, letters and sheets, with the page. Keeps their text on this PC"), agenda=("Your calendar", "What is on, when you are free, and a summary of your day. Only reads"), memory=("Memory", "What you told it to remember, and the quick ways it learned"),
@@ -57,8 +63,16 @@ PARTS = dict(tunes=("Music", "Finds music and plays it, without leaving what you
              tweaks=("Windows without the nagging", "Ads and tips off, file endings shown, the old right-click menu. Asks first, and puts each back"),
              programs=("Installing programs", "Installs, updates and removes programs by name. Always asks first"),
              skills=("Your skills", "Works by the skills of Claude Code and Codex on this PC, when you name one"),
+             java=("Java programs", "Switches Java's own bridge on when you ask for something in a Java program. Asks first"),
              gaming=("Games and streams", "Quieter games while it talks, and no pop-ups while you are live"),
+             gamefeed=("Your numbers in a game", "Health, money and score from Counter-Strike 2 and Dota 2 themselves"),
              handover=("Your part", "Waits while you sign in or type a code, then goes on by itself"))
+PARTS["mailweb"] = "Web mail and calendar", "Finds, answers and clears mail in Gmail or Outlook in the browser, and adds to your calendar. Asks before anything is deleted or ended"
+PARTS["meter"] = "Usage", "Answers how much you used, and sets limits when you say so"      # not in the list above: every lane writes there
+PARTS["react"] = "The right moment", "Presses something on a web page the moment it appears, and plays 2048"
+
+
+PARTS["digits"] = ("Numbers on buttons", "Say show numbers, then click 14. Grid does it where there are no buttons")
 
 
 def part(name):
@@ -73,7 +87,7 @@ class No(RuntimeError):
 # ---- what is there ----------------------------------------------------------
 def get(url, send=None, wait=2, key=""):
     ask = urllib.request.Request(url, json.dumps(send).encode() if send is not None else None, {"Content-Type": "application/json", **({"Authorization": "Bearer " + os.environ[key]} if key else {})})
-    way = [urllib.request.ProxyHandler({})] if parts.at_home(dict(address=url)) else []       # what is on this PC never goes through a proxy
+    way = [urllib.request.ProxyHandler({})] if not key or parts.at_home(dict(address=url)) else []       # what is on this PC or one nearby never goes through a proxy
     with urllib.request.build_opener(*way).open(ask, timeout=wait) as r:
         return json.loads(r.read() or b"{}")
 
@@ -100,7 +114,7 @@ def base(address):
 
 def heard_by(use):
     """Is the speech model for this on the PC? None are downloaded here."""
-    from faster_whisper.utils import download_model
+    download_model = light.whisper(".utils").download_model
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     for name in dict(auto=("distil-large-v3", "base.en")).get(use) or (ears.MODELS[use],):
         try:

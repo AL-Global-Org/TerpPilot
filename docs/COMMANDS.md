@@ -10,9 +10,12 @@ You don't have to learn these. Say it your way, and say more than one thing at o
 | **Ctrl+Alt+K** | Type instead of talking. Enter sends, Escape closes, arrow up brings back what you asked before |
 | Hold **Ctrl+Alt+D** | Speak, let go, and it is typed where your cursor is. No call needed. Tap it to keep going, tap again to end |
 | **Ctrl+Alt+K**, then **Alt+Y** or **Alt+N** | Goes to a question that is waiting, and answers yes or no |
+| Hold **Ctrl+Alt+L** | Off until you switch on "Hold to talk" in Settings: you are heard only while it is down |
 | **Escape twice** | Stops everything, anywhere |
 
 If another program has one of these already, TerpPilot takes the next: Ctrl+Alt+J for a call, Ctrl+Alt+H to type, Ctrl+Alt+G to dictate. The dictation key can be changed in Settings.
+
+You can also start without a key: switch on "Start with a phrase" in Settings and say **"Hey Terp, open YouTube"**. The microphone is then open all the time, except while the PC is locked, and the bar shows that. What is heard before the phrase stays in memory on your PC for a few seconds. Anybody near your PC can say it.
 
 ## At once, without an AI model
 
@@ -30,6 +33,14 @@ These are matched against what is really on your screen, so they work the moment
 | Alarms | "Wake me at half past six." "Set an alarm for every weekday at 6:45." |
 
 A site that is already open is shown, not opened a second time. Two buttons with the same name? Then the brain decides, or asks.
+
+In Counter-Strike 2 and Dota 2 it knows your numbers the same way: "How much health do I have?" "What's the score?" "Tell me when I respawn." [How that works](GAMES.md#your-numbers-from-the-game-itself).
+
+## Also without a model
+
+- "Show numbers." Everything that can be pressed gets a small number: "click 14", "type hello into 7". Where a window shows no buttons, say "grid".
+- "Mute me." "Camera off." "Leave the call." In Zoom, Teams, Meet, Discord or Slack, whatever window is in front.
+- "Say that again." "Go on." "What did you just do?"
 
 ## It plans the steps
 
@@ -51,6 +62,8 @@ Sending, posting, buying and deleting wait for your yes. Say it, or click it. [W
 - "Like every post about cats on this page."
 - "Unsubscribe from all of these except my bank."
 - "Put the rows I copied into this form."
+- "I'll do the first one, you do the rest." Put one row into the form by hand and save it. It finds out what went where, shows you every row that is left, and fills them in after your yes.
+- "Let me count into this table." Then "blue mugs, fourteen, tea towels, six, no, sixteen". Each number lands in its row and is said back. "Done" ends it.
 
 **Across two windows.**
 
@@ -70,6 +83,7 @@ Sending, posting, buying and deleting wait for your yes. Say it, or click it. [W
 - "Find refund policy on this page." "Zoom in." "Go to the tab with the invoice."
 - "Sum this page up." "Explain the part I marked." "What changed since I last looked?"
 - "What is this error and how do I fix it?"
+- "Press Claim the moment it appears." "Play this 2048." It watches the page and presses by itself until you say stop, for ten minutes at most.
 
 ## It draws and shows
 
@@ -102,6 +116,7 @@ More: [Routines and reminders](ROUTINES.md).
 - "When I say stream mode, open OBS, open Discord and turn the volume to 30."
 - "When Sam writes, read it to me." "What are you watching?"
 - "Every weekday at nine, open my calendar." Only while TerpPilot is running.
+- "Make a lesson out of that." After you showed it something: a small file for somebody else, whose TerpPilot then points at each step. What you typed is not in it.
 - "Watch me do this: send the weekly report to Sam." Do it once, say "done". Later: "Send the weekly report to Priya."
 - "Remember that my dog is called Biscuit." "What do you know about me?"
 
@@ -109,6 +124,8 @@ More: [Routines and reminders](ROUTINES.md).
 
 - "What does my day look like?" "When is my next meeting?" Paste your calendar's private address in the panel first. It only reads.
 - "What does my lease say about pets?" It looks in the documents on your PC and names the file and the page.
+- "Fill in this form, my name is Ada Lovelace and I live in Oslo." It fills in a copy of the PDF, tells you what is still empty, and never signs for you.
+- "Find the email from Katrin about the deposit." "Write her that Friday works." In Gmail or Outlook in your browser. The answer is written and not sent.
 - "What did I miss?" "Tell me when Sam writes." Switch on "Read my notifications" first.
 - "Check this before I send it." It underlines a wrong weekday, a total that does not add up, a missing attachment. It changes and sends nothing.
 - "Add milk to my shopping list." "What's on my shopping list?"
@@ -133,15 +150,18 @@ More: [Windows, files and clips](PC.md).
 - "Clean up my downloads." You see the plan first. "Put my downloads back."
 - "Save this layout as my streaming setup." "Put up my streaming setup."
 - "Take a screenshot of this window."
+- "Make these small enough to send." "Make a PDF out of these pictures." For the pictures you marked. The originals stay.
 - "Switch the sound to my headphones."
 - "Play some jazz." "Play Taylor Swift on Spotify." It starts behind the window you work in. "Something else" goes to the next one.
 - "Put this on the left half of my second screen." "Move the diagram to my other screen."
 - "Cut the first ten seconds off my last recording and add subtitles." Needs [ffmpeg](https://ffmpeg.org).
 - "Make three short vertical clips of the best parts with small white subtitles."
 - "Read this page to me."
+- "Tell me when they say my name." It follows what your PC plays, a meeting for example, and shows on the bar that it does. "Play that again" repeats the last seconds.
 - "Follow this video with me." It plays one step, points at the place in your own window, and goes on when you did it.
 - "Hold down the space bar for five seconds." "Double-click the first row." "Hold space until I say stop."
 - "Run git status in this window and tell me what it says." In a console window, after your yes.
+- "How much of my plan have I used?" "How long have we been talking?" The Usage page shows it too, and you can set limits there.
 
 ## How it listens
 

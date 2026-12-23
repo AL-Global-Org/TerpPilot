@@ -344,6 +344,11 @@ def on_page(want, rows, going=False):
     return exact[0] if exact and len(places) == 1 else None
 
 
+def called(want, rows):
+    """Is anything to press here called that? Two buttons of one name are nobody's to choose from, but he may mean one of them."""
+    return any(r["role"] in PRESSABLE and label(r) in names(want) for r in rows)
+
+
 AD = re.compile(r"googleadservices\.com/|doubleclick\.net/|/aclk\?")
 
 
@@ -515,13 +520,13 @@ def find(text, page, look=None, desktop=None):
             if kind == "next tab":
                 at = next((i for i, t in enumerate(tabs) if t["selected"]), None)
                 return Reflex("tab", tabs[(at + value) % len(tabs)], tabs[(at + value) % len(tabs)]["label"]) if at is not None and len(tabs) > 1 else None
-            if kind in ("full", "unfull", "erase") and page is None or kind == "scroll" and not web or value in ("back", "forward", "reload", "close tab") and not tabs:
+            if kind in ("full", "unfull", "erase", "scroll") and page is None or value in ("back", "forward", "reload", "close tab") and not tabs:
                 return None
             if kind == "scroll" and moving and value in ("up", "down"):
                 return Reflex("roll", (value, None), "until you say stop")
             if kind == "pc" and value in ("louder", "quieter", "mute", "unmute") and ALL_SOUND.search(said):
                 return Reflex("pc", dict(act=value, of="pc"), value)
-            return Reflex(kind, value, value or dict(full="full screen", unfull="normal size").get(kind, kind))
+            return Reflex(kind, value, f"scrolled {'to the ' * (value in ('top', 'bottom'))}{value}" if kind == "scroll" else value or dict(full="full screen", unfull="normal size").get(kind, kind))
     level = LEVEL.fullmatch(said)
     n = number(next(g for g in level.groups() if g)) if level else None
     if n is not None:
@@ -552,10 +557,13 @@ def find(text, page, look=None, desktop=None):
         x = desktop.running(m[1]) if desktop and m[1] not in IT else None
         return Reflex("close", x, m[1]) if x else None        # browsers, with all their tabs, are not among these
     aim = AIM.fullmatch(said)
+    titled = getattr(desktop, "titled", lambda name: None)
     if not aim:                                     # just "notifications", or "no, the home button"
         alone = KINDWORD.sub("", re.sub(r"^(?:the|my) ", "", said))
         r = on_page(alone, look()) if len(alone.split()) <= 2 else None
-        return Reflex("click", r, r["label"]) if r else None
+        if r:
+            return Reflex("click", r, r["label"])
+        return Reflex("app", alone, alone) if titled(alone) and not called(alone, look()) else None
     want, press, tab = aim[2].removesuffix(" tab"), bool(aim[1]), aim[2].endswith(" tab")
     name = re.sub(r" (?:app|website|site)$", "", want)
     if not press:
@@ -582,7 +590,7 @@ def find(text, page, look=None, desktop=None):
     if r:
         return Reflex("click", r, r["label"])
     t = None if press else tab_for(KINDWORD.sub("", want), tabs)
-    return Reflex("tab", t, t["label"]) if t else None
+    return Reflex("tab", t, t["label"]) if t else Reflex("app", name, name) if not press and not tab and titled(name) else None
 
 
 import when     # at the end, because it reads numbers with what is above

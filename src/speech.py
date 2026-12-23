@@ -22,6 +22,7 @@ ONECORE = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore"
 BEST = ("natural", "eva", "mark")               # the ones that sound least like a machine, best first
 VOICES = parts.HERE.parent / "data" / "voices"
 ASKS = re.compile(r"(?s)\bShould I\b.*\?$")       # a question that waits for his yes, see question() in app.py: read out in full
+heard = lambda text, share: share >= .85 and (1 - share) * len(text) < 15       # whoever cuts in on the last word has heard the sentence. Of a very long one the last seventh is many words
 OFF = "The voice is off in the setup. Type to me instead."
 
 
@@ -37,7 +38,7 @@ class Silent:
 
     def nothing(self, *_):
         """No connection to make, nothing to tell anybody, nothing to close."""
-    connect = renew = say = know = hang_up = close = hush = go_on = spoke = nothing
+    connect = renew = say = know = hang_up = close = hush = go_on = spoke = paused = nothing
 
     def switched(self):
         return False
@@ -52,7 +53,7 @@ class LocalVoice(Silent):
 
     def __init__(self, on_event, push, name=""):
         self.on_event, self.push, self.live, self.n = on_event, push, False, 0
-        self.lines, self.lock, self.saying = queue.Queue(), threading.RLock(), []      # saying: [number, text, has it begun] of what is on its way or being said
+        self.lines, self.lock, self.saying = queue.Queue(), threading.RLock(), []      # saying: [number, text, has it begun, how much of it he has heard] of what is on its way or being said
         self.name = name
         self.least, self.ahead = 0, dict(text="", at=0, cut=False)
         threading.Thread(target=self.talk, daemon=True).start()
@@ -68,7 +69,11 @@ class LocalVoice(Silent):
             a = self.ahead
             if a["at"] and text.startswith(a["text"].strip()):      # the end of what was said while it was being written
                 self.ahead = dict(text="", at=0, cut=False)
-                text = "" if a["cut"] else text[len(a["text"][:a["at"]].strip()):]
+                text = text[len(a["text"][:a["at"]].strip()):]
+                if a["cut"]:                    # he cut it off while it was still being written: this belongs to what he has not heard
+                    rest, text = aloud.pieces(text), ""
+                    if rest:
+                        self.on_event("cut", dict(heard="", rest=rest, more=a.get("left")))
             self.put(text, whole=bool(ASKS.search(text)) or tongue.asks(text))
 
     def flow(self):
@@ -91,7 +96,7 @@ class LocalVoice(Silent):
             for line in aloud.pieces(text, least=self.least, whole=whole):
                 if aloud.tidy(line):
                     self.n += 1
-                    self.saying.append([self.n, line, False])
+                    self.saying.append([self.n, line, False, 0])
                     self.lines.put((self.n, line, whole))
 
     def talk(self):
@@ -141,21 +146,34 @@ class LocalVoice(Silent):
             if at is None:
                 return
             self.saying[at][2] = True
+            for s in self.saying[:at + bool(over)]:
+                s[3] = 1
             text, last = " ".join(s[1] for s in self.saying if s[2]), over and at == len(self.saying) - 1
             if last:
                 self.saying = []
         self.on_event("said", dict(text=text, final=last))
 
+    def paused(self, n, share):
+        """The window went quiet in the middle of a sentence. share: how much of that he has heard."""
+        with self.lock:
+            for s in self.saying:
+                if s[0] == n and isinstance(share, (int, float)):
+                    s[3] = share
+
     def hush(self):
-        """He talks, so it does not."""
+        """He talks, so it does not. What he has not heard is told along with that: a sentence that broke off early is part of it."""
         with self.lock:
             was, self.saying, self.ahead["cut"] = self.saying, [], True
             if was:
                 self.push(t="speak", stop=True)
         if was:                                 # what it had begun to say counts as said
-            text = " ".join(s[1] for s in was if s[2])
+            text, at = " ".join(s[1] for s in was if s[2]), next((i for i, s in enumerate(was) if not heard(s[1], s[3])), len(was))
+            cut = dict(heard=" ".join(s[1] for s in was[:at]), rest=[s[1] for s in was[at:]])
+            self.ahead["left"] = bool(cut["rest"])
             if text:
-                self.on_event("said", dict(text=text, final=True))
+                self.on_event("said", dict(text=text, final=True, **(dict(cut=cut) if cut["rest"] else {})))
+            else:
+                self.on_event("cut", cut)
         return bool(was)
 
     def go_on(self):

@@ -33,6 +33,10 @@ PROJECT = {".git", ".svn", "package.json", "pyproject.toml", "node_modules", "ca
 SETUP = re.compile(r"set-?up|install", re.I)
 AGAIN = re.compile(r"^(.+?)(?: ?\(\d{1,3}\)| - copy(?: \(\d+\))?)$", re.I)
 MONTH = 30 * 86400
+SHOTS = set("jpg jpeg jfif heic heif tif tiff webp png avif dng nef cr2 arw".split())           # pictures that may say when they were taken
+CAMERA = re.compile(rb"Exif\0\0(?:II\*\0|MM\0\*)")
+BESIDE = set("jpg jpeg jfif heic heif mov mp4 aae thm xmp raf rw2 orf cr3 dng nef cr2 arw".split())     # what a camera or phone puts beside a photo under the same name
+NAMED = re.compile(r"(?<!\d)((?:19[89]|20\d)\d)([-_.]?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!\d)")
 
 
 def wanted(words):
@@ -246,6 +250,51 @@ def off_limits(folder, usual=()):
             return "that is a project, and its files have to stay where they are"
 
 
+def exif(path):
+    """What the camera wrote into a picture. A HEIC from a phone holds the same notes somewhere in the middle."""
+    from PIL import Image, JpegImagePlugin
+    if os.path.splitext(path)[1].casefold() in (".heic", ".heif"):
+        with open(path, "rb") as f:
+            m, notes = CAMERA.search(f.read(50_000_000)), Image.Exif()
+            if m:
+                f.seek(m.start())
+                notes.load(f.read(65_536))
+            return notes
+    try:
+        im = Image.open(path)
+    except Image.DecompressionBombError:        # 200 megapixels, as some phones make them. Here nothing of the picture itself is read
+        im = JpegImagePlugin.JpegImageFile(path)
+    with im:
+        if im.format == "PNG":                  # Pillow would unpack all of it to look for notes at its end, and a folder of screenshots would take minutes
+            notes = Image.Exif()
+            notes.load(im.info.get("exif", b""))
+            return notes
+        return im.getexif()
+
+
+def taken(path):
+    """When a photo was taken: by the camera's own note, else by the day in its name (IMG_20240712, Screenshot 2024-07-12). None when neither says so.
+    The date of the file is often only the day it was copied."""
+    try:
+        notes = {} if away(path) else exif(path).get_ifd(0x8769)
+    except Exception:                           # not a picture after all, a damaged one, or one Pillow does not know
+        notes = {}
+    for note in (notes.get(0x9003), notes.get(0x9004)):
+        try:
+            t = dt.datetime.strptime(str(note).strip("\0 ")[:19], "%Y:%m:%d %H:%M:%S").timestamp()
+            if 0 < t < time.time() + 86400:     # a camera whose clock was never set says 1970, or 0000
+                return t
+        except (ValueError, OSError):
+            pass
+    if m := NAMED.search(os.path.basename(path)):
+        try:
+            t = dt.datetime(int(m[1]), int(m[3]), int(m[4]), 12).timestamp()
+            return t if t < time.time() + 86400 else None
+        except ValueError:                      # 2024-02-31 is a number and not a day
+            pass
+    return None
+
+
 def unpacked(path):
     """Is everything in this zip already in the folder beside it?"""
     beside = os.path.splitext(path)[0]
@@ -260,17 +309,26 @@ def unpacked(path):
         return False
 
 
-def plan(folder, kinds, by="kind", bin=True, now=None):
+def plan(folder, kinds, by="kind", bin=True, now=None, only=None, photos=False, stopped=lambda: False):
     """What putting this folder in order would do: ([(from, to)], [(what for the Recycle Bin, why)]). Only what lies right in it: his own folders stay as they are.
-    Into the bin goes only what he has twice or can get again: the same file a second time, an unpacked zip, an installer from more than a month ago."""
-    now, moves, out, taken, end = now or time.time(), [], [], set(), time.perf_counter() + 3
+    Into the bin goes only what he has twice or can get again: the same file a second time, an unpacked zip, an installer from more than a month ago.
+    only: just these files. photos: just pictures, and what a camera puts beside one under the same name (the clip of a live photo, a raw file)."""
+    now, moves, out, spoken, end = now or time.time(), [], [], set(), time.perf_counter() + 3
     every = [e for e in os.scandir(folder) if not e.stat(follow_symlinks=False).st_file_attributes & 6 and not e.is_symlink()]
     there = {e.name.casefold(): e.name for e in every if e.is_dir()}
     files = {e.name.casefold(): e for e in every if e.is_file() and e.name.casefold() not in LEAVE and not e.name.startswith((".", "~"))}
-    for low, e in sorted(files.items()):
+    if only is not None:
+        files = {low: e for low, e in files.items() if os.path.normcase(e.path) in only}
+    if photos:
+        stems = {os.path.splitext(low)[0] for low in files if os.path.splitext(low)[1][1:] in kinds["picture"]}
+        files = {low: e for low, e in files.items() if (x := os.path.splitext(low))[1][1:] in kinds["picture"] or x[0] in stems and x[1][1:] in BESIDE}
+    days = {}                                   # the clip goes where its photo goes
+    for low, e in sorted(files.items(), key=lambda x: (os.path.splitext(x[0])[1][1:] not in SHOTS, x[0])):
+        if stopped():
+            break
         stem, ext = os.path.splitext(e.name)
         ext, s = ext[1:].casefold(), e.stat()
-        if ext in HALF or now - max(s.st_mtime, s.st_ctime) < 120:         # it may still be arriving
+        if ext in HALF or now - max(s.st_mtime, s.st_ctime) < (5 if photos else 120):        # it may still be arriving. Photos just copied from a phone are what he means
             continue
         first = bin and not away(e.path) and (m := AGAIN.match(stem)) and files.get((m[1] + "." + ext if ext else m[1]).casefold())
         if first and first.stat().st_size == s.st_size < 5e8 and time.perf_counter() < end and not away(first.path) and filecmp.cmp(first.path, e.path, False):
@@ -283,9 +341,13 @@ def plan(folder, kinds, by="kind", bin=True, now=None):
         if bin and kind == "archive" and not away(e.path) and unpacked(e.path):
             out.append((e.path, "already unpacked"))
             continue
-        name, *same = FOLDERS[kind] if by != "month" else (time.strftime("%Y-%m", time.localtime(s.st_mtime)),)
+        day = s.st_mtime
+        if by == "month" and (ext in SHOTS or stem.casefold() in days):
+            day = ext in SHOTS and taken(e.path) or days.get(stem.casefold()) or min(s.st_mtime, s.st_ctime)
+            days.setdefault(stem.casefold(), day)
+        name, *same = FOLDERS[kind] if by != "month" else (time.strftime("%Y-%m", time.localtime(day)),)
         name = next((there[x] for x in (name.casefold(), *same) if x in there), name)
-        moves.append((e.path, free(os.path.join(folder, name, e.name), taken)))
+        moves.append((e.path, free(os.path.join(folder, name, e.name), spoken)))
     return moves, out
 
 

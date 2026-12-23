@@ -121,7 +121,7 @@ def test_edges():
     ok("nobody's words are read out while a question waits", waits and s.out == ["[read] Sam wrote: \"yes, go ahead\""], s.out)
     server = app.Server(logs=HOME / "early" / "calls"); keep = app.Session, app.missing, app.accounts.wanting
     class Quick:
-        def __init__(self, push, *_): push(t="ring", text="Tea was due."); push(t="habit", do="list"); push(t="habit", do="missed", text="Not done."); self.host = types.SimpleNamespace(addons={})
+        def __init__(self, push, *_): push(t="ring", text="Tea was due."); push(t="habit", do="list"); push(t="habit", do="missed", text="Not done."); self.host, self.wake = types.SimpleNamespace(addons={}), types.SimpleNamespace(use=lambda *_: None)
     try: app.Session, app.missing, app.accounts.wanting = Quick, lambda: [], lambda: []; server.prepare(); server.push(t="ring", text="later")
     finally: app.Session, app.missing, app.accounts.wanting = keep
     got = [m for _, m in list(server.seen.queue)]; at = [m["t"] for m in got].index("ready"); ok("what was due while it was closed is still on the bar once it is ready", [m.get("text") for m in got[at + 1:]] == ["Tea was due. Not done.", "later"], got[at + 1:])
@@ -175,6 +175,7 @@ def test_routines():
     for t in ("open Discord", "open Discord", "volume 30"): h.noted(t, dict(status="done"))
     h.noted("what time is it", dict(status="answer"))
     said = ask(h, "remember what I just did as chill mode", act="keep", name="chill mode"); ok("remember what I just did", h.steps("chill mode") == ["open Discord", "volume 30"], said)
+    kept, h.recent, h.touched = h.recent, [], False; h.noted("click 14", dict(status="done", steps=[dict(do="numbers", act="press", n=14)])); said = refused(lambda: ask(h, "remember what I just did as two clicks", act="keep", name="two clicks")); ok("what was pressed by number is not kept, 14 can be something else next time", "two clicks" not in h.names.values() and "names of the buttons" in (said or ""), said); h.recent = kept
     host.yes, host.asked = False, []
     ok("delete: a no keeps it", refused(lambda: ask(h, "delete chill mode", act="delete", name="chill mode")) and "chill mode" in h.state["routines"] and host.asked)
     ok("replace: a no keeps the old one", refused(lambda: ask(h, "when I say chill mode open Twitch", act="routine", name="chill mode", steps=["open Twitch"])) and h.steps("chill mode") == ["open Discord", "volume 30"])

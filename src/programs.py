@@ -19,7 +19,7 @@ from pathlib import Path
 import reflex
 import words
 from pilot import No, Unsure
-from pc import Trouble
+from pc import Trouble, news
 from system import listed, nice
 
 WINGET = []                     # the program to run. A test puts its stand-in here
@@ -307,7 +307,7 @@ class Job:
             self.card(f"{lead}downloading{part}" if self.loading else doing)
             if not told and not self.loading and time.monotonic() - since > LONG:
                 told = True
-                self.home.host.say(f"{called(row)} is taking long. Its installer may be waiting for you in a window of its own.")
+                news(self.home.host, f"{called(row)} is taking long. Its installer may be waiting for you in a window of its own.")
         self.loading = False
         return p.returncode & 0xFFFFFFFF
 
@@ -332,7 +332,7 @@ class Job:
         self.result = "\n".join([" ".join(text), *(f"{n}: {why}" for n, why in bad[3:])])
         self.card()
         if not self.home.closed:
-            self.home.host.say(" ".join(text))
+            news(self.home.host, " ".join(text))
 
 
 def phase(text):

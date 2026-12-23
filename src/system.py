@@ -22,6 +22,7 @@ import winreg
 from ctypes import wintypes as w
 from pathlib import Path
 
+import disguise
 import envelope
 import gaming
 import monitors
@@ -63,7 +64,7 @@ NICE = {"msedge": "Edge", "code": "VS Code", "obs64": "OBS", "dwm": "the Windows
         "memory compression": "compressed memory", "memcompression": "compressed memory", "audiodg": "Windows sound", "chatgpt": "ChatGPT"}
 SPELT = {"vs code": "VS Code", "youtube": "YouTube", "obs": "OBS", "chatgpt": "ChatGPT", "github": "GitHub", "this": "this window"}
 KEEP = {"csrss", "wininit", "winlogon", "lsass", "services", "smss", "dwm", "system", "svchost", "explorer", "fontdrvhost", "sihost"}      # ending one of these takes Windows down with it
-KINDS = {"video": "mp4 mkv mov avi webm m4v flv wmv", "picture": "png jpg jpeg webp gif heic bmp tiff svg avif", "pdf": "pdf", "document": "docx doc pdf txt md rtf odt", "spreadsheet": "xlsx xls csv ods", "presentation": "pptx ppt key odp",
+KINDS = {"video": "mp4 mkv mov avi webm m4v flv wmv", "picture": "png jpg jpeg jfif webp gif heic heif bmp tif tiff svg avif dng nef cr2 arw", "pdf": "pdf", "document": "docx doc pdf txt md rtf odt", "spreadsheet": "xlsx xls csv ods", "presentation": "pptx ppt key odp",
          "audio": "mp3 wav flac m4a ogg aac opus", "archive": "zip rar 7z tar gz", "app": "exe msi msix", "folder": "", "file": ""}
 KINDS = {name: set(x.split()) for name, x in KINDS.items()}
 CALLED = {"photo": "picture", "image": "picture", "screenshot": "picture", "recording": "video", "clip": "video", "movie": "video", "doc": "document", "word doc": "document", "text file": "document", "sheet": "spreadsheet", "song": "audio",
@@ -490,8 +491,79 @@ def places():
             out[name] = list({os.path.normcase(os.path.realpath(p)): p for p in mine + [home / name.capitalize()] if p.is_dir()}.values())
     if (obs := Path.home() / "Videos/OBS").is_dir():
         out["recordings"], out["videos"] = [obs], out["videos"] + [obs]
-    out["screenshots"] = [home / "Pictures/TerpPilot"] + [p / "Screenshots" for p in out["pictures"]]
+    # where he looks for pictures, which OneDrive or he himself may have moved. Older ones can still be in the first place
+    shots = [p / "TerpPilot" for p in (out["pictures"] or [home / "Pictures"])[:1]]
+    out["screenshots"] = shots + [p for p in [home / "Pictures/TerpPilot"] if p.is_dir() and p not in shots] + [p / "Screenshots" for p in out["pictures"]]
     return out
+
+
+MONTHS, SEASONS = "january february march april may june july august september october november december".split(), dict(spring=3, summer=6, autumn=9, fall=9, winter=12)
+FEASTS = {"christmas": (12, 24, 3), "xmas": (12, 24, 3), "new year": (12, 31, 2), "new years": (12, 31, 2), "new years eve": (12, 31, 2), "halloween": (10, 31, 1), "valentines day": (2, 14, 1), "valentines": (2, 14, 1)}
+SOUTH = {"AU", "NZ", "ZA", "AR", "CL", "UY", "PY", "BR", "PE", "BO", "NA", "BW", "ZW", "MZ", "MG", "LS", "SZ"}
+
+
+def south():
+    """Does he live where summer is in January?"""
+    b = c.create_unicode_buffer(16)
+    return bool(k.GetUserDefaultGeoName(b, 16)) and b.value in SOUTH
+
+
+def easter(y):
+    a, b, c_ = y % 19, y // 100, y % 100        # the usual rule for the western churches
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    x = (32 + 2 * (b % 4) + 2 * (c_ // 4) - h - c_ % 4) % 7
+    n = h + x - 7 * ((a + 11 * h + 22 * x) // 451) + 114
+    return dt.datetime(y, n // 31, n % 31 + 1)
+
+
+def season(said, now):
+    """Months, seasons, years, weekends and the best known holidays, as from and to. Without a year it is the last one that has begun: "July" is last year's in March. Nothing when it is none of these."""
+    said = re.sub(r"[',.]", "", said)
+    if m := re.fullmatch(r"(?:between |from )?(.+?)(?: (?:to|until|till|through|and) | ?/ ?)(.+)", said):         # june to august 2023
+        year = re.search(r"\b(?:19|20)\d\d$", m[2])
+        a, b = season(f"{m[1]} {year[0]}" if year and not re.search(r"\d{4}", m[1]) else m[1], now), season(m[2], now)
+        return a and b and (a[0] if a[0] < b[1] else a[0].replace(year=a[0].year - 1), b[1])
+    if m := re.fullmatch(r"(since|before|after) (.+)", said):
+        one = season(m[2], now)
+        return one and dict(since=(one[0], now), before=(dt.datetime(1980, 1, 1), one[0]), after=(one[1], now))[m[1]]
+    if m := re.fullmatch(r"((?:19|20)\d\d)(?:-(\d\d))?(?:-(\d\d))?", said):
+        said = m[1] if not m[2] else f"{MONTHS[(int(m[2]) - 1) % 12]} {int(m[3]) if m[3] else ''} {m[1]}".replace("  ", " ")
+    m = re.fullmatch(r"(?:(last|past|this|the) )*(.*?) ?(?:(?:of |in )?((?:19|20)\d\d|(?:last|this) year))?", said)
+    which, name = m[1], m[2].strip()
+    year = m[3] and (int(m[3]) if m[3].isdigit() else now.year - m[3].startswith("last"))
+    if not name and year:
+        return dt.datetime(year, 1, 1), dt.datetime(year + 1, 1, 1)
+    if re.fullmatch(r"weekends?", name) and not year:
+        begun = (now - dt.timedelta(days=(now.weekday() - 5) % 7)).replace(hour=0, minute=0, second=0, microsecond=0)
+        begun -= dt.timedelta(days=7 * (which == "last" and now < begun + dt.timedelta(days=2, hours=5)))
+        return begun, begun + dt.timedelta(days=2, hours=5)
+    day = re.fullmatch(r"(?:(?P<a>\w+) (?:the )?(?P<n>\d{1,2})(?:st|nd|rd|th)?|(?P<m>\d{1,2})(?:st|nd|rd|th)? (?:of )?(?P<b>\w+))", name)
+    month = next((i for i, x in enumerate(MONTHS, 1) if len(word := (day["a"] or day["b"]) if day else name) > 2 and x.startswith(word)), 0)
+    on = name.removesuffix(" day") if name.removesuffix(" day") in FEASTS else name
+
+    def in_(y):
+        if month and day:
+            a = dt.datetime(y, month, int(day["n"] or day["m"]))
+            return a, a + dt.timedelta(days=1, hours=5)
+        if month:
+            return dt.datetime(y, month, 1), dt.datetime(y + month // 12, month % 12 + 1, 1)
+        if name in SEASONS:
+            n = (SEASONS[name] + 6 * south() - 1) % 12
+            return dt.datetime(y, n + 1, 1), dt.datetime(y + (n + 3) // 12, (n + 3) % 12 + 1, 1)
+        if on in FEASTS:
+            a = dt.datetime(y, *FEASTS[on][:2])
+            return a, a + dt.timedelta(days=FEASTS[on][2], hours=5)
+        if name == "easter":
+            return easter(y) - dt.timedelta(days=2), easter(y) + dt.timedelta(days=2)
+        if name == "thanksgiving":              # the fourth Thursday in November
+            a = dt.datetime(y, 11, 22 + (3 - dt.datetime(y, 11, 22).weekday()) % 7)
+            return a, a + dt.timedelta(days=4)
+    if in_(2024) is None:
+        return None
+    if year:
+        return in_(year)
+    over = 1 if which in ("last", "past") else 0
+    return next((x for y in range(now.year, now.year - 9, -1) if (x := in_(y))[over] <= now), None)
 
 
 def span(text, now=None):
@@ -501,14 +573,14 @@ def span(text, now=None):
     first = day().replace(day=1)
     fixed = {"today": (day(1) + 5 * h if late else day(), now), "yesterday": (day(2) + 5 * h if late else day(1), day() if late else day() + 5 * h), "last night": (day(1) + 18 * h, min(now, day() + 6 * h)),
              "tonight": (day(1) + 18 * h if late else day() + 17 * h, now), "this morning": (day() + 5 * h, now), "this week": (day(now.weekday()), now), "last week": (day(now.weekday() + 7), day(now.weekday())),
-             "this month": (first, now), "last month": ((first - h).replace(day=1, hour=0), first), "recently": (day(7), now), "just now": (now - h / 2, now), "last hour": (now - h, now)}
+             "this month": (first, now), "last month": ((first - h).replace(day=1, hour=0), first), "this year": (first.replace(month=1), now), "last year": (first.replace(month=1, year=now.year - 1), first.replace(month=1)), "recently": (day(7), now), "just now": (now - h / 2, now), "last hour": (now - h, now)}
     a, b = fixed.get(said, (None, None))
-    m = re.fullmatch(r"(last |past )?(\w+) (hour|day|week|month)s?( ago)?", said)
+    m = re.fullmatch(r"(last |past )?(\w+) (hour|day|week|month|year)s?( ago)?", said)
     n = m and (int(m[2]) if m[2].isdigit() else dict(reflex.NUMBERS, a=1, an=1, few=4, couple=2).get(m[2]))
     days, name = "monday tuesday wednesday thursday friday saturday sunday".split(), said.removeprefix("last ")
     if a is None and n:
-        back = n * dict(hour=h, day=24 * h, week=168 * h, month=730 * h)[m[3]]
-        a, b = (now - back * 1.3, now - back * .7) if m[4] and m[3] != "day" else (day(n), day(n - 1) + 5 * h) if m[4] else (now - back, now)
+        back = n * dict(hour=h, day=24 * h, week=168 * h, month=730 * h, year=8766 * h)[m[3]]
+        a, b = season(str(now.year - n), now) if m[4] and m[3] == "year" else (now - back * 1.3, now - back * .7) if m[4] and m[3] != "day" else (day(n), day(n - 1) + 5 * h) if m[4] else (now - back, now)
     elif a is None and name in days:
         n = (now.weekday() - days.index(name)) % 7 or 7
         a, b = day(n), day(n - 1) + 5 * h
@@ -517,6 +589,11 @@ def span(text, now=None):
             a = dt.datetime.fromisoformat(said)
             b = a + 24 * h
         except ValueError:
+            try:
+                a, b = season(said, now) or (None, None)
+            except ValueError:                  # February 31
+                pass
+        if a is None:
             raise Trouble(f"I do not know which time {text!r} is")
     return a.timestamp(), b.timestamp()
 
@@ -535,6 +612,7 @@ class Files:
         self.places, self.dirs, self.dirty, self.limit = places, {}, set(), limit      # folder -> [(name, ending or "folder", bytes, made, changed)]
         self.lock, self.hurry, self.halt, self.handles = threading.RLock(), threading.Event(), False, []
         self.rest, self.used, self.reader, self.stopped = {}, tidy.Used(used), tidy.Reader(), False           # rest: where the first look round ended, on a disk with very much on it
+        self.days = {}                          # photo -> (its size and date, the day it was taken)
         self.roots = list(dict.fromkeys(str(p) for name in ("recordings", "downloads", "desktop", "videos", "pictures", "documents", "music") for p in places.get(name, [])))
         self.ready = {r: threading.Event() for r in self.roots}
         threading.Thread(target=self.warm, args=(wait,), daemon=True).start()
@@ -630,9 +708,11 @@ class Files:
         ends = KINDS.get(kind, {kind} if kind else set())
         want, self.how, self.stopped = tidy.wanted(words), "", False
         a, b = span(when) if when else (0, 1e12)
+        shots = bool(when) and kind == "picture"        # a photo counts by the day it was taken. For the last few days also by when it was saved, and so for what he downloaded
+        strict, end_shots, later = shots and b - a > 8 * 86400 and "download" not in str(where).casefold(), time.perf_counter() + 2.5, {}
         roots = [str(p) for p in self.where(where)] if where else self.roots
         self.hurry.set()
-        known = [] if kind == "folder" else tidy.index(want, ends, roots, when and (a, b), self.ask)
+        known = [] if kind == "folder" or strict else tidy.index(want, ends, roots, when and (a, b), self.ask)
         end = time.perf_counter() + 4 * (not known)
         behind = [r for r in self.roots if any((x + "\\").startswith(r + "\\") for x in roots) and not self.ready[r].wait(max(0, end - time.perf_counter()))]
         self.fresh()
@@ -648,9 +728,16 @@ class Files:
                     continue
                 low = name.casefold()
                 opened = used.get(low, (0,))[0] if when else 0
-                if not (a <= made <= b or a <= changed <= b or when and a <= opened <= b):
+                fits, t = a <= made <= b or a <= changed <= b or when and a <= opened <= b, max(made, changed, opened)
+                if shots and max(made, changed) >= a and ext in tidy.SHOTS and (day := self.taken(os.path.join(d, name), (n, changed), end_shots)):       # no file is older than its photo
+                    if a <= day <= b:
+                        fits, t = True, day
+                    elif strict:
+                        if fits and not want:
+                            later[os.path.join(d, name)] = t, n
+                        continue
+                if not fits:
                     continue
-                t = max(made, changed, opened)
                 if want:                        # this runs for every file he has, so the slow part comes last
                     flat = low.translate(GLUE)
                     hits = [x in flat for x in want]
@@ -687,12 +774,24 @@ class Files:
             for r in slow:
                 self.walk(r, r, end)
             see((d, *r) for d in list(self.dirs) if d not in had and any((d + "\\").startswith(x + "\\") for x in roots) for r in self.dirs[d])
+        if not found and later:
+            found, self.how = {p: (1, t, n) for p, (t, n) in later.items()}, "saved then, but the photos are from another time"
+        if shots and time.perf_counter() > end_shots:
+            self.how += "; " * bool(self.how) + "not every photo was asked for its day; ask again and I go on"
         if not found and near:
             found, self.how = near, "not all of your words fit"
         if not found and any(r in self.rest for r in slow):
             self.how = "there is more in there than I got to; ask again and I go on"
         best = sorted(found.items(), key=lambda x: x[1][:2], reverse=True)
         return [(p, n, t) for p, (_, t, n) in best[:2000]], len(best), behind
+
+    def taken(self, path, stamp, until):
+        """The day of a photo, read once. Nothing when there is no time left for it now."""
+        if self.days.get(path, (None,))[0] != stamp:
+            if time.perf_counter() > until or self.stopped:
+                return None
+            self.days[path] = stamp, tidy.taken(path)
+        return self.days[path][1]
 
     def beyond(self, root, seconds=1.5):
         """The same rows of a folder that is not kept in memory, those nearest the top first."""
@@ -844,9 +943,12 @@ HOLDS = r"(?:setup|layout|windows|window layout|window setup|arrangement)"
 KEEP_AS = re.compile(rf"(?:save|remember|keep|store) (?:(?:this|my|the|these|current|how my) )*{HOLDS}(?: are)? (?:as|under|called|and call it) (?:my |the )?(.+?)(?: {HOLDS})?|(?:save this as|call this|make this) my (.+?) {HOLDS}")
 PUT_UP = re.compile(rf"(?:(?:open|load|use|put up|put|show me|show|start|set up|switch to|go to|bring up|restore|get) )?(?:up )?(?:the |my )?(.+?) {HOLDS}(?: (?:back|up))?")
 TIDY = re.compile(r"(?:clean(?: up| out)?|tidy(?: up)?|organi[sz]e|sort(?: out)?) (?:the |my )?(downloads?|desktop|documents|pictures|videos|screenshots)(?: folder)?(?: up| out)?(?: (?:by|into) (kind|type|month|date)s?)?")
+PHOTOS = re.compile(r"(?:put|sort|organi[sz]e|file|group|arrange|move|split|tidy(?: up)?)(?: out)? (?:all )?(?:of )?(?:(?:the|my|all) )*(?:(?P<of>these|those|this) )?(?:photos?|pictures?|pics|images?)(?: folder)?"
+                    r"(?: (?:in|on|from) (?:the |my )?(?P<in>downloads|desktop|documents|pictures|this folder|here)(?: folder)?)?(?: (?:up|out))?"
+                    r" (?:(?:in|into|to) (?:(?:separate|different|their own|new|sub) ?)*folders? (?:(?:by|per|for each|for every|for the|one per|one for each) )?(?:the )?(?:month|date)s?|(?:by|into) (?:the )?months?)(?: (?:they were|it was) taken| i took them)?")
 BACK = re.compile(r"(?:undo|reverse|revert) (?:the |that |my )?(?:clean ?(?:up|ing)|tidy(?:ing)?(?: up)?|sorting|renam(?:e|ing)|file moves?)|put (?:all )?(?:my |the )?(?:files|downloads|desktop files|documents|names) back(?: (?:how|where|the way) (?:it was|they were|i had them))?")
-CLEAR = {"copy": r"\b(?:cop(?:y|ies)|duplicate|back ?up|put|save|send|export|transfer|throw|stick)\b", "power": r"\b(?:lock|sleep|screens?|monitors?|displays?|standby|off|cancel|stop|don't|abort|undo)\b",
-         "mic": r"\b(?:mic|microphone|mute|unmute|hear)\b", "record": r"\b(?:record\w*|film|capture|stop|pause|resume|go on|continue)\b",
+CLEAR = {"copy": r"\b(?:cop(?:y|ies)|duplicate|back ?up|put|save|send|export|transfer|throw|stick)\b", "power": r"\b(?:lock|sleep|(?<!on )(?<!on my )(?<!on the )(?<!on this )(?<!on that )(?:screens?|monitors?|displays?)|standby|off|cancel|stop|don't|abort|undo)\b",
+         "mic": r"\b(?:mic|microphone|mute|unmute|(?<!you )(?<!you still )(?<!you even )hear)\b", "record": r"\b(?:record\w*|film|capture|stop|pause|resume|go on|continue)\b",
          "text": r"\b(?:cop(?:y|ied)|clipboard|cut|grab|put|save|paste)\b", "move": r"\b(?:move|put|drag|send|throw|stick|transfer|organi[sz]e|sort|clean|tidy)\b", "rename": r"\b(?:rename|call|name)\b"}
 
 
@@ -1415,8 +1517,12 @@ class System:
         self.front(new())
 
     def allowed(self, how, what, to=""):
-        """His own words were clear, or he says yes now. That includes where to: a file's name or a page can ask for that as well."""
-        if (not re.search(CLEAR[how], self.host.said or "", re.I) or words.strange(to, self.host.said or "")[0]) and not self.host.approve(what):
+        """His own words were clear, or he says yes now. That includes where to: a file's name or a page can ask for that as well.
+        "Put these side by side" a minute ago is no order to move a file, unless he says now where to: "to downloads instead"."""
+        said, rule = self.host.said or "", re.compile(CLEAR[how], re.I)
+        now = getattr(self.host, "order", "") or said
+        clear = disguise.ordered(rule, now) or to and not words.strange(to, now)[0] and rule.search(said) and not words.has_order(now) and not disguise.ASKS.search(" ".join(words.clean(now)))
+        if (not clear or words.strange(to, said)[0]) and not self.host.approve(what):
             raise Trouble("the user said no, so nothing was changed")
 
     def do_file(self, step, window):
@@ -1534,20 +1640,35 @@ class System:
 
     def do_tidy(self, step, window):
         """The plan first, one yes for all of it, and one undo for all of it."""
-        folder, by = self.files.where(step.get("in") or "downloads")[0], "month" if str(step.get("by") or "").casefold() in ("month", "date") else "kind"
+        by, only = "month" if str(step.get("by") or "").casefold() in ("month", "date") else "kind", None
+        photos = by == "month" and bool(step.get("kind") == "photo" or re.search(r"\bphotos?\b", self.host.said or "", re.I))         # then nothing else is touched
+        if step.get("in") in ("this", "here", "these"):         # the folder window in front, and of that what he marked
+            if not (media := getattr(self.host, "media", None)):
+                raise Trouble("say the name of the folder")
+            marked, folder = media.marked(window)
+            if len(marked) == 1 and marked[0].is_dir():
+                marked, folder = [], marked[0]
+            if not folder or not str(folder)[1:2] == ":":
+                raise Trouble("which folder? Open it, or say its name")
+            only = {os.path.normcase(p) for p in marked} or None
+        else:
+            folder = self.files.where(step.get("in") or ("pictures" if photos else "downloads"))[0]
         if not folder.is_dir():
             raise Trouble(f"there is no folder {step.get('in')!r}")
         if why := tidy.off_limits(folder, [Path(os.path.realpath(p)) for x in self.files.places.values() for p in x]):
             raise Trouble(f"I do not tidy {folder.name or folder}: {why}")
-        moves, out = tidy.plan(str(folder), KINDS, by, step.get("bin") is not False)
+        self.halt = False
+        moves, out = tidy.plan(str(folder), KINDS, by, step.get("bin") is not False and not photos, only=only, photos=photos, stopped=lambda: self.halt)
+        if self.halt:
+            raise Trouble("stopped, and nothing was moved")
         if not moves and not out:
-            return f"{folder.name} is tidy already: no loose files in it."
+            return f"{folder.name} is tidy already: no loose {'photos' if photos else 'files'} in it."
         into, some = [os.path.basename(os.path.dirname(b)) for _, b in moves], lambda n: f"{n} file{'s' * (n != 1)}"
         what = [f"move {some(len(moves))} into folders"] * bool(moves) + [f"put {len(out)} in the Recycle Bin"] * bool(out)
         plan = [tidy.counted(into)] * bool(moves) + [f"Recycle Bin {len(out)}, {listed(dict.fromkeys(x for _, x in out))}: " + listed(os.path.basename(p) for p, _ in out)] * bool(out)
         if not self.host.approve(f"Tidy {folder.name}: {listed(what)}", "\n".join(plan)):
             raise Trouble("the user said no, so nothing was moved")
-        self.halt, busy, made = False, 0, [str(folder / x) for x in dict.fromkeys(into) if not (folder / x).exists()]
+        busy, made = 0, [str(folder / x) for x in dict.fromkeys(into) if not (folder / x).exists()]
         with self.noting(step, f"tidied {folder.name}", made, [["move", a, b] for a, b in moves] + [["bin", p] for p, _ in out]) as did:
             for a, b in moves:
                 if self.halt:
@@ -2123,6 +2244,11 @@ class System:
                 return dict(do="sys", act="put back")
         if (m := TIDY.fullmatch(t)) and (name := m[1] if m[1] != "download" else "downloads") in self.files.places:
             return dict(do="sys", act="tidy", **{"in": name}, **(dict(by="month") if m[2] in ("month", "date") else {}))
+        if m := PHOTOS.fullmatch(t):
+            where = next((x for x in (m["in"], m["of"]) if x), None)
+            here = where and where not in self.files.places
+            if not here or window is not None and window.app.casefold() == "explorer.exe":
+                return dict(do="sys", act="tidy", kind="photo", by="month", **{"in": "this" if here else where or "pictures"})
         if m := KEEP_AS.fullmatch(t):
             return dict(do="sys", act="layout", name=m[1] or m[2], to="save")
         if self.kept["layouts"] and (m := PUT_UP.fullmatch(t)) and (name := self.called(m[1])) and not ((his := getattr(self.host, "habits", None)) and his.quick(t)):     # a routine of that very name comes first

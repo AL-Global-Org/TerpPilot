@@ -34,7 +34,7 @@ import undo
 import when
 import words
 from native import u
-from pc import Alarm, Trouble, clock
+from pc import Alarm, Trouble, clock, held, news
 
 k = c.WinDLL("kernel32", use_last_error=True)
 for f, args, out in ((k.CreateEventW, [c.c_void_p, w.BOOL, w.BOOL, w.LPCWSTR], w.HANDLE), (k.SetEvent, [w.HANDLE], w.BOOL), (k.CloseHandle, [w.HANDLE], w.BOOL),
@@ -570,7 +570,7 @@ After these, end with done and no expect.'''
         """The host tells every finished request here, so "remember what I just did" has something to remember."""
         mine, self.touched = self.touched, False
         if not mine and not self.running and (result or {}).get("status") == "done":
-            self.recent = [r for r in self.recent if time.time() - r[0] < 1800][-20:] + [(time.time(), one(request, 300))]
+            self.recent = [r for r in self.recent if time.time() - r[0] < 1800][-20:] + [(time.time(), one(request, 300), any(s.get("do") == "numbers" and s.get("act") in ("press", "fill") for s in result.get("steps") or []))]
 
     def busy(self):
         return bool(self.running)
@@ -602,7 +602,8 @@ After these, end with done and no expect.'''
         said, texts = key(self.host.said or ""), [t for t in texts if t]
         if not ASKED[kind].search(said):
             raise Trouble("he did not ask for this himself, so it was not done")
-        if any(foreign(t, said) for t in texts) and not self.host.approve(what, "; ".join(texts)):
+        now = key(getattr(self.host, "order", "") or said)             # "tell me when the pasta is done" was about the pasta
+        if (not ASKED[kind].search(now) or any(foreign(t, said) for t in texts)) and not self.host.approve(what, "; ".join(texts)):
             raise Trouble("he said no, so nothing was saved")
 
     # ---- routines ----------------------------------------------------------
@@ -675,9 +676,11 @@ After these, end with done and no expect.'''
         name = one(step.get("name"))
         self.his("routine", f"Save {name}", name)
         got, last = [], time.time()
-        for at, text in reversed(self.recent):
+        for at, text, counted in reversed(self.recent):
             if last - at > 300:
                 break
+            if counted:                         # "click 14": next time 14 can be another button
+                raise Trouble("some of it was done by numbers, and next time a number can be on something else. Do it again with the names of the buttons, then I can keep it")
             got, last = [text] + got, at
         got = [x for n, x in enumerate(got) if not n or key(x) != key(got[n - 1])][-int(step.get("last") or 25):]
         if not got:
@@ -739,7 +742,7 @@ After these, end with done and no expect.'''
                     (f"Done, all {len(asks)} steps." if len(asks) > 1 else "Done.") + " I saw nothing change after the last one, so have a look." * self.host.teach.still)
         self.host.push(t="habit", do="ran", name=name, ok=not bad, text=text, ms=round(1000 * (time.perf_counter() - start)))
         self.host.log("habit", ran=name, steps=len(asks), failed=len(bad))
-        self.host.say(text)
+        news(self.host, text)
 
     def tell_list(self, step, _):
         got = self.listed()
@@ -954,7 +957,15 @@ After these, end with done and no expect.'''
         quoted: somebody else's words. They are read out as they stand, and this part's line in the log gets this instead. by: the watcher, if it stays. inbox: they are from his notifications, which are in no log at all."""
         self.host.push(t="habit", do=do, text=text, then=then, **more)
         self.host.log("habit", **{do: quoted or text})
-        threading.Thread(target=lambda: (self.host.inbox.tell(text, []) if quoted and inbox else (self.host.quote if quoted else self.host.say)(text), then and (not by or self.starts(by)) and self.hand_in(then, window, by)), daemon=True).start()
+
+        def tell():
+            if not (quoted and inbox):
+                news(self.host, text, bool(quoted))
+            elif not held(self.host, text, "secret"):
+                self.host.inbox.tell(text, [])
+            if then and (not by or self.starts(by)):
+                self.hand_in(then, window, by)
+        threading.Thread(target=tell, daemon=True).start()
 
     # ---- watchers: setting one ---------------------------------------------
     def watch(self, step, window):

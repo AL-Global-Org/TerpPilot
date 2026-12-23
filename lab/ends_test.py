@@ -97,6 +97,7 @@ OTHERS = [("see what he wrote", "Block"), ("block Tom", "Block Ana"), ("block To
 for said, x in NAMED: check(f"{said!r}: asked again for {x}", not (what := risk(Page(x), said)), what)
 for said, x in OTHERS: check(f"{said!r}: {x} does not ask", risk(Page(x), said))
 check("what always asks still does when it was named", all(risk(Page(x), said) for said, x in [("cancel my subscription", "Cancel subscription"), ("delete it", "Delete"), ("remove this friend", "Remove friend"), ("unsubscribe", "Abmelden")]) and risk(Page("Unsubscribe", "Hyperlink", value="https://practice.test/u"), "unsubscribe"))
+for said in ('write "block Tom" in the note', "write “block Tom” in the note"): check("what he only quotes is no order", risk(Page("Block Tom"), said), said)
 check("another program's word is not his", risk(Page("Block"), "block Tom", guest=guest))
 check("a list always asks, however it was said", listed("Block") and listed("Unsubscribe"))
 check("OK under Block Tom?", risk(Page("OK", says="Block Tom?\nHe can no longer write to you.")) and not risk(Page("OK", says="Block Tom?"), "block Tom"))

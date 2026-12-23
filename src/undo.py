@@ -35,14 +35,21 @@ AGE, DAY = 600, 86400           # after ten minutes "undo that" is about his own
 LOUDNESS, MEDIA = {"volume", "louder", "quieter", "mute", "unmute"}, {"play": "pause", "pause": "play", "next": "previous", "previous": "next"}
 FRAMES = {"minimize", "maximize", "restore", "move", "full screen"}
 # After these nothing is different, so they are not what he means. None: whatever the step says.
-QUIET = {"sys": {"find", "clipboard", "read", "pc", "power", "undo"}, "media": {"info", "stop", "undo"}, "obs": {"status"}, "agent": {"read", "status", "show", "watch", "drop", "waiting", "more", "yet"}, "work": {"open", "status"}, "habit": {"run", "list", "timers"}, "pick": {"download"}, "web": {"find"}, "privacy": {"have", "where", "list"}, "hello": None,
-         "drag": {"pan", "zoom", "hover", "undo", "redo", "double", "right"}, "pc": {"reload", "keep scrolling", "stop scrolling"}, "guide": None, "follow": None, "listen": None, "cells": None, "doc": None, "gsheet": None, "gdoc": None, "peek": None, "fill": None, "space": None, "undo": None, "fix": None, "timer": None, "weather": None, "list": None, "remember": None, "forget": None, "recall": None, "page": None, "check": None, "papers": None, "tools": None, "tool": None, "teach": None, "agenda": None, "tweak": None, "skill": None, "pin": {"list", "there"}, "program": {"updates", "stop"}}
+QUIET = {"sys": {"find", "clipboard", "read", "pc", "power", "undo"}, "media": {"info", "stop", "undo"}, "obs": {"status"}, "agent": {"read", "status", "show", "watch", "drop", "waiting", "more", "yet"}, "work": {"open", "status"}, "habit": {"run", "list", "timers"}, "pick": {"download"}, "web": {"find"}, "privacy": {"have", "where", "list"}, "hello": None, "narrate": None,
+         "drag": {"pan", "zoom", "hover", "undo", "redo", "double", "right"}, "pc": {"reload", "keep scrolling", "stop scrolling"}, "guide": None, "follow": None, "listen": None, "cells": None, "doc": None, "gsheet": None, "gdoc": None, "peek": None, "fill": None, "count": None, "space": None, "undo": None, "fix": None, "timer": None, "weather": None, "list": None, "remember": None, "forget": None, "recall": None, "page": None, "check": None, "papers": None, "tools": None, "tool": None, "teach": None, "rest": None, "agenda": None, "tweak": None, "skill": None, "pin": {"list", "there"}, "program": {"updates", "stop"}}
 QUIET["drag"] |= {"middle", "pick", "let go"}
 LOOSE = {"files", "files window", "window", "sound", "setting", "clipboard", "timer", "note", "list", "habit"}      # what goes back by itself, whatever was pressed after it
+QUIET["pdf"] = None              # it notes its copies itself; without one nothing was changed
 KEYS = re.compile(r"(?i)(?:shift\+)?(?:tab|escape|esc|home|end|page ?up|page ?down|(?:arrow)?(?:up|down|left|right))|ctrl\+(?:c|a|f|home|end)")
+QUIET["onair"] = {"look", "chat", "listen", "check"}
+QUIET["chore"] = None           # it writes down itself what can go back
 QUIET["inbox"] = {"", "missed", "read", "from"}
+QUIET["gamefeed"] = None        # a connection to a game is noted by the part itself
+QUIET |= dict(mail=None, event=None)        # mailweb.py says itself what it did
+QUIET["lesson"] = None              # the file it makes is noted down by itself
 PICKS = {"ListItem", "TabItem", "TreeItem", "DataItem", "RadioButton", "Text"}      # one of several: pressing it again changes nothing
 # The two names of one switch. "Save" that became "Saved" is none: pressed again, it saves again.
+QUIET["meter"] = {"used", "show"}; QUIET["work"].add("used")
 SIDES = [("like", "liked"), ("follow", "following"), ("star", "starred"), ("bookmark", "bookmarked"), ("upvote", "upvoted"), ("show", "hide"), ("expand", "collapse"), ("play", "pause"), ("on", "off"), ("enable", "disable"), ("add", "remove")]
 
 
@@ -85,6 +92,9 @@ def big(text):
     return text[:1].upper() + text[1:]
 
 
+QUIET["numbers"] = None         # what was pressed by its number counts by itself
+
+
 def until(test, wait):
     end = time.perf_counter() + wait
     while not (ok := test()) and time.perf_counter() < end:
@@ -101,6 +111,7 @@ def routine(host):
 class Past:
     def __init__(self):
         self.done, self.busy, self.job, self.last, self.count, self.report, self.lock = [], False, 0, 0, 0, None, threading.Lock()
+        self.hint = ""                  # what he can do about a press that stays, when he asked himself and nobody goes on with it
         self.going, self.who, self.names, self.asked = (None, 0), "", {}, None        # the routine that runs and its request; which program works right now, and which requests were a program's; what he was asked: when, the step, whose
 
     def begin(self, going=None, who=""):
@@ -113,7 +124,7 @@ class Past:
             self.names[self.job] = who
         else:
             self.going = going, self.job
-        self.report = None
+        self.report, self.hint = None, ""
 
     def add(self, kind, said, back=None, job=None, **more):
         """said: what is put back ("the text in Notes"), or a sentence for when it is. Without back: what was done ("I pressed Send"), because then that is all there is to say."""
@@ -122,6 +133,7 @@ class Past:
         deed = Deed(at=time.time(), job=job or self.job, kind=kind, said=said, back=back, **{**dict(do=None, settle=None, waits=lambda: False), **more})
         with self.lock:                 # agents add theirs from the background
             self.count += 1
+            deed.n = self.count
             self.done = self.done[-499:] + [deed]
         return deed
 
@@ -206,6 +218,7 @@ def take(me, step):
                     past.drop(d)        # picking a row on the way to it is not worth a word
                     continue
                 bad.append(d.said if d.said.endswith(".") else d.said + ", and that cannot be taken back from here.")
+                past.hint = getattr(d, "hint", "")
                 stuck = True            # it stays on the list, so that "undo that" once more does not reach for something older
                 continue
             try:
@@ -233,6 +246,7 @@ def take(me, step):
             break
     if not good and not bad:
         return None
+    past.hint *= not good and len(bad) == 1
     bad = list(dict.fromkeys(bad))              # the same reason once, however many steps it holds for
     things = list(dict.fromkeys(x for x in good if x and not x.endswith(".")))
     told = list(dict.fromkeys(x for x in good if x.endswith(".")))
@@ -505,6 +519,8 @@ def about(me, step, window, row, held=False):
         deed = pressed(me, window, "I pressed " + label if do == "click" else f"I pressed {step['keys']}" if do == "key" else f"I chose {short(' > '.join(step['path']))}" if do == "menu" else f"I pressed {short(step['target'])}", None if painted else row, step.get("id"))        # a painted thing is not pressed a second time to undo the first
         if held:                        # what he was asked about has happened now, whatever the button says next
             deed.settle = None
+        elif deed and do == "click":
+            deed.hint = " Say how it should be and I change it."
     elif painted:
         deed = me.past.add("text", "I wrote that into something that only exists as a picture, so taking it out again is up to you.")
     elif do == "set":
@@ -690,9 +706,12 @@ def finished(me):
 
 
 # ---- files --------------------------------------------------------------------
+WORDS = re.compile(r"(?i)\b(?:undo|revert|reverse|restore|(?:put|bring|get|take|move|change|set)\b.{0,60}\bback|go back to (?:how|what|the way))\b")
+
+
 def his_order(host, what):
     """He asked for it in his own words, or he says yes now."""
-    if not re.search(r"(?i)\b(?:undo|revert|reverse|restore|(?:put|bring|get|take|move|change|set)\b.{0,60}\bback|go back to (?:how|what|the way))\b", getattr(host, "said", "") or "") and not host.approve(what):
+    if not WORDS.search(getattr(host, "said", "") or "") and not host.approve(what):
         raise PermissionError(what)
 
 
