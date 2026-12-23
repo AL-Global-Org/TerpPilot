@@ -64,6 +64,7 @@ class Page:
     chord = key
     def scroll(self, way): pass
     def point(self, r): return (r["at"][0] + 5, r["at"][1] + 5)
+    reach = point
 
 
 class Native(Page):

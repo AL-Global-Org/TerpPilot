@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Practice room</title>
+<style>body{font:16px system-ui;margin:24px;max-width:760px}label{display:block;margin:14px 0 4px}textarea,input,.box{width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #888}textarea,.box{height:120px;overflow:auto;white-space:pre-wrap}</style>
+<h1>Practice room</h1><p>A chat that sends on Enter, a mail, a search box, one line, an editor.</p>
+<label for="chat">Message #general</label><textarea id="chat"></textarea>
+<label id="ml">Message Body</label><div id="mail" class="box" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="ml"></div>
+<label for="find">Look for</label><input id="find" type="search">
+<label for="subject">Subject</label><input id="subject">
+<label for="code">app.py</label><textarea id="code"></textarea>
+<ol id="sent"></ol>
+<script>chat.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sent.append(Object.assign(document.createElement('li'),{textContent:chat.value}));chat.value=''}}</script>

@@ -1,0 +1,22 @@
+<!doctype html><title>Held practice</title><style>body{font:16px sans-serif;margin:20px;user-select:none}[role=option]{width:260px;padding:8px;margin:2px;background:#eee}[aria-selected=true]{background:#9cf}button{padding:12px;margin:4px}#pad{width:300px;height:120px;border:1px solid #888}</style>
+<h1>Practice</h1>
+<button id=rec>Record</button> <button id=slow>Hold to delete everything</button> <button id=conf>Hold to confirm</button> <button id=dead>Quiet button</button> <button id=off disabled>Off button</button>
+<p id=said>Nothing yet</p>
+<div id=list role=listbox aria-multiselectable=true aria-label=Orders></div>
+<a id=link href="/second">Second page</a>
+<div id=pad tabindex=0 role=application aria-label=Pad>Pad</div>
+<label>Note <input id=note></label>
+<script>
+window.log=[];window.keys=[];const $=i=>document.getElementById(i),say=t=>{log.push(t);$('said').textContent=t};
+for(const id of['rec','slow','conf']){let at=0;const b=$(id);b.onpointerdown=e=>{at=performance.now();log.push('down '+id)};
+ b.onpointerup=e=>{if(at)say(`${id} held ${((performance.now()-at)/1000).toFixed(1)} s`);log.push('up '+id);at=0};
+ b.onpointerleave=b.onpointercancel=e=>{log.push(e.type+' '+id);if(at&&e.type=='pointercancel'){at=0;say(id+' broken off')}}}
+const names=['Ada','Bo','Cleo','Dan','Edda','Finn'];let last=0;
+names.forEach((n,i)=>{const d=document.createElement('div');d.setAttribute('role','option');d.setAttribute('aria-selected','false');d.tabIndex=-1;d.textContent=n;$('list').append(d);
+ d.onclick=e=>{const all=[...$('list').children];if(e.shiftKey)all.forEach((x,j)=>x.setAttribute('aria-selected',j>=Math.min(i,last)&&j<=Math.max(i,last)));
+  else if(e.ctrlKey)d.setAttribute('aria-selected',d.getAttribute('aria-selected')!='true');else all.forEach(x=>x.setAttribute('aria-selected',x==d));if(!e.shiftKey)last=i;log.push(`click ${n} ${e.ctrlKey?'ctrl ':''}${e.shiftKey?'shift':''}`)};
+ d.ondblclick=()=>say('Opened '+n)});
+$('pad').onmousedown=e=>{if(e.button==1){e.preventDefault();say('Pad pulled')}};
+addEventListener('keydown',e=>{keys.push(['down',e.code,e.repeat,e.ctrlKey,e.shiftKey]);if(!e.repeat&&e.target==document.body&&e.code=='Space'){e.preventDefault();$('said').textContent='Space down'}if(e.code=='KeyW'&&!e.repeat)$('said').textContent='W down'});
+addEventListener('keyup',e=>{keys.push(['up',e.code]);if(e.target==document.body)$('said').textContent=e.code+' up'});addEventListener('keypress',e=>keys.push(['press',e.code]));
+</script>

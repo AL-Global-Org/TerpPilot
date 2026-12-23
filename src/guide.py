@@ -12,6 +12,7 @@ presses anything itself: this file only reads windows, draws, and talks.
 """
 import base64
 from collections import deque
+from contextlib import nullcontext
 import copy
 import ctypes as c
 import io
@@ -296,8 +297,9 @@ class Step:
 class Lesson:
     """One guide, from "show me" to the end, on its own thread."""
 
-    def __init__(self, host, goal, window, one=False):
-        self.host, self.goal, self.one, self.window = host, goal, one, window       # one: "where is it?", a single pointer
+    def __init__(self, host, goal, window, one=False, video=None):
+        """video: this is one step of a video he follows (follow.py): note, what it said; beside, its window; step, which one; first, what it said to press, if it did; after(say, good), who hears the end."""
+        self.host, self.goal, self.one, self.window, self.video = host, goal, one, window, video or {}       # one: "where is it?", a single pointer
         self.open, self.bell, self.inbox = True, threading.Event(), deque()
         self.n, self.step, self.past, self.ahead = 1, None, [], {}
         self.busy = threading.RLock()           # held while something is decided, so that a question is about one moment
@@ -313,7 +315,12 @@ class Lesson:
         self.lending = None                     # the step the lead is doing for him right now
         self.request, self.odd = "", False        # the request it got for that, and whether its model has to
         self.mind = self.spare = None
+        self.given = None
+        if self.video.get("first"):             # pointed at right away if exactly that is on the screen; the brain checks it as ever
+            self.given = self.ahead[1] = Step(dict(on=self.video["first"], act="click", say=goal))
         threading.Thread(target=self.run, daemon=True).start()
+
+    no = property(lambda self: self.video.get("step") or self.n)        # the number he sees
 
     def post(self, kind, data):
         self.inbox.append((kind, data))
@@ -338,7 +345,10 @@ class Lesson:
             else:
                 self.what = ("He only wants to know where this is. Point at that one thing. If it is not on the screen, point at what leads to it and say so in the line. No then lines."
                              if self.one else "He just asked. Nothing is done yet.")
-                self.ask(self.what)
+                if self.ahead:
+                    self.arrive(time.perf_counter())
+                if self.wanted != self.n:
+                    self.ask(self.what)
             while self.open:
                 self.bell.wait(.3 if self.step or self.wanted == self.n else .1)
                 self.bell.clear()
@@ -393,7 +403,7 @@ class Lesson:
     def watch(self):
         now, s, mine = time.perf_counter(), self.step, self.sight.at["window_id"]
         front = getattr(self.host.desktop, "front", None)
-        if front and front != mine and u.IsWindow(w.HWND(front)) and u.GetWindow(front, 4) != mine:
+        if front and front not in (mine, self.video.get("beside")) and u.IsWindow(w.HWND(front)) and u.GetWindow(front, 4) != mine:
             return self.elsewhere(front, now)
         if self.hidden:                         # he is back
             self.hidden = False
@@ -523,13 +533,15 @@ class Lesson:
             return "maybe"
         mine = s.row and s.row["id"]
         other = any(i != mine and i in was["state"] and was["state"][i] != x for i, x in here["state"].items())
+        cursor = sight.rows.get(here["cursor"]) if new and here["cursor"] not in (mine, was["cursor"]) else None
+        other = other or cursor and cursor["role"] == "Button" and cursor["id"] in was["state"]      # he pressed another button, and all it did was write a line
         return "else" if (other or len(new) > 3 or here["title"] != was["title"]) and quiet > .4 else None
 
     def did(self, s, seen=True):
         """On to the next one. Its control may be there already, or on its way."""
         self.wipe()
         now = time.perf_counter()
-        self.host.push(t="guide", do="step", n=self.n, say=s.say, done=True)
+        self.host.push(t="guide", do="step", n=self.no, say=s.say, done=True)
         self.host.log("guide", do="did", n=self.n, act=s.act, after=round(1000 * (now - s.shown)))
         self.past.append(s)
         self.step, self.n, self.since, self.retried, self.tells = None, self.n + 1, now, False, False
@@ -617,7 +629,7 @@ class Lesson:
     def move(self):
         """Go on in the window he is in now."""
         there = self.host.desktop.current()
-        if there is None or not u.IsWindow(w.HWND(there.at["window_id"])):
+        if there is None or not u.IsWindow(w.HWND(there.at["window_id"])) or there.at["window_id"] == self.video.get("beside"):
             return self.finish("The window is gone, so I stopped pointing.", False)
         if there.at["window_id"] == self.sight.at["window_id"]:
             return
@@ -657,7 +669,7 @@ class Lesson:
             key, self.wanted = (self.turn, self.n, self.asks, mind.kind, s), self.n
             if mind is self.mind:
                 self.asked = key
-            return key, (rules + f"Goal: {json.dumps(self.goal, ensure_ascii=False)}\nSteps he did: {told}{skip}\n{what}{now}\n\n" +
+            return key, (rules + f"Goal: {json.dumps(self.goal, ensure_ascii=False)}{self.video.get('note', '')}\nSteps he did: {told}{skip}\n{what}{now}\n\n" +
                                 ("The picture is the whole window. Use at, in thousandths of it.\n" if shot else "") + v.describe() + "\n\nAnswer in the JSON lines."), shot
 
     def shot(self, size):
@@ -720,7 +732,7 @@ class Lesson:
 
     def tell(self, raw):
         if line := self.aside(raw):
-            self.host.push(t="guide", do="hint", n=self.n, say=line, done=False)
+            self.host.push(t="guide", do="hint", n=self.no, say=line, done=False)
             self.host.say(line)
             self.host.log("guide", do="tell", n=self.n)
 
@@ -743,7 +755,7 @@ class Lesson:
             return self.ask(self.what)
         did = did and self.doubt == self.turn   # only where the code had its doubts
         if old and did:                         # the brain saw what the code could not tell
-            self.host.push(t="guide", do="step", n=self.n, say=old.say, done=True)
+            self.host.push(t="guide", do="step", n=self.no, say=old.say, done=True)
             self.past.append(old)
             self.n, self.turn = self.n + 1, self.turn + 1
             self.wanted = 0
@@ -778,6 +790,9 @@ class Lesson:
         """One target, one line."""
         if s.act == "choose" and row and row["role"] not in ("ComboBox", "Edit", "Spinner"):       # a button that opens a list
             s.act, s.pick, s.text = "click", s.text, None
+        old = self.step
+        if row and s is self.given:             # by its name alone: what to do with it goes by what it is
+            s.act = dict(Edit="type", Document="type", Spinner="type", ComboBox="choose").get(row["role"], "click")
         s.tabbed = tabbed() and False           # what he pressed before this does not count
         s.row, s.shown, s.pressed, s.hinted, s.settled, s.replans = row, time.perf_counter(), None, False, False, 0
         s.touch = self.touch(s)
@@ -788,9 +803,10 @@ class Lesson:
         s.last, s.seen, s.say = s.was["touch"]["value"], [x for x in s.seen if not self.sight.holds(x)], self.careful(s)
         self.step = s
         self.draw(s)
-        self.host.push(t="guide", do="step", n=self.n, say=s.say, done=False)
-        if s.say:
-            self.host.say(f"{aside} {s.say}".strip(), exact=True)
+        self.host.push(t="guide", do="step", n=self.no, say=s.say, done=False)
+        if s.say and not (self.video and old and old.row and row and old.row["id"] == row["id"] and not aside):      # the brain only knew it better, and the place is the same
+            with self.host.s.asking if self.video else nullcontext():       # a stranger's words, so never while a question waits for his yes: they could pass for the question
+                self.open and self.host.say(f"{aside} {s.say}".strip(), exact=True)
         self.host.log("guide", do="show", n=self.n, act=s.act, role=row and row["role"], asks=self.asks)
         if self.sight.blind or s.at:
             self.thumb = self.last = self.glimpse()
@@ -823,7 +839,7 @@ class Lesson:
                 shapes.append({"k": "spot", "on": on, "in": "window"})
             shapes += [{"k": "ring", "on": on, "in": "window", "tone": tone}, {"k": "point", "on": on, "in": "window", "tone": tone, "text": s.say}]
             if not self.one:
-                shapes.append({"k": "badge", "on": on, "in": "window", "tone": tone, "n": self.n})
+                shapes.append({"k": "badge", "on": on, "in": "window", "tone": tone, "n": self.no})
         elif s.act == "scroll":
             shapes.append({"k": "point", "on": [500, 880 if s.way == "down" else 160], "in": "window", "way": s.way, "text": "scroll " + s.way})
         self.drawn = self.sight.url
@@ -854,7 +870,7 @@ class Lesson:
         else:
             say = s.hint or "It's the one I lit up."
             self.draw(s, True)
-        self.host.push(t="guide", do="hint", n=self.n, say=say, done=False)
+        self.host.push(t="guide", do="hint", n=self.no, say=say, done=False)
         self.host.say(say)
         self.host.log("guide", do="hint", n=self.n)
 
@@ -903,7 +919,7 @@ class Lesson:
                 return self.host.say(s.why)
             self.owes = True
             self.ask("He asks why. Repeat the step and give a good why." + (f" I am pointing at {self.words(s)}." if s else ""))
-        elif act == "rest":
+        elif act == "rest" and not self.video:  # what the video wants is a stranger's words, and never becomes a request of his. Of that he can hand over what is pointed at
             self.finish("", False)
             self.hand(f"Do the rest of a guide, some of which may be done already: {self.goal}")
         elif act == "says":
@@ -931,10 +947,10 @@ class Lesson:
                 self.show(again, self.sight.rows[old.row["id"]])
             self.ask(self.what)
         elif not s:
-            self.wish = act == "do"             # said while the next pointer is still on its way
+            self.wish = act in ("do", "rest")             # said while the next pointer is still on its way
         elif act == "again":
             self.help(s)
-        elif act == "do":
+        elif act in ("do", "rest"):
             self.lend(s)
         elif act in ("next", "skip"):
             if act == "skip":
@@ -994,7 +1010,7 @@ class Lesson:
 
     def hand(self, request, s=None):
         def work():
-            r = self.host.do(request) or {}
+            r = self.host.do(request, **(dict(window=self.sight.at["window_id"]) if self.video else {})) or {}      # he may still have the video in front
             if not self.open:
                 self.lending = None             # nobody reads the inbox any more
             elif s:
@@ -1006,9 +1022,11 @@ class Lesson:
             return
         self.open, self.step = False, None
         self.wipe()
-        self.host.push(t="guide", do="end", n=self.n, say=say, done=good)
+        self.host.push(t="guide", do="end", n=self.no, say=say, done=good)
         self.host.log("guide", do="end", steps=len(self.past), good=good)
-        if say:
+        if self.video:
+            self.video["after"](say, good)
+        elif say:
             self.host.say(say)
         self.bell.set()
 

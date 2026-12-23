@@ -200,9 +200,6 @@ class Bulk:
         """What an item says, piece by piece, without its button."""
         self.terppilot.check()
         a = page.client()
-        if not hasattr(a, "raw"):           # the usual view leaves out plain boxes, and what is asked of one of those comes back empty
-            a.raw = a.wanted.Clone()
-            a.raw.TreeFilter = a.RawViewCondition
         try:
             rows = page.rows_of(box.FindAllBuildCache(4, a.kinds, a.raw), self.window.known_page, True)
             name = " ".join((box.CurrentName or "").split())

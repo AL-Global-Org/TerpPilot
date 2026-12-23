@@ -172,7 +172,9 @@ class Desktop:
             row = dict(window=self.numbers[x["window_id"]], app=x["app_name"], title="(private)" if privacy.names.shut(x["window_id"]) else page.tab_name(x["title"])[:100])
             if x["window_id"] == here:
                 row["current"] = True
-            elif x["app_name"].casefold() in BROWSERS and browsers < 4:
+            if box := next((self.numbers[b] for b in native.popups(x["window_id"]) if b in self.numbers), None):
+                row["waits_for"] = f"window {box}"
+            if x["window_id"] != here and x["app_name"].casefold() in BROWSERS and browsers < 4:
                 browsers += 1
                 row["tabs"] = {t["id"]: t["label"][:80] for t in page.tabs(x["window_id"])[:40]}
             lines.append(json.dumps(row, ensure_ascii=False, separators=(",", ":")))

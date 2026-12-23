@@ -1,0 +1,218 @@
+"""Steps for a control that is not on the screen yet, by its name: one answer that goes on in the dialog it opens. Exactly that control is pressed, or nothing.
+
+    python lab/byname_test.py                         without a window or a model: stand-in windows, but the real planner
+    python lab/aside.py lab/byname_test.py real       the same in a real window (dialogs.ps1) and on a page in Chrome, on the hidden desktop
+"""
+import http.server, os, sys, threading, time
+from pathlib import Path
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]; sys.stdout.reconfigure(encoding="utf-8")
+import byname, pilot, plain
+from steps import Steps, brief, short
+good = bad = 0
+
+
+def check(name, ok, seen=""):
+    global good, bad
+    good, bad = good + bool(ok), bad + (not ok); print("PASS" if ok else "FAIL", name, "" if ok else f"| {seen!r}"[:900], flush=True)
+
+
+class Brain:
+    """Writes the given answers, all lines of one at once, and keeps what it was asked."""
+    long, name, short, slow, sees = 10 ** 9, "script", True, False, False
+    def __init__(self, *answers): self.answers, self.asked = list(answers), []
+    def ask(self, text, on_text=None, picture=None): self.asked.append(text); on_text((self.answers.pop(0) if self.answers else 'fail "stop"') + "\n"); return dict(text="", final="")
+    def drop(self): return True
+    def gone(self): return False
+
+
+def job(window, hands, answer, yes=True, desktop=None, then='fail "stop"'):
+    """One request through the planner: (how it ended, what he was asked, the brain, what went wrong)."""
+    asked, said = [], []; brain = Brain(answer, then)
+    L = pilot.TerpPilot(hands, brain, lambda what, chosen: (asked.append(what), yes)[1], lambda kind, **f: kind == "repair" and said.append(f["why"])); L.services = dict(pc=lambda step, w: None)
+    return L.run("do it in the practice window", window, 5, desktop), asked, brain, said
+
+
+# ---- how it is written ----------------------------------------------------------
+def written():
+    for line, step in (('click "Don\'t save"', dict(do="click", name="Don't save")), ('set "New name" "Lisbon \\"2026\\""', dict(do="set", name="New name", value='Lisbon "2026"')), ('add "Notes" "more"', dict(do="set", name="Notes", value="more", add=True)),
+                       ('click \u201cÜbernehmen\u201d', dict(do="click", name="Übernehmen")), ('set "File name" to "a"', dict(do="set", name="File name", value="a"))):
+        check(f"{line} is understood", short(line) == step, short(line)); check("  and written the same way again", short(brief(step)) == step, brief(step))
+    s = Steps(); got = s.add('click 6\nset "New name" "Lisbon"\nclick "OK"\ndone shows "Lisbon"\n') + s.end(); check("in the middle of an answer", [x["do"] for x in got] == ["click", "set", "click", "done"] and got[2] == dict(do="click", name="OK"), got)
+    for line in ('click ""', 'set "New name"', 'click "a" "b"', "click Save"):
+        s = Steps(); got = s.add(line + "\n") + s.end(); check(f"{line} is no step", all(str(x["do"]).startswith("unreadable") for x in got), got)
+    check("names are compared without the marks of a dialog", byname.flat("File &name:") == byname.flat("File name") and byname.flat("Don\u2019t save") == byname.flat("don't save") and byname.flat("Save as\u2026") == byname.flat("Save as..."))
+    check("but with every letter", byname.flat("Löschen") != byname.flat("Loschen") and byname.flat("Save") != byname.flat("Save as") and byname.flat("保存") != byname.flat("删除"))
+
+
+# ---- stand-in windows ------------------------------------------------------------
+class Desk(pilot.Window):
+    """A normal window as the driver tells it. opens: what a press on "Open" brings up, after how many seconds."""
+    def __init__(self, opens=(), after=0, main=(), title="New board", nested=True):
+        super().__init__(self, 1, 1); self.opens, self.after, self.main, self.head, self.nested, self.at_, self.did, self.boxes, self.next = list(opens), after, [("Button", "Open"), ("ListItem", "Trip"), *main], title, nested, None, [], {}, []; self.title = "Boards"
+    def call(self, tool, **a):
+        row = self.rows.get(int(str(a.get("element_token", ":-1")).partition(":")[2])) or {}
+        if tool == "click": self.did.append(("click", row["label"], row["in"])); self.at_ = time.perf_counter() if row["label"] == "Open" else None if row["in"] else self.at_
+        if tool == "click" and row["in"] and self.boxes: self.main.append(("ListItem", list(self.boxes.values())[-1]))
+        if tool == "set_value": self.did.append(("set", row["label"], row["in"], a["value"])); self.boxes[row["label"]] = a["value"]
+        if tool == "click" and row["in"] and self.next: self.opens, self.next, self.at_ = self.next, [], time.perf_counter()
+        return dict(ok=True, ms=1, text="", data={})
+    def read(self):
+        up = self.at_ is not None and time.perf_counter() - self.at_ >= self.after; rows, tree = [], [f'- Window "Boards"']
+        if up and self.opens:           # in Windows the dialog comes first, so every number behind it moves
+            if self.nested: tree.append(f'  - Window "{self.head}"')
+            for role, label, *more in self.opens:
+                off = bool(more and more[0] == "needs a name" and not self.boxes); rows.append(dict(role=role, label=label, value=self.boxes.get(label, ""), enabled=not off, **{"in": True}))
+                if role == "Text": tree.append(f'    - Text "{label}"')
+                else: tree.append(f'    - [{len(rows) - 1}] {role} "{label}"')
+        for role, label in self.main: rows.append(dict(role=role, label=label, value="", enabled=True, **{"in": False})); tree.append(f'  - [{len(rows) - 1}] {role} "{label}"')
+        self.rows, self.tree, self.snapshot, self.old, self.blind = dict(enumerate(rows)), "\n".join(tree), "s", False, False
+        self.options = {}; self.labels = [r["label"] for r in rows if r["role"] == "Text"]; self.text = "\n".join(f"{r['label']}\n{r['value']}" for r in rows); return self
+
+
+NEW = [("Text", "What should it be called?"), ("Edit", "Name"), ("Button", "Create", "needs a name"), ("Button", "Cancel")]
+def in_dialogs():
+    done = lambda w: [d[:2] + d[3:] for d in w.did if d[2]]
+    w = Desk(NEW); r, asked, b, said = job(w, w, 'click 0\nset "Name" "Lisbon"\nclick "Create"\ndone shows "Lisbon"')
+    check("one answer goes on in the dialog it opened", r["status"] == "done" and r["calls"] == 1 and done(w) == [("set", "Name", "Lisbon"), ("click", "Create")] and not said, (r, w.did, said))
+    w = Desk(NEW, .5); r, _, b, said = job(w, w, 'click 0\nset "Name" "Lisbon"\nclick "Create"\ndone shows "Lisbon"'); check("also when it takes a moment to open", r["status"] == "done" and len(done(w)) == 2, (r, w.did, said))
+    w = Desk(NEW); r, _, b, _ = job(w, w, 'click 0\nset "Name" "Lisbon"\nlook'); check("what ran is told back by its name, not by a number the brain never saw", 'set "Name" "Lisbon"' in b.asked[1], b.asked[1])
+    # Nothing may be pressed in any of these, and the brain gets the window as it is then.
+    for name, w, answer in (("two buttons of that name", Desk([("Button", "Create"), ("Button", "Create"), ("Button", "Cancel")]), 'click "Create"'), ("the button is called something else", Desk([("Button", "Create and share"), ("Button", "Cancel")]), 'click "Create"'),
+                            ("it never opens", Desk([]), 'click "Create"'), ("it opens too late", Desk(NEW, 9), 'set "Name" "x"'), ("the only one of that name was there before", Desk([], main=[("Button", "Save")]), 'click "Save"'),
+                            ("the dialog has none, the window behind it does", Desk(NEW, main=[("Button", "Save")]), 'click "Save"'), ("a dialog that has not come yet, while the same word stands in the window", Desk([("Button", "Save")], 9, [("Button", "Save")]), 'click "Save"'),
+                            ("only text says so", Desk([("Text", "Create"), ("Button", "Cancel")]), 'click "Create"'), ("only a letter is different", Desk([("Button", "Loschen")]), 'click "Löschen"'), ("OK under something nobody has read", Desk([("Text", "Stop the import now?"), ("Button", "OK"), ("Button", "Cancel")]), 'click "OK"'),
+                            ("nor OK written another way", Desk([("Text", "Stop the import now?"), ("Button", "&OK"), ("Button", "Cancel")]), 'click "OK..."'), ("a box to tick that may be ticked already", Desk([("CheckBox", "Whole words"), ("Button", "Find")]), 'click "Whole words"'),
+                            ("Yes, too", Desk([("Button", "Yes"), ("Button", "No")]), 'click "Yes"'), ("and No", Desk([("Button", "Yes"), ("Button", "No")]), 'click "No"')):
+        t = time.perf_counter(); r, asked, b, said = job(w, w, f'click 0\n{answer}\nclick 1\ndone shows "Trip"'); t = time.perf_counter() - t
+        check(f"{name}: nothing is pressed, and nothing after it runs", w.did == [("click", "Open", False)] and len(b.asked) == 2 and "Problem: " in b.asked[1] and not asked and r["repairs"] == 0 and t < 4, (w.did, said, r["repairs"], round(t, 1)))
+    w = Desk([]); L = pilot.TerpPilot(w, Brain('click 0\nclick "Create"\nlook'), None); L.run("make a board", w, 5); heard = plain.stuck(*L.stuck, 1); check("if it stays at that, he hears which one was not there", heard.startswith("I could not press Create: nothing called 'Create' came up."), heard)
+    w = Desk([("Text", "New name for Trip"), ("Edit", "New name"), ("Button", "OK")], title="Rename"); r, _, b, said = job(w, w, 'click 0\nset "New name" "Rome"\nclick "OK"\ndone shows "Rome"')
+    check("OK is pressed in a dialog where a box had the right name already", r["status"] == "done" and done(w)[-1] == ("click", "OK"), (w.did, said))
+    w = Desk(NEW); w.next = [("Text", "There is a Rome already. Replace it?"), ("Button", "OK"), ("Button", "Cancel")]; r, _, b, said = job(w, w, 'click 0\nset "Name" "Rome"\nclick "Create"\nclick "OK"\nlook')
+    check("but not in the next dialog, even if that has the same title", done(w)[-1] == ("click", "Create") and "not read yet" in said[0], (w.did, said))
+    w = Desk([("Button", "Save"), ("Button", "Cancel")], .3, [("Button", "Save")]); r, _, b, said = job(w, w, 'click 0\nclick "Save"\ndone gone "Cancel"'); check("of two with one name the one in the new dialog", w.did[1:] == [("click", "Save", True)], (w.did, said))
+    w = Desk([("Button", "Save"), ("Button", "Cancel")], main=[("Button", "Save")]); r, _, b, said = job(w, w, 'click 0\nlook', then='look'); w2 = Desk([("Button", "Save"), ("Button", "Cancel")], main=[("Button", "Save")]); r, _, b, said = job(w2, w2, 'click 0\nclick 2\nlook')
+    check("a number from before the dialog is not used for one of two that say the same", w2.did == [("click", "Open", False)], (w2.did, said))
+    for on, want in (("on", [("click", "Whole words")]), ("off", [])):
+        w = Desk([("CheckBox", "Whole words"), ("Button", "Find")]); r, _, b, said = job(w, w, f'click 0\nset "Whole words" "{on}"\nlook'); check(f"a box to tick is set {on}, by its name", done(w) == want and (on == "off" or 'click "Whole words"' in b.asked[1]), (w.did, said, b.asked[1:]))
+    for name, press, want in (("the Save of a part of the window that only got another title is not new", 'click "Save"', []), ("and a number in it still counts", "click 1", [("click", "Save")])):
+        w = Desk([("Edit", "Text"), ("Button", "Save")], main=[("Button", "Save")], title="Plan.txt"); w.at_ = 0; call = w.call
+        def star(tool, **a): r = call(tool, **a); w.head = "Plan.txt *"; return r
+        w.call = star; r, _, b, said = job(w, w, f'click 2\n{press}\nlook'); check(name, done(w) == want, (w.did, said))
+    w = Desk([("Button", "Save")], main=[("Button", "Save")]); w.read(); n = byname.Names(w, 0); w.at_ = 0; w.read(); named = lambda id: n.mixed(w, ("Button", "Save"), dict(do="click", id=id, called="Save"))
+    check("one found by its name still has to be the one in the dialog when it is pressed", not named(0) and named(3), w.tree)
+    w = Desk([("Button", "OK"), ("Button", "Cancel")], .05); w.at_ = 0; w.opens = []; w.read(); L = byname.Names(w, 0); w.opens = [("Button", "OK")]; L_ = type("Me", (), dict(steps=[], check=lambda s: None))()
+    try: L.find(L_, dict(do="click", name="OK"), w); why = ""
+    except pilot.Unseen as e: why = str(e)
+    check("an OK that came up by itself since the brain looked is not pressed", "nothing called 'OK'" in why, why)
+    L_.steps = [dict(do="click", id=0), dict(do="go", url="x")]; w.opens = [("Button", "Create")]
+    try: L.find(L_, dict(do="click", name="Create"), w); why = ""
+    except pilot.Unseen as e: why = str(e)
+    check("nor anything after a step to another place", "cannot be found" in why, why)
+    w = Desk(NEW); b = Brain('{"do":"click","name":"Open","id":0}\n{"do":"set","name":"Name","value":"Bern"}\n{"do":"click","name":"Create"}\n{"do":"look"}', '{"do":"fail","say":"stop"}'); b.short = False; L = pilot.TerpPilot(w, b, None); L.run("make a board", w, 5)
+    check("the same written as JSON", done(w) == [("set", "Name", "Bern"), ("click", "Create")] and '"name": "Create"' in b.asked[1] and '"called"' not in b.asked[1], (w.did, b.asked[1:]))
+    w = Desk(NEW, nested=False); r, _, _, said = job(w, w, 'click 0\nset "Name" "x"\nclick "Create"\ndone gone "Name"'); check("a form that opens inside the window itself", done(w) == [("set", "Name", "x"), ("click", "Create")], (w.did, said))
+    # The yes comes from what the control says.
+    ask = [("Text", "Delete all 3 boards for good?"), ("Button", "Delete"), ("Button", "Cancel")]
+    w = Desk(ask); r, asked, *_ = job(w, w, 'click 0\nclick "Delete"\ndone gone "Cancel"', yes=False); check("a Delete by its name asks, and a no does nothing", asked == ["Delete"] and not done(w) and r["status"] == "declined", (asked, w.did, r))
+    w = Desk(ask); r, asked, *_ = job(w, w, 'click 0\nclick "Delete"\ndone gone "Cancel"'); check("  and a yes presses it, once", asked == ["Delete"] and done(w) == [("click", "Delete")], (asked, w.did, r))
+    w = Desk([("Edit", "Reason"), ("Text", "Delete all 3 boards for good?"), ("Button", "OK")]); r, asked, *_ = job(w, w, 'click 0\nset "Reason" "old"\nclick "OK"\nlook', yes=False); check("an OK asks by what the dialog says", len(asked) == 1 and "Delete all 3 boards" in asked[0] and done(w) == [("set", "Reason", "old")], (asked, w.did))
+    w = Desk([("Edit", "Password"), ("Button", "Sign in")]); read = w.read
+    def secret(): read(); [r.update(is_password=True) for r in w.rows.values() if r["label"] == "Password"]; return w
+    w.read = secret; r, *_, said = job(w, w, 'click 0\nset "Password" "hunter2"\nlook'); check("a password is never filled in by name either", not done(w) and "type your password" in r["say"], (w.did, r, said))
+    w = Desk(NEW); L = pilot.TerpPilot(w, None, None); t = threading.Timer(.4, lambda: setattr(L, "halted", True)); w.after = 9; L.brain = Brain('click 0\nset "Name" "x"\nlook'); t.start(); at = time.perf_counter(); r = L.run("do it", w, 5); check("stop is heard while it waits", r["status"] == "stopped" and time.perf_counter() - at < 1.2 and not done(w), r)
+    many = Desk(NEW, main=[("ListItem", f"Board {n}") for n in range(1500)]).read(); n = byname.Names(many, 0); many.at_ = 0; many.read(); t = time.perf_counter(); hit = n.in_window(dict(do="set", name="Name"), many, True); t = 1000 * (time.perf_counter() - t); check(f"1,500 rows behind the dialog: found in {t:.0f} ms", hit[1] and t < 250, (hit[1], t))
+
+
+class Site(pilot.Window):
+    """A page: rows are (number, role, name, in a dialog, place). The press on number 1 turns the first list into the second."""
+    def __init__(self, was, now, url="https://practice.test/a", to=None, slow=0):
+        super().__init__(None, 1, 1); self.sides, self.url, self.to, self.slow, self.up, self.did, self.title, self.tabs, self.snapshot, self.told = (was, now), url, to or url, slow, None, [], "Practice", [dict(id=900, role="TabItem", label="Create", selected=True)], True, None
+    def tap(self): pass
+    def coming(self): return self.up is not None and time.perf_counter() - self.up < self.slow
+    def steady(self):
+        side = self.sides[self.up is not None]; self.url = self.to if self.up else self.url
+        self.body = [dict(id=i, role=role, label=label, value="", selected=None, focused=False, hint="", enabled=True, dialog=dialog, at=(x, y, x + 80, y + 20)) for i, role, label, dialog, (x, y) in side]
+        self.rows = {r["id"]: r for r in self.tabs + self.body if r["role"] != "Text"}; self.labels, self.blind = [r["label"] for r in self.body if r["role"] == "Text"], False; self.text = "\n".join(r["label"] for r in self.body); return self
+    read = recent = steady
+    def settle(self): return self
+    def cursor(self): return None
+    def picking(self): return []
+    def his(self, r): return False
+    def value_of(self, r): return ""
+    def reach(self, r): return True
+    def signature(self, step): return self.url, step.get("id")
+    def whose(self, id, alone=True): return self.around(id)[0]
+    def around(self, id): return ("A dialog\n" + "\n".join(self.labels), True) if self.rows[id]["dialog"] else ("", False)
+    def describe(self): return self.text
+    def click(self, r): self.did.append(r["id"]); self.up = time.perf_counter() if r["id"] == 1 else self.up
+
+
+def on_pages():
+    base = [(1, "Button", "Open", False, (10, 10)), (2, "Button", "Save", False, (10, 50))]; box = [(7, "Button", "Save", True, (400, 300)), (8, "Button", "Cancel", True, (500, 300))]
+    for name, page, answer, want in (("the new one in a dialog, not the one behind it", Site(base, base + box), "Save", [1, 7]), ("a page whose background is taken away behind the dialog", Site(base, box), "Save", [1, 7]),
+            ("the old button, drawn anew", Site(base, [(1, "Button", "Open", False, (10, 10)), (12, "Button", "Save", False, (10, 50))]), "Save", [1]), ("the same in a dialog", Site(base, [(1, "Button", "Open", False, (10, 10)), (12, "Button", "Save", True, (10, 50))]), "Save", [1]),
+            ("two new ones", Site(base, base + [(7, "Button", "Create", True, (400, 300)), (8, "Button", "Create", True, (500, 300))]), "Create", [1]), ("a part that opens in the page", Site(base, base + [(7, "Button", "Create", False, (10, 90))]), "Create", [1, 7]),
+            ("a tab of the browser with that name", Site(base, base), "Create", [1]), ("another page", Site(base, [(7, "Button", "Create", False, (10, 90))], to="https://practice.test/b"), "Create", [1]), ("a dialog with an address of its own", Site(base, base + [(7, "Button", "Create", True, (400, 300))], to="https://practice.test/a/new"), "Create", [1, 7]),
+            ("a page that only moved", Site(base, [(1, "Button", "Open", False, (10, -200)), (7, "Button", "Reply", False, (10, 90))]), "Reply", [1]), ("a page that does not stop loading", Site(base, base + box, slow=99), "Save", [1])):
+        r, _, b, said = job(page, None, f'click 1\nclick "{answer}"\nlook'); check(f"on a page, {name}: {'pressed' if len(want) > 1 else 'nothing is pressed'}", page.did == want, (page.did, said))
+
+
+# ---- the real thing -----------------------------------------------------------------
+PAGE = """<!doctype html><title>Practice</title><style>body{font:16px sans-serif;height:3000px}dialog,[role=dialog]{padding:20px}[role=dialog]{position:fixed;top:200px;left:300px;background:#fff;border:1px solid}</style><script>did=[];d=x=>did.push(x);
+function soon(f){setTimeout(f,400)}
+function box(html){let e=document.createElement('div');e.setAttribute('role','dialog');e.setAttribute('aria-label','Box');e.innerHTML=html;document.body.append(e)}</script>
+<button onclick="d('saved behind')">Save</button> <button onclick="soon(()=>m.showModal())">New board</button> <button onclick="soon(()=>box('<button onclick=d(1)>Create</button> <button onclick=d(2)>Create</button>'))">Two alike</button>
+<button onclick="d('nothing')">Nothing</button> <button onclick="soon(()=>box('<p>Delete the board Trip?</p><button onclick=&quot;d(\\'deleted\\')&quot;>Delete</button>'))">Remove</button> <button onclick="soon(()=>box('<label>Title <input aria-label=Title></label><button onclick=&quot;d(\\'made \\'+document.querySelector(\\'[aria-label=Title]\\').value);this.parentNode.remove()&quot;>Save</button>'))">Rename</button>
+<dialog id=m aria-label="New board"><p>What should it be called?</p><input aria-label="Name"><button onclick="d('made '+document.querySelector('[aria-label=Name]').value);m.close()">Create</button><button onclick="m.close()">Cancel</button></dialog>"""
+
+
+class Serve(http.server.BaseHTTPRequestHandler):
+    def do_GET(self): self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(PAGE.encode())
+    def log_message(self, *a): pass
+
+
+def real():
+    import desk, lab_chrome as lc, native
+    from desktop import Desktop; from hands import Hands
+    hands = Hands("byname"); hands.call("set_agent_cursor_enabled", enabled=False); D, site = None, None
+    def number(w, label): w.read(); return next(i for i, r in w.rows.items() if (r.get("label") or "") == label and r["role"] == "Button")
+    def tries(cases, start, did):
+        for name, opens, answer, want, ask, yes in cases:
+            w = start(); did(); L = job(w, hands, (opens if " > " in opens else f"click {number(w, opens)}") + f"\n{answer}", yes, then='done "Done."'); r, asked, b, said = L; time.sleep(.4); got = did()
+            check(f"{name} ({r['total_ms']} ms, {len(b.asked)} answer{'s' * (len(b.asked) > 1)})", got == want and bool(asked) == ask, (got, asked, said, r["status"]))
+    try:
+        D = desk.Desk("byname", "dialogs.ps1"); old = 0
+        def did(): nonlocal old; all_ = [str(x) for x in D.state()["did"] or []]; got, old = all_[old:], len(all_); return got
+        def start():            # every try starts with only the main window
+            d = Desktop(hands, only={D.pid}); d.watching = False; x = next(x for x in d.windows() if x["title"] == "Boards" and not native.u.GetWindow(x["window_id"], 4))
+            for _ in range(20):
+                if not (up := native.popups(x["window_id"])): break
+                for h in up: native.u.PostMessageW(h, 0x10, 0, 0)
+                time.sleep(.2)
+            return d.at(x)
+        tries([("window: a new board in one answer", "New board...", 'set "Name" "Lisbon"\nclick "Create"\ndone shows "Lisbon"', ["made Lisbon"], False, True), ("a dialog that takes a second to come", "Slow...", 'set "Name" "Rome"\nclick "Create"\ndone shows "Rome"', ["made Rome"], False, True),
+               ("Save in the dialog, not the one behind it", "Export...", 'click "Save"\nlook', ["exported"], False, True), ("two buttons of one name", "Two alike...", 'click "Create"\nclick "Create"\nlook', [], False, True), ("another word on the button", "Other words...", 'click "Create"\nlook', [], False, True),
+               ("nothing opens", "Nothing", 'click "Create"\nlook', ["nothing"], False, True), ("Delete asks, and a no does nothing", "Remove...", 'click "Delete"\nlook', [], True, False), ("  a yes does it", "Remove...", 'click "Delete"\nlook', ["deleted"], True, True),
+               ("the file window of Windows itself", "Save as...", 'set "File name" "practice list"\nclick "Save"\nlook', ["saved as practice list.txt"], False, True),
+               ("from a menu into the dialog it opens", 'menu "File" > "Close board"', 'click "Don\'t keep"\nlook', ["closed"], False, True),
+               ("OK under a question nobody has read", "Question...", 'click "OK"\nlook', [], False, True)], start, did)
+        site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Serve); threading.Thread(target=site.serve_forever, daemon=True).start(); where = f"127.0.0.1:{site.server_port}"
+        pid, hwnd = lc.reuse(hands, f"http://{where}/"); time.sleep(2); d = Desktop(hands, only={pid}); d.watching = False; tab = lc.Tab(next(x for x in lc.pages() if where in x["url"])["webSocketDebuggerUrl"])
+        def fresh(): tab.js("location.reload()"); time.sleep(1); return next(d.at(x) for x in d.windows() if x["window_id"] == hwnd)
+        tries([("page: a new board in one answer", "New board", 'set "Name" "Lisbon"\nclick "Create"\nlook', "made Lisbon", False, True), ("Save in the dialog, not the one behind it", "Rename", 'set "Title" "Oslo"\nclick "Save"\nlook', "made Oslo", False, True), ("two buttons of one name", "Two alike", 'click "Create"\nlook', "", False, True),
+               ("nothing opens, and the old Save stays alone", "Nothing", 'click "Save"\nlook', "nothing", False, True), ("Delete asks, and a no does nothing", "Remove", 'click "Delete"\nlook', "", True, False), ("  a yes does it", "Remove", 'click "Delete"\nlook', "deleted", True, True)], fresh, lambda: tab.js("did.splice(0).join()") or "")
+        tab.close()
+    finally:
+        if D: D.close()
+        if site: site.shutdown()
+        if lc.mine(): lc.stop()
+        hands.close()
+
+
+if __name__ == "__main__":
+    if "real" in sys.argv:
+        if not os.environ.get("TERPPILOT_LAB"): sys.exit("run this through lab/aside.py")
+        real()
+    else: written(); in_dialogs(); on_pages()
+    print(f"{good} of {good + bad} right"); sys.exit(bool(bad))

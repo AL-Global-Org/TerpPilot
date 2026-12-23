@@ -224,5 +224,7 @@ if __name__ == "__main__":
         try: dict(ALL, real=real)[name]()
         except Exception as e: import traceback; traceback.print_exc(); check(f"{name} ran", False, repr(e))
     print("FAILED: " + ", ".join(failed) if failed else "programs: all good", flush=True)
-    for q in __import__("psutil").Process().children(recursive=True): q.kill()
+    for q in __import__("psutil").Process().children(recursive=True):
+        try: q.kill()
+        except __import__("psutil").NoSuchProcess: pass          # it ended by itself just now
     os._exit(bool(failed))

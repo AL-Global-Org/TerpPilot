@@ -8,6 +8,7 @@ import time
 from urllib.parse import unquote, urlsplit
 
 import effects
+import knobs
 import native
 import words
 
@@ -84,18 +85,131 @@ def loud(window, text):
     return False
 
 
+class Form:
+    """What stands in the boxes of a window while they are filled in. One choice can put others back: another course clears the day and the lunch, another country the town.
+    That is noticed here before the button that saves is pressed, and not by a brain that only knows how the window was."""
+    CHOICES, BOXES = {"ComboBox", "CheckBox", "RadioButton"}, {"ComboBox", "CheckBox", "RadioButton", "Edit", "Spinner", "Slider"}
+
+    def __init__(self):
+        self.at, self.stirred, self.told = None, False, set()       # which window; was something pressed since it was read
+        self.clear()
+
+    def clear(self):
+        self.was, self.mine, self.chose, self.boxed, self.next, self.had = {}, {}, "", True, None, {}      # how it was, what was put in, the first choice, were it only boxes to tick, what is being put in now, what the changed fields said before
+
+    @staticmethod
+    def boxes(window):
+        out, page, seen = {}, hasattr(window, "tap"), {}
+        for i, r in window.rows.items():
+            if r["role"] in Form.BOXES and not r.get("is_password") and not r.get("seen") and not re.search(r"\bRow \d+$", r.get("label") or ""):       # the cells of a table work things out
+                name = r["role"], r.get("label")
+                seen[name] = seen.get(name, -1) + 1
+                out[i if page else (*name, seen[name])] = r
+        return out
+
+    def before(self, step, window, meant):
+        """This step comes next. meant: role and name of its control as the brain saw it. Gives what speaks against it, or nothing."""
+        do, page, self.next = step["do"], hasattr(window, "tap"), None
+        if self.at != window.at["window_id"]:
+            self.clear()
+            self.at = window.at["window_id"]
+        if getattr(window, "blind", False) or do == "scroll":
+            return ""
+        row = window.rows.get(step.get("id")) or {}
+        role, name = meant or (row.get("role"), row.get("label"))
+        fills = do == "set" and role in self.BOXES or do == "click" and role in ("CheckBox", "RadioButton")
+        presses = do == "click" and role in ("Button", "SplitButton")
+        if fills and not page and role == "Edit" and self.stirred and not self.chose:      # selecting a row has filled it in meanwhile. Asking this one box takes a hundredth of a whole reading
+            try:
+                if row.get("role") == role and not row.get("is_password") and (h := knobs.own(window, row, "edit")):
+                    row["value"] = knobs.text_of(h)
+            except ValueError:
+                pass
+        elif fills and role in self.CHOICES and (self.stirred and not self.was or role == "CheckBox" and self.chose) or presses and self.chose:
+            (window.recent if page else window.read)()
+            self.stirred = False
+        if fills:
+            now = self.boxes(window)
+            hits = [k for k, r in now.items() if (r["role"], r.get("label")) == (role, name)]
+            k = next((k for k in hits if now[k] is window.rows.get(step["id"])), hits[0] if len(hits) == 1 else None)
+            if k is None:
+                return self.clear() or ""
+            row, value = now[k], step.get("value")
+            self.next = k, role, name, True if role == "RadioButton" else not row.get("selected") if role == "CheckBox" else value if isinstance(value, str) and not step.get("add") else None
+            if role == "Edit" and row.get("value") and flat(row["value"]) not in map(flat, self.mine.values()):
+                self.had.setdefault(name, row["value"])
+            if role in self.CHOICES and not self.was:
+                self.was = {k: dict(r) for k, r in now.items()}
+        elif presses:
+            new = [x for x in self.changed(window) if x not in self.told] if self.chose and not re.match(r"\W*(?:cancel|close|dismiss|back|abbrechen)\b", name or "", re.I) else []       # those save nothing
+            self.told |= set(new)
+            if new:
+                return (f"{(name or role)[:80]!r} was not pressed yet, because other things in the form changed by themselves after {self.chose[:80]!r} was set: {'; '.join(new[:8])}. "
+                        "Put back what the goal does not ask to change, and then press it")
+            self.was, self.mine, self.chose, self.boxed = {}, {}, "", True        # what it does to the form is its own business
+        elif not (do == "click" and role in ("Edit", "Text")):
+            self.clear()                                        # another row or tab, or something typed: nobody knows what that changes
+        return ""
+
+    def after(self, step):
+        """It was done."""
+        self.stirred = self.stirred or step["do"] not in ("set", "scroll")
+        if self.next:
+            k, role, name, value = self.next
+            self.mine[k] = value
+            self.chose = self.chose or (name or role if role in self.CHOICES else "")
+            self.boxed = self.boxed and role not in ("ComboBox", "RadioButton")
+
+    def changed(self, window):
+        """What is not as it was, or as it was put in: in words, one line each."""
+        out, on, off, now = [], [], [], self.boxes(window)
+        q = lambda text: '"' + " ".join(str(text or "").split())[:80] + '"'
+
+        def same(a, b):
+            try:
+                return flat(a) == flat(b) or float(a) == float(b)
+            except (TypeError, ValueError):
+                return False
+        for k, had in self.was.items():
+            r, want, name = now.get(k), self.mine.get(k), q(had.get("label"))
+            if r is None or had["role"] == "Edit" and had.get("enabled") is False is r.get("enabled"):       # the second: a sum the form works out itself, nobody can put that back
+                continue
+            if had["role"] == "RadioButton":
+                if r.get("selected") and not had.get("selected") and not want:
+                    on.append(name)
+                elif not r.get("selected") and (had.get("selected") or want):
+                    off.append(name)
+            elif had["role"] == "CheckBox":
+                want = had.get("selected") if want is None else want
+                if not self.boxed and None not in (want, r.get("selected")) and bool(r["selected"]) != bool(want):
+                    out.append(f"{name} was {'on' if want else 'off'} and is {'off' if want else 'on'} now")           # a box that ticks others, such as "all of them", is there for that
+            elif had.get("value") and k not in self.mine and not same(r.get("value"), had["value"]) or \
+                    want and not same(r.get("value"), want) and (not r.get("value") or same(r["value"], had.get("value")) or same(had.get("value"), want)):
+                out.append(f"{name} said {q(want or had['value'])} and says {q(r.get('value'))} now")
+        if on:
+            out.insert(0, f"{' and '.join(on)} is chosen now" + (f" instead of {' and '.join(off)}" if off else ""))
+        return out
+
+    def before_that(self):
+        """What the fields said that were changed for this, in case the window does not take the new words: the old ones show how it wants them."""
+        return "".join(f". Before, {k[:80]!r} said {v[:120]!r}" for k, v in self.had.items() if k)[:500]
+
+
 class Press:
     """The last thing that was pressed, and the window right before it."""
 
     def __init__(self, step, name, window, steps=()):
         sets = [(s.get("id"), str(s.get("value", s.get("text")) or "")) for s in steps if s["do"] in ("set", "type")]
         page = hasattr(window, "tap")
+        self.did = "chose" if step["do"] == "menu" else "pressed"
         self.step, self.name, self.typed = step, " ".join(name.split())[:60], [flat(t) for _, t in sets if len(flat(t)) > 2]
         self.window, self.was, self.words, self.place = window.at["window_id"], state(window), {flat(t) for t in said(window)}, self.spot(window)
         self.rows, self.url = window.rows if page else {i: dict(r, value=dict(sets).get(i, r.get("value"))) for i, r in window.rows.items()}, getattr(window, "url", "")
+        self.body = getattr(window, "body", None)
         self.ocr, self.sure = getattr(window, "ocr", ""), False       # what its picture said; and did its picture change
         self.text = "\n".join([getattr(window, "text", "")] + [t for _, t in sets if not page])       # a normal window was not read again after it was filled in
         self.boxes, self.bad = [] if page else native.popups(self.window), {i for i, r in window.rows.items() if r.get("wrong")}
+        self.ticks = {} if page or step["do"] != "menu" or step.get("id") is not None else knobs.ticks(self.window, step["path"])
         # A shortcut or a menu command often does its work without a trace, a button hardly ever.
         self.alone = step["do"] == "click" or step["do"] == "key" and bool(re.fullmatch(r"(?i)enter|return|space", step["keys"]))
         self.picks = step["do"] == "click" and window.rows[step["id"]]["role"] in OPENS
@@ -107,6 +221,22 @@ class Press:
         """Did this check hold before the press already?"""
         import pilot
         return not (isinstance(check, dict) and "changed" in check) and pilot.Window.holds(self, check)
+
+    def listed(self, text):
+        """Did this stand in a line of a list? That it is out of sight now does not say that it is gone."""
+        def line(r):
+            for _ in range(6):
+                if not r or r["role"] in ("ListItem", "DataItem", "TreeItem"):
+                    return bool(r)
+                r = self.rows.get(r.get("parent_index"))
+        return any(line(r) and flat(text) in flat(r.get("label")) + "\n" + flat(r.get("value")) for r in self.rows.values())
+
+    def tick(self):
+        """What the menu says about the command that was chosen there: has it got a tick now, and did another lose it to it, as with sizes of which one holds? Nothing if the press changed no tick."""
+        now, name = self.ticks and knobs.ticks(self.window, self.step["path"]), self.ticks and knobs.flat(self.step["path"][-1])
+        if not now or name not in now or now[name] == self.ticks.get(name):
+            return None
+        return now[name], now[name] and any(had and not now.get(x, True) for x, had in self.ticks.items())
 
     def turned(self, window):
         """Is the switch that was pressed the other way round now? Nothing if it cannot be seen, or is no switch."""
@@ -144,6 +274,9 @@ class Press:
         """A check that does not hold, or held already, can still be about something that did happen: it was only guessed in other words. True if what was pressed shows that itself:
         it says "Pause" now, its number went up, its link has led to its address, or it is a tab that was open already. Whatever else changed in the window proves nothing, and nothing
         stands in for a word or number he said himself: 60 is not 70 if he wanted 70."""
+        if self.ticks:                      # "150%" has the tick now, and "100%" lost it
+            x, tick = check if isinstance(check, str) else isinstance(check, dict) and check.get("shows"), self.tick()
+            return bool(x and tick and tick[1]) and (within(x, self.step["path"][-1]) or within(self.step["path"][-1], x))
         had, now = self.rows.get(self.step.get("id")), self.now(self.step.get("id"), window)
         if self.step["do"] != "click" or not had or had.get("seen") or not isinstance(check, (str, dict)):
             return False

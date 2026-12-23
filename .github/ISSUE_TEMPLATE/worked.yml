@@ -1,0 +1,17 @@
+name: It works on my PC
+description: One minute, and it helps the next person with a PC like yours
+labels: [worked]
+body:
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: "In TerpPilot's folder: .venv\\Scripts\\python src\\doctor.py --report. Look it over before you paste it here."
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: said
+    attributes:
+      label: What did you try first, and how did it go?
+      placeholder: |
+        "Play the second video" worked at once. It heard "gears" as "skiers" twice.

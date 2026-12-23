@@ -121,7 +121,7 @@ function Install-Packages([string[]]$What) {        # says what is big, so that 
 }
 
 Write-Host ''
-Write-Host '  TerpPilot' -ForegroundColor Green -NoNewline; Write-Host '  Talk to your PC. It does the rest.'
+Write-Host "  TerpPilot $(Get-Content -LiteralPath (Join-Path $Root 'VERSION') -ErrorAction SilentlyContinue)".TrimEnd() -ForegroundColor Green -NoNewline; Write-Host '  Talk to your PC. It does the rest.'
 
 # ---- can it work here at all? ----
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Stop-Here 'Whoever manages this PC has limited PowerShell, and this cannot work with that. Ask them to allow this folder, or use another PC.' }
@@ -326,7 +326,10 @@ $ok = $LASTEXITCODE         # 0 all there, 2 only a sign-in is missing
 Write-Host ''
 if ($ok -eq 0) { Write-Host '  Ready. Start it with the icon or start.cmd, then press Ctrl+Alt+L and talk.' -ForegroundColor Green }
 elseif ($ok -eq 2) { Write-Host '  Ready, except for signing in. Start it with the icon or start.cmd, and click Sign in.' -ForegroundColor Green }
-else { Write-Host '  Almost. Do what stands behind FIX above. It can be repeated as often as you like.' -ForegroundColor Yellow }
+else {
+    Write-Host '  Almost. Do what stands behind FIX above. It can be repeated as often as you like.' -ForegroundColor Yellow
+    Write-Host '  Stuck? This makes a short report without private things, for asking: .venv\Scripts\python src\doctor.py --report' -ForegroundColor Yellow
+}
 if ($ok -in 0, 2 -and -not $Yes -and -not $Keep) { Write-Host ''; if (Ask-Yes 'Start it now?') { Start-Process (Join-Path $Venv 'Scripts\pythonw.exe') "`"$start`"" -WorkingDirectory $Root } }
 Write-Host ''
 if ($ok -notin 0, 2) { exit 1 }

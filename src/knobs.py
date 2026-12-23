@@ -7,6 +7,7 @@ Each change is read back. What did not take raises a ValueError with the reason 
 """
 import ctypes as c
 import datetime
+import json
 import re
 import threading
 import time
@@ -60,7 +61,26 @@ def one(want, names, what="here", loose=False):
             return hits[0]
         if hits:
             raise ValueError(f"{len(hits)} entries fit {want!r} {what}: " + ", ".join(names[i] for i in hits[:12]))
-    raise ValueError(f"{want!r} is not {what}. There is: " + ", ".join(n for n in names if n)[:900])
+    if loose:                               # "Price: low to high" for "Price, low to high"
+        bare = lambda n: " ".join(re.sub(r"[,;:](?=\s|$)|\s[-\u2013\u2014](?=\s)", " ", n).split())        # only these: "A-" is not "A+", and "C" is not "C++"
+        hits = [i for i, n in enumerate(have) if bare(want) and bare(n) == bare(want)]
+        if len(hits) == 1:
+            return hits[0]
+    raise ValueError(f"{want!r} is not {what}. There is: " + ", ".join(json.dumps(n, ensure_ascii=False) if "," in n else n for n in names if n)[:900])
+
+
+def named(window, said, long=25):
+    """What a long drop-down offers of the things he spoke of. The brain gets only the beginning of such a list, and then takes what comes closest in it."""
+    out, spoken = [], " ".join(re.findall(r"\w+", said.casefold()))
+    heard = {x for x in spoken.split() if len(x) > 3}
+    for i, names in (getattr(window, "options", None) or {}).items():
+        if len(names) > long:
+            plain = [" ".join(re.findall(r"\w+", n.casefold())) for n in names]
+            hits = [n for n, p in zip(names, plain) if p and (f" {p} " in f" {spoken} " or p in spoken and re.search(r"[^\x00-\u052f]", p))]        # some write without spaces
+            hits = hits or [n for n, p in zip(names, plain) if heard & set(p.split())]
+            if 0 < len(hits) < 9:
+                out.append(f"\n{i} also offers " + ", ".join(json.dumps(n, ensure_ascii=False) for n in hits))
+    return "".join(out)
 
 
 # ---- which window a control is ------------------------------------------------
@@ -300,6 +320,8 @@ def when(text):
         spare = spare[2:]
     elif "m" in out and spare:
         out["d"] = spare.pop(0)
+    elif len(spare) == 1 and "y" in out:                # 2027-03, for a box that only holds a month
+        out["m"] = spare.pop()
     if spare and "y" not in out and "m" in out:         # a number alone is no year
         out["y"] = spare[0]
     return out
@@ -387,6 +409,22 @@ def commands(hwnd, most=60):
             out.clear()
             walk(bar, [], 1)
     return out[:most]
+
+
+def ticks(hwnd, path):
+    """The menu this command stands in, read without opening it: every name, and whether it carries a tick. Empty if this menu bar cannot be read like that."""
+    menu, out = u.GetMenu(hwnd), {}
+    try:
+        send(hwnd, 0x116, menu) if menu else None       # apps set their ticks when a menu is about to open
+        for name in path:
+            out, there = {}, entries(menu) if menu else []
+            i = one(name, [x[0] for x in there])
+            out = {flat(x[0]): bool(u.GetMenuState(menu, n, 0x400) & 8) for n, x in enumerate(there) if x[0] and not x[2]}
+            menu = there[i][2]
+            send(hwnd, 0x117, menu, i) if menu else None
+    except ValueError:                              # no such name, or the window does not react
+        return {}
+    return {} if menu else out
 
 
 def bar(hwnd, path):
@@ -512,7 +550,7 @@ def menu(window, path, row=None, check=lambda: None):
             else:
                 p = opener(got[i][2])
                 deep = bool(p)
-                p.Expand() if p else invoke(got[i][2])
+                p.Expand() if p else pointed(h, got[i][2]) or invoke(got[i][2])
             if not deep:
                 if left:
                     raise ValueError(f"{said[-1]!r} has no menu behind it")
@@ -520,6 +558,22 @@ def menu(window, path, row=None, check=lambda: None):
     except BaseException:
         leave()
         raise
+
+
+def pointed(menu, el):
+    """Choose it in a WinForms menu the way the mouse does. Asked through accessibility, such a program hangs in the question until a dialog that this opens is closed again,
+    and nobody can read or press anything in that dialog. Says whether this was such a menu."""
+    if "WindowsForms" not in native.kind(menu):
+        return False
+    b, r, own = el.CurrentBoundingRectangle, w.RECT(), w.RECT()
+    u.GetWindowRect(menu, c.byref(r))
+    u.GetClientRect(menu, c.byref(own))
+    if not (r.left <= b.left < b.right <= r.right and r.top <= b.top < b.bottom <= r.bottom and r.bottom - r.top - own.bottom < 9):       # further down in a long menu, or measured in other units: the press would hit another entry
+        return False
+    tap(menu, (b.left + b.right) / 2, (b.top + b.bottom) / 2)
+    if not until(lambda: not u.IsWindowVisible(menu), 1.5):
+        raise ValueError("the menu stayed open after that was chosen. Look whether it was done before you try it again")
+    return True
 
 
 def invoke(el):
@@ -756,19 +810,21 @@ def parts_of(page, r, spins=None):
     return out if len(out) > 1 and all(kinds) and len(set(kinds)) == len(kinds) else []
 
 
+def field(page, x):
+    """The number in one field of such a box, also where it is written as December or in another language: AM is 1 and PM is 2. None while it is empty."""
+    q = page.value_of(x) != "0" and pattern(x["el"], 10003, uia()[1].IUIAutomationRangeValuePattern)       # a filled one shows 00
+    return int(q.CurrentValue) if q else None
+
+
 def says(page, r, spins=None):
     """What the browser's own box for a date or a time holds, or None if it is no such box. The box itself goes on saying what it held when the page came up; only its fields know."""
     if r["role"] != "Edit" or not (fields := parts_of(page, r, spins)):
         return None
-    have = {k: page.value_of(x) for k, x in fields}
-    if "0" in have.values():                        # a field that is still empty; a filled one has two digits
+    n = {k: field(page, x) for k, x in fields}
+    if None in n.values():
         return ""
-    try:
-        n = {k: int(v) for k, v in have.items() if k != "pm"}
-        if "pm" in have:
-            n["h"] = n["h"] % 12 + 12 * when("1 " + have["pm"])["pm"]
-    except (KeyError, ValueError):
-        return ""
+    if "pm" in n and "h" in n:
+        n["h"] = n["h"] % 12 + 12 * (n["pm"] - 1)
     day = "-".join(f"{n[k]:0{size}d}" for k, size in (("y", 4), ("m", 2), ("d", 2)) if k in n)
     return "T".join(x for x in (day, ":".join(f"{n[k]:02d}" for k in ("h", "mi", "s") if k in n)) if x)
 
@@ -780,7 +836,7 @@ def fill(page, r, fields, value):
             page.tap(*page.point(x))
             time.sleep(.05)
             page.key("backspace")
-            if not until(lambda: page.value_of(x) == "0", .5):
+            if not until(lambda: field(page, x) is None, .5):
                 raise ValueError(f"{x['label']!r} cannot be emptied")
         return True
     mine = next((k for k, x in fields if x["id"] == r["id"]), None)
@@ -798,15 +854,14 @@ def fill(page, r, fields, value):
     for kind, x in fields:
         if kind not in want:
             continue
-        keys = "ap"[want[kind]] if kind == "pm" else f"{want[kind]:0{4 if kind == 'y' else 2}d}"
-        now = lambda: page.value_of(x)
-        right = lambda: now()[:1].casefold() == keys if kind == "pm" else now().isdigit() and int(now()) == want[kind]
+        goal = want[kind] + (kind == "pm")
+        right = lambda: field(page, x) == goal
         if not right():
             page.tap(*page.point(x))
             time.sleep(.05)
-            page.chars(keys)
-            if not until(right, .5):
-                raise ValueError(f"{x['label']!r} shows {now()!r}, not {keys!r}")
+            page.key("up") if kind == "pm" else page.chars(f"{goal:0{4 if kind == 'y' else 2}d}")       # no letter means PM in every language, but there are only two
+            if not until(right, .5) and not (kind == "pm" and (page.key("up"), until(right, .5))[1]):
+                raise ValueError(f"{x['label']!r} shows {page.value_of(x)!r}, not {'PM' if goal == 2 else 'AM' if kind == 'pm' else goal}")
     return True
 
 

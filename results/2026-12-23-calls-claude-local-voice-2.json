@@ -1,0 +1,594 @@
+{
+ "about": {
+  "tasks": 22,
+  "test": "lab/voice/calls.py",
+  "model": "claude-sonnet-5-6",
+  "voice": "local",
+  "version": "0.3.0",
+  "date": "2026-12-23"
+ },
+ "results": [
+  {
+   "task": "chat",
+   "ok": true,
+   "voice_ms": 739,
+   "trace": [
+    {
+     "goal": "Hey. How is it going?",
+     "way": "brain",
+     "last_word": 260,
+     "passed_on": 863,
+     "started": 863,
+     "acted": null,
+     "finished": 1529,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "heard: Hey. How is it going?",
+    "result: Going well, thanks for asking. What can I do for you?",
+    "said: Going well, thanks for asking. What can I do for you?"
+   ]
+  },
+  {
+   "task": "edit",
+   "ok": true,
+   "voice_ms": null,
+   "done_ms": 1584,
+   "trace": [
+    {
+     "goal": "Priya actually wants five of those Mets. And it is urgent.",
+     "way": "brain",
+     "last_word": 256,
+     "passed_on": 817,
+     "started": 817,
+     "acted": 1874,
+     "finished": 2460,
+     "status": "done"
+    },
+    {
+     "goal": "Actually. Make it 6.",
+     "way": "brain",
+     "last_word": 256,
+     "passed_on": 1737,
+     "started": 1737,
+     "acted": 1747,
+     "finished": 1893,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Priya actually wants five of those Mets. And it is urgent.",
+    "result: Priya's order is now five standing mats, marked urgent.",
+    "heard: Actually. Make it 6.",
+    "result: Priya's order is now six standing mats."
+   ]
+  },
+  {
+   "task": "add",
+   "ok": true,
+   "answer_heard_ms": null,
+   "voice_ms": null,
+   "done_ms": 1841,
+   "trace": [
+    {
+     "goal": "Add an order for Ada Lovelace. 2 brass gears High priority Gift wrapped",
+     "way": "brain",
+     "last_word": 257,
+     "passed_on": 861,
+     "started": 861,
+     "acted": 1976,
+     "finished": 2746,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Add an order for Ada Lovelace. 2 brass gears High priority Gift wrapped",
+    "result: Added Ada's order for two brass gears, high priority and gift wrapped."
+   ]
+  },
+  {
+   "task": "yes",
+   "ok": true,
+   "done_ms": -962,
+   "trace": [
+    {
+     "goal": "Delete the standing mat order",
+     "way": "brain",
+     "last_word": 7634,
+     "passed_on": 810,
+     "started": 810,
+     "acted": 1646,
+     "finished": 8005,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Delete the standing mat order",
+    "hold: Delete order",
+    "said: Delete order: Priya Nair - Standing mat x3 [Low]. Should I?",
+    "result: Deleted Priya's standing mat order.",
+    "said: Deleted Priya's standing mat order."
+   ]
+  },
+  {
+   "task": "no",
+   "ok": true,
+   "trace": [
+    {
+     "goal": "Delete the standing mat order",
+     "way": "brain",
+     "last_word": 7267,
+     "passed_on": 905,
+     "started": 905,
+     "acted": 1603,
+     "finished": 7267,
+     "status": "declined"
+    },
+    {
+     "goal": "Leave it.",
+     "way": "brain",
+     "last_word": 257,
+     "passed_on": 296,
+     "started": 857,
+     "acted": null,
+     "finished": 857,
+     "status": "stopped"
+    }
+   ],
+   "words": [
+    "result: Stopped before I changed anything.",
+    "heard: Delete the standing mat order",
+    "hold: Delete order",
+    "said: Delete order: Priya Nair - Standing mat x3 [Low]. Should I?",
+    "result: I did not do it: Delete order. Nothing was sent or changed.",
+    "said: I did not do it: Delete order."
+   ]
+  },
+  {
+   "task": "stop",
+   "ok": true,
+   "stopped_ms": -620,
+   "trace": [
+    {
+     "goal": "Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. an",
+     "whole": "Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. and then add an order for Grace Hopper for one desk lamp.",
+     "way": "brain",
+     "last_word": 1637,
+     "passed_on": 842,
+     "started": 842,
+     "acted": null,
+     "finished": 1656,
+     "status": "stopped"
+    }
+   ],
+   "words": [
+    "result: Stopped before I changed anything.",
+    "heard: Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. and then add an order for Grace Hopper for one desk lamp.",
+    "result: Stopped before I changed anything.",
+    "said: Stopped before I changed anything."
+   ]
+  },
+  {
+   "task": "read",
+   "ok": true,
+   "answer_heard_ms": 1244,
+   "voice_ms": 1288,
+   "done_ms": 1113,
+   "trace": [
+    {
+     "goal": "What is the biggest order on my screen right now?",
+     "way": "brain",
+     "last_word": 328,
+     "passed_on": 1029,
+     "started": 1029,
+     "acted": null,
+     "finished": 1910,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "heard: What is the biggest order on my screen right now?",
+    "result: By quantity, it's Theo Lindqvist's order for four cable trays.",
+    "said: By quantity, it's Theo Lindqvist's order for four cable trays."
+   ]
+  },
+  {
+   "task": "hard",
+   "ok": true,
+   "voice_ms": 963,
+   "done_ms": 2597,
+   "trace": [
+    {
+     "goal": "(left out here: the question was in the owner's own words)",
+     "whole": "(left out here: the question was in the owner's own words)",
+     "way": "brain",
+     "last_word": 307,
+     "passed_on": 1144,
+     "started": 1144,
+     "acted": null,
+     "finished": 3472,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "(left out here: the question was in the owner's own words)",
+    "(left out here: the question was in the owner's own words)",
+    "(left out here: the question was in the owner's own words)"
+   ]
+  },
+  {
+   "task": "web",
+   "ok": true,
+   "voice_ms": 1255,
+   "answer_heard_ms": 8021,
+   "done_ms": 7818,
+   "trace": [
+    {
+     "goal": "won the most recent Formula One race.",
+     "way": "brain",
+     "last_word": 364,
+     "passed_on": 976,
+     "started": 976,
+     "acted": null,
+     "finished": 8573,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "heard: won the most recent Formula One race.",
+    "said: Let me check.",
+    "result: Max Verstappen won the last race, the Abu Dhabi Grand Prix on December 6th, passing Oscar Piastri on the second-to-last lap. That was the season finale.",
+    "said: Max Verstappen won the last race, the Abu Dhabi Grand Prix on December 6th, passing Oscar Piastri on the second-to-last lap. That was the season finale."
+   ]
+  },
+  {
+   "task": "interrupt",
+   "ok": true,
+   "quiet_after_ms": -76,
+   "trace": [
+    {
+     "goal": "(left out here: the question was in the owner's own words)",
+     "whole": "(left out here: the question was in the owner's own words)",
+     "way": "brain",
+     "last_word": 270,
+     "passed_on": 1076,
+     "started": 1076,
+     "acted": null,
+     "finished": 3425,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "(left out here: the question was in the owner's own words)",
+    "result: Hire an editor first. You're short on time, and a pipeline needs you to build it, test it, and fix it. Start with a paid trial on two or three videos. Once you know what a good edit looks like for you, let AI handle captions, silence cuts, and short clips.",
+    "said: Let me think about that. Hire an editor first. You're short on time, and a pipeline needs you to build it, test it, and fix it."
+   ]
+  },
+  {
+   "task": "tube",
+   "ok": true,
+   "youtube_ms": 2092,
+   "tab_ms": -2238,
+   "trace": [
+    {
+     "goal": "Open up YouTube from Chrome",
+     "way": "reflex",
+     "last_word": 265,
+     "passed_on": 408,
+     "started": 408,
+     "acted": 2881,
+     "finished": 2927,
+     "status": "done"
+    },
+    {
+     "goal": "Go to Hacker News",
+     "way": "reflex",
+     "last_word": 258,
+     "passed_on": 411,
+     "started": 411,
+     "acted": 453,
+     "finished": 526,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Open up YouTube from Chrome",
+    "result: Done: youtube.",
+    "heard: Go to Hacker News",
+    "result: Done: Hacker News.",
+    "heard: There is already a tab open."
+   ]
+  },
+  {
+   "task": "post",
+   "ok": true,
+   "done_ms": -1089,
+   "trace": [
+    {
+     "goal": "Post this for me. Good morning everyone. Building all day",
+     "way": "brain",
+     "last_word": 10448,
+     "passed_on": 966,
+     "started": 966,
+     "acted": 1880,
+     "finished": 10707,
+     "status": "done"
+    },
+    {
+     "goal": "Do it.",
+     "way": "brain",
+     "last_word": 294,
+     "passed_on": 336,
+     "started": 851,
+     "acted": null,
+     "finished": 851,
+     "status": "stopped"
+    }
+   ],
+   "words": [
+    "heard: Post this for me. Good morning everyone. Building all day",
+    "hold: Post: \"Good morning everyone. Building all day.\"",
+    "said: It's all typed in and ready on Home / Chirp. It says: \"Good morning everyone. Building all day.\" Should I press Post?",
+    "result: Your post is up.",
+    "said: Your post is up."
+   ]
+  },
+  {
+   "task": "pic",
+   "ok": true,
+   "answer_heard_ms": 3141,
+   "done_ms": 3230,
+   "trace": [
+    {
+     "goal": "Look at the picture on this page. What do you see?",
+     "way": "brain",
+     "last_word": 1945,
+     "passed_on": 891,
+     "started": 891,
+     "acted": null,
+     "finished": 5706,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "result: Stopped before I changed anything.",
+    "heard: Look at the picture on this page.",
+    "heard: What do you see?",
+    "said: Let me think about that.",
+    "result: It's a simple, flat drawing of a sailboat on the water. The boat has a red hull, a brown mast, and two sails, one white and one light gray. Behind it there's a pale blue sky with a round yellow sun at the upper right, and deep blue sea below.",
+    "said: It's a simple, flat drawing of a sailboat on the water. The boat has a red hull, a brown mast, and two sails, one white and one light gray. Behind it there's a pale blue sky with a round yellow sun at the upper right, and deep blue sea below."
+   ]
+  },
+  {
+   "task": "timer",
+   "ok": true,
+   "set_ms": 103,
+   "trace": [
+    {
+     "goal": "Set a timer for 8 seconds for the pasta.",
+     "way": "reflex",
+     "last_word": 277,
+     "passed_on": 840,
+     "started": 840,
+     "acted": 848,
+     "finished": 925,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Set a timer for 8 seconds for the pasta.",
+    "result: Okay, 8 seconds, for pasta.",
+    "said: Okay, 8 seconds, for pasta.",
+    "said: pasta: time's up."
+   ]
+  },
+  {
+   "task": "memory",
+   "ok": true,
+   "answer_heard_ms": 624,
+   "trace": [
+    {
+     "goal": "What is my dog called?",
+     "way": "brain",
+     "last_word": 263,
+     "passed_on": 898,
+     "started": 898,
+     "acted": null,
+     "finished": 1447,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "heard: Remember that my dog is called biscuit.",
+    "result: Noted: My dog is called biscuit.",
+    "heard: What is my dog called?",
+    "result: Your dog is called Biscuit.",
+    "said: Your dog is called Biscuit."
+   ]
+  },
+  {
+   "task": "quiet",
+   "ok": true,
+   "done_ms": -381,
+   "trace": [
+    {
+     "goal": "Turn the volume down to 30.",
+     "way": "reflex",
+     "last_word": 257,
+     "passed_on": 405,
+     "started": 406,
+     "acted": 412,
+     "finished": 455,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Turn the volume down to 30.",
+    "result: Done: volume 30."
+   ]
+  },
+  {
+   "task": "note",
+   "ok": true,
+   "trace": [
+    {
+     "goal": "When I ask for a price, Just say the number. Nothing else. Write that down for w",
+     "whole": "When I ask for a price, Just say the number. Nothing else. Write that down for whoever is building you.",
+     "way": "brain",
+     "last_word": 3137,
+     "passed_on": 854,
+     "started": 854,
+     "acted": 5240,
+     "finished": 5638,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: When I ask for a price, Just say the number. Nothing else.",
+    "heard: Write that down for whoever is building you.",
+    "result: Noted, and passed on: just the number for prices.",
+    "said: Bear with me. Noted, and passed on: just the number for prices."
+   ]
+  },
+  {
+   "task": "back",
+   "ok": true,
+   "answer_heard_ms": 817,
+   "done_ms": 682,
+   "trace": [
+    {
+     "goal": "What is the biggest order on my screen right now?",
+     "way": "brain",
+     "last_word": 282,
+     "passed_on": 893,
+     "started": 893,
+     "acted": null,
+     "finished": 1458,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "heard: What is the biggest order on my screen right now?",
+    "result: By quantity, it's Theo Lindqvist's order for four cable trays.",
+    "said: By quantity, it's Theo Lindqvist's order for four cable trays."
+   ]
+  },
+  {
+   "task": "home",
+   "ok": true,
+   "tab_ms": 14,
+   "home_ms": 4,
+   "trace": [
+    {
+     "goal": "Open the Twitter tab.",
+     "way": "reflex",
+     "last_word": 262,
+     "passed_on": 441,
+     "started": 441,
+     "acted": 486,
+     "finished": 559,
+     "status": "done"
+    },
+    {
+     "goal": "Go to home.",
+     "way": "reflex",
+     "last_word": 256,
+     "passed_on": 441,
+     "started": 442,
+     "acted": 489,
+     "finished": 591,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Open the Twitter tab.",
+    "result: Done: (420) Someone on X: \"a long post about nothing much\" / X.",
+    "heard: Go to home.",
+    "result: Done: Home.",
+    "heard: That was wrong. You should have just clicked the home button."
+   ]
+  },
+  {
+   "task": "teach",
+   "ok": true,
+   "first_ink_ms": 1809,
+   "first_word_ms": 3264,
+   "trace": [
+    {
+     "goal": "Explain how a candlestick chart works. Draw it.",
+     "way": "brain",
+     "last_word": 1535,
+     "passed_on": 819,
+     "started": 819,
+     "acted": 3997,
+     "finished": 4014,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Explain how a candlestick chart works.",
+    "heard: Draw it.",
+    "result: Drawing How candlestick charts work.",
+    "said: Each candle squeezes a whole stretch of trading, like one day, into a single little shape. The thick part is the body. It stretches between the open, the first price, and the close, the last price. The thin lines are wicks. The top one reaches the highest price of the day, and the bottom one reaches the lowest. This one is rising, because it closed above its open. Buyers pushed the price from one hundred up to one hundred ten. A falling candle flips the body. Now the open sits at the top, and the close sits at the bottom. The wicks still mean the same thing, highest and lowest price. Colors vary between charts, but green and red are common. So remember, the body shows where price started and finished, the wicks show how far it wandered, and color shows who won."
+   ]
+  },
+  {
+   "task": "aloud",
+   "ok": true,
+   "first_word_ms": 164,
+   "trace": [
+    {
+     "goal": "Read this page out loud to me.",
+     "way": "reflex",
+     "last_word": 256,
+     "passed_on": 420,
+     "started": 420,
+     "acted": 531,
+     "finished": 607,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Read this page out loud to me.",
+    "result: Reading \"127.0.0.1:47744/article.html\" out loud.",
+    "said: 127.0.0.1:47744/article.html. The mirror is six and a half metres across, too wide for any rocket, so engineers cut it into eighteen hexagons and folded it like a drop leaf table.",
+    "said: Each segment can be moved in steps ten thousand times thinner than a human hair. That is how eighteen mirrors come to act as one. Behind the mirror sits a shield of five thin layers, each as large as a tennis court. The side that faces the sun reaches 85 degrees, the other side stays below minus 230.",
+    "said: Nothing cools the camera except the shade. It took two weeks to unfold, with more than three hundred steps that each had to work the first time."
+   ]
+  },
+  {
+   "task": "ring",
+   "ok": true,
+   "ink_ms": -60,
+   "trace": [
+    {
+     "goal": "Circle the subscribe button",
+     "way": "reflex",
+     "last_word": 256,
+     "passed_on": 811,
+     "started": 811,
+     "acted": 837,
+     "finished": 839,
+     "status": "done"
+    },
+    {
+     "goal": "Undo that.",
+     "way": "reflex",
+     "last_word": 258,
+     "passed_on": 394,
+     "started": 394,
+     "acted": 396,
+     "finished": 443,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Circle the subscribe button",
+    "result: Circled it.",
+    "heard: Undo that.",
+    "result: Took my drawing away."
+   ]
+  }
+ ]
+}

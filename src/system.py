@@ -22,11 +22,17 @@ import winreg
 from ctypes import wintypes as w
 from pathlib import Path
 
+import envelope
+import gaming
+import monitors
+import knobs
 import native
 import page                                 # sets up COM and the accessibility client the same way everywhere
 import pc
 import privacy
+import pulse
 import reflex
+import terminal
 import tidy
 import undo
 import words
@@ -105,6 +111,12 @@ def nice(exe):
     return NICE.get(name.casefold()) or name[:1].upper() + name[1:]
 
 
+def starts(path):
+    """Does opening this run something? A name is enough. What has no ending, such as a folder, counts as well."""
+    ext = os.path.splitext(path)[1].casefold()
+    return ext in RUNS or bool(c.WinDLL("shlwapi").AssocIsDangerous(w.LPCWSTR(ext)))
+
+
 def simple(name):
     return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\.exe$", "", str(name).casefold())))
 
@@ -123,19 +135,30 @@ def put(h, box, screen=None):
     if u.IsIconic(h) or u.IsZoomed(h):
         u.ShowWindowAsync(h, 4)                 # normal size, without making it the active one
         until(lambda: not u.IsIconic(h) and not u.IsZoomed(h), .6)
-    if screen and pc.screen_of(h) != screen[0]:             # there first: with another scaling it changes its own size
-        u.SetWindowPos(h, None, box[0] + 20, box[1] + 20, 0, 0, 0x4015)
+    if screen and pc.screen_of(h) != screen[0]:             # there first: with another scaling it changes its own size. As small as it will be, because it belongs to the screen that has most of it
+        u.SetWindowPos(h, None, box[0], box[1], box[2] - box[0], box[3] - box[1], 0x4014)
         until(lambda: pc.screen_of(h) == screen[0], .4)
         time.sleep(.04)
-    for _ in range(2):                          # the edges can change on the way
+
+    def go(to):
         a, b, x, y = (s - o for s, o in zip(rect(h, True), rect(h)))
-        u.SetWindowPos(h, None, box[0] - a, box[1] - b, box[2] - box[0] + a - x, box[3] - box[1] + b - y, 0x4014)      # not on top, not active, and never waiting for a stuck app
+        u.SetWindowPos(h, None, to[0] - a, to[1] - b, to[2] - to[0] + a - x, to[3] - to[1] + b - y, 0x4014)      # not on top, not active, and never waiting for a stuck app
+    for _ in range(2):                          # the edges can change on the way
+        go(box)
         if until(lambda: all(abs(p - q) < 3 for p, q in zip(rect(h, True), box)), .3):
             return 0, 0
     now = rect(h, True)
     if abs(now[0] - box[0]) > 12 or abs(now[1] - box[1]) > 12:
         raise Trouble("Windows does not let me move that window; it may be running as administrator")
-    return max(0, now[2] - box[2]), max(0, now[3] - box[3])
+    over = max(0, now[2] - box[2]), max(0, now[3] - box[3])
+    for _ in range(2 if screen and max(over) > 12 else 0):      # it does not go that small: rather over the window beside it than half on the next screen. Twice, because it may change its size with the scaling again
+        back = monitors.inside(now, pc.edges(screen[2]))
+        if back != now:
+            go(back)
+            until(lambda: rect(h, True) != now, .4)
+            time.sleep(.04)
+            now = rect(h, True)
+    return over
 
 
 def lift(h):
@@ -173,11 +196,12 @@ def picture(h=None, box=None):
 # ---- processes ----------------------------------------------------------------
 class Entry(c.Structure):
     _fields_ = [("next", w.ULONG), ("threads", w.ULONG), ("own", c.c_longlong), ("a", w.ULONG), ("b", w.ULONG), ("cycles", c.c_ulonglong), ("born", c.c_longlong), ("user", c.c_longlong), ("kernel", c.c_longlong),
-                ("length", w.USHORT), ("room", w.USHORT), ("name", P), ("prio", w.LONG), ("pid", P), ("parent", P)]
+                ("length", w.USHORT), ("room", w.USHORT), ("name", P), ("prio", w.LONG), ("pid", P), ("parent", P), ("c", w.ULONG * 2), ("d", c.c_size_t * 3), ("faults", w.ULONG), ("e", c.c_size_t * 9), ("times", c.c_ulonglong * 3), ("read", c.c_ulonglong), ("wrote", c.c_ulonglong)]
+    exe = property(lambda self: c.wstring_at(self.name, self.length // 2) if self.name else "Idle")
 
 
-def procs():
-    """Every process as (pid, name, processor time, memory, parent), in one call. Asked one by one it takes six seconds here."""
+def entries():
+    """Every process, in one call. Asked one by one it takes six seconds here."""
     room, need = 1 << 21, w.ULONG()
     while True:
         b = c.create_string_buffer(room)
@@ -188,11 +212,16 @@ def procs():
     out, at = [], 0
     while not code:
         p = Entry.from_buffer(b, at)
-        out.append((p.pid or 0, c.wstring_at(p.name, p.length // 2) if p.name else "Idle", p.user + p.kernel, p.own, p.parent or 0))
+        out.append(p)
         if not p.next:
             break
         at += p.next
     return out
+
+
+def procs():
+    """Every process as (pid, name, processor time, memory, parent)."""
+    return [(p.pid or 0, p.exe, p.user + p.kernel, p.own, p.parent or 0) for p in entries()]
 
 
 def program(pid):
@@ -584,6 +613,15 @@ class Files:
                     if self.inside(r[0], r[1]) and p not in self.dirs:
                         self.walk(p, root)
 
+    def all(self, wait=4):
+        """Everything it knows of right now, as (folder, its rows), and whether there is more that it did not get to."""
+        self.hurry.set()
+        end = time.perf_counter() + wait
+        late = [r for r in self.roots if not self.ready[r].wait(max(0, end - time.perf_counter()))]
+        self.fresh()
+        with self.lock:
+            return list(self.dirs.items()), bool(late or self.rest)
+
     def find(self, words="", kind="", where=None, when=None, deep=False):
         """The best matches first, [(path, bytes, time)], how many there are, and the folders that were still being looked through.
         By name first. When no name fits, or with deep, by what is in the files. self.how says which it was, when that is worth saying."""
@@ -746,7 +784,8 @@ def restore(was):
         if how == "full":
             win32gui.SetWindowPlacement(h, (4, 3, (-1, -1), (-1, -1), normal))
         else:
-            put(h, box, pc.screen_at(box))
+            at = pc.screen_at(box)
+            put(h, box if monitors.seen(box, [pc.edges(s[1]) for s in pc.screens()]) else monitors.inside(box, pc.edges(at[2])), at)      # its screen may be gone by now
         lift(h)
     if not until(lambda: all(undo.look(h)[1] == how for h, how in back), 1):
         raise Trouble("not every window went back to where it was")
@@ -783,7 +822,7 @@ CERTAIN = [(re.compile(p), step) for p, step in (
     (r"(?:is )?my (?:mic|microphone) (?:muted|on|off)", dict(act="mic")), (r"(?:what|which) (?:sound|audio|output|speaker)s?(?: output)?s?(?: devices?)?(?: do i have| are there| am i using| is on)", dict(act="output")),
     (rf"(?:(?:turn on|switch to|enable|go to|use|put (?:my |the )?{SAY} in) )?dark mode(?: on)?|turn off light mode", dict(act="theme", to="dark")),
     (rf"(?:(?:turn on|switch to|enable|go to|use|put (?:my |the )?{SAY} in) )?light mode(?: on)?|turn off dark mode", dict(act="theme", to="light")),
-    (rf"why is (?:my|the|this) {SAY} (?:so |being )?(?:slow|slow(?:ed)? down|lagging|laggy|loud|hot)(?: right)?|how(?:'s| is) (?:my|the|this) {SAY}(?: doing)?", dict(act="pc", about="all")),
+    (rf"why is (?:my|the|this) {SAY} (?:so |being )?(?:loud|hot)(?: right)?|how(?:'s| is) (?:my|the|this) {SAY}(?: doing)?", dict(act="pc", about="all")),
     (rf"how long has (?:my|the|this) {SAY} been (?:on|up|running)", dict(act="pc", about="uptime")), (r"(?:am i|are we) (?:online|connected(?: to the internet)?)|is (?:the|my) (?:internet|wifi|network) (?:working|down|on|up)", dict(act="pc", about="network")),
     (r"how much battery (?:do i have|is|have i got)(?: left)?|what(?:'s| is) my battery(?: at)?", dict(act="pc", about="battery")), (r"how much (?:(?:disk |free )?space|storage|disk)(?: space)?(?: (?:do i have|is|have i got))?(?: (?:left|free))?", dict(act="pc", about="disk")),
     (rf"lock (?:my |the |this )?(?:{SAY}|screen)", dict(act="power", to="lock")), (rf"put (?:my |the |this )?{SAY} to sleep|sleep (?:my |the |this ){SAY}", dict(act="power", to="sleep")),
@@ -826,7 +865,7 @@ class System:
     {"do":"sys","act":"shot","of":"window"}  or "screen", "area" (he draws it), or "id":5
     {"do":"sys","act":"record","to":"start"}  OBS: start, stop, pause, resume
     {"do":"sys","act":"app","app":"Discord","to":30}  one app's sound; or louder, quieter, mute, unmute. "output" with "to":"headphones". "mic": mute, unmute, or which one. "theme": dark, light. "brightness". "display": "1920x1080", "144 hz", extend, duplicate, main only, second only
-    {"do":"sys","act":"pc","about":"cpu"}  or memory, gpu, disk, network, battery, uptime, all
+    {"do":"sys","act":"pc","about":"cpu"}  or memory, gpu, network, battery, uptime, doing (all of it), download, job (render, build, copy), error (just seen, crash), stuck, sound, mic, camera
     {"do":"sys","act":"power","to":"lock"}  or sleep, screen off, restart, shut down, cancel. "force close" with "app" for a stuck app
     {"do":"sys","act":"settings","to":"bluetooth"}  a Windows settings page
     After clipboard, read, find and pc end with look: the answer comes next turn.'''
@@ -840,6 +879,7 @@ class System:
         except (AttributeError, OSError, ValueError, TypeError):
             self.kept = dict(layouts={}, done=[])
         self.layouts, self.found, self.fresh, self.exes, self.obs, self.keys, self.halt, self.down = [], [], 0, {}, ("obs64.exe", OBS), self.press, False, 0
+        self.pulse = pulse.Pulse(self)          # what the PC is doing right now
 
     def serve(self, step, window):
         act = str(step.get("act") or "").casefold()
@@ -870,6 +910,7 @@ class System:
     def close(self):
         self.clip.close()
         self.files.close()
+        self.pulse.close()
 
     def around(self):
         kind, n = self.clip.now
@@ -985,7 +1026,7 @@ class System:
             raise Trouble(f"I cannot put a window at {to!r}; it can be {listed(SPOTS)}")
         self.keep()
         if max(self.place(h, to, step.get("screen"))) > 12:
-            return f"{name.capitalize()} is there, but it does not go any smaller, so it sticks out a little."
+            return f"{name.capitalize()} is there, but it does not go any smaller, so it takes more room."
 
     def do_arrange(self, step, window):
         apps = step.get("apps") or []
@@ -996,6 +1037,7 @@ class System:
         for a in apps:
             found.append(self.pick(dict(app=a) if isinstance(a, str) else dict(window=a), window, [h for h, _ in found], open=True))
         home, over = pc.screen_of(found[0][0]), []
+        home = pc.pick_screen(pc.screens(), home, step["screen"])[0] if step.get("screen") else home
         if len({h for h, _ in found}) < len(found):
             raise Trouble("those are in the same window; one of them has to be moved into its own first")
         for (h, name), to in zip(found, ROWS[len(found)]):
@@ -1117,7 +1159,7 @@ class System:
         main = next(s for s in screens_ if s[3])
         for i in sorted(mine, reverse=True):
             h, r = mine[i], rows[i]
-            s = next((s for s in screens_ if [s[1].left, s[1].top, s[1].right, s[1].bottom] == r["screen"]), None) or (main if r["main"] or r["n"] >= len(screens_) else screens_[r["n"]])
+            s = screens_[monitors.again(r, [pc.edges(s[1]) for s in screens_], screens_.index(main))]
             a, b = s[2], r["box"]
             wide, high = a.right - a.left, a.bottom - a.top
             if not (r["full"] and u.IsZoomed(h) and pc.screen_of(h) == s[0]):
@@ -1151,6 +1193,7 @@ class System:
     @staticmethod
     def press(*codes):
         """Real keys, for the few things Windows offers no other way."""
+        gaming.keys_free()                      # the program in front gets them as well
         for x in codes:
             u.keybd_event(x, 0, 1 if 0x21 <= x <= 0x2E or x == 0x5B else 0, 0)
         for x in reversed(codes):
@@ -1175,8 +1218,8 @@ class System:
     def selected(self, window):
         """The selected text in a window, read in the background."""
         a = page.client()
-        if privacy.names.shut(window.at["window_id"]):
-            raise Trouble("that window is private")
+        if shut := gaming.closed(window.at["window_id"]):
+            raise Trouble(shut)
         if hasattr(window, "tap"):
             row = window.cursor()
             if row and row.get("is_password"):
@@ -1285,11 +1328,11 @@ class System:
         goes = dict(do="type", text=text if kind == "text" else "", id=row and row.get("id", step.get("id")))
         what = not shell and formula(L, dict(do="key", keys="ctrl+v") if n == 1 else goes, window)
         if what or L.risk(goes, window):        # a terminal runs what is typed into it, and elsewhere a new line can send it
-            sight = lambda: (window.at["window_id"], re.sub(r"\d+", "", str(window.title)), window.signature(goes) if web else window.text)
+            sight = lambda: (window.at["window_id"], re.sub(r"\d+", "", str(window.title)), window.signature(goes) if web else term.sign() if (term := getattr(window, "term", None)) else window.text)       # a terminal may go on writing, but the line it goes to is the same
             window.read()
             count, was = len(text.splitlines()), sight()
             what = what or (f"Paste the copied {f'text, {count} line' + 's' * (count != 1) + ',' if kind == 'text' else kind} into {row and row.get('label') or (nice(window.app) if window.app and not shell else 'the terminal')}" +
-                            " and press enter" * (shell and text.endswith("\n")) + f", without the {left} invisible character{'s' * (left != 1)} in it" * bool(left))
+                            " and press enter" * (shell and text.endswith("\n")) + terminal.waits(window) * shell + f", without the {left} invisible character{'s' * (left != 1)} in it" * bool(left))
             if hasattr(self.host, "private"):
                 self.host.private()             # what is copied stands on the card, and must not get into the logs
             if not self.host.approve(what, text if kind == "text" else ""):
@@ -1321,12 +1364,14 @@ class System:
         if not shell and (n > 1 or kind != "text"):
             if n > 1:
                 self.clip.text(text)
-            r = self.host.hands.call("hotkey", **window.at, keys=["ctrl", "v"])
+            r = L.shortcut("ctrl+v", window, row and knobs.own(window, row, "edit"))
         else:
+            if getattr(window, "term", None) and "\n" in text:
+                window.ran = window.term.before + text.split("\n")[0]
             r = self.host.hands.call("type_text", **window.at, text=text)
         if not r["ok"]:
             raise Trouble(r["text"][:200])
-        if kind == "text" and not until(lambda: " ".join(text.split())[:60] in " ".join(window.read().text.split()), 1.5, .05):
+        if kind == "text" and not getattr(window, "term", None) and not until(lambda: " ".join(text.split())[:60] in " ".join(window.read().text.split()), 1.5, .05):
             raise Trouble(unseen if shell else "I pasted, but the window does not show it")
 
     # ---- files ----------------------------------------------------------------
@@ -1352,14 +1397,14 @@ class System:
         return self.every if self.found and self.every[:len(self.found)] == self.found else self.found
 
     def open(self, path, app=None):
-        ext, start = os.path.splitext(path)[1].casefold(), lambda: os.startfile(path)
+        start = lambda: os.startfile(path)
         if app:
             offered, want = tidy.openers(path), simple(app)
             fits = [x for x in offered if x[0].casefold() == str(app).casefold()] or want and [x for x in offered if simple(x[0]) == want] or want and [x for x in offered if want in simple(x[0]) or ALIAS.get(want, want) in simple(x[0]).split()]
             if not fits:
                 raise Trouble(f"Windows does not offer {app} for this file; it offers {listed(dict.fromkeys(n for n, _ in offered))}")
             start = fits[0][1]
-        if ext in RUNS or c.WinDLL("shlwapi").AssocIsDangerous(w.LPCWSTR(ext)):
+        if starts(path):
             if not self.host.approve(f"Run {os.path.basename(path)}", "This file is a program"):
                 raise Trouble("the user said no, so it was not opened")
         before, stem = {x[0]: x[3] for x in self.windows()}, os.path.splitext(os.path.basename(path))[0].casefold()[:30]
@@ -1425,9 +1470,11 @@ class System:
         if how not in ("move", "copy"):
             raise Trouble(f"I cannot {how!r} a file")
         folder, made, path = self.files.where(to)[0], [], lambda x: str(x).replace("\\", "/").casefold()
+        folder = Path(os.path.normpath(folder))     # "documents/../../Public" is not in his documents
+        out = ".." in re.split(r"[\\/]", to)
         usual = any(folder == p for ps in self.files.places.values() for p in ps)
-        if len(paths) > 8 or not usual and tidy.windows_own(folder) and path(to) not in path(self.host.said or ""):         # more than he has seen in the list; or "windows" was a word of his and the folder is Windows' own
-            if not self.host.approve(f"{how.capitalize()} {f'{len(paths)} things' if len(paths) > 1 else whole(names, 200)} to {folder.name or folder}", [os.path.basename(p) for p in paths]):
+        if len(paths) > 8 or out or not usual and envelope.away(folder, self.host.said or "", [p for ps in self.files.places.values() for p in ps]) or not usual and tidy.windows_own(folder) and path(to) not in path(self.host.said or ""):         # more than he has seen in the list; or "windows" was a word of his and the folder is Windows' own
+            if not self.host.approve(f"{how.capitalize()} {f'{len(paths)} things' if len(paths) > 1 else whole(names, 200)} to {folder if out else folder.name or folder}", [os.path.basename(p) for p in paths]):
                 raise Trouble("the user said no, so nothing was changed")
         elif how == "move" or not usual:        # a copy in his own usual folders does no harm
             self.allowed(how, f"{how.capitalize()} {whole(names, 200)} to {folder.name}", to if re.match(r"[a-zA-Z]:", to) else re.split(r"[\\/]", to)[0])       # "documents/2026": a new folder in one he named
@@ -1511,21 +1558,30 @@ class System:
                     did.append(["move", a, b])
                 except OSError:
                     busy += 1
-            for i in range(0, len(out), 50):
-                part = [p for p, _ in out[i:i + 50]] if not self.halt else []
-                for few in [part] + [[p] for p in part]:            # one that is open somewhere holds up all of them: then one by one
-                    if few := [p for p in few if os.path.exists(p)]:
-                        try:
-                            recycle(*few)
-                        except Trouble:
-                            busy += len(few) == 1
-                        did += [["bin", p] for p in few if not os.path.exists(p)]
+            busy += self.bin([p for p, _ in out], did, lambda: self.halt)
         self.files.dirty |= {str(folder), *(os.path.dirname(b) for _, b in moves)}
         if not did:
             raise Trouble("nothing was moved: " + ("stopped" if self.halt else "the files are open in other programs"))
         sorted_ = sum(x[0] == "move" for x in did)
         return ("Stopped: " if self.halt else "Done: ") + listed([f"{some(sorted_)} sorted"] * bool(sorted_) + [f"{some(len(did) - sorted_)} in the Recycle Bin"] * (len(did) > sorted_)) + \
                (f". {some(busy).capitalize()} stayed, open in another program" if busy else "") + ". Say undo to put everything back."
+
+    @staticmethod
+    def bin(paths, did, stopped):
+        """Many files into the Recycle Bin, written down in did as they go. Gives how many stayed."""
+        stayed = 0
+        for drive in dict.fromkeys(os.path.splitdrive(p)[0] for p in paths):
+            mine = [p for p in paths if os.path.splitdrive(p)[0] == drive]
+            for i in range(0, len(mine), 50):
+                part = mine[i:i + 50] if not stopped() else []
+                for few in [part] + [[p] for p in part]:            # one that is open somewhere holds up all of them: then one by one
+                    if few := [p for p in few if os.path.exists(p)]:
+                        try:
+                            recycle(*few)
+                        except Trouble:
+                            stayed += len(few) == 1
+                        did += [["bin", p] for p in few if not os.path.exists(p)]
+        return stayed
 
     def do_put_back(self, step, window):
         """The last thing done to files, taken back piece by piece. What has another file in its place now stays where it is."""
@@ -1929,7 +1985,8 @@ class System:
         """The biggest by program: [(name, amount)]."""
         total = collections.Counter()
         for name, amount in rows:
-            total[nice(name)] += amount
+            if not privacy.names.hides(name):
+                total[nice(name)] += amount
         return total.most_common(n)
 
     def busy(self):
@@ -1946,7 +2003,8 @@ class System:
         m, top = psutil.virtual_memory(), self.most([(p[1], p[3]) for p in procs() if p[0]])
         return f"{(m.total - m.available) / 2**30:.0f} of {m.total / 2**30:.0f} gigabytes of memory are in use, most by " + listed(f"{n} with {x / 2**30:.1f}" for n, x in top) + "."
 
-    def graphics(self):
+    def card(self):
+        """The graphics card: percent, degrees, memory used, all of it, [(program, percent)]."""
         try:
             import pynvml as n
             n.nvmlInit()
@@ -1958,10 +2016,18 @@ class System:
             top = [x for x in self.most([(program(p.pid) or "something else", p.smUtil) for p in n.nvmlDeviceGetProcessUtilization(h, int((time.time() - 2) * 1e6)) if p.smUtil <= 100], 2) if x[1] >= 2]
         except n.NVMLError:                     # nothing used it in the last moment
             top = []
-        return f"The graphics card is at {use} percent and {heat} degrees, with {m.used / 2**30:.0f} of {m.total / 2**30:.0f} gigabytes used" + (", busiest with " + listed(x for x, _ in top) if top else "") + "."
+        return use, heat, m.used, m.total, top
+
+    def graphics(self):
+        use, heat, used, total, top = self.card()
+        return f"The graphics card is at {use} percent and {heat} degrees, with {used / 2**30:.0f} of {total / 2**30:.0f} gigabytes used" + (", busiest with " + listed(x for x, _ in top) if top else "") + "."
 
     def do_pc(self, step, window):
         about = str(step.get("about") or "all").casefold()
+        if about not in ("disk", "space", "storage", "battery", "network", "internet", "wifi", "uptime"):
+            getattr(self.host, "private", int)()            # names of programs, files and windows are not for a log
+        if text := self.pulse.answer(about, str(step.get("which") or ""), step.get("loose")):
+            return text
         if about in ("cpu", "processor"):
             return self.busy()
         if about in ("memory", "ram"):
@@ -1983,7 +2049,7 @@ class System:
             k.GetTickCount64.restype = c.c_ulonglong
             m = k.GetTickCount64() // 60000
             return "The PC has been on for " + (f"{m // 1440} days and {m // 60 % 24} hours." if m >= 2880 else f"{m // 60} hours and {m % 60} minutes." if m >= 60 else f"{m} minutes.")
-        hung = [nice(x[2]) for x in self.windows() if u.IsHungAppWindow(x[0])]
+        hung = self.pulse.hung()
         try:
             card = " " + self.graphics()
         except Trouble:
@@ -2061,24 +2127,30 @@ class System:
             return dict(do="sys", act="layout", name=m[1] or m[2], to="save")
         if self.kept["layouts"] and (m := PUT_UP.fullmatch(t)) and (name := self.called(m[1])) and not ((his := getattr(self.host, "habits", None)) and his.quick(t)):     # a routine of that very name comes first
             return dict(do="sys", act="layout", name=name, to="use")
+        if step := pulse.asked(t):
+            return step
         for p, step in CERTAIN:
             if p.fullmatch(t):
                 if step["act"] == "record" and not any(x[2].casefold() == self.obs[0] for x in self.windows()) and not ((far := getattr(self.host, "obs", None)) and far.known()):
                     return None                 # the brain can open OBS first
                 return dict(step, do="sys")
-        if m := SNAP.fullmatch(t):
+        there = re.fullmatch(rf"(.+?) (?:of|on) ({monitors.NAME})", t)          # "... on the left half of my second screen"
+        put_, there = (there[1], dict(screen=monitors.word(there[2]))) if there else (t, {})
+        if m := SNAP.fullmatch(put_):
             what, to = (m[1], m[2]) if m[1] else ("it", m[3]) if m[3] else (m[5], "centre")
             app = self.named(what)
             if app is not None and (app or window) and not re.search(r"\b(?:screen|monitor)$", what):
-                return dict(dict(do="sys", act="snap", to=to.removesuffix(" half")), **(dict(app=app) if app else {}))
-        if (m := SIDES.fullmatch(t)) and m[2] != m[4]:
+                return dict(dict(do="sys", act="snap", to=to.removesuffix(" half")), **(dict(app=app) if app else {}), **there)
+        if (m := SIDES.fullmatch(put_)) and m[2] != m[4]:
             two = [self.named(m[1]), self.named(m[3])]
             if None not in two and (window or all(two)):
-                return dict(do="sys", act="arrange", apps=[x or "this" for x in (two if m[2] == "left" else two[::-1])])
-        if ("side by side" in t or "next to" in t or t.startswith("split")) and (m := BESIDE.fullmatch(t)):
+                return dict(do="sys", act="arrange", apps=[x or "this" for x in (two if m[2] == "left" else two[::-1])], **there)
+        if ("side by side" in put_ or "next to" in put_ or put_.startswith("split")) and (m := BESIDE.fullmatch(put_)):
             two = [self.named(x) for x in (m[1] or m[3], m[2] or m[4])]
             if None not in two and (window or all(two)):
-                return dict(do="sys", act="arrange", apps=[x or "this" for x in two])
+                return dict(do="sys", act="arrange", apps=[x or "this" for x in two], **there)
+        if there and re.fullmatch(r"(?:(?:take|grab|get|capture|make) (?:a |another )?)?screen ?(?:shot|grab)", put_):
+            return dict(do="sys", act="shot", of=there["screen"])
         if m := TURN.fullmatch(t):
             app = re.sub(r"^(?:the|my) ", "", m[1] or m[4] or m[5])
             to = dict(up="louder", down="quieter").get(m[2]) or m[3] or reflex.number(m[6] or "")

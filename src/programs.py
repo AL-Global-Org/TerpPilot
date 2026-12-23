@@ -258,7 +258,7 @@ class Job:
         self.state, self.step, self.result, self.begun, self.ended, self.halted, self.loading = "queued", "Waiting", "", time.time(), None, False, False
 
     def fields(self):
-        return dict(id=self.id, app="Programs", name=self.name, state=self.state, step=self.step, seconds=round((self.ended or time.time()) - self.begun), result=self.result, files=[])
+        return dict(id=self.id, app="Programs", name=self.name, state=self.state, step=self.step, seconds=round((self.ended or time.time()) - self.begun), result=self.result, files=[], at=round(1000 * (self.ended or self.begun)))
 
     def card(self, step=None):
         if step != self.step:

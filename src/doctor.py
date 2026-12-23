@@ -3,6 +3,7 @@
     .venv/Scripts/python src/doctor.py            looks only. Costs nothing, opens nothing, never listens
     .venv/Scripts/python src/doctor.py --ask      also asks the chosen model one small question
     .venv/Scripts/python src/doctor.py --json     the same for a program: {"ok": ..., "checks": [{"name", "ok", "needed", "seen", "fix"}]}
+    .venv/Scripts/python src/doctor.py --report   a short text for asking for help: the checks and what kind of PC this is, without names, folders, addresses or keys. It is sent nowhere
 
 Ends with 0 when nothing that is needed is missing, 2 when only a sign-in is, and 1 otherwise. A local model is always asked, because it costs nothing.
 """
@@ -11,7 +12,10 @@ import ctypes
 import importlib
 import json
 import os
+import platform
+import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -140,17 +144,32 @@ def mind(role, m, ask):
             made.pop().close()
 
 
+LISTEN = """import json, os, sys, time
+sys.path.insert(0, sys.argv[1])
+import ears
+t = time.perf_counter()
+model = ears.load(*sys.argv[2:])
+print(json.dumps([model.model.device, time.perf_counter() - t]), flush=True)
+os._exit(0)"""
+
+
 def ears(s):
-    import ears as e
     want = s["ears"]["use"]
     if want == "off" or s["voice"]["use"] == "none":
         return
     # With the live voice, short commands are heard twice, and these ears are only the quicker ones.
+    # In a program of its own: on some PCs the graphics card's part does not fail but takes the whole program down with it
     try:
-        t = time.perf_counter()
-        model = e.load(want, s["ears"]["device"])
-        where = model.model.device
-        row("Speech recognition on this PC", True, f"{'on the graphics card' if where == 'cuda' else 'on the processor'}, loads in {time.perf_counter() - t:.1f} s")
+        r = subprocess.run([sys.executable, "-c", LISTEN, str(HERE), want, s["ears"]["device"]], capture_output=True, encoding="utf-8", errors="replace", timeout=300, creationflags=0x08000000)
+        if r.returncode and "Traceback" not in r.stderr:
+            card = s["ears"]["device"] != "cpu"
+            row("Speech recognition on this PC", False, f"it crashed, {r.returncode & 0xFFFFFFFF:#x}", "Run in the TerpPilot folder: .\\install.cmd -Keep -Gpu off. Then the processor does the hearing" if card else
+                "Install Microsoft's Visual C++ runtime again, https://aka.ms/vs/17/release/vc_redist.x64.exe, then try again")         # needed with every voice: it would take TerpPilot down as well
+            return
+        if r.returncode:
+            raise RuntimeError(r.stderr.strip().splitlines()[-1])
+        where, took = json.loads(r.stdout.splitlines()[-1])
+        row("Speech recognition on this PC", True, f"{'on the graphics card' if where == 'cuda' else 'on the processor'}, loads in {took:.1f} s")
         import parts
         if where != "cuda" and s["ears"]["device"] != "cpu" and shutil.which("nvidia-smi") and not parts.at_home(s["brain"]):       # a model at home needs the card more
             row("It could use your NVIDIA card", False, "", "Run in the TerpPilot folder: .\\install.cmd -Keep -Gpu on", needed=False)
@@ -186,8 +205,78 @@ def voice():
         row("Voice on this PC", False, repr(e)[:160], "Windows Settings, Time and language, Speech: add an English voice")
 
 
+# ---- the report -------------------------------------------------------------------
+def clean(text):
+    """Without what is nobody's business: who somebody is, folders, addresses, keys. Rather too much taken out than too little."""
+    text = " ".join(str(text).split())
+    for name, value in os.environ.items():
+        if re.search(r"(?i)key|token|secret|passw", name) and len(value) > 7:
+            text = text.replace(value, "<key>")
+    text = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "<e-mail>", text)
+    who = {os.environ.get("USERNAME"), Path.home().name, os.environ.get("COMPUTERNAME"), os.environ.get("USERDOMAIN"), platform.node()} - {None, ""}
+    for name in sorted(who, key=len, reverse=True):             # before the folders: an apostrophe in a name would cut one in two
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "\ue000", text, flags=re.I)
+    text = re.sub(r"(?i)\bbearer\s+\S+|\b(?:sk|pk|gh[pousr]|github_pat|hf|xox[abpr]|AIza)[-_]?[\w-]{12,}|\b(?=\w*\d)(?=\w*[a-z])[a-z\d]{24,}\b", "<key>", text)
+    text = re.sub(r"(?i)\b(https?://)(?!(?:127\.0\.0\.1|localhost|\[::1\]|aka\.ms|cua\.ai|openrouter\.ai|api\.openai\.com|api\.anthropic\.com|huggingface\.co)(?![\w.@-]))[^\s/'\"]+", r"\1<address>", text)
+    text = re.sub(r"(?i)(?<![a-z])(?:file:/+)?(?:[a-z]:|\\{2,4}[^\\/\s]+)[\\/]+(?:[^\\/:*?\"<>|']+[\\/]+)*", "<folder>/", text)
+    text = re.sub(r"(?<![\d.])(?<!driver )(?!127\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])", "<address>", text)
+    text = re.sub(r"(?i)(?<=\bhost )(?!localhost)[\w.-]+|\b[\w-]+\.(?:local|lan|home|internal|corp)\b|(?<![\w:])(?!::1\b)(?:[\da-f]{0,4}:){3,7}[\da-f]{1,4}(?![\w:])", "<address>", text)
+    return text.replace("\ue000", "<name>")
+
+
+def registry(path, *names):
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
+            return [winreg.QueryValueEx(key, n)[0] for n in names]
+    except OSError:
+        return [""] * len(names)
+
+
+def this_pc():
+    """What kind of PC it is. Python's own means only, because the packages may be what is missing."""
+    import parts
+    git = subprocess.run(["git", "-C", str(HERE.parent), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, creationflags=0x08000000).stdout.strip() if (HERE.parent / ".git").exists() and shutil.which("git") else ""
+    v, (name, small) = sys.getwindowsversion(), registry(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "DisplayVersion", "UBR")
+    has = ctypes.windll.kernel32.IsProcessorFeaturePresent
+    chip = registry(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString")[0].strip()
+    ram = (ctypes.c_ulonglong * 8)(64)                      # MEMORYSTATUSEX: its own size, then all the memory there is
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ram)
+    cards = [f"{n}, driver {d}" for i in range(12) for n, d in [registry(rf"SYSTEM\CurrentControlSet\Control\Class\{{4d36e968-e325-11ce-bfc1-08002be10318}}\{i:04}", "DriverDesc", "DriverVersion")] if n]
+    if shutil.which("nvidia-smi"):
+        try:
+            mb = subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10, creationflags=0x08000000).stdout.split()
+            cards += [f"NVIDIA memory {', '.join(f'{int(x) / 1024:.0f} GB' for x in mb if x.isdigit())}"]
+        except (OSError, subprocess.TimeoutExpired):
+            cards += ["nvidia-smi does not answer"]
+    return [f"TerpPilot {parts.version()}{f', git {git}' if git else ''}", f"Windows {11 if v.build >= 22000 else 10} {name}, build {v.build}.{small}",
+            f"Processor: {chip}, {os.cpu_count()} threads, AVX2 {'yes' if has(40) else 'no'}, AVX-512 {'yes' if has(41) else 'no'}",
+            f"Memory: {ram[1] / 2 ** 30:.0f} GB", *(f"Graphics: {c}" for c in dict.fromkeys(cards)), f"Python {sys.version.split()[0]}"]
+
+
+def copied(text):
+    """Puts it on the clipboard. Only where somebody sits in front of it: a program that reads this has it already."""
+    if not OUT.isatty():
+        return False
+    try:
+        return not subprocess.run("clip", input=text, encoding="utf-16", creationflags=0x08000000, timeout=10).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def report(ok):
+    wrong = sum(r["needed"] and not r["ok"] for r in rows)
+    text = "\n".join([clean(x) for x in this_pc()] + ["All that it needs is here" if ok else f"Not right yet: {wrong}"] +
+                     [f"{'PASS' if r['ok'] else 'FIX ' if r['needed'] else 'NOTE'}  {clean(r['name'])}{': ' + clean(r['seen'])[:200] if r['seen'] else ''}" for r in rows]) + "\n"
+    print(text)
+    print(f"{'It is on your clipboard. Look it over, then paste it here' if copied(text) else 'Look it over, then copy the lines above and paste them here'}. Nothing was sent.\n"
+          f"https://github.com/OnlyTerp/TerpPilot/issues/new?template={'worked' if ok else 'problem'}.yml")
+
+
 def main():
     v = sys.version_info
+    if ARGS.report:
+        print("Looking at everything once. That can take a minute.", flush=True)
     row("Windows", sys.platform == "win32" and sys.getwindowsversion().build >= 19041, f"build {sys.getwindowsversion().build}" if sys.platform == "win32" else sys.platform, "TerpPilot needs Windows 10 (2004) or newer. It was built on Windows 11")
     row("Python", v >= (3, 11) and sys.maxsize > 2 ** 32, sys.version.split()[0], "Delete the folder .venv and run install.cmd. It brings a Python that fits")
     if packages():
@@ -213,8 +302,11 @@ def main():
             if s["voice"]["use"] == "local":
                 voice()
     ok = all(r["ok"] for r in rows if r["needed"])
-    if ARGS.json:
+    if SHORT:
         sys.stdout = OUT
+    if ARGS.report:
+        report(ok)
+    if ARGS.json:
         print(json.dumps(dict(ok=ok, checks=rows), indent=1, ensure_ascii=False))
     sys.stdout.flush()
     only = all(r["ok"] or r["name"].startswith("Signed in to ") for r in rows if r["needed"])
@@ -225,10 +317,12 @@ if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ask", action="store_true")
-    p.add_argument("--json", action="store_true")
+    how = p.add_mutually_exclusive_group()
+    how.add_argument("--json", action="store_true")
+    how.add_argument("--report", action="store_true")
     p.add_argument("--patience", type=float, default=180, metavar="SECONDS", help="how long a model may take for its first two answers")
     ARGS = p.parse_args()
-    SHORT, OUT = ARGS.json, sys.stdout
+    SHORT, OUT = ARGS.json or ARGS.report, sys.stdout
     sys.stdout.reconfigure(encoding="utf-8")
     if SHORT:
         sys.stdout = sys.stderr                 # nothing but the answer on the way out

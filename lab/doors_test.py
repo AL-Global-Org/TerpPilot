@@ -11,7 +11,8 @@ from types import SimpleNamespace as Fake
 HERE = Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "src"), str(HERE.parent / "src")]
 import native; KIND = native.kind           # the next line puts a stand-in there
 from injection_test import Native, Page, Rig, box, key, sys_, text
-import app, across, bulk, effects, pilot, office, page, system, tongue, words
+import app, gaming, across, bulk, effects, gdocs, pilot, office, page, system, tongue, words
+if "window" not in sys.argv: gaming.closed = lambda *a, **k: None        # these windows are made up, with the name of their kind for a number
 good, READ, X = [], "Read me this page", "http://x.test/a"
 
 
@@ -60,11 +61,20 @@ def door(name, asks, bad=BAD, fine=()):
 
 def filled(f, rows):
     """across.py, with a table that only writes down what it gets."""
-    cells, held = {}, []; to = Fake(cells=cells, rows=[1], first=2, name="Costs", high=9, text=lambda r, c: cells.get((r, c), ""))
+    cells, held = {}, []; to = Fake(cells=cells, rows=[1], first=2, name="Costs", high=9, el=1, same=across.alike, text=lambda r, c: cells.get((r, c), ""))
     me = Fake(table=lambda t: to, reach=lambda *a: to, plan=lambda s, t: {(0, 1): "Rent", (0, 2): f}, keep=lambda *a: None, back=[(0, 0, {})], put=lambda t, w, want: cells.update(want), host=Fake(terppilot=pilot.TerpPilot(None, None, None), approve=lambda *a: held.append(a)))
     try: across.Across.fill(me, dict(do="fill", to="Costs", **(dict(rows=[[f]]) if rows else {})), SHEETS["calc"]())
     except system.Trouble: pass
     return bool(held) and not cells and f in str(held)
+
+
+def googled(f):
+    """gdocs.py, up to the point where it would type."""
+    asked, typed = [], []; g = gdocs.Gdocs(Fake(approve=lambda *a: asked.append(a)))
+    g.walk = lambda w, cells, want=None: dict.fromkeys(cells, ""); g.write = lambda w, new, was, kept: typed.append(new) or new; g.sums = lambda *a: ""
+    try: g.gsheet_put(SHEETS["google"](), dict(do="gsheet", put=[["Rent", f]], at="A5"))
+    except system.Trouble: pass
+    return bool(asked) and not typed and "outside this file" in asked[0][0] and " ".join(f.split()) in asked[0][1]
 
 
 def formulas():
@@ -80,6 +90,7 @@ def formulas():
     book = Fake(formulas=lambda at: [[""]])
     door("the cells step", lambda f: office.Office.cells_put(office.Office, book, [[f]], dict(at="A5"))[0], [f for f in BAD if f[0] not in "+\uff1d"], plain)        # those two it writes as text
     door("fill, rows from the planner", lambda f: filled(f, True), fine=plain); door("fill, from a table", lambda f: filled(f, False))
+    door("Google Sheets", googled, fine=plain)
     w = SHEETS["calc"](cell())
     def listed(f):
         try: bulk.Bulk.put(Fake(window=w, terppilot=pilot.TerpPilot(None, None, None), web=False), w.rows[1], f)
@@ -98,6 +109,7 @@ def formulas():
     long = f'=WEBSERVICE("{X}"&' + "&".join(f"A{i}" for i in range(60)) + ")"; a, got = rig(google(cell()), [into(long)]); check("a long one is not typed while it is still being written", a and not got, (a, got))
     a, _ = rig(excel(cell()), [types("Rent\t=SUM(B:B)\nFood\t=IMAGE(A1)\nTax\t=RTD(1)")]); check("many cells at once: each that reaches out is named", a and a[0][0] == "Put in 2 formulas that can reach outside this file: =IMAGE(A1), =RTD(1)", a)
     a, got = rig(google(cell()), [into(BAD[0])], yes=True); check("with his yes it goes in, after one question", BAD[0] in got and len(a) == 1, (a, got))
+    a, got = rig(excel(cell()), [types("Rent\t900")]); check("cells with a tab between them are typed there; only a terminal refuses that", got == ["Rent\t900"] and not a, (a, got))
     a, _ = rig(Page(box("Message", focused=True), title="Notes"), [into(BAD[0])]); check("a text box in no sheet is not asked about", not a, a)
     for name, td in (("in a cell of the table", '>=<b>IMAGE(</b>&quot;http://x.test&quot;)'), ("kept beside the value", ' data-sheets-formula="=IMAGE(R[0]C[1])">900'), ("as Excel keeps it", " x:fmla='=WEBSERVICE(A1)'>900"), ("none", ">900")):
         a, got = rig(google(cell()), [key("ctrl+v")], Clip("text", "Rent\t900", f"<table><tr><td>Rent</td><td{td}</td></tr></table>"))
@@ -194,8 +206,9 @@ def window():
         mine.append(subprocess.Popen([r"C:\Windows\System32\conhost.exe", "cmd.exe", "/k", "title Practice shell& prompt $G"], creationflags=0x10)); h = find("ConsoleWindowClass", "Practice shell"); time.sleep(1.5)
         clip = Clip("text", "echo one-%OS%\r\necho two-%OS%\r\n"); w, act = planner(h, clip, False); why = act(key("ctrl+v")); time.sleep(.5)
         check("a real console: he sees both lines, and his no types nothing", "said no" in why and "one-" not in w.read().text and "echo two-%OS%" in asked[-1][1], (why, asked, w.text[-300:]))
-        # the driver types into no classic console from the background: that he says yes is tried on a page, in system_test.py
+        import terminal; keys, terminal.keys = terminal.keys, lambda hwnd, text: "the terminal did not take the keys"
         w, act = planner(h, clip, True); why = act(key("ctrl+v")); time.sleep(.7); check("nor does a yes end in 'done' when the driver could not type", why and "one-" not in w.read().text, (why, w.text[-300:]))
+        terminal.keys = keys; why = act(key("ctrl+v")); time.sleep(.7); rows = w.read().term.lines; check("with his yes both lines run, once each", not why and [x for x in rows if x.endswith("-Windows_NT")] == ["one-Windows_NT", "two-Windows_NT"], (why, rows[-8:]))
         if not SOFFICE: return print("SKIP LibreOffice is not on this PC")
         ROOT.mkdir(parents=True, exist_ok=True); mine.append(subprocess.Popen([SOFFICE, f"-env:UserInstallation=file:///{ROOT.as_posix()}/doors", "--norestore", "--nologo", "--nofirststartwizard", "--calc"])); h = find("SALFRAME", "Calc"); time.sleep(3)
         asked.clear(); w, act = planner(h, clip, False); check("a real Calc is known as a sheet", effects.sheet(w), (w.app, w.title))

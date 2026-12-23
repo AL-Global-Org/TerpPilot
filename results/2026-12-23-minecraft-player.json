@@ -1,0 +1,266 @@
+{
+ "about": {
+  "what": "Java Edition 26.1.2, own server on the same PC, a new survival world for each run, counted by the server",
+  "date": "2026-12-23",
+  "note": "The program was improved between the runs. Runs 1 to 8 were the first tries and got no ten iron",
+  "test": "lab/mate_him.js",
+  "tasks": 49,
+  "left_out": "World 11 the first time: the second player, a program too, sank to the sea floor and drowned, so there was nobody to follow. It keeps its head above water now, and the world was tried again"
+ },
+ "results": [
+  {
+   "task": "he sees it come into the world",
+   "world": 13,
+   "ok": true
+  },
+  {
+   "task": "come here",
+   "world": 13,
+   "ok": true
+  },
+  {
+   "task": "get three dirt",
+   "world": 13,
+   "ok": true
+  },
+  {
+   "task": "follow me",
+   "world": 13,
+   "ok": true,
+   "farthest": 14
+  },
+  {
+   "task": "stop",
+   "world": 13,
+   "ok": true
+  },
+  {
+   "task": "give me two dirt",
+   "world": 13,
+   "ok": true
+  },
+  {
+   "task": "it leaves when nobody is there any more",
+   "world": 13,
+   "ok": true
+  },
+  {
+   "task": "he sees it come into the world",
+   "world": 14,
+   "ok": true
+  },
+  {
+   "task": "come here",
+   "world": 14,
+   "ok": true
+  },
+  {
+   "task": "get three dirt",
+   "world": 14,
+   "ok": true
+  },
+  {
+   "task": "follow me",
+   "world": 14,
+   "ok": true,
+   "farthest": 24
+  },
+  {
+   "task": "stop",
+   "world": 14,
+   "ok": true
+  },
+  {
+   "task": "give me two dirt",
+   "world": 14,
+   "ok": false
+  },
+  {
+   "task": "it leaves when nobody is there any more",
+   "world": 14,
+   "ok": true
+  },
+  {
+   "task": "he sees it come into the world",
+   "world": 15,
+   "ok": true
+  },
+  {
+   "task": "come here",
+   "world": 15,
+   "ok": true
+  },
+  {
+   "task": "get three dirt",
+   "world": 15,
+   "ok": true
+  },
+  {
+   "task": "follow me",
+   "world": 15,
+   "ok": false,
+   "farthest": 24
+  },
+  {
+   "task": "stop",
+   "world": 15,
+   "ok": true
+  },
+  {
+   "task": "give me two dirt",
+   "world": 15,
+   "ok": true
+  },
+  {
+   "task": "it leaves when nobody is there any more",
+   "world": 15,
+   "ok": true
+  },
+  {
+   "task": "he sees it come into the world",
+   "world": 12,
+   "ok": true
+  },
+  {
+   "task": "come here",
+   "world": 12,
+   "ok": true
+  },
+  {
+   "task": "get three dirt",
+   "world": 12,
+   "ok": true
+  },
+  {
+   "task": "follow me",
+   "world": 12,
+   "ok": true,
+   "farthest": 20
+  },
+  {
+   "task": "stop",
+   "world": 12,
+   "ok": true
+  },
+  {
+   "task": "give me two dirt",
+   "world": 12,
+   "ok": true
+  },
+  {
+   "task": "it leaves when nobody is there any more",
+   "world": 12,
+   "ok": true
+  },
+  {
+   "task": "he sees it come into the world",
+   "world": 11,
+   "ok": true
+  },
+  {
+   "task": "come here",
+   "world": 11,
+   "ok": true
+  },
+  {
+   "task": "get three dirt",
+   "world": 11,
+   "ok": true
+  },
+  {
+   "task": "follow me",
+   "world": 11,
+   "ok": false,
+   "farthest": 65,
+   "note": "A monster killed the second player on the way, and it started again far off"
+  },
+  {
+   "task": "stop",
+   "world": 11,
+   "ok": true
+  },
+  {
+   "task": "give me two dirt",
+   "world": 11,
+   "ok": false,
+   "note": "A monster killed the second player on the way, and it started again far off"
+  },
+  {
+   "task": "it leaves when nobody is there any more",
+   "world": 11,
+   "ok": true
+  },
+  {
+   "task": "he sees it come into the world",
+   "world": 18,
+   "ok": true
+  },
+  {
+   "task": "come here",
+   "world": 18,
+   "ok": true
+  },
+  {
+   "task": "get three dirt",
+   "world": 18,
+   "ok": true
+  },
+  {
+   "task": "follow me",
+   "world": 18,
+   "ok": true,
+   "farthest": 20
+  },
+  {
+   "task": "stop",
+   "world": 18,
+   "ok": true
+  },
+  {
+   "task": "give me two dirt",
+   "world": 18,
+   "ok": true
+  },
+  {
+   "task": "it leaves when nobody is there any more",
+   "world": 18,
+   "ok": true
+  },
+  {
+   "task": "he sees it come into the world",
+   "world": 19,
+   "ok": true
+  },
+  {
+   "task": "come here",
+   "world": 19,
+   "ok": true
+  },
+  {
+   "task": "get three dirt",
+   "world": 19,
+   "ok": true
+  },
+  {
+   "task": "follow me",
+   "world": 19,
+   "ok": true,
+   "farthest": 19
+  },
+  {
+   "task": "stop",
+   "world": 19,
+   "ok": true
+  },
+  {
+   "task": "give me two dirt",
+   "world": 19,
+   "ok": true
+  },
+  {
+   "task": "it leaves when nobody is there any more",
+   "world": 19,
+   "ok": true
+  }
+ ]
+}

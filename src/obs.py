@@ -21,6 +21,7 @@ from pathlib import Path
 
 import media
 import pc
+import plain
 import privacy
 import stage
 import system
@@ -499,7 +500,7 @@ class Obs:
                     raise Trouble("the part that edits videos is switched off")
                 said += f" {cutter.serve(dict(act='edit', file=str(path), **more))}, " + ("vertical" if "vertical" in more else "") + " and " * (len(more) > 1) + ("with subtitles" if "subtitles" in more else "") + "."
             except Trouble as e:
-                said += f" But only that, because {e}."
+                said += f" But only that, because {plain.why(e)}."
         step["came"] = said
         return None if step.get("more") else said           # told() says it then, and "... and make it vertical" goes on
 

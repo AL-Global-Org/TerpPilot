@@ -5,6 +5,7 @@ in the place of the old one. If anything goes wrong on the way, the old one was 
 goes to the service it belongs to and is never shown or kept.
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -36,20 +37,28 @@ WAITS = dict(local=240, claude=45, chatgpt=45, api=45)          # seconds a tria
 EARS = [("auto", "Best for this PC", "The large model on a graphics card, a small one without"), ("large", "Large", "Most accurate. Wants a graphics card"), ("small", "Small", "Quick on any PC"),
         ("tiny", "Smallest", "For slow PCs"), ("off", "Off", "Short commands wait for the live voice")]
 OURS = "# Written by the settings page. setup.example.toml shows everything that can stand here.\n"
-PARTS = dict(draw=("Drawing", "Circles, diagrams and lessons on your screen"), strokes=("Drag and draw in apps", "Sliders, maps, shapes in drawing apps"),
+PARTS = dict(tunes=("Music", "Finds music and plays it, without leaving what you work on"),
+             draw=("Drawing", "Circles, diagrams and lessons on your screen"), strokes=("Drag and draw in apps", "Sliders, maps, shapes in drawing apps"),
              agents=("Messages to AI apps", "Writes to your other AI apps and reads their answers"), workers=("Background agents", "Research, writing and code while you go on, done by Claude"),
-             system=("Windows and files", "Arranging windows, finding files, clipboard, screenshots"), habits=("Routines", "Several steps with one word, watching for things, timers"),
-             guide=("Show me how", "Points at each step and waits for you"), media=("Video and files", "Cuts, subtitles, conversions"), obs=("OBS", "Scenes, sources, your microphone, clips and the stream"),
+             fixit=("Fixing the PC", "Finds why the printer, Wi-Fi, sound or updates fail or the PC is slow, and repairs it after your yes"), space=("Disk and start", "What fills the disk, copies of files, what starts with Windows"), system=("Windows and files", "Arranging windows, finding files, clipboard, screenshots"), habits=("Routines", "Several steps with one word, watching for things, timers"),
+             guide=("Show me how", "Points at each step and waits for you"), follow=("Follow a video with you", "A YouTube lesson stops after each step until you did it"), media=("Video and files", "Cuts, subtitles, conversions"), obs=("OBS", "Scenes, sources, your microphone, clips and the stream"),
              listen=("Reading out loud", "Reads pages to you. Hears what the PC plays as well, once you switch that on below"), hello=("What you can say", "Tells you what fits where you are, and gives a tip now and then"),
              privacy=("Forgetting", "Forgets when you ask, and deletes old call logs. Apps you keep private stay private either way"),
+             styles=("Dictation fits the program", "Chats, mails, searches and code each in their way, and saved texts"),
+             inbox=("Notifications", "What did I miss, and who wrote. Has a switch of its own below"),
              teach=("Learn by watching", "Do it once while it watches, and it becomes a routine"), pickers=("Dates, colors and files", "Calendars, long lists, color fields and attaching files"),
              office=("Word, Excel, Outlook", "Works in Office itself, so big jobs take a moment"), bulk=("Whole lists", "Archives, ticks or answers many at once, after you see how many"),
-             across=("From one app to another", "Copies names, prices and rows between a page, a sheet and a form"), surf=("Browser", "Tabs, cookie notices, zoom, going back"),
+             across=("From one app to another", "Copies names, prices and rows between a page, a sheet and a form"), gdocs=("Google Sheets and Docs", "Reads all of it and fills in cells and text in the browser"), surf=("Browser", "Tabs, cookie notices, zoom, going back"),
              servers=("Connected servers", "Uses the MCP servers named in data/setup.toml. Asks before anything is sent or changed"),
              lists=("Lists and notes", "Shopping, to-do and quick notes, in plain text files"),
-             reader=("Reading pages", "Answers about what a page says, also the part you do not see"), memory=("Memory", "What you told it to remember, and the quick ways it learned"),
+             weather=("Weather", "The forecast for your town or any other. Only the town goes out. Weather data by Open-Meteo.com"),
+             reader=("Reading pages", "Answers about what a page says, also the part you do not see"), redpen=("Check before sending", "Marks wrong dates, sums, names and typos in what you wrote"), papers=("Your documents", "Answers from your PDFs, letters and sheets, with the page. Keeps their text on this PC"), agenda=("Your calendar", "What is on, when you are free, and a summary of your day. Only reads"), memory=("Memory", "What you told it to remember, and the quick ways it learned"),
+             pins=("Sticky notes", "A small note beside a name, an error or a page whenever it comes up"),
              tweaks=("Windows without the nagging", "Ads and tips off, file endings shown, the old right-click menu. Asks first, and puts each back"),
-             programs=("Installing programs", "Installs, updates and removes programs by name. Always asks first"))
+             programs=("Installing programs", "Installs, updates and removes programs by name. Always asks first"),
+             skills=("Your skills", "Works by the skills of Claude Code and Codex on this PC, when you name one"),
+             gaming=("Games and streams", "Quieter games while it talks, and no pop-ups while you are live"),
+             handover=("Your part", "Waits while you sign in or type a code, then goes on by itself"))
 
 
 def part(name):
@@ -239,6 +248,11 @@ def wanted(setup):
     return [*parts.addons(ADDONS, setup), *(n for n in setup["addons"].get("extra", []) if n not in ADDONS)]
 
 
+def anew(h, setup):
+    """Add-ons somebody else wrote that he has just switched on again, after their files had changed."""
+    return [n for n in setup["addons"].get("extra", []) if n not in h.failed and getattr(h.addons.get(n), "prints", None) != (extras.switched(h.data) or {}).get(n)]
+
+
 def refit(s, new, halt):
     """Builds what this setup needs and the old one does not have. Gives the function that puts it in force; until that is called, nothing has changed."""
     old, h, made = parts.now(), s.host, []
@@ -246,16 +260,18 @@ def refit(s, new, halt):
     speaks = new["voice"] != old["voice"]
     hears = new["ears"] != old["ears"] or (new["voice"]["use"] == "local") != s.alone
     want = wanted(new)
-    adds = want != wanted(old)
+    again = anew(h, old)
+    was = [n for n in wanted(old) if n not in again]
+    adds = want != was
     mine = planner = thinker = listens = voice = None
     try:
         if adds:
-            if at := next((n for n, a in h.addons.items() if n not in want and working(a)), None):
+            if at := next((n for n, a in h.addons.items() if (n not in want or n in again) and working(a)), None):
                 raise No(f"{title(at)}: something is still running. Stop it, or let it finish first.")
-            mine = {n: a for n, a in h.addons.items() if n in want}
+            mine = {n: a for n, a in h.addons.items() if n in want and n not in again}
             h.fill(mine, ADDONS, new)
-            made += [a for n, a in mine.items() if n not in h.addons]
-            if at := next((n for n in want if n not in mine and n not in wanted(old)), None):
+            made += [a for n, a in mine.items() if h.addons.get(n) is not a]
+            if at := next((n for n in want if n not in mine and n not in was), None):
                 raise No(f"{title(at)} did not start: {h.failed.get(at, '')}")
             if "listen" in mine and s.shell_pid:
                 mine["listen"].skip = s.shell_pid           # the voice comes out of that window; it must not hear itself
@@ -294,7 +310,7 @@ def refit(s, new, halt):
         idle(s)
         gone = []
         if adds:
-            gone += [a for n, a in h.addons.items() if n not in mine]
+            gone += [a for n, a in h.addons.items() if mine.get(n) is not a]
             h.addons = mine
         if planner:
             with s.terppilot.busy:
@@ -330,6 +346,10 @@ def refit(s, new, halt):
                 except Exception as e:
                     s.log("note", text=f"closing the old one: {e!r}"[:200])
     return swap, lambda: [x.close() for x in made]
+
+
+def seal(prints):
+    return hashlib.sha256(json.dumps(prints).encode()).hexdigest()
 
 
 def title(name):
@@ -454,6 +474,13 @@ class Choices:
                     bad.append(str(e))
         on, claude = parts.addons(ADDONS, s), "claude" in (s["brain"]["use"], s["thinker"]["use"])
         failed = self.server.session.host.failed if self.server.session else {}
+        news, seals = {}, {}                    # what changed since he switched it on, and what exactly he is being shown
+        for n in others:
+            try:
+                now = extras.prints(extras.find(n))
+                news[n], seals[n] = extras.changed(self.server.data, n, now) if n in s["addons"].get("extra", []) else "", seal(now)
+            except extras.Bad as e:
+                news[n], seals[n] = str(e), ""
         rows = self.rows(s)
         self.server.push(t="choices", wrong=wrong, looking=self.found is None, told=parts.told(s), leaves=parts.leaves(s), doing=self.doing, tried=self.tried,
                          brains=rows, brain=source(s["brain"]), thinker=source(s["thinker"]) if file.get("thinker", {}).get("use") else "same",
@@ -462,7 +489,8 @@ class Choices:
                          voice=s["voice"]["use"], name=s["voice"].get("name", ""), voices=f.get("voices") or [], ears=s["ears"]["use"],
                          hears=[dict(id=n, name=name, about=about, fix="" if have.get(n, True) else "Not on this PC") for n, name, about in EARS],
                          addons=[dict(id=n, name=part(n)[0], about=part(n)[1], on=n in on, fix="Needs a Claude plan" if n == "workers" and n not in on and not claude else "Name one in data/setup.toml, then start again" if n == "servers" and not s.get("servers") else failed.get(n, "") if n in on else "") for n in ADDONS] +
-                                [dict(id=n, name=n, about=m["about"], on=n in s["addons"].get("extra", []), by=m["author"], may=[extras.MAY[p][0] for p in m["may"]], fix=failed.get(n, "")) for n, m in others.items()],
+                                [dict(id=n, name=n, about=m["about"], on=n in s["addons"].get("extra", []) and not news[n], by=m["author"], may=[extras.MAY[p][0] for p in m["may"]], seal=seals[n],
+                                      fix=(news[n] or failed.get(n, "")) if n in s["addons"].get("extra", []) else "") for n, m in others.items()],
                          bad=bad, **more)
 
     def list(self, id):
@@ -587,7 +615,14 @@ class Choices:
             a["leave_out"] = [n for n in ADDONS if n in out and n != id or n == id and not on]
         else:
             if on:
-                extras.manifest(extras.find(id))
+                folder = extras.find(id)
+                now = extras.prints(folder)
+                extras.manifest(folder)
+                if "seal" in d and d["seal"] != seal(now):
+                    raise No(f"{id} changed while you were looking at it. Read again what it may do")
+                extras.switch(self.server.data, id, now)
+                if self.server.session:         # so that it is tried again, also when it did not start before
+                    self.server.session.host.failed.pop(id, None)
             a["extra"] = [n for n in a.get("extra", []) if n != id] + [id] * on
         said["addons"] = {k: v for k, v in a.items() if v}
         self.put(said)

@@ -1,0 +1,97 @@
+"""What stands behind the panel's buttons, without a window: which old requests can be done again word for word, and a question that is put into the bar once more.
+    python lab/panel_test.py"""
+from here import LAB, ROOT, SCRATCH
+import json, os, shutil, sys, threading, time, types
+from pathlib import Path
+sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
+import app, habits, media, pc, privacy, workers
+OUT = Path(SCRATCH + "/panel-test"); shutil.rmtree(OUT, ignore_errors=True); OUT.mkdir(parents=True)
+good = bad = 0
+
+
+def check(name, ok, seen=""):
+    global good, bad
+    good, bad = good + bool(ok), bad + (not ok)
+    print("PASS" if ok else "FAIL", name, "" if ok else f"| {seen!r}"[:500], flush=True)
+
+
+def until(ok, wait=5):
+    end = time.time() + wait
+    while time.time() < end and not ok(): time.sleep(.005)
+    return ok()
+
+
+class Quiet(app.Session):
+    """The real asking and answering, without a voice, a window or a model."""
+    def __init__(self):
+        self.asking, self.pending, self.state, self.mode, self.sent, self.terppilot = threading.Lock(), None, "idle", "", [], types.SimpleNamespace(card=None, window=None)
+        self.data, self.answered, self.outside = OUT, 0.0, types.SimpleNamespace(now=types.SimpleNamespace(who="Codex"), about=lambda job: "Made by OpenAI")
+    def push(self, **m): self.sent.append(m)
+    def log(self, *_, **__): pass
+    def speak(self, text): pass
+
+
+def ask(s, *a):
+    got = []; t = threading.Thread(target=lambda: got.append(s.approve(*a)), daemon=True); t.start(); return t, got
+
+
+def rows():
+    line = lambda kind, **f: json.dumps(dict(at=time.time(), kind=kind, **privacy.clean(f))) + "\n"
+    long = "send Priya on Discord that five mats is fine and that I am bringing the blue ones, but do not say anything about the price"
+    said = [dict(goal="scroll down"), dict(goal=long[:80], whole=long), dict(goal=long[:80]), dict(goal="my password is hunter2hunter, type it"), dict(goal="x" * 80, whole="x" * 5000), dict(goal="yes, go ahead"), dict(goal=long[:80], whole=long + ", my password is hunter2hunter")]
+    (OUT / "a.jsonl").write_text("".join(line("result", status="done", say="Done.", ms=9) + line("trace", way="brain", **t) for t in said), "utf-8")
+    got = app.Server.history(types.SimpleNamespace(logs=OUT))[::-1]
+    check("a short request can be done again", got[0]["again"] is True, got[0])
+    check("a long one is there in full, and so is its end", got[1]["again"] is True and got[1]["goal"] == long, got[1])
+    check("one of which only the beginning was kept cannot: the end may turn it around", got[2]["again"] is False, got[2])
+    check("one with something private taken out cannot", got[3]["again"] is False and "hunter2" not in json.dumps(got[3]), got[3])
+    check("one that is longer than what can be typed cannot", got[4]["again"] is False)
+    check("an old yes cannot: it was the answer to something else", got[5]["again"] is None, got[5])
+    check("what is private is taken out of the long form too", got[6]["again"] is False and "hunter2" not in json.dumps(got[6]), got[6])
+
+
+def answers():
+    s = Quiet(); of = ("Run this on your PC", "npm install"); t, got = ask(s, *of); until(lambda: s.pending); shown = list(s.sent); first = s.pending
+    check("Answer: the same question, word for word, once more", s.ask_again(of) is True and s.sent[-1] == dict(shown[0], again=True), s.sent)
+    check("and that is no yes", t.is_alive() and s.pending is first and not first["done"].is_set())
+    s.answer(False, "click"); t.join(3); check("a no is a no", got == [False]); n = len(s.sent); check("nothing is shown when nothing is asked", s.ask_again(of) is True and len(s.sent) == n)
+    s.terppilot.card = dict(what="Press Send", again="yes"); t, got = ask(s, "Press Send", ""); until(lambda: s.sent[-1]["t"] == "hold"); check("a question put anew because the window changed: the bar does not take the keyboard for it", "again" not in s.sent[-1] and "changed" in s.pending["question"], s.sent[-1])
+    check("and Answer brings that one up as well", s.ask_again(("Press Send", "")) is True and s.sent[-1]["again"] is True, s.sent[-1]); s.answer(False, "click"); t.join(3); s.terppilot.card = None
+    a, got = ask(s, "Press Send", "", "Codex"); until(lambda: s.pending); b, mine = ask(s, *of)
+    check("somebody else asked first: that question comes up, and the button says so", s.ask_again(of) is False and s.sent[-1]["who"] == "Codex" and s.sent[-1]["what"] == "Press Send", s.sent[-1]); check("with who is behind it, as the first time", s.sent[-1]["by"] == "Made by OpenAI", s.sent[-1])
+    s.answer(True, "click"); a.join(3); until(lambda: s.pending); check("the yes was for that one only", got == [True] and not mine and s.pending["of"] == of); s.answer(False, "click"); b.join(3); check("and the agent's got its own answer", mine == [False])
+    # clicked in the very moment it is answered: a card that nobody waits for must not stay in the bar
+    late = 0
+    for i in range(150):
+        s.sent.clear(); t, got = ask(s, *of); until(lambda: s.pending); on = True
+        def hammer():
+            while on: s.ask_again(of)
+        h = threading.Thread(target=hammer); h.start(); s.answer(True, "click"); t.join(3); on = False; h.join(3); late += s.sent[-1]["t"] != "held"
+    check("answered in the same moment: the card is gone, 150 times", late == 0, late)
+
+
+def jobs():
+    """The buttons, as the panel sends them, down to the agent and the video job themselves."""
+    workers.WORK = OUT / "work"; workers.Workers.ready = lambda team: None; s = Quiet()
+    host = types.SimpleNamespace(push=s.push, approve=s.approve, log=s.log, s=s, data=OUT, said="", addons={}); host.again = lambda job: app.Host.again(host, job)
+    team = workers.Workers(host); w = team.add("Invoices", "tidy them"); w.state = "working"; got = []; t = threading.Thread(target=lambda: got.append(w.ask_him("Run this on your PC", "npm install")), daemon=True); t.start(); until(lambda: s.pending)
+    check("a waiting agent says what it wants", w.fields()["state"] == "needs_you" and w.fields()["step"] == "Run this on your PC: npm install" and w.fields()["at"] > 1e12, w.fields())
+    s.sent.clear(); team.clicked(dict(t="work", do="answer", id=w.id)); held = [m for m in s.sent if m["t"] == "hold"]
+    check("Answer on it: its question is in the bar, and it still waits", len(held) == 1 and held[0]["item"] == "npm install" and w.state == "needs_you" and not got, s.sent)
+    s.answer(True, "click"); t.join(3); check("after the yes it works on", got == [True] and w.state == "working", w.state); s.sent.clear(); team.clicked(dict(t="work", do="answer", id=w.id)); check("Answer on one that asks nothing does nothing", not s.sent, s.sent)
+    first, _ = ask(s, "Press Send", "", "Codex"); until(lambda: s.pending); w2 = threading.Thread(target=lambda: w.ask_him("Run this on your PC", "del x"), daemon=True); w2.start(); until(lambda: w.state == "needs_you"); s.sent.clear(); team.clicked(dict(t="work", do="answer", id=w.id))
+    check("behind another question: it says so on its row", [m["text"] for m in s.sent if m.get("do") == "trouble"] == ["Another question comes first. It is in the bar"] and s.pending["who"] == "Codex", s.sent)
+    s.answer(False, "click"); first.join(3); until(lambda: s.pending and s.pending["what"].startswith("Run")); s.answer(False, "click"); w2.join(3); team.closed = True
+    j = media.Job.__new__(media.Job); j.__dict__.update(media=types.SimpleNamespace(host=host), name="Clips", state="working", step="", result="", files=[], id="m1", begun=time.time(), ended=None, sent=0.0, halted=False, lead="", over=threading.Event())
+    m = types.SimpleNamespace(jobs=[j], host=host); t = threading.Thread(target=lambda: j.ask("Make 3 clips", "from game.mp4"), daemon=True); t.start(); until(lambda: s.pending); s.sent.clear(); media.Media.clicked(m, dict(t="work", do="answer", id="m1"))
+    check("a video job that waits has the same button", j.step == "Make 3 clips: from game.mp4" and s.sent and s.sent[-1]["t"] == "hold" and s.pending, (j.step, s.sent)); s.answer(False, "click"); t.join(3)
+
+
+def timers():
+    at = time.time() + 720; h = types.SimpleNamespace(lock=threading.RLock(), state=dict(routines={}, watchers=[], schedules=[]), live={}, timers=types.SimpleNamespace(list=[dict(at=at, what="tea")], name=pc.Timers.name, often=pc.Timers.often))
+    got = habits.Habits.listed(h)["timers"][0]; check("a timer comes with the moment it rings", got["at"] == at and got["text"] == "Tea" and got["about"].startswith("Rings at "), got); h.timers.list[0].update(what="take my pills", days=[0, 1, 2, 3, 4, 5, 6])
+    got = habits.Habits.listed(h)["timers"][0]; check("and one that comes back says so", got["at"] == at and got["about"].startswith("Every day at "), got)
+
+
+if __name__ == "__main__":
+    rows(); answers(); jobs(); timers(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))

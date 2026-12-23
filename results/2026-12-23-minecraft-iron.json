@@ -1,0 +1,137 @@
+{
+ "about": {
+  "what": "Java Edition 26.1.2, own server on the same PC, a new survival world for each run, counted by the server",
+  "date": "2026-12-23",
+  "note": "The program was improved between the runs. Runs 1 to 8 were the first tries and got no ten iron",
+  "test": "lab/mate_real.js",
+  "tasks": 14
+ },
+ "results": [
+  {
+   "task": "ten iron from empty hands",
+   "run": 9,
+   "seed": 11,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 5.7
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 10,
+   "seed": 12,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 4.9
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 11,
+   "seed": 5,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 2.3
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 12,
+   "seed": 13,
+   "ok": true,
+   "iron": 11,
+   "deaths": 0,
+   "minutes": 2.6
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 13,
+   "seed": 14,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 2.7
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 14,
+   "seed": 5,
+   "ok": false,
+   "iron": 8,
+   "deaths": 0,
+   "minutes": 3.1
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 15,
+   "seed": 15,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 3.3
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 16,
+   "seed": 16,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 3.1
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 17,
+   "seed": 5,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 3.2
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 18,
+   "seed": 17,
+   "ok": true,
+   "iron": 11,
+   "deaths": 0,
+   "minutes": 2.3
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 20,
+   "seed": 18,
+   "ok": true,
+   "iron": 11,
+   "deaths": 0,
+   "minutes": 2.9
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 21,
+   "seed": 19,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 1.4
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 22,
+   "seed": 14,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 2.5
+  },
+  {
+   "task": "ten iron from empty hands",
+   "run": 23,
+   "seed": 20,
+   "ok": true,
+   "iron": 10,
+   "deaths": 0,
+   "minutes": 3.6
+  }
+ ]
+}

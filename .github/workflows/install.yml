@@ -45,11 +45,25 @@ jobs:
         shell: powershell
         continue-on-error: true         # then the install is still tried, and the last step says that Defender was not watching
         run: lab\defender.ps1 on
+      - name: Look at the clock
+        shell: powershell
+        run: '"BEGUN=$((Get-Date).ToString(''o''))" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV'
       - name: install.cmd
         shell: cmd
         continue-on-error: true
         run: |
           if "${{ matrix.setup }}"=="local" (call install.cmd -Brain local -Voice local -Yes) else (call install.cmd -Brain claude -Voice chatgpt -Yes)
+      - name: How long it took, and the report that people send
+        if: always()
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          $null = New-Item -ItemType Directory -Force seen
+          'Set up from nothing in {0:0.0} minutes, ${{ matrix.setup }}' -f ((Get-Date) - [datetime]$env:BEGUN).TotalMinutes | Tee-Object seen\minutes.txt | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          .venv\Scripts\python src\doctor.py --report | Tee-Object seen\report.txt
+          if (Select-String -Path seen\report.txt -Pattern "\b$([regex]::Escape($env:USERNAME))\b|\b$([regex]::Escape($env:COMPUTERNAME))\b|\\Users\\" -Quiet) { throw 'a name or a folder is in the report' }
+          if (-not (Select-String -Path seen\report.txt -Pattern '^TerpPilot \d' -Quiet)) { throw 'there is no report' }
+          exit 0
       - name: Health check, where only the sign-ins may be missing
         shell: powershell
         timeout-minutes: 15

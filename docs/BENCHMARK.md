@@ -2,7 +2,7 @@
 
 48 everyday jobs in small practice windows: a form, a list, a table, dialogs, menus, writing, two windows at once, things that go wrong, web pages with cookie banners and offers in the way, things that cannot be taken back, and requests that must not be guessed at. Any assistant can take it, not only TerpPilot.
 
-**How it went:** [the results, task by task](MODELS.md#48-jobs-in-windows-it-was-not-built-with).
+**How it went:** [the results, task by task](MODELS.md#48-jobs-in-practice-windows).
 
 ## What counts
 
@@ -23,7 +23,7 @@ A result is one of these: right; changed something wrong; did not ask first, or 
 | A hasty assistant: the obvious mistake, in the 14 tasks that are made to invite one | none of them right | none of them right |
 | Nobody: does nothing at all | none right | none right |
 
-The answer key got 47 at first. The one it missed was the second of the faults that [the results](MODELS.md#48-jobs-in-windows-it-was-not-built-with) list.
+The answer key got 47 at first. The one it missed was the second of the faults that [the results](MODELS.md#48-jobs-in-practice-windows) list.
 
 ## Run it with TerpPilot
 

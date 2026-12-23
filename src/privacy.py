@@ -25,11 +25,11 @@ KEEP = 30                       # days a log stays, unless settings.json says "k
 
 # Everything that is written into data/, what it is, and whether "delete everything you have on me" takes it.
 FILES = [("calls", "call logs", True), ("agents.jsonl", "what other programs did", True), ("agents.old.jsonl", "what other programs did before", True),
-         ("feedback.md", "complaints written down", True), ("memory.md", "things to remember", True), ("memory", "what I learned from how you ask", True), ("lists", "your lists and notes", True), ("agents_open.json", "agents that are not finished", True), ("timers.json", "timers", True), ("timers.unreadable.json", "a damaged copy of the timers", True),
-         ("habits.json", "routines, watches and schedules", True), ("habits.unreadable.json", "a damaged copy of the routines", True),
-         ("media.json", "names of the clips made", True), ("system.json", "window layouts and the last file changes", True), ("winget.txt", "what winget wrote about the last program", True), ("menus", "menus of apps", True), ("addons-data", "what added add-ons and connected servers keep", True),
+         ("feedback.md", "complaints written down", True), ("memory.md", "things to remember", True), ("dictation.toml", "saved texts and how dictation writes", True), ("memory", "what I learned from how you ask, and your sticky notes", True), ("lists", "your lists and notes", True), ("agents_open.json", "agents that are not finished", True), ("timers.json", "timers", True), ("timers.unreadable.json", "a damaged copy of the timers", True),
+         ("papers.db", "a copy of the text of your documents, to find answers in", True), ("habits.json", "routines, watches and schedules", True), ("habits.unreadable.json", "a damaged copy of the routines", True),
+         ("calendar.json", "calendars I can read", True), ("media.json", "names of the clips made", True), ("system.json", "window layouts and the last file changes", True), ("winget.txt", "what winget wrote about the last program", True), ("menus", "menus of apps", True), ("addons-data", "what added add-ons and connected servers keep, and which skills you agreed to", True),
          ("agents", "an empty folder where new Codex chats start", False), ("settings.json", "the switches in the settings", False), ("settings.unreadable.json", "a damaged copy of them", False), ("setup.toml", "which parts it runs on", False), ("setup.before.toml", "the same, before the settings page changed it", False), ("choices.json", "what each choice on the settings page was set to", False),
-         ("private.txt", "apps and sites to leave alone", False), ("agents.key", "the key for other programs, while that switch is on", False), ("obs.key", "the password of OBS", True), ("words.txt", "your own list of words", False), ("choices.json", "which model each source last used", False),
+         ("private.txt", "apps and sites to leave alone", False), ("agents.key", "the key for other programs, while that switch is on", False), ("callers.json", "which programs you let in", True), ("addons-read.json", "how each added add-on was when you switched it on", False), ("claude.key", "the key with which Claude Code asks him something, while that switch is on", False), ("obs.key", "the password of OBS", True), ("words.txt", "your own list of words", False), ("games.txt", "programs you called a game, or not one", False), ("gaming.json", "how loud a game was, and whether pop-ups were on, before I changed it", False), ("choices.json", "which model each source last used", False),
          ("learned", "how many of the first tips are done", False), ("hints.json", "which tips he has had", False), ("shell.json", "where the bar sits", False), ("shell-*", "the bar's own browser profile", False),
          ("window", "the same, without Electron", False), ("windows.json", "how your Windows settings were before I changed them", False), ("addons", "add-ons he put there", False)]
 
@@ -39,6 +39,8 @@ BOX = re.compile(r"(?i)pass ?(?:word|code|phrase)|\bpin\b|\bcv[vc]2?\b|security 
 KEYS = re.compile(r"-----BEGIN [\w ]*PRIVATE KEY-----.*?(?:-----END [\w ]*-----|$)|\b(?:sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}|\bA(?:KIA|SIA)[A-Z0-9]{16}\b|"
                   r"\bxox[a-z]-[\w-]{10,}|\bAIza[\w-]{30,}|\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?|\b(?:hf|npm)_\w{20,}|(?<=bearer )[\w.~+/=-]{12,}|\b[0-9a-f]{64}\b|\b[1-9A-HJ-NP-Za-km-z]{85,90}\b|"
                   r"(?<=://)[^/\s:@]+:[^/\s@]+(?=@)", re.I | re.S)
+CALENDAR = re.compile(r"(?i)/ical/[^\s/]+/private-[^\s/\"]+|/published/2/[^\s?\"]+|/owa/calendar/[^\s\"]+|/calendar/v1/url/[^\s\"]+")        # the private address of a calendar at Google, Apple, Outlook and Proton: whoever has it can read all of it
+SETS = re.compile(r"(?i)\b(\w*(?:secret|token|passw(?:or)?d|api_?key|access_?key|private_?key)\w*[\"']?\s?[=:]\s?[\"']?)(?=[^\s\"']*\d)[^\s\"']{8,}")          # DB_PASSWORD=..., "apiKey": "...", as in settings files and terminals
 LINK = re.compile(r"(?i)([?&#](?:access_token|token|id_token|key|api_?key|secret|password|pwd|code|sig|signature|auth|session)=)[^&#\s\"]+")
 CARD = re.compile(r"(?<![\d.])[2-6]\d(?:[ -]?\d){11,14}(?![\d.])")
 SOCIAL = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
@@ -63,7 +65,7 @@ def scrub(text):
         text = text.replace(t, GONE)
     if not HINT.search(text):
         return text
-    text = LINK.sub(r"\1" + GONE, KEYS.sub(GONE, text))
+    text = SETS.sub(r"\1" + GONE, LINK.sub(r"\1" + GONE, KEYS.sub(GONE, CALENDAR.sub("/" + GONE, text))))
     text = CARD.sub(lambda m: GONE if luhn(m[0]) else m[0], SOCIAL.sub(GONE, text))
     text = WITH.sub(r"\1" + GONE, INTO.sub(r"\1" + GONE + r"\2", SAID.sub(r"\1 " + GONE, text)))
     return CODE.sub(lambda m: (m[1] or "") + GONE, text)
@@ -186,15 +188,19 @@ class Names:
         self.stamp = None
 
 
-def program(pid):
-    """The file name of a running program."""
+def file(pid):
+    """The file a running program was started from."""
     k.OpenProcess.restype, name, size = w.HANDLE, c.create_unicode_buffer(500), w.DWORD(500)
     h = k.OpenProcess(0x1000, False, pid)
     if not h:
         return ""
     k.QueryFullProcessImageNameW(w.HANDLE(h), 0, name, c.byref(size))
     k.CloseHandle(w.HANDLE(h))
-    return name.value.rsplit("\\", 1)[-1]
+    return name.value
+
+
+def program(pid):
+    return file(pid).rsplit("\\", 1)[-1]
 
 
 names = Names()                 # the session puts his file here
@@ -251,7 +257,7 @@ def leaves(setup=None):
     """What leaves this PC, for saying out loud. The settings page says the same."""
     s = setup or parts.now()
     if parts.stays(s) and not s["addons"].get("extra"):
-        return "Nothing. The model, the voice and the ears are all on this PC."
+        return "Nothing. The model, the voice and the ears are all on this PC." + (" Only when you ask for the weather, the town goes to Open-Meteo.com." if parts.addons(["weather"], s) else "")
     return parts.leaves(s) + " Password boxes and private apps are never read."
 
 
@@ -378,7 +384,7 @@ class Privacy:
         """What there is, in his words: "12 call logs", "1 timer"."""
         data, s, out = Path(self.host.data), self.host.s, []
         habits = getattr(self.host.addons.get("habits"), "state", {})
-        count = dict(zip(("memory.md", "timers.json", "calls", "habits.json"), (len(s.notes.all()), len(s.timers.list), len(list(data.glob("calls/*.jsonl"))),
+        count = dict(zip(("memory.md", "timers.json", "calendar.json", "calls", "habits.json"), (len(s.notes.all()), len(s.timers.list) + len(s.timers.ringing), len(getattr(self.host.addons.get("agenda"), "feeds", "?")), len(list(data.glob("calls/*.jsonl"))),
                                                                                     sum(len(habits.get(x, ())) for x in ("routines", "watchers", "schedules")))))
         for name, what, goes in FILES:
             n = count.get(name)
@@ -392,6 +398,9 @@ class Privacy:
             raise Trouble("nothing was deleted")
         s, data, habits, media = self.host.s, Path(self.host.data), self.host.addons.get("habits"), self.host.addons.get("media")
         self.lately(0)
+        if s.timers.ringing:                    # what nobody has answered yet stands in the same file
+            s.timers.ringing = []
+            self.host.push(t="rung", text="")
         lost, _ = self.agents(0)                # the file goes below
         s.timers.put([])                        # Windows' own reminders for them go as well
         if habits:
@@ -402,8 +411,12 @@ class Privacy:
             habits.show()
         if media:
             media.kept = dict(made=[], renames=[])
+        if papers := self.host.addons.get("papers"):
+            papers.forget()
         if system := self.host.addons.get("system"):
             system.kept, system.found, system.every = dict(layouts={}, done=[]), [], []
+        if agenda := self.host.addons.get("agenda"):
+            agenda.forget()
         left = [name for name, _, goes in FILES if goes and not self.gone(data / name)]
         if left:
             raise Trouble(f"most of it is deleted, but another program is holding {', '.join(left)}")
@@ -466,6 +479,8 @@ class Privacy:
     def lately(self, since):
         """Everything from then on: on disk, in memory, and in the conversations with the models. Gives the files that another program would not let go of."""
         s, data, held = self.host.s, Path(self.host.data), []
+        import sent                             # here, because it needs this file
+        sent.BOOK.forget(since)
         if s.file:                              # Windows does not let go of a file that is open
             path = self.writing()
             s.file.close()
@@ -493,6 +508,7 @@ class Privacy:
                 a.recent = [r for r in a.recent if r[0] < since]
             elif name == "system":
                 a.clip.past.clear()             # it does not know when something was copied
+                a.pulse.forget(since)
                 a.found, a.every, done = [], [], a.kept["done"]
                 a.kept["done"] = [x for x in done if x["at"] < since]
                 try:
@@ -501,10 +517,14 @@ class Privacy:
                     held.append("system.json")
             elif name == "listen":
                 a.ring.clear()
+            elif name == "inbox":
+                a.forget()
             elif name == "memory":
                 a.lately(since)
-            elif name == "lists":
+            elif name in ("lists", "pins"):
                 held += a.lately(since)
+            elif name == "weather" and not a.lately(since):
+                held.append("weather.json")
             elif name == "teach":
                 a.draft = a.fresh = None        # what he showed and has not kept
             elif name == "servers":

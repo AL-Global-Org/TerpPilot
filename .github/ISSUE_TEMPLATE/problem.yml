@@ -19,14 +19,10 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: Health check
-      description: "In TerpPilot's folder: .venv\\Scripts\\python src\\doctor.py. If setup did not get that far, paste the last lines it showed."
+      label: The report
+      description: "In TerpPilot's folder: .venv\\Scripts\\python src\\doctor.py --report. It leaves out names, folders, addresses and keys; look it over all the same. If setup did not get that far, paste the last lines it showed."
       render: text
     validations: { required: true }
-  - type: input
-    id: pc
-    attributes:
-      label: Windows version and graphics card
   - type: markdown
     attributes:
       value: Please leave out keys, passwords and private text. Files in `data/` can hold what you said and what was on your screen.

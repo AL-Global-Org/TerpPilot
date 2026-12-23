@@ -5,7 +5,7 @@ Only what TerpPilot itself brought into its folder is deleted, by name. Anything
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
 $Venv = Join-Path $Root '.venv'
-$Ours = '.venv', 'src', 'docs', 'kit', 'lab', 'licences', 'results', 'seen', '.github', '.git', '.gitignore', '.gitattributes', 'README.md', 'LICENSE', 'NOTICE', 'AGENTS.md', 'CLAUDE.md',
+$Ours = '.venv', 'src', 'docs', 'kit', 'lab', 'licences', 'results', 'seen', '.github', '.git', '.gitignore', '.gitattributes', 'README.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'NOTICE', 'AGENTS.md', 'CLAUDE.md',
     'CONTRIBUTING.md', 'SECURITY.md', 'requirements.txt', 'setup.example.toml', 'get.ps1', 'install.cmd', 'start.cmd', 'update.cmd', 'remove.cmd'         # .venv first: if something is still running, it shows there
 $Yours = 'data', 'addons'
 
@@ -39,6 +39,8 @@ if (Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object { "
 
 Say 'Remove TerpPilot from this PC'
 Note "The program is in $Root"
+$claude = Join-Path $(if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }) 'settings.json'        # only read
+if ((Test-Path -LiteralPath $claude) -and (Select-String -LiteralPath $claude -SimpleMatch 'terppilot.py' -Quiet)) { Note "Claude Code still asks you here. Turn off 'Answer Claude Code here' in TerpPilot's settings first, or its line with terppilot.py stays in $claude" }
 if (-not (Ask-Yes 'Delete it, with everything you changed in its code?')) { Note 'Nothing was removed.'; exit 0 }
 $mine = @($Yours | Where-Object { Test-In $_ })
 $all = $mine -and (Ask-Yes "Also delete your settings, calls and memory, and add-ons of your own ($($mine -join ', '))? They cannot be brought back")

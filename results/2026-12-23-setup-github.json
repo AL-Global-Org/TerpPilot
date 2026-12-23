@@ -1,0 +1,59 @@
+{
+ "about": {
+  "what": "How long the installer took on new Windows machines of GitHub, from the public runs. 'plans' and 'one line' set up Claude and ChatGPT, 'local' the speech recognition and voice for this PC. No model for a graphics card is in it. The machines have a fast connection.",
+  "test": ".github/workflows/install.yml",
+  "runs": "https://github.com/OnlyTerp/TerpPilot/actions/runs/"
+ },
+ "results": [
+  {
+   "run": "51355947716",
+   "setup": "one line",
+   "seconds": 202
+  },
+  {
+   "run": "51355947716",
+   "setup": "plans",
+   "seconds": 171
+  },
+  {
+   "run": "51355947716",
+   "setup": "local",
+   "seconds": 431
+  },
+  {
+   "run": "51254936518",
+   "setup": "one line",
+   "seconds": 90
+  },
+  {
+   "run": "51254936518",
+   "setup": "plans",
+   "seconds": 118
+  },
+  {
+   "run": "51254936518",
+   "setup": "local",
+   "seconds": 739
+  },
+  {
+   "run": "51219471799",
+   "setup": "plans",
+   "seconds": 104
+  },
+  {
+   "run": "51219471799",
+   "setup": "local",
+   "seconds": 513
+  },
+  {
+   "run": "51202519550",
+   "setup": "plans",
+   "seconds": 83
+  },
+  {
+   "run": "51202519550",
+   "setup": "local",
+   "seconds": 670
+  }
+ ]
+}

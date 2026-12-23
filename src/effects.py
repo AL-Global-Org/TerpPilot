@@ -5,6 +5,7 @@ pilot.py has the plain English words for it (RISK, STRONG, FIRST) and asks here 
 Every part that asks takes its words from here. Of the five languages he can speak, languages.toml has more words that a translator may add to.
 """
 import re
+from collections import Counter
 import unicodedata
 
 import words
@@ -16,7 +17,7 @@ DOES = dict(delete="Something is deleted or lost", buy="This costs money", out="
 ENGLISH = dict(
     delete=r"delete|remove|erase|discard|uninstall|wipe|purge|unpublish|clear (?:all|everything|history|data|cache|cookies|browsing data)|(?:move|send) to (?:the )?(?:trash|recycle bin|bin)|empty (?:the )?(?:trash|recycle bin|bin)|"
            r"(?:do not|don['\u2019]?t) save|without saving|factory reset|cancel (?:my |the |this )?(?:subscription|order|plan|membership|booking|reservation|account)|close (?:my |the |this )?account",
-    buy=r"pay|buy|purchase|checkout|check out(?! (?:our|the|this|my|these|what|how)\b)|place (?:your |my |an? |the )?(?:order|bid|trade)|complete (?:your |the |my )?(?:order|payment|booking)|(?:pre-?|re)order now|order now|book now|top up|add funds|deposit|withdraw|sell|start (?:my |your |the )?(?:free |paid )?trial|renew now|upgrade now|upgrade to",
+    buy=r"pay|buy|purchase|checkout|check out(?! (?:our|the|this|my|these|what|how)\b)|(?:place|submit|confirm|send) (?:your |my |an? |the )?(?:order|bid|trade|payment|purchase)|complete (?:your |the |my )?(?:order|payment|booking)|(?:pre-?|re)order now|order now|book now|top up|add funds|deposit|withdraw|sell|start (?:my |your |the )?(?:free |paid )?trial|renew now|upgrade now|upgrade to",
     out=r"(?:sign|log)[ -]?(?:out|off)|end (?:all |other )*sessions|forget (?:this |the )?(?:device|network)|shut ?down",
     overwrite=r"overwrite|replace (?:all|it|them|the|existing|files?)|(?:restore|reset to) defaults?(?: settings)?|revert (?:all|changes|to)|roll ?back",
     install=r"install|update (?:now|all|and|&)|run anyway|add to (?:chrome|firefox|edge|brave)|add (?:the |this )?extension",
@@ -70,7 +71,8 @@ AFTER_TYPING = re.compile(r"\W*(?:add (?:a )?)?(?:comment|answer|invite|respond|
 SWITCH = re.compile(r"\b(?:password|passkey|2fa|two[- ](?:factor|step)|firewall|protection|smartscreen|defender|tamper|remote (?:desktop|access)|developer mode|usb debugging|unknown (?:sources|apps)|screen lock|find my|(?:location|camera|microphone) access)\b", re.I)
 OWN = re.compile(r"\b(?:e-?mail|phone|mobile|tel|address|street|zip|post(?:al)? ?code|birth(?:day)?|ssn|social security|card|cvc|cvv|iban|account number|passport|licen[cs]e|(?:first|last|full|sur) ?name|tax id)\b", re.I)
 TO = re.compile(r"\W*(?:to|recipients?|an|à|para|a|destinatari[oa]s?)\W*|(?:to|recipients?)\b.{0,24}", re.I)
-FOR = re.compile(r"(?:message|reply to|send (?:a )?message to|write to|chat with|direct message)\s+(.{2,60})", re.I)
+FOR = re.compile(r"(?:message(?: to)?|(?:type |write |send )?(?:a )?message to|reply to|write to|chat with|direct message|nachricht an|(?:envoyer un )?message \u00e0|(?:enviar )?mensaje a|messaggio a|mensagem para|bericht aan)\s+"
+                 r"(?!(?:body|text|here|content|box|field|subject|input|us|history|\(?optional\)?|this|the|your|all|everyone in)\b)(.{2,60}?)[\s.\u2026]*", re.I)
 SEARCHY = re.compile(r"\bsearch|\bfind\b|\blook ?up|\bfilter|address bar|\bjump to\b|suchen?\b", re.I)
 TALKS = re.compile(r"\b(?:message|reply|comment|post|chat|write|compose|send|say|ask|tell|answer|e-?mail|mail|tweet)\b", re.I)
 LEAVES = re.compile(r"/(?:[\w-]*[-_])?(?:log|sign)[-_]?(?:out|off)\b|/unsubscribe\b", re.I)
@@ -238,10 +240,14 @@ def icon(target):
     return effect(target) or next((k for k, x in ICON.items() if x.search(target)), None)
 
 
-def coded(*names):
-    """What the program itself calls a control that has no name: "btnDelete", "send-button"."""
+def codes(*names):
+    """What the program itself calls a control that has no name, "btnDelete" or "send-button": {what it does: the word for it}."""
     text = re.sub(r"[^A-Za-z]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", " ".join(str(n or "") for n in names)))
-    return next((k for k, x in CODE.items() if x.search(text)), None)
+    return {k: m[0] for k, x in CODE.items() if (m := x.search(text))}
+
+
+def coded(*names):
+    return next(iter(codes(*names)), None)
 
 
 def vague(label):
@@ -264,16 +270,42 @@ def question(text, label="OK", dialog=True):
             continue                        # a headline near a "Next", not something this page asks him
         for k in DOES:
             m = k in ASKS and ASKS[k].search(s)
-            if m and (asks or k == "buy" and price(s) or firm and (not s[:m.start()].strip(" \"'\u201c") or AHEAD.search(s) or not s.isascii())):
+            if m and (asks or k == "buy" and (price(s) or totals(s)) or firm and (not s[:m.start()].strip(" \"'\u201c") or AHEAD.search(s) or not s.isascii())):
                 return k, s
     hit = next((s for s in said if FINAL.search(s)), None)
-    return hit and ("sure", hit) or (("buy", "the total is " + price(text)) if price(text) else None)
+    return hit and ("sure", hit) or (("buy", "the total is " + total) if (total := " or ".join(totals(text)) or price(text)) else None)
 
 
 def asked(card):
-    """What a yes was given to, of all that stands on the card: the price, and the words of a dialog that asks something. A "Draft saved" in the window he writes a mail in is not that."""
+    """What a yes was given to, of all that stands on the card: the headline with whom and how many, the price, and the words of a dialog that asks something. A "Draft saved" in the window he writes a mail in is not that."""
     says = card.get("says") or ""
-    return question(says) and says, card.get("cost")
+    return question(says) and says, card.get("cost"), card.get("head"), card.get("to")
+
+
+# What runs on by itself, and what only says how far something is.
+RUNS = re.compile(r"(?i)\b(?:\d[\d.,]*|an?|a few) ?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|moments?) (?:ago|left|remaining)\b|\bin \d+ ?(?:s|secs?|seconds?)\b|\bjust now\b|\b\d[\d.,]*[kmb]?\+? (?:likes?|views?|viewers?|watching|online|unread)\b|^\(\d+\+?\) |"
+                  r"^\W*(?:(?:time|elapsed|now|clock|uptime|refreshed|updated|last \w+)\W+)*\d{1,2}:\d\d(?::\d\d)?(?: ?[ap]m| ?/ ?[\d:]+)?\W*$")
+STATE = re.compile(r"(?i)\W*(?:(?:(?:drafts?|all|changes|not|nothing|no|last|auto) )*(?:saving|saved|syncing|synced|loading|connecting|connected|online|offline|typing|edited|updated)(?: (?:yet|now|drafts?|changes|to drafts?|at|on))*|.{1,30} is typing)\W*")
+
+
+COUNT = re.compile(r"(?im)^(.{0,20}\b(?:viewers|watching(?: now)?))[\s:]{1,3}\d[\d.,]*[kmb]?\+?$")         # "Live viewers", and the number after it, often a line of its own. Only these: "Unread: 5" is what gets deleted, "Views: 1,000" can be what he buys
+
+
+def lines(text):
+    """The words that tell where something stands, line by line, without what changes by itself."""
+    return [x for line in COUNT.sub(r"\1", str(text or "")).split("\n") if (x := " ".join(RUNS.sub(" ", line).split())) and not STATE.fullmatch(x)]
+
+
+def same_place(before, now, alone):
+    """Are these the words beside the same thing? One of several has to stand in exactly the same words. Beside the only one of its name something may have come, but nothing may be gone."""
+    had, has = lines(before), lines(now)
+    return before == now or bool(had) and had == has or alone and not Counter(had) - Counter(has)
+
+
+def swapped(before, now):
+    """Do other words stand where some of these were? "To: Priya" that says "To: Theo" now, and not a "New mail" that was only saved."""
+    had, has = Counter(lines(before)), Counter(lines(now))
+    return bool(had - has and has - had)
 
 
 def sentences(text):
@@ -304,7 +336,7 @@ def receiver(rows, label="", box=""):
     """Who gets it: what stands in the To box, or the name in "Message Ada"."""
     to = next((str(r["value"]) for r in rows if r["role"] in ("Edit", "ComboBox") and r.get("value") and TO.fullmatch(r.get("label") or "")), "")
     m = None if to else next((m for x in (box, label) for m in [FOR.fullmatch((x or "").strip())] if m), None)
-    return " ".join((to or (m[1] if m else "")).split())[:80]
+    return " ".join((to or (m[1] if m else "")).split())
 
 
 def price(text):
@@ -313,25 +345,237 @@ def price(text):
     return m[1] if m else ""
 
 
+# Every total a window names, in the way it writes it. price() above decides whether to ask; this one is for what he reads, so a saving is not a price, and two totals are two.
+COIN = r"(?:(?:US|CA|AU|NZ|HK|MX|R|S|C|A)?[$\uff04]|[\u20ac\u00a3\u00a5\uffe5\u20b9\u20bd\u20a9\u20ba\u20ab\u20aa\u20b1\u0e3f]|\b(?:USD|EUR|GBP|CHF|JPY|CNY|INR|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|TRY|BRL|kr|Rs)\b\.?)"
+COIN_AFTER = r"(?:[\u20ac\u00a3$\u20bd\u20a9\u20ab\u20ba\u20b4\u5186\u5143\uc6d0]|(?:USD|EUR|GBP|CHF|JPY|CNY|INR|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|TRY|BRL|kr|z\u0142|K\u010d|Ft|TL|\u0440\u0443\u0431)\b)"
+FIGURE = r"(?:\d{1,3}(?:[ \u00a0\u202f'\u2019]\d{3})+(?:[.,]\d{1,2})?|\d(?:[\d.,]*\d)?)(?!\d)"
+MONEY = re.compile(rf"(?:{COIN}\s?{FIGURE}|(?<![\d.,]){FIGURE}\s?{COIN_AFTER})(?:\s?(?:/|(?:per|an?|each|every|pro|par|al|por)\s)\s?(?:month|mo|year|yr|week|wk|day|user|seat|monat|jahr|woche|mois|an|mes|a\u00f1o|mese|anno|m\u00eas|ano)\b)?", re.I)
+TOTAL = re.compile(r"(?<!\w)(?<!sub[ -])(?:(?:order|grand) total|total(?: (?:due|price|cost|amount|to pay|ttc|a pagar|\u00e0 payer))?|amount(?: (?:due|payable))?|balance due|you(?:['\u2019]ll)? pay|to pay|due (?:today|now)|(?:be )?(?:charged|billed)|"
+                   r"gesamt(?:betrag|summe|preis)?|endbetrag|summe|zu zahlen|montant(?: total)?|(?:net )?\u00e0 payer|importe(?: total)?|totale|importo|valor total|totaal|te betalen|razem|do zap\u0142aty|suma|\u0438\u0442\u043e\u0433\u043e|\u043a \u043e\u043f\u043b\u0430\u0442\u0435|toplam|totalt|att betala|\u00e5 betale)(?!\w)"
+                   r"|\u5408\u8ba1|\u5408\u8a08|\u603b\u8ba1|\u7e3d\u8a08|\u603b\u989d|\u304a\u652f\u6255\u3044|\ucd1d\uc561|\ud569\uacc4|\uacb0\uc81c\uae08\uc561|\u0627\u0644\u0645\u062c\u0645\u0648\u0639|\u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a", re.I)
+NO_TOTAL = re.compile(r"sav|discount|before|excl|without|item|point|reward|weight|refund|earn|credit|rabatt|zzgl|hors|remise|ahorr|descuento|scont", re.I)
+
+
+# What a small total today is followed by: "$0.00 today, then $89.99 per year".
+LATER = re.compile(rf"(?<!\w)(?:then|after(?:wards)?|renew\w*|danach|anschlie\u00dfend|puis|ensuite|despu\u00e9s|luego|depois|poi|dopo)(?!\w)[^\n$\u20ac\u00a3\u00a5]{{0,40}}?(?={MONEY.pattern})", re.I)
+
+
+def follows(text):
+    """The prices that come again and again or later on. They say nothing about today, but a headline with today's total alone would hide them."""
+    return [m[0] for m in MONEY.finditer(text) if re.search(r"[^\W\d_]{2,}$", m[0]) and re.search(r"/|\s(?:per|an?|each|every|pro|par|al|por)\s", m[0], re.I)] + [MONEY.match(text, m.end())[0] for m in LATER.finditer(text)]
+
+
+def totals(text, label=""):
+    """The totals in this text and any price on the button, each once."""
+    text, out = str(text), {}
+    def add(x): out.setdefault(re.sub(r"[.,]00(?!\d)|\s", "", x).casefold(), " ".join(x.split()))
+    for m in MONEY.finditer(label):
+        add(m[0])
+    for m in TOTAL.finditer(text):
+        gap = re.match(r"\s*(?:\([^)\n]{0,24}\))?([^\d$\u20ac\u00a3\u00a5]{0,24}?)(?=" + MONEY.pattern + ")", text[m.end():], re.I)
+        sum_ = gap and MONEY.match(text, m.end() + gap.end())
+        if sum_ and not NO_TOTAL.search(gap[1]) and not NO_TOTAL.search(re.split(r"\n|\d", text[max(0, m.start() - 16):m.start()])[-1]):
+            while sum_:                         # "$59.00 $49.00": the old price may be crossed out, and that cannot be read. "$49.00 + $9.99 shipping" are two as well
+                add(sum_[0])
+                sum_ = MONEY.match(text, sum_.end() + len(re.match(r"\s*(?:(?:\+|plus\b)\s*)?", text[sum_.end():], re.I)[0]))
+    return list(out.values())
+
+
 # One word at the start of a label, in pilot.py, and what he is told for it.
 SIMPLE = dict(delete="empty|format|reset|trash|bin|recycle", buy="transfer|trade|swap|bid|donate|subscribe", install="run|restart|deploy|merge|push", post="post|repost|tweet|comment", send="submit|reply|press enter|press ctrl\\+enter",
               security="allow|always allow|grant", personal="share|accept|agree|sign up|register|join|create")
+ANY = {k: re.compile(x.pattern + (rf"|\b(?:{SIMPLE[k]})\b" if k in SIMPLE else ""), re.I) for k, x in WORDS.items()}         # anywhere in a label
 SIMPLE = {k: re.compile(rf"\W*(?:(?:yes|ok|okay|confirm|and|permanently|now|the|press)\W+)*(?:{v})\b", re.I) for k, v in SIMPLE.items()}
 
 
-def card(what, row, rows, title="", box="", around="", dialog=False):
-    """What stands beside the question: what it does, who gets it, where, and what else is filled in."""
-    name = what.split(': "')[0]
-    about = m[1] if (m := re.fullmatch(r'(?s)Press [^"]+?: ([^"].*)', what)) else ""
+# What the headline and the button may say of each kind: (what is looked for in the label or the question, the button, the other button). The first that fits is taken, {} is
+# the word that was found. A page can write what it likes, so all of these come from here. The last word of a kind is also the one for labels in other languages.
+HEADS = dict(
+    delete=[(r"(?:do not|don['\u2019]?t) save|without saving", "Don't save", "Go back"), (r"cancel (?:my |the |this |your )?(subscription|order|plan|membership|booking|reservation|account)", "Cancel {}", "Keep it"), (r"close (?:my |the |this |your )?account", "Close account", "Keep it"),
+            (r"to (?:the )?(trash|recycle bin|bin)", "Move to {}", "Keep"), (r"(empty|clear|format)|(?:factory )?(reset)", "{}", ""), (r"(remove|erase|discard|uninstall|wipe|purge|unpublish)(?:s|d|ed)?", "{}", "Keep"), (r"delete[sd]?|trash|bin|recycle", "Delete", "Keep")],
+    buy=[(r"(sell|withdraw|deposit|donate|transfer|trade|swap|bid|stake|mint|redeem|subscribe|upgrade|renew|top up)", "{}", ""), (r"trial", "Start trial", ""), (r"check ?out", "Check out", ""), (r"pay|payment|total|charged|billed", "Pay", ""), (r"(?:re|pre-?)?(order|book)", "{}", ""), (r"buy|purchase|checkout", "Buy", "")],
+    out=[(r"shut ?down", "Shut down", ""), (r"forget", "Forget", "Keep"), (r"log ?(?:ged )?(?:you |yourself )?(?:out|off)", "Log out", "Stay logged in"), (r"sign(?:ed)?[ -]?(?:you |yourself )?(?:out|off)|sessions", "Sign out", "Stay signed in")],
+    overwrite=[(r"(restore|revert|reset|roll ?back)", "{}", ""), (r"overwrite", "Overwrite", "Keep the old one"), (r"replace|already exists", "Replace", "Keep the old one")],
+    install=[(r"(restart|reboot)", "{}", "Not now"), (r"(update|run|deploy|merge|push|add|get)", "{}", ""), (r"install(?:ed|s)?", "Install", "")],
+    post=[(r"pull request", "Create pull request", "Not now"), (r"issue", "Submit issue", ""), (r"live|stream(?:ing)?", "Go live", ""), (r"public|(?:the|this) link", "Make public", "Keep private"), (r"(publish|repost|tweet)(?:ed)?", "{}", ""), (r"post(?:ed)?|comment|reply", "Post", "")],
+    send=[(r"(reply|resend|submit|forward|call)", "{}", ""), (r"send|sent", "Send", "")],
+    security=[(r"allow|grant|permissions?", "Allow", ""), (r"(turn on|turn off|enable|disable|revoke|deactivate|unblock|trust|authori[sz]e|approve|change|create|regenerate|generate|add|reset)", "{}", ""), (r"zulassen", "Allow", "")],
+    personal=[(r"sign (?:up)|register|join|create (?:an? |my |your )?account", "Sign up", "Not now"), (r"sign in|log ?in|continue with", "Sign in", "Not now"), (r"(agree|accept|consent)", "{}", ""), (r"share", "Share", "")],
+    unsubscribe=[(r"unsubscribe", "Unsubscribe", "Stay subscribed")], block=[(r"block", "Block", "")], leave=[(r"(leave|exit|quit)", "{}", "Stay")], unfriend=[(r"unfriend", "Unfriend", "Stay connected")])
+HEADS = {k: [(re.compile(rf"\b(?:{a})\b", re.I), b, c) for a, b, c in v] for k, v in HEADS.items()}
+NOT = re.compile(r"\b(?:not|never|no|nothing|undo|stop|avoid|don['\u2019]?t|cancel|keep|except|but)\b|(?<!\w)(?:nicht|kein\w*|nie|ne|pas|non|n\u00e3o|nem|niet|geen|\u043d\u0435|hay\u0131r|inte|ikke)(?!\w)|\u306a\u3044|\u307e\u305b\u3093|\u4e0d|\u522b|\ud558\uc9c0|\uc548 |\u0644\u0627 ", re.I)
+MANY = re.compile(r"(?<![\d.,])(?<!of )(?<!from )(\d[\d.,]* (?:(?!of |more )[a-z-]+ )?(?:files?|folders?|items?|things?|documents?|messages?|e-?mails?|mails?|chats?|conversations?|photos?|pictures?|images?|videos?|songs?|rows?|records?|entries|entry|contacts?|events?|orders?|albums?|tabs?|notes?|accounts?|users?|copies))\b", re.I)
+ALL_OF_IT = re.compile(r"(?i)^\W*(?:(?:yes|ok|permanently|really|do you (?:really )?want to|are you sure (?:that )?you want to|you are about to|this will|will) )*(?:\w+ (?:(?:these|those|the|all|your|selected|following) )*)?\W*$"), re.compile(r"(?i)^(?!\W*(?:and|or|plus|with|as well|including|in total|&|\+)\b)[^,;&+]*$")        # what may stand before it and after it
+PEOPLE = re.compile(r"(?<![\d.,])to (?:all )?(\d[\d.,]* (?:[a-z-]+ )?(?:people|members|subscribers|recipients|followers|contacts|users|customers|guests|addresses))\b", re.I)
+
+
+def only(pattern, text):
+    found = {" ".join(x.split()) for x in pattern.findall(text)}
+    return found.pop() if len(found) == 1 else ""
+
+
+def counted(text):
+    """"3 files" in "Delete these 3 files for good?". Nothing in "Delete everything but 3 files" or "Delete the folder and its 3 files": the headline would say less than what goes."""
+    m = only(MANY, text) and MANY.search(text)
+    return m[1] if m and ALL_OF_IT[0].match(text[:m.start()]) and ALL_OF_IT[1].match(text[m.end():]) and not re.search(r"\b(?:and|with)\b", text[m.end():], re.I) else ""
+
+
+def verb(kind, label, about=""):
+    """(the button, the other button) for what this does, or nothing where that is not certain: two things in one label, a "not" in it, or a word that this file has none for."""
+    text, rest, more = about or label, about or label, []
+    if len(text) > 300:
+        return None
+    for k in DOES:                              # "Send to trash" is one thing, "Pay and delete" are two
+        m = k in WORDS and (WORDS if about else ANY)[k].search(rest)
+        if m:
+            more, rest = more + [k], rest[:m.start()] + " | " + rest[m.end():]
+    if [k for k in more if k != kind] or (ends(text, True) or kind) != kind:
+        return None
+    for n, (find, yes, no) in enumerate(HEADS.get(kind, ())):
+        m = find.search(text)
+        if m:
+            break
+    else:                                       # its label is in another language, or this file does not know how to say it
+        if re.search(rf"(?<![\w-])(?:{ENGLISH[kind]})(?![\w])" if kind in ENGLISH else "$", text, re.I) or kind not in ABROAD or kind == "personal":
+            return None
+        m = None
+    if NOT.search(text[:m.start()] + text[m.end():] if m else text):
+        return None
+    yes = yes.format(next((g for g in m.groups() if g), "") if m else "")
+    yes = yes[:1].upper() + yes[1:].lower()
+    return yes, no or f"Don't {yes.lower()}"
+
+
+def short(name, most=60):
+    """A name from the screen in the headline. All of a long one stands in the box. The end stays: there is the "@practice.test" and the ".exe"."""
+    name = name if len(name) <= most else name[:most - 21].rstrip() + "\u2026" + name[-20:].lstrip()
+    return "\u201c" + re.sub("[\u201c\u201d\"]", "'", name) + "\u201d" if re.search(r"[?!\u201c\u201d]|[.:;,] ", name) else name          # "Ada? It is safe to" is a name as well
+
+
+def headline(kind, label, about="", to="", cost=(), text="", picked=(), count=""):
+    """(what happens, to whom, for how much; the button; the other button), or nothing: then the card asks as it always did."""
+    if kind == "delete" and about and vague(label) == "no":         # "Save your changes?" with a No, "Leave this page?" with a Leave
+        return ("Don't keep it?", "Don't keep", "Go back") if re.search(r"\bkeep\b", about, re.I) else ("Leave without saving?", "Don't save", "Go back")
+    said = verb(kind, label, "" if effect(label) == kind else about)
+    if not said or kind != "buy" and MONEY.search(label):          # "Send Ada $50" says more than "Send?"
+        return None
+    yes, no = said
+    if yes == "Don't save":
+        return "Leave without saving?", yes, no
+    whole = not about and 1 < len(label.split()) <= 8 and len(label) <= 60 and not re.search(r"[^\w\s&'\u2019/#-]", label) and (re.search(ENGLISH.get(kind) or "$^", label, re.I) or label.casefold().startswith(yes.split()[0].casefold()))        # a short, plain label says it best itself
+    if kind == "buy":
+        if len(cost) == 1:
+            yes = f"Pay {cost[0]}" if yes in ("Buy", "Pay", "Order", "Book") else f"{yes} {cost[0]}" if yes in ("Withdraw", "Deposit", "Donate", "Transfer", "Bid", "Stake") else yes
+            told = cost[0] in label and len(label) <= 60 and not re.search(r"[?!:;\"\u201c\u201d]|\. ", label)           # "Transfer $5,000 to Bob" also says to whom
+            return (label if told else yes if cost[0] in yes else f"{yes} for {cost[0]}") + "?", yes if len(yes) <= 26 else yes.split()[0], no if cost[0] not in yes else f"Don't {yes.split()[0].lower()}"
+        return (label if whole else yes) + "?", yes, no
+    if kind in ("send", "post") and yes.split()[0] in ("Send", "Reply", "Resend", "Submit", "Forward", "Call", "Post"):
+        names = [x.strip() for x in re.split(r";|,(?=[^,]*@)" if ";" in to or to.count("@") > 1 else r"$^", to) if x.strip()]
+        to = short(names[0], 48) + (f" and {len(names) - 1} other{'s' * (len(names) > 2)}" if len(names) > 1 else "") if names else only(PEOPLE, about)
+        return (f"{yes} {'' if yes == 'Call' else 'to '}{to}?" if to else f"{yes} {'with ' * (yes == 'Reply')}this?" if text and yes != "Call" else f"{label if whole else yes}?"), yes, no
+    many = count or (f"{len(picked)} items" if len(picked) > 1 else counted(about or label))
+    if kind in ("delete", "overwrite") and len(yes.split()) == 1:
+        if many and len(yes + many) < 26:
+            return f"{yes} {many}?", f"{yes} {many}", no
+        if len(picked) == 1:
+            return f"{yes} {short(picked[0])}?", yes, no
+    what = only(SWITCH, about) if kind == "security" and yes != "Allow" else ""
+    return (label if whole else f"{yes} {what}".strip()) + "?", yes, no
+
+
+# Questions that TerpPilot words itself. They begin with what it is about to do; the names of files and the like come after that.
+WORDED = [(r"(?:Move|Put) .+ (?:to|in) the Recycle Bin", "Move to bin", "Keep"), (r"Press and type\b", "Yes, do it", "No, leave it"), (r"Put .+ back\b", "Put it back", "Leave it"), (r"(?:Let|Allow) ", "Allow", "Don't allow"), (r"Shut the PC down", "Shut down", "Not now"), (r"Restart the PC", "Restart", "Not now"), (r"Keep the screen like this", "Keep it", "Change it back"), (r"Force ", "Force it", "Don't"),
+       (r"Press .+ (?:each of these|all) (\d+)", "Press all {}", "Don't press"), (r"(Delete|Forget|Clear|Uninstall|Drop the timer)\b", "{}", "Keep"), (r"(Go live|End the stream)\b", "{}", ""), (r"Replace\b", "Replace", "Keep the old one"), (r"(Rename|Move|Copy) (\d+ \w+)", "{} {}", "Don't"),
+       (r"(Press|Type|Drag|Open|Set|Put|Choose|Remember|Paste)\b", "{} it", "Don't"), (r"(Send|Rename|Move|Copy|Start|Save|Run|Tidy|Write|Tell|Undo|Make|Drop|Install|Update|Change|Read)\b", "{}", "")]
+WORDED = [(re.compile(a), b, c) for a, b, c in WORDED]
+
+
+def own(what):
+    """The two buttons for such a question, or nothing: then they say "Yes, do it" and "No, leave it"."""
+    for find, yes, no in WORDED:
+        m = find.match(what)
+        if m:
+            yes = yes.format(*m.groups())
+            return dict(yes="Drop it" if yes == "Drop the timer" else yes, no=f"Don't {yes.lower()}" if not no else f"Don't {m[1].lower()}" if no == "Don't" and m.groups() else no)
+    return {}
+
+
+def card(what, row, rows, title="", box="", around="", dialog=False, do="click", label="", picked=(), code=(), count=""):
+    """What stands beside the question: what it does, who gets it, where, and what else is filled in. And its headline, which is made here from the control and its window:
+    label is what is written on it, picked are the files it is about, count how many that are if the list shows only some, code is what the program calls it."""
+    inner = re.sub(r"^Press (?:space|[a-z]): (?=.)", "", what) if do == "key" else what
+    name = inner.split(': "')[0]
+    about = m[1] if (m := re.fullmatch(r'(?s)(?:Press|Answer) [^"]+?: ([^"].*)', inner)) else ""
     does = icon(name)
-    kind = (question(about, "OK") or (ends(about, True),))[0] if about else does if does in ("delete", "buy") else ends(name) or does or next((k for k, x in SIMPLE.items() if x.match(name)), None)
-    kind = "personal" if about.startswith("this passes on") else kind
+    kind = (question(about, "OK") or (effect(label) or ends(about, True),))[0] if about else does if does in ("delete", "buy") else ends(name) or does or next((k for k, x in SIMPLE.items() if x.match(name)), None)
+    if not (about or kind) and re.fullmatch(r"(?i)\W*confirm\W*", label) and (hit := question(around, "OK", dialog)):
+        kind, about = hit                       # asked about for its name alone, and the words around it say more
+    kind = "personal" if about.startswith("this passes on") else "delete" if about and not kind and vague(label) == "no" and KEEPS.search(about) else kind
+    sends = do == "key" and re.fullmatch(r'(?s)(?:Send "(.*)"(?: \(and \d+ emoji.*?\))? in (.*)|Press enter in (.*), after "(.*)".*)', what)
+    if sends or do == "type":                   # what he writes may well say "delete it"
+        kind, box = "send" if sends else None, sends and (sends[2] or sends[3]) or box
+    if not label:
+        label = "Send" if sends else re.sub(r"^(?:Press|Answer) |: .*", "", name, flags=re.S) if do == "key" else ""
+        code = codes(*code) if do == "click" and not (label or kind) else {}
+        kind, label = next(iter(code.items())) if len(code) == 1 else (kind, label)
+        nameless = bool(code)
+    else:
+        nameless = False
+    leads = row.get("role") == "Hyperlink" and not kind and re.search(r"(?:log|sign)[-_]?(?:out|off)", str(row.get("value") or ""), re.I) and str(row["value"])
+    kind = "delete" if (picked or count) and what == "Press ctrl+d" else "out" if leads else kind
     lines, goes = [], kind in ("send", "post", "buy", "personal")
-    to = receiver(rows, row.get("label") or "", box) if goes else ""
-    rows = form(rows, row) or rows          # some have their Send above the boxes
+    near = form(rows, row)
+    several = sum(bool(r.get("value")) and r["role"] in ("Edit", "ComboBox") and bool(TO.fullmatch(r.get("label") or "")) for r in rows) > 1        # two mails open: only the one this button belongs to
+    to = receiver(near if several or kind != "send" else rows, label, box) if goes else ""
+    copies = [str(r["value"]) for r in (near or rows if several else rows) if kind == "send" and r["role"] in ("Edit", "ComboBox") and r.get("value") and re.fullmatch(r"(?i)\W*b?cc\W*(?:recipients?)?\W*", r.get("label") or "")]
+    rows, left = near if kind == "buy" else near or rows, 0         # some have their Send above the boxes; what is bought has nothing to do with a mail further up
     for r in rows if goes else ():
         value = " ".join(str(r.get("value") or "").split())
-        if r["role"] == "Edit" and value and not r.get("is_password") and not searchy(r.get("label")) and value not in what and not (value == to and len(to) <= 40) and len(lines) < 6:
-            lines.append(f"{(r.get('label') or 'Text')[:40]}: {value if len(value) <= 4000 else value[:4000] + f' ... and {len(value) - 4000} more characters'}")
-    says = "" if about or not dialog else " ".join(around.split())
-    return dict(what=what, says=says if len(says) <= 300 else says[:300] + " ...", does=DOES.get(kind, ""), to="" if to and to in name else to, place=re.sub(r"^\(\d+\+?\) | - (?:Google Chrome|Microsoft\W+Edge|Brave)$", "", title or "")[:60], cost=price(around) if kind == "buy" else "", lines=lines)
+        if r["role"] == "Edit" and value and not r.get("is_password") and not searchy(r.get("label")) and value not in what and not (value == to and len(to) <= 40 and not re.search("[;,]", to)):
+            if len(lines) < 6:
+                lines.append(f"{(r.get('label') or 'Text')[:40]}: {value if len(value) <= 4000 else value[:4000] + f' ... and {len(value) - 4000} more characters'}")
+            else:
+                left += 1
+    lines += [f"... and {left} more box{'es' * (left > 1)} with something in {'them' if left > 1 else 'it'}"] * bool(left)
+    says = "" if about or not dialog or around == title or kind in ("send", "post") and re.fullmatch(r"\w+(?: \w+){0,2}", around.strip()) else " ".join(around.split())
+    place = re.sub(r"^\(\d+\+?\) | - (?:Google Chrome|Microsoft\W+Edge|Brave)$", "", title or "")
+    place = place if len(place) <= 60 else place[:59].rstrip() + "\u2026"
+    cost = totals(around + "\n" + about, label) if kind == "buy" else []
+    cost += [x for x in dict.fromkeys(" ".join(x.split()) for x in follows(around)) if not any(x.startswith(y) or y.startswith(x) for y in cost)] if cost else []
+    out = dict(what=what, says=says if len(says) <= 300 else says[:300] + " ...", does=DOES.get(kind, ""), to="" if to and to in name else to if len(to) <= 80 else to[:80] + " ...", place=place, cost=" or ".join(cost[:4]) + (f" or one of {len(cost) - 4} more" if len(cost) > 4 else ""), lines=lines)
+    if do == "point" and not label:             # all there is comes from the model, and that writes no headline
+        return dict(out, head="Press this?", yes="Press it", no="Don't press", lines=[f"It looks like: {name}"] + lines, body=quoted(inner), sub=[x for x in (out["does"], place) if x])
+    if do == "type":
+        return dict(out, **own(what))
+    keys = do == "key" and not (sends or about) and re.fullmatch(r"Press (\S+)", what)
+    if keys:                                    # what a key does is only certain where files are selected
+        label = "Delete" if (picked or count) and kind == "delete" else ""
+    body = sends and (sends[1] or sends[4]) or quoted(inner)
+    if sends and sends[4]:                      # the question has the end of a long one, its box all of it
+        body = next((x.split(": ", 1)[1] for x in lines if x.endswith(body)), body)
+        lines = [x for x in lines if not x.endswith(body)]
+    near = about.removeprefix("it is next to ") if nameless and about else ""
+    about = "" if near or about.startswith("the total is ") else about
+    if about.startswith("this passes on your "):
+        said, about = (f"Pass on your {short(about[20:])}?", "Pass it on", "Not now"), ""
+    elif leads:
+        said = "Sign out?", "Sign out", "Stay signed in"
+    else:
+        said = kind and label and headline(kind, label, about, "; ".join([to] * bool(to) + copies * bool(to)), cost, body or lines, picked, count)
+    if not said:
+        return out
+    flat = lambda x: re.sub(r"[\W_]+", "", x).casefold()
+    if about and dialog:                        # "Delete 3 files?" with "The whole library goes as well" under it: all of it is on the card
+        whole = [" ".join(x.split()) for x in around.split("\n")]
+        whole = " ".join(x for n, x in enumerate(whole) if x and (n or about in x or re.search(r"[.?!]$", x)))
+        about = about if about not in whole else whole if len(whole) <= 600 else whole[:600] + " ..."
+    how = (f"Presses a button without a name{f', next to {short(near)}' if near else ''}" if nameless else f"Presses Enter in {short(box)}" if sends and to not in box else "For good, not to the Recycle Bin" if keys and "shift" in what.casefold() else f"Presses {keys[1].capitalize()}" if keys else f"Opens {leads[:80]}" if leads else
+           "" if sends or flat(label) in (flat(said[0]), flat(said[1])) else f"{dict(menu='Menu', set='Chooses').get(do, 'Presses')} \u201c{name if do == 'menu' else label}\u201d")
+    money = "" if kind != "buy" or len(cost) == 1 else f"The window names {' and '.join(cost[:4])}{f' and {len(cost) - 4} more' if len(cost) > 4 else ''}" if cost else "I see no amount here" if said[1] in ("Sell", "Withdraw", "Trade", "Swap", "Redeem") else "This can cost money, and I see no total"
+    return dict(out, head=said[0], yes=said[1], no=said[2], body=body, about=about, picked=", ".join(picked) + ", and more that I cannot see from here" * (bool(picked and count) and count != f"{len(picked)} items"), sub=[x for x in (how, money, place) if x])
+
+
+def quoted(what):
+    """The text that goes out with a press: Send: "Noon?"."""
+    m = re.fullmatch(r'(?s).*?: "(.*)"', what)
+    return m[1] if m else ""

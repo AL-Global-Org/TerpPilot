@@ -242,5 +242,7 @@ if __name__ == "__main__":
         if net.s is None: net.on()
         s and s.close(); (OUT / "data/memory.md").unlink(missing_ok=True)
     check("no thread died", not died, died)
-    for p in psutil.Process().children(recursive=True): p.kill()
+    for p in psutil.Process().children(recursive=True):
+        try: p.kill()
+        except psutil.NoSuchProcess: pass          # it ended by itself just now
     print("FAILED: " + ", ".join(failed) if failed else "soak: all good", flush=True); os._exit(bool(failed))

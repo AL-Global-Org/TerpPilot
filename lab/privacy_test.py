@@ -107,7 +107,7 @@ def rules():
     s.log("heard", text="still here"); check("a log that another program holds: it says so, the rest goes, and the log goes on", "held.jsonl" in told and "newest" not in text() and "still here" in text(), told)
 
     # everything
-    s.timers.add(600, "pasta"); (s.data / "menus").mkdir(); (s.data / "menus/x.json").write_text("[]"); (s.data / "settings.json").write_text('{"record": true}'); (s.data / "habits.json").write_text("{}")
+    s.timers.add(600, "pasta"); (s.data / "menus").mkdir(); (s.data / "menus/x.json").write_text("[]"); (s.data / "settings.json").write_text('{"record": true}'); (s.data / "habits.json").write_text("{}"); (s.data / "callers.json").write_text("{}")
     s.asked.clear(); before = text()
     try: ask("Delete everything you have on me"); no = False
     except pc.Trouble: no = True

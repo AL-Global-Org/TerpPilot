@@ -61,6 +61,12 @@ def short(line):
     rest = rest.strip()
     if do == "click" and (m := re.fullmatch(r"\[?(\d+)\]?(?:\s*(?:#|//|\(|\").*)?", rest)):
         return dict(do=do, id=int(m[1]))
+    if do in ("click", "set", "add") and rest[:1] in ("\"", "\u201c", "\u201d"):       # what is not on the screen yet, by its name
+        name, rest = text_at(rest)
+        value, more = text_at(re.sub(r"^(?:=|:|to\b)\s*", "", rest)) if do != "click" else ("", rest)
+        if not name.strip() or more:
+            raise ValueError(line)
+        return dict(do="click", name=name) if do == "click" else dict(do="set", name=name, value=value, **(dict(add=True) if do == "add" else {}))
     if do in ("set", "add") and (m := re.match(r"\[?(\d+)\]?\s*(?:=|:|to\b)?\s*", rest)) and rest[m.end():]:
         value = rest[m.end():]
         if value[0] in "\"“":
@@ -116,6 +122,10 @@ def brief(step):
     out = None
     if do == "click" and have == {"id"}:
         out = f"click {step['id']}"
+    elif do == "click" and have == {"name"}:
+        out = f"click {q(step['name'])}"
+    elif do == "set" and have <= {"name", "value", "add"} and {"name", "value"} <= have:
+        out = f"{'add' if step.get('add') else 'set'} {q(step['name'])} {q(str(step['value']))}"
     elif do == "set" and have <= {"id", "value", "add"} and {"id", "value"} <= have:
         out = f"{'add' if step.get('add') else 'set'} {step['id']} {q(str(step['value']))}"
     elif do == "menu" and have == {"path"} and isinstance(step["path"], list):

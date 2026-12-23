@@ -27,6 +27,7 @@ These are matched against what is really on your screen, so they work the moment
 | Apps and windows | "Open Discord." "Put Discord on the left screen." "Move this to my other monitor." "Full screen it." "Close the calculator." |
 | Sound | "Volume to thirty." "Turn it down a bit." "Pause." "Next song." |
 | Timers | "Set a timer for ten minutes for the pasta." "Remind me in half an hour to call Sam." |
+| Alarms | "Wake me at half past six." "Set an alarm for every weekday at 6:45." |
 
 A site that is already open is shown, not opened a second time. Two buttons with the same name? Then the brain decides, or asks.
 
@@ -104,6 +105,26 @@ More: [Routines and reminders](ROUTINES.md).
 - "Watch me do this: send the weekly report to Sam." Do it once, say "done". Later: "Send the weekly report to Priya."
 - "Remember that my dog is called Biscuit." "What do you know about me?"
 
+## Your day and your papers
+
+- "What does my day look like?" "When is my next meeting?" Paste your calendar's private address in the panel first. It only reads.
+- "What does my lease say about pets?" It looks in the documents on your PC and names the file and the page.
+- "What did I miss?" "Tell me when Sam writes." Switch on "Read my notifications" first.
+- "Check this before I send it." It underlines a wrong weekday, a total that does not add up, a missing attachment. It changes and sends nothing.
+- "Add milk to my shopping list." "What's on my shopping list?"
+- "Whenever Maria Lopez comes up, remind me she pays cash." A small note appears beside her name.
+- "Do I need an umbrella tomorrow?" "When is sunset?" It asks for your town once, and that stays on your PC.
+- Mark your address and say "save this as a snippet called my address". From then on "insert my address" types it.
+- "Put 45 in C7." In the Google sheet that is open in your browser.
+- Mark some text, hold **Ctrl+Alt+D** and say "shorter", "more polite" or "make it a list".
+
+## When something is wrong with the PC
+
+- "My printer is offline." "Why is my PC slow?" It looks for the cause, says it, and repairs what it can after your yes.
+- "Is that download done?" "What did that error say?" "What makes that noise?" One sentence, at once.
+- "What's eating my space?" One list, one yes, and files only go into the Recycle Bin.
+- "Install VLC." "What needs updating?" It shows the exact program and asks first.
+
 ## Files, windows and clips
 
 More: [Windows, files and clips](PC.md).
@@ -113,9 +134,14 @@ More: [Windows, files and clips](PC.md).
 - "Save this layout as my streaming setup." "Put up my streaming setup."
 - "Take a screenshot of this window."
 - "Switch the sound to my headphones."
+- "Play some jazz." "Play Taylor Swift on Spotify." It starts behind the window you work in. "Something else" goes to the next one.
+- "Put this on the left half of my second screen." "Move the diagram to my other screen."
 - "Cut the first ten seconds off my last recording and add subtitles." Needs [ffmpeg](https://ffmpeg.org).
 - "Make three short vertical clips of the best parts with small white subtitles."
 - "Read this page to me."
+- "Follow this video with me." It plays one step, points at the place in your own window, and goes on when you did it.
+- "Hold down the space bar for five seconds." "Double-click the first row." "Hold space until I say stop."
+- "Run git status in this window and tell me what it says." In a console window, after your yes.
 
 ## How it listens
 

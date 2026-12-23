@@ -28,10 +28,13 @@ Your words are turned into one exact condition: a text appears or goes away, a n
 ## Timers and times
 
 - "Set a timer for ten minutes for the pasta." "How long is left?"
-- "Remind me at six to take the pizza out."
+- "Remind me at six to take the pizza out." "Remind me every day at nine to take my pills."
+- "Wake me at half past six." "What alarms do I have?" "Cancel my 7 am alarm."
 - "Every weekday at nine, open my calendar."
 
-Timers and reminders ring even when TerpPilot is closed: Windows shows them. Things to **do** at a time, such as opening your calendar, happen only while TerpPilot is open. If one was missed, Windows says so, and it is not done late.
+They ring for up to ten minutes and stay on the bar until you say "okay", "snooze" or "stop", type it, or press one of the two buttons. Without a call the microphone is closed, so then type or press. A time without am or pm is a guess, so listen to what it says back.
+
+Timers and reminders ring even when TerpPilot is closed: Windows shows them. One that comes back is on Windows' list for the next 14 times. If the PC is asleep, it wakes for an alarm only where Windows' power settings allow wake timers. Things to **do** at a time, such as opening your calendar, happen only while TerpPilot is open. If one was missed, Windows says so, and it is not done late.
 
 ## Memory
 

@@ -1,7 +1,7 @@
 name: tests
 on:
   push:
-    branches: [main]
+    branches: [main, next]    # next: what is about to become a release is tried on a clean Windows here first
   pull_request:
 concurrency:                  # a newer push makes the older run pointless
   group: tests-${{ github.ref }}
@@ -11,7 +11,7 @@ permissions:
 jobs:
   tests:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

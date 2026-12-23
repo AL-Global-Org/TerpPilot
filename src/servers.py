@@ -181,7 +181,7 @@ class Run:
         self.end_job(self.job)
 
 
-ME = dict(name="TerpPilot", version="1")
+ME = dict(name="TerpPilot", version=parts.version())
 BOX = r"[\w.$@:\[\]-]{1,64}"
 
 

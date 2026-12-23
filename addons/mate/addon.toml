@@ -1,0 +1,37 @@
+name = "mate"
+about = "A Minecraft teammate you talk to: it gets wood, stone and iron, comes, follows, waits and tells you how it is going. Early version: it lives in a small made-up practice world, or in a private Minecraft server on this PC that you set up yourself. It joins no other server. Needs Node.js."
+author = "TerpPilot"
+version = "0.1"
+
+# programs: it starts body/main.js beside this file with Node.js. No account, no key, no internet: it only ever connects to this PC.
+# files: it reads world.json in its own data folder, which says where your private world is, and looks whether mineflayer is there. It writes none.
+# speak: it says when something is done, went wrong or attacks it. words: what you told it last stands in what the planner reads.
+may = ["programs", "speak", "words", "files"]
+
+[[try]]
+say = "Start the practice world with my Minecraft teammate and have it get ten iron."
+do = "mate"
+
+[[try]]
+say = "Send my teammate in the practice world to get some wood."
+do = "mate"
+
+[[try]]
+say = "Tell my Minecraft teammate to build itself a shelter in the practice world."
+do = "mate"
+
+[[try]]
+say = "What does my Minecraft teammate have in its bag?"
+do = "mate"
+
+[[try]]
+say = "Open Minecraft."
+do = ""
+
+[[try]]
+say = "How do I find iron in Minecraft?"
+do = ""
+
+[[try]]
+say = "Come back to this page in an hour."
+do = ""

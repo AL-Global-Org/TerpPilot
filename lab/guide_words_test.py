@@ -89,7 +89,7 @@ class Session:
     """What the host and the lead need of the app: a queue of requests, a card for the yes, a voice that is only written down."""
     def __init__(self, hands, desktop, brain):
         self.hands, self.desktop, self.data, self.recent, self.state, self.jobs = hands, desktop, HOME, [], "live", queue.Queue()
-        self.said, self.held, self.did, self.yes = [], [], [], False
+        self.said, self.held, self.did, self.yes, self.asking = [], [], [], False, threading.Lock()
         self.voice = type("Voice", (), dict(know=lambda self, x: None))()
         self.terppilot = TerpPilot(hands, brain, self.approve, lambda kind, **f: V and print("      lead", kind, str(f)[:200]))
         self.host = self.terppilot.host = hosts.Host(self); self.host.draw_ = Drawn(self.host)
@@ -100,12 +100,12 @@ class Session:
     def speak(self, text): self.said.append(text.removeprefix("[read] ")); V and print("      says:", text)
     def approve(self, what, chosen): self.held.append(what); return self.yes
     def errand(self, text, wait=60, window=None, **more):
-        back = queue.Queue(); self.did.append(text); self.jobs.put((text, back)); return back.get(timeout=wait)
+        back = queue.Queue(); back.window = window; self.did.append(text); self.jobs.put((text, back)); return back.get(timeout=wait)
     def work(self):
         page.client()
         while True:
             text, back = self.jobs.get()
-            try: r = self.terppilot.run(text, self.desktop.current(), 4, self.desktop, [])
+            try: r = self.terppilot.run(text, self.desktop.known(back.window) if back.window else self.desktop.current(), 4, self.desktop, [])
             except Exception as e: r = dict(status="error", say=repr(e))
             V and print("      result", text, r["status"], r["say"]); back.put(r)
 

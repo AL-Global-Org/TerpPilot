@@ -31,7 +31,7 @@ It opens right-click menus and drop-downs, picks dates, moves sliders, marks tex
 
 - Programs made with Tk, as many small Python tools are, ignore presses from the background. It can read them, and tells you that nothing changed.
 - Programs that run as administrator, unless TerpPilot does too.
-- Real games, remote desktops, Figma and editing in Google Docs have not been tried. Neither has dragging in the real Trello, only on practice boards.
+- Remote desktops and Figma have not been tried, and [in games](GAMES.md) it never presses anything. Google Sheets and Docs were tried on practice pages that are built like them, and only read on real ones. Dragging in the real Trello has not been tried, only on practice boards.
 - An icon without words is known only by what the model calls it.
 
 ## Files, lists and two windows

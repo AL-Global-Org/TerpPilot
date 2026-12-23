@@ -38,7 +38,7 @@
 const ask = new URLSearchParams(location.search), screenNo = Number(ask.get("screen") || 0), S = Number(ask.get("scale")) || devicePixelRatio || 1;
 const TONES = { lime: "#b6ff3b", white: "#f4f6ee", amber: "#ffb224", red: "#ff6153", blue: "#7db8ff", violet: "#bba4ff", grey: "#9ca292", ink: "#0b0c09" };
 const EDGE = { lime: "#31480a", white: "#20221d", amber: "#5a3a00", red: "#5e130d", blue: "#123256", violet: "#2f1f5c", grey: "#23251f", ink: "none" };      // the rim that keeps each ink readable on white
-const PLATE = "rgba(10,11,9,.99)", CASE = "rgba(9,10,8,.85)", NS = "http://www.w3.org/2000/svg";
+const PLATE = "rgb(10,11,9)", CASE = "rgba(9,10,8,.85)", NS = "http://www.w3.org/2000/svg";
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const root = document.querySelector("#ink"), finger = document.querySelector("#touch"), groups = new Map(), jobs = new Set();
 let ticking = 0, socket = null;
@@ -162,9 +162,12 @@ const DRAW = {
   pane(p, g) {
     const all = make("g", {}, g), at = d => ({ x: p.x - d, y: p.y - d, width: p.w + 2 * d, height: p.h + 2 * d, rx: p.r + d });
     all.dataset.plate = p.kind;
-    if (p.kind === "board") for (let i = 7; i; i--) make("rect", { ...at(3.4 * i * S), y: p.y - 3.4 * i * S + 7 * S, fill: "rgba(0,0,0,.026)" }, all);
-    make("rect", { ...at(0), fill: PLATE }, all);
-    make("rect", { ...at(-S / 2), fill: "none", stroke: "rgba(255,255,255,.13)", "stroke-width": S }, all);
+    const rows = [];
+    const rect = (d, down, more) => rows.push([make("rect", { ...at(d), y: p.y - d + down, ...more }, all), d, down]);
+    if (p.kind === "board") for (let i = 7; i; i--) rect(3.4 * i * S, 7 * S, { fill: "rgba(0,0,0,.026)" });
+    rect(0, 0, { fill: PLATE });
+    rect(-S / 2, 0, { fill: "none", stroke: "rgba(255,255,255,.13)", "stroke-width": S });
+    p.lay = (x, y, w, h) => { for (const [e, d, down] of rows) for (const [k, v] of [["x", x - d], ["y", y - d + down], ["width", w + 2 * d], ["height", h + 2 * d]]) e.setAttribute(k, v); };
     return t => { const k = ease(t); all.setAttribute("opacity", k); all.setAttribute("transform", t < 1 ? `translate(0 ${R((1 - k) * 7 * S)})` : ""); };
   },
   spot(p, g) {
@@ -200,6 +203,7 @@ function put(g, dx, dy, show) {
 }
 /* a part of a diagram that makes room: where it lies, and the way from where it was */
 const lies = p => {
+  if (p.k === "pane") return [p.x, p.y, p.w, p.h];
   if (p.k === "text") return [p.x, p.y, p.s, p.s];
   const q = p.p.length ? p.p[0] : p.area, x = q.filter((_, i) => !(i % 2)), y = q.filter((_, i) => i % 2), a = Math.min(...x), b = Math.min(...y);
   return [a, b, Math.max(...x) - a, Math.max(...y) - b];
@@ -207,6 +211,7 @@ const lies = p => {
 function glide(all, p, was) {
   const [x, y, w, h] = lies(p);
   p.now = was;
+  if (p.lay) return t => { p.now = [x, y, w, h].map((v, i) => was[i] + (v - was[i]) * ease(t)); p.lay(...p.now); };      // a board changes its size, not its corners
   return t => {
     const k = ease(t), [a, b, c, d] = p.now = [x, y, w, h].map((v, i) => was[i] + (v - was[i]) * k), sx = w > 1 ? c / w : 1, sy = h > 1 ? d / h : 1;
     if (t < 1) all.setAttribute("transform", `matrix(${sx} 0 0 ${sy} ${a - x * sx} ${b - y * sy})`); else all.removeAttribute("transform");
@@ -235,7 +240,7 @@ function add(m) {
   say({ t: "draw done", seq: m.seq, n, groups: groups.size });
 }
 function gone(ids) {
-  for (const id of ids === "*" ? [...groups.keys()] : ids) {
+  for (const id of ids === "*" ? [...groups.keys()].filter(i => !i.startsWith("pin")) : ids) {      // his sticky notes are not drawings, they go by their names (pins.py)
     const g = groups.get(id);
     if (!g) continue;
     groups.delete(id);
@@ -312,7 +317,7 @@ function connect(wait = 250) {
   socket = new WebSocket(`ws://${location.host}/live?k=${encodeURIComponent(ask.get("k"))}&role=overlay&screen=${screenNo}`);
   socket.onopen = () => { wait = 250; say({ t: "draw ready", w: innerWidth * S, h: innerHeight * S }); };
   socket.onmessage = e => take(JSON.parse(e.data));
-  socket.onclose = () => { finger.replaceChildren(); pointer = null; gone("*"); setTimeout(connect, wait, Math.min(4000, wait * 2)); };
+  socket.onclose = () => { finger.replaceChildren(); pointer = null; gone([...groups.keys()]); setTimeout(connect, wait, Math.min(4000, wait * 2)); };
 }
 if (ask.get("k")) connect();
 </script>

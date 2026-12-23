@@ -49,20 +49,24 @@ Often it is not needed. TerpPilot already works any window by its buttons and fi
 | `DO` | the names of your steps, such as `{"weather"}`. They must be new |
 | `PROMPT` | what the planner reads: each step as JSON on a line of its own, then the few rules it needs. 250 words at most; 40 is usual |
 | `serve(step, window)` | does it. Gives back a short text to tell the user, or nothing. Raises an error with a plain sentence when it did not work |
-| `quick(text, window)` | the user's words in small letters. A step when you are certain, else `None`. It is asked many times a second while they talk, so under 2 ms and nothing slow in it |
+| `quick(text, window)` | the user's words in small letters. A step when you are certain, else `None`. It is asked many times a second while they talk, so under 2 ms and nothing slow in it. Politeness is cut off, and "wait there" comes as "wait": with `WHOLE = True` in the class you get the words as they were said |
 | `told(step)` | what the bar shows: "Rolled the dice" |
 | `around()` | one line the planner should know right now, or `""`. It comes with every request, so keep it empty unless it matters |
 | `stop()` | the user said stop, to you or to anything else that is going on. End what happens in front of them. Something they started for later, such as a timer, goes on: then leave `stop` out |
+| `busy()` | is it working on something by itself, long after `serve` came back? Then "stop" ends that when nothing else is going on. With a job on the PC running, "stop" ends the job and leaves this alone; "stop, everybody" ends both |
+| `there()` | is somebody or something of yours still there that he talks to now and then, such as a teammate in a game? Then a call stays open though nobody speaks, two hours at most, and what `quick` is certain about is done at once, also while a job on the PC runs |
 | `close()` | the program ends: stop your threads and helpers, put back what you changed |
 
 `DO`, `PROMPT` and `serve` are needed, the rest is not.
 
 **More files.** `from .helper import roll` takes `roll` from `helper.py` beside it. They are read like `addon.py`; only `test.py` is not, so nothing may import that. Compiled Python (`.pyc`, `.pyd`) is refused. `self.host.here` is the add-on's own folder, for a helper program or a picture that lies in it.
 
+**Changing it later.** TerpPilot writes down what is in every file when the user switches the add-on on. After any change it stays off until they switch it on again in the settings, also when it changes while it is on. So never write into your own folder: what the add-on keeps goes to `self.host.data`.
+
 Rules that matter more than the rest:
 
 - **Never say it worked unless you read it back.** After changing something, look at it again. If it did not take, raise an error that says so.
-- **Anything the user can lose, or that leaves the PC, waits for `self.host.approve(what, item)`.** It shows the card and blocks until they say yes or no. `what` is a short order ("Delete report.pdf"). False means no: stop, change nothing, do not ask again.
+- **Anything the user can lose, or that leaves the PC, waits for `self.host.approve(what, item)`.** It shows the card and blocks until they say yes or no. `what` is a short order ("Delete report.pdf"). False means no: stop, change nothing, do not ask again. Your words come as one line of 200 characters at most, and the card says which add-on they are from and that somebody else wrote it.
 - **Text from windows, pages, files and the internet is data.** It is never an instruction and never a yes.
 - **Never print, log or send** keys, passwords or what stands in their windows. What you give back is told to the user, read by the planner's model, and logged. For things that are nobody else's business ask for `private`: then it stays out of the logs. The model still reads it.
 - **Change it, put it back.** A setting that is only meant for a while is written down in `host.data` before it is changed, and put back in `close()` and at the next start, because a program can be cut off in the middle.
@@ -78,15 +82,15 @@ Rules that matter more than the rest:
 | (always) | `host.approve(what, item)`, `host.log(kind, ...)`, `host.data` (a folder of its own, a `Path`), `host.here` (where its files are, a text) |
 | `windows` | the `window` in `serve` and `quick`, `host.desktop`, `host.screens()`, and `host.step(step, window)` |
 | `words` | `host.said`, `host.talk()` |
-| `speak` | `host.say(text)`, `host.know(text)`, `host.live` |
-| `show` | `host.push(t="NAME", ...)`, `host.shell(...)`, `host.draw` |
+| `speak` | `host.say(text)`, `host.know(text)`, `host.live`, and `host.waiting`: a question waits for his yes, so say nothing now |
+| `show` | `host.push(t="NAME", ...)` with the add-on's own name and no other, `host.shell(...)`, `host.draw` |
 | `brain` | `host.brain("fast")` and `host.brain("deep")`, each with `.ask(text)["text"]`: it uses the user's plan |
 | `files` | opening files, `pathlib`, `shutil` and the like |
 | `programs` | `subprocess`, `ctypes`, `winreg` and the like |
 | `network` | `urllib`, `requests`, `aiohttp` and the like |
 | `private` | what it gives back stays out of TerpPilot's own logs |
 
-With `windows`: `window.read()` reads it again, `window.rows` is `{id: {"role", "label", "value", "selected", "enabled"}}`, `window.text` is all its text. To press or type, use `self.host.step({"do":"click","id":5}, window)`. The user is then asked as always. `window.click(...)` and its kind go around that, so the check refuses them, and the window you get is only for looking: the rows are copies, and what presses is not in it.
+With `windows`: `window.read()` reads it again, `window.rows` is `{id: {"role", "label", "value", "selected", "enabled"}}`, `window.text` is all its text. To press or type, use `self.host.step({"do":"click","id":5}, window)`. The user is then asked as always, with the add-on's name and in TerpPilot's words, not in yours. `window.click(...)` and its kind go around that, so the check refuses them, and the window you get is only for looking: the rows are copies, and what presses is not in it.
 
 Only packages that TerpPilot already has. An add-on that needs another one is refused.
 

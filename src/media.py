@@ -393,7 +393,7 @@ class Job:
             self.media.host.push(t="work", do="card", **self.fields())
 
     def fields(self):
-        return dict(id=self.id, name=self.name, state=self.state, step=self.step, seconds=round((self.ended or time.time()) - self.begun), result=self.result, files=[str(f) for f in self.files])
+        return dict(id=self.id, name=self.name, state=self.state, step=self.step, seconds=round((self.ended or time.time()) - self.begun), result=self.result, files=[str(f) for f in self.files], at=round(1000 * (self.ended or self.begun)))
 
     def note(self, step, part=None, since=None):
         if self.state == "needs_you" or not step:       # his face is being looked for already, but the card says what it waits for
@@ -435,7 +435,8 @@ class Job:
 
     def ask(self, what, item):
         """The same question on the card and by voice as for everything else. Only the host can say yes."""
-        self.state, self.step = "needs_you", "Waiting for your yes"
+        self.wants = what, item
+        self.state, self.step = "needs_you", f"{what}: {item}"[:160]
         self.card(True)
         yes = self.media.host.approve(what, item) is True
         self.check()
@@ -1400,6 +1401,8 @@ class Media:
         j = next((j for j in self.jobs if j.id == d.get("id")), None)
         if j and d.get("do") == "stop":
             j.stop()
+        elif j and d.get("do") == "answer":
+            self.host.again(j)
         elif j and d.get("do") == "open" and j.files and j.files[0].exists():
             os.startfile(j.files[0])
 

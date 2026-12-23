@@ -1,0 +1,332 @@
+{
+ "about": {
+  "tasks": 13,
+  "test": "lab/voice/calls.py",
+  "model": "local-qwen38-27b",
+  "voice": "local",
+  "version": "0.3.0",
+  "date": "2026-12-23"
+ },
+ "results": [
+  {
+   "task": "chat",
+   "ok": true,
+   "voice_ms": 4146,
+   "trace": [],
+   "words": [
+    "heard: Hey How is it going?",
+    "said: Bear with me."
+   ]
+  },
+  {
+   "task": "edit",
+   "ok": false,
+   "voice_ms": 4060,
+   "done_ms": 6212,
+   "trace": [
+    {
+     "goal": "Priya actually wants five of those Mets. And it is urgent.",
+     "way": "brain",
+     "last_word": 256,
+     "passed_on": 804,
+     "started": 804,
+     "acted": 6061,
+     "finished": 7098,
+     "status": "done"
+    },
+    {
+     "goal": "Actually. Make it 6.",
+     "way": "brain",
+     "last_word": 256,
+     "passed_on": 1759,
+     "started": 1759,
+     "acted": null,
+     "finished": 12798,
+     "status": "error"
+    }
+   ],
+   "words": [
+    "result: Stopped before I changed anything.",
+    "heard: Priya actually wants five of those Mets. And it is urgent.",
+    "said: On it.",
+    "result: Priya's standing mat order is now five units and urgent.",
+    "said: Priya's standing mat order is now five units and urgent.",
+    "heard: Actually. Make it 6.",
+    "said: Bear with me.",
+    "result: Nothing answers at 127.0.0.1:30000. Is it running?",
+    "said: Nothing answers at 127.0.0.1:30000. Is it running?"
+   ]
+  },
+  {
+   "task": "add",
+   "ok": true,
+   "answer_heard_ms": 23991,
+   "voice_ms": 4026,
+   "done_ms": 23901,
+   "trace": [
+    {
+     "goal": "Add an order for Ada Lovelace. 2 brass gears High priority Gift wrapped",
+     "way": "brain",
+     "last_word": 257,
+     "passed_on": 831,
+     "started": 831,
+     "acted": 23475,
+     "finished": 24817,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Add an order for Ada Lovelace. 2 brass gears High priority Gift wrapped",
+    "said: Bear with me.",
+    "result: Added Ada Lovelace's order: 2 brass gears, high priority, gift wrapped.",
+    "said: Added Ada Lovelace's order: 2 brass gears, high priority, gift wrapped."
+   ]
+  },
+  {
+   "task": "breath",
+   "ok": true,
+   "done_ms": 3876,
+   "trace": [
+    {
+     "goal": "Change the quantity of the standing mat to 5. and make it urgent.",
+     "way": "brain",
+     "last_word": 2306,
+     "passed_on": 794,
+     "started": 794,
+     "acted": 5846,
+     "finished": 6801,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Change the quantity of the standing mat to 5.",
+    "heard: and make it urgent.",
+    "said: On it.",
+    "result: Standing mat is now 5, urgent."
+   ]
+  },
+  {
+   "task": "mind",
+   "ok": true,
+   "done_ms": 6912,
+   "trace": [
+    {
+     "goal": "Set the monitor arm to 3. No wait. Make that 4.",
+     "way": "brain",
+     "last_word": 3546,
+     "passed_on": 784,
+     "started": 784,
+     "acted": 10175,
+     "finished": 11017,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Set the monitor arm to 3.",
+    "heard: No wait. Make that 4.",
+    "said: Bear with me.",
+    "result: Monitor arm is now 4."
+   ]
+  },
+  {
+   "task": "read",
+   "ok": true,
+   "answer_heard_ms": 6052,
+   "voice_ms": 4182,
+   "done_ms": 5812,
+   "trace": [
+    {
+     "goal": "What is the biggest order on my screen right now?",
+     "way": "brain",
+     "last_word": 256,
+     "passed_on": 882,
+     "started": 882,
+     "acted": null,
+     "finished": 6607,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "heard: What is the biggest order on my screen right now?",
+    "said: Bear with me.",
+    "result: The biggest order is the cable tray, 4 units, for Theo Lindqvist.",
+    "said: The biggest order is the cable tray, 4 units, for Theo Lindqvist."
+   ]
+  },
+  {
+   "task": "yes",
+   "ok": true,
+   "done_ms": -1073,
+   "trace": [
+    {
+     "goal": "Delete the standing mat order",
+     "way": "brain",
+     "last_word": 9508,
+     "passed_on": 818,
+     "started": 818,
+     "acted": 3730,
+     "finished": 9782,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Delete the standing mat order",
+    "hold: Delete order",
+    "said: Delete order: Priya Nair - Standing mat x3 [Low]. Should I?",
+    "result: Deleted the standing mat order.",
+    "said: Deleted the standing mat order."
+   ]
+  },
+  {
+   "task": "no",
+   "ok": true,
+   "trace": [
+    {
+     "goal": "Delete the standing mat order",
+     "way": "brain",
+     "last_word": 11517,
+     "passed_on": 858,
+     "started": 858,
+     "acted": 5452,
+     "finished": 11518,
+     "status": "declined"
+    }
+   ],
+   "words": [
+    "heard: Delete the standing mat order",
+    "said: Working on it.",
+    "hold: Delete order",
+    "said: Delete order: Priya Nair - Standing mat x3 [Low]. Should I?",
+    "result: I did not do it: Delete order. Nothing was sent or changed.",
+    "said: I did not do it: Delete order."
+   ]
+  },
+  {
+   "task": "stop",
+   "ok": true,
+   "stopped_ms": -624,
+   "trace": [
+    {
+     "goal": "Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. an",
+     "whole": "Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. and then add an order for Grace Hopper for one desk lamp.",
+     "way": "brain",
+     "last_word": 1676,
+     "passed_on": 784,
+     "started": 784,
+     "acted": null,
+     "finished": 1681,
+     "status": "stopped"
+    }
+   ],
+   "words": [
+    "heard: Set the monitor arm to 3. Put a note on the cable tray saying ship by Friday. and then add an order for Grace Hopper for one desk lamp.",
+    "result: Stopped before I changed anything.",
+    "said: Stopped before I changed anything."
+   ]
+  },
+  {
+   "task": "hard",
+   "ok": true,
+   "voice_ms": 1407,
+   "done_ms": 11789,
+   "trace": [
+    {
+     "goal": "(left out here: the question was in the owner's own words)",
+     "whole": "(left out here: the question was in the owner's own words)",
+     "way": "brain",
+     "last_word": 930,
+     "passed_on": 1562,
+     "started": 1562,
+     "acted": null,
+     "finished": 12655,
+     "status": "answer"
+    }
+   ],
+   "words": [
+    "(left out here: the question was in the owner's own words)",
+    "said: Let me think about that.",
+    "(left out here: the question was in the owner's own words)",
+    "(left out here: the question was in the owner's own words)"
+   ]
+  },
+  {
+   "task": "timer",
+   "ok": true,
+   "set_ms": -4,
+   "trace": [
+    {
+     "goal": "Set a timer for 8 seconds for the pasta.",
+     "way": "reflex",
+     "last_word": 256,
+     "passed_on": 797,
+     "started": 797,
+     "acted": 804,
+     "finished": 825,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Set a timer for 8 seconds for the pasta.",
+    "result: Okay, 8 seconds, for pasta.",
+    "said: Okay, 8 seconds, for pasta.",
+    "said: pasta: time's up."
+   ]
+  },
+  {
+   "task": "quiet",
+   "ok": true,
+   "done_ms": -227,
+   "trace": [
+    {
+     "goal": "Turn the volume down to 30.",
+     "way": "reflex",
+     "last_word": 272,
+     "passed_on": 600,
+     "started": 600,
+     "acted": 602,
+     "finished": 606,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Turn the volume down to 30.",
+    "result: Done: volume 30."
+   ]
+  },
+  {
+   "task": "home",
+   "ok": true,
+   "tab_ms": 4,
+   "home_ms": 63,
+   "trace": [
+    {
+     "goal": "Open the Twitter tab.",
+     "way": "reflex",
+     "last_word": 256,
+     "passed_on": 391,
+     "started": 391,
+     "acted": 438,
+     "finished": 498,
+     "status": "done"
+    },
+    {
+     "goal": "Go to home.",
+     "way": "reflex",
+     "last_word": 349,
+     "passed_on": 534,
+     "started": 534,
+     "acted": 600,
+     "finished": 651,
+     "status": "done"
+    }
+   ],
+   "words": [
+    "heard: Open the Twitter tab.",
+    "result: Done: (420) Someone on X: \"a long post about nothing much\" / X.",
+    "heard: Go to home.",
+    "result: Done: Home.",
+    "heard: That was wrong. You should have just clicked the home button."
+   ]
+  }
+ ]
+}

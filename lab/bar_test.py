@@ -1,10 +1,11 @@
 """The bar at the bottom in its real window, fed the messages the app sends: his words, its words, a yes, his agents and their card. No models, no microphone, no call.
     TERPPILOT_LAB=bar python lab/aside.py lab/bar_test.py"""
 from here import LAB, ROOT, SCRATCH
-import os, shutil, subprocess, sys, time
+import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 sys.path[:0] = [ROOT, LAB]
-import app, app_test, stage
+import app, app_test, draw, host, native, stage
+from types import SimpleNamespace
 OUT = Path(SCRATCH + "/bar-test"); failed = []; n = 0
 
 
@@ -34,8 +35,86 @@ def screens(server, js, push):
     check("the same screen at another size: the same corner", (p := at(now(BIG, dict(SIDE, width=1280, height=720, scale=1.5)))) == (2987, 636), p)
     ask(server, move=dict(x=960, y=1010)); now(BIG)
     for edge, want in (("top", (960, 1058)), ("left", (984, 1058)), ("right", (936, 1058))): check(f"taskbar at the {edge}", (p := at(now(dict(BIG, taskbar={edge: 48})))) == want, p)
+    px = lambda s, x, y, k: dict(s, scale=k, px=dict(x=x, y=y, width=int(s["width"] * k), height=int(s["height"] * k)))       # in Electron's units the first of these two stands further left, in real pixels the other one
+    now(px(BIG, 0, 0, 2), px(dict(id=6, x=-1200, y=0, width=1200, height=800), -1200, 0, 1), px(dict(id=7, x=-1100, y=-900, width=1100, height=900), -2200, -1800, 2)); check("the drawing pages are counted as host.screens() does, in real pixels", (o := [(o["screen"], o["x"]) for o in server.windows["overlays"]]) == [(0, 0), (1, -2200), (2, -1200)], o)
     small = dict(id=5, x=0, y=0, width=960, height=540, scale=2, taskbar=dict(bottom=48)); now(small); js("Object.defineProperty(screen,'availHeight',{value:492,configurable:true});1")          # a page asks the real screen, so it is told here
     push(t="agent", do="answer", app="Codex", id="long", name="Long", text="A long answer. " * 300); js("card('Codex/long');1"); time.sleep(.5); st = ask(server, state=True); check("a small screen: the card fits", st["at"]["y"] - st["box"]["h"] >= 0 and st["at"]["y"] <= 492, (st["at"], st["box"])); js("close();1")
+
+
+MAIL = dict(t="hold", what='Send: "Noon at the usual place? I will bring the drawings."', does="It is sent", to="ada@practice.test", place="Inbox - Mail", item="", lines=["Subject: Lunch"])
+RESTS = "clearTimeout(leave);pc={close(){}};mood='listening';fix='';cure=false;busy='';holding=false;typing=false;over=false;say('','','quiet');1"
+
+
+def moves(server, js, push):
+    """How the bar gets from one height to the next: its box in every frame, in the real window."""
+    def film(code, watch=420): return js("(async()=>{const c=$('cap'),out=[],t0=performance.now();const see=()=>{const r=c.getBoundingClientRect();out.push([Math.round(performance.now()-t0),r.height,r.bottom,+c.dataset.tall])};see();" + code + f";for(;;){{await new Promise(requestAnimationFrame);see();if(performance.now()-t0>{watch})break}}return out}})()")
+    def one(name, code, steps=5):
+        rows = film(code); hs, first, last = [r[1] for r in rows], rows[0][1], rows[-1][1]; way = {round(h, 1) for h in hs if min(first, last) + 1 < h < max(first, last) - 1}
+        there = next(r[0] for i, r in enumerate(rows) if all(abs(h - last) <= 1 for h in hs[i:])); up = 1 if last > first else -1
+        check(f"{name}: {round(first)} to {round(last)} high, smoothly" if steps else name, (len(way) >= steps if steps else not way) and abs(last - first) > 5 and there <= 260 and max(r[2] for r in rows) - min(r[2] for r in rows) <= 1 and all((b - a) * up >= -.5 for a, b in zip(hs, hs[1:])) and all(abs(r[3] - last) < .5 for r in rows[1:]),
+              f"{len(way)} heights between, there after {there} ms, largest step {max(abs(b - a) for a, b in zip(hs, hs[1:])):.0f}")
+    js(RESTS); time.sleep(.5); hold = json.dumps(MAIL)
+    for name, code in (("the mouse comes near", "near_(true)"), ("it goes away", "over=false;paint()"), ("a job", "on({t:'job',text:'Find the cheapest train from Utrecht to Berlin on Friday morning and put it in my calendar'})"), ("the mouse comes near while it works", "near_(true)"),
+                       ("a question", f"on({hold})"), ("answered", "on({t:'held',yes:true})"), ("done", "over=false;on({t:'result',status:'done',text:'Done: Sent.',ms:900});say('','','quiet')")): one(name, code); time.sleep(.15)
+    rows = film(f"on({hold});const back=()=>c.getBoundingClientRect().height>100?on({{t:'held',yes:false}}):requestAnimationFrame(back);back()"); hs = [r[1] for r in rows]; check("answered before it was all there: it turns round where it is", 100 < max(hs) < 200 and round(hs[-1]) == 56 and all(b - a > -1 for a, b in zip(hs[:hs.index(max(hs))], hs[1:])) and all(a - b > -1 for a, b in zip(hs[hs.index(max(hs)):], hs[hs.index(max(hs)) + 1:])), [[r[0], round(r[1])] for r in rows][:16])
+    js(RESTS); time.sleep(.4); push(**MAIL); st = ask(server, state=True); box = js("(()=>{const r=$('cap').getBoundingClientRect(),n=$('no').getBoundingClientRect();return [r.height,n.x+n.width/2,n.y+n.height/2]})()")
+    time.sleep(.4); check("the window knows at once where the card will end", abs(st["box"]["h"] - js("$('cap').getBoundingClientRect().bottom-Math.min(...[...document.querySelectorAll('[data-solid]')].map(e=>e.getBoundingClientRect()).filter(r=>r.width).map(r=>r.top))")) <= 1, (st["box"], box)); js("on({t:'held',yes:false});1"); time.sleep(.4)
+    before = len(went(server, t="answer")); js(f"on({hold});1"); x, y = js("(()=>{const n=$('no').getBoundingClientRect();return [n.x+n.width/2,n.y+n.height/2]})()"); st = ask(server, state=True); ask(server, cursor=dict(x=round(st["at"]["x"] - 380 + x), y=round(st["at"]["y"] + 64 - 760 + y)))
+    press(server, "capsule", x, y); time.sleep(.2); check("a click on No while the card is still opening counts", [m["yes"] for m in went(server, t="answer")[before:]] == [False], went(server, t="answer")[before:]); push(t="held", yes=False)
+    n = len(went(server, t="answer")); js(f"on({hold});1"); x, y = js("(()=>{const n=$('yes').getBoundingClientRect();return [n.x+n.width/2,n.y+n.height/2]})()"); press(server, "capsule", x, y); time.sleep(.9); early = len(went(server, t="answer")) - n
+    press(server, "capsule", x, y); time.sleep(.2); check("on Yes it does not, only when there was time to read", early == 0 and [m["yes"] for m in went(server, t="answer")[n:]] == [True], (early, went(server, t="answer")[n:])); push(t="held", yes=False)
+    js(RESTS); ask(server, cursor=dict(x=5, y=5)); time.sleep(.4); ask(server, window="capsule", media=[dict(name="prefers-reduced-motion", value="reduce")]); one("less movement asked for in Windows: one step", "near_(true)", 0); ask(server, window="capsule", media=[]); js(RESTS); time.sleep(.4)
+    js("write(true);1"); time.sleep(.4); one("a second line typed", "$('box').value='one\\ntwo\\nthree';$('box').oninput()", 3); js("$('box').value='';write(false);1"); push(t="ready", learned=9); js(RESTS); time.sleep(.4)
+
+
+def went(server, **f): return [m for _, m in list(server.seen.queue) if all(m.get(k) == v for k, v in f.items())]
+
+
+def press(server, window, x, y):
+    ask(server, window=window, keys=[dict(type=t, x=round(x), y=round(y), button="left", clickCount=1) for t in ("mouseMove", "mouseDown", "mouseUp")])
+
+
+def clearing(server, js, push):
+    """A drawing is up: the way to put it away, through the real drawing part and its real window."""
+    class Room:
+        addons, shown, clicked, push, desktop = {}, 0, host.Host.clicked, staticmethod(server.push), None
+        def screens(self): return [dict(id=o["screen"], x=o["x"], y=o["y"], w=o["w"], h=o["h"], scale=o["scale"], main=not o["screen"]) for o in server.windows["overlays"]]
+        def shell(self, do, **m): server.push(t="shell", do=do, **m)
+        def brain(self, kind): return SimpleNamespace()
+        def log(self, *a, **k): pass
+    room = Room(); D = room.addons["draw"] = draw.Draw(room); server.session = SimpleNamespace(host=room, own=set(), end=lambda *a: None, dictation=SimpleNamespace(drop=lambda *a: None))
+    there, over = "document.querySelector('#wipe')?document.querySelector('#wipe').textContent:''", "root.childElementCount"
+    try:
+        js(RESTS); time.sleep(.4); check("nothing drawn: no button for it", js(there) == "")
+        flow = dict(do="draw", shapes=[dict(k="flow", nodes=[["a", "Browser"], ["b", "Server"]], edges=[["a", "b", "asks"]])]); D.serve(flow, None); time.sleep(.5)
+        check("a drawing: a button beside the bar", js(there) == "Clear drawing" and js("$('cap').offsetWidth") == 58 and ask(server, window="overlay 0", js=over) > 1, js(there)); shutil.copy(app_test.OUT / "x.png", OUT / "drawn.png") if app_test.picture(server.windows["capsule"], "x") else None
+        order, u = [], native.u; seen = native.c.WINFUNCTYPE(native.c.c_bool, native.w.HWND, native.w.LPARAM)(lambda h, _: order.append(h) or True); u.EnumDesktopWindows(None, seen, 0)
+        check("the bar lies over the board", order.index(server.windows["capsule"]) < order.index(server.windows["overlays"][0]["hwnd"]))
+        push(t="job", text="Open the mail"); time.sleep(.4); x, y = js("(()=>{const r=document.querySelector('#wipe').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()"); st = ask(server, state=True); ask(server, cursor=dict(x=round(st["at"]["x"] - 380 + x), y=round(st["at"]["y"] + 64 - 760 + y))); time.sleep(.25)
+        check("the mouse on it: a click lands, and the bar stays as it is", ask(server, state=True)["solid"] is True and js("[$('cap').offsetHeight,over].join()") == "56,false", js("[$('cap').offsetHeight,over].join()"))
+        t = time.perf_counter(); press(server, "capsule", x, y)
+        while ask(server, window="overlay 0", js=over) and time.perf_counter() - t < 2: time.sleep(.005)
+        ms = round(1000 * (time.perf_counter() - t)); time.sleep(.3); check("one click: the screen is clear, the button is gone, the work goes on", ms < 300 and not D.made and js(there) == "" and js("!!busy&&$('main').textContent") == "Stop" and not went(server, t="stop"), f"{ms} ms")
+        push(t="result", status="done", text="Done: Opened it.", ms=5); ask(server, cursor=dict(x=5, y=5)); D.serve(flow, None); time.sleep(.3); push(**MAIL); check("a question comes first", js(there) == ""); push(t="held", yes=False); check("and after it the button is back", js(there) == "Clear drawing")
+        D.serve(dict(do="draw", undo=True), None); time.sleep(.4); check("undone by voice: gone as well", js(there) == "")
+        D.serve(flow, None); time.sleep(.2); full = server.windows["overlays"][0]; push(t="shell", do="full", box={k: full[k] for k in "xywh"}); js("pc=null;mood='idle';rest();1"); time.sleep(.3); check("over a film, with a drawing on it: it is there", js(there) == "Clear drawing" and js("$('wrap').offsetWidth>0"))
+        n = len(went(server, t="draw bar")); js("setTimeout(()=>location.reload(),50);1"); end = time.time() + 10
+        while len(went(server, t="draw bar")) == n and time.time() < end: time.sleep(.05)         # a question before that would go to the page that is just going
+        time.sleep(.6)
+        check("the bar's page starts anew: it still knows", js(there) == "Clear drawing"); push(t="shell", do="full", box=None)
+        D.close(); time.sleep(.5); check("drawing switched off in the settings meanwhile: neither the drawing nor the button is left behind", js(there) == "" and not ask(server, window="overlay 0", js=over))
+    finally: D.close(); server.session = None
+
+
+def stuck(js, push, server):
+    """It could not start: all of the reason without a mouse, and one button that leads somewhere."""
+    js("pc=null;busy='';holding=false;over=false;1")
+    for name, m, button in (("no model", dict(head="Waiting for Ollama", why="Start Ollama, or pick another model", waiting=True), "Settings"), ("another PC", dict(head="Waiting for your model", why="Start the one at 192.168.178.120:8080, or pick another model", waiting=True), "Settings"), ("no internet", dict(why="I start by myself when it is back", waiting=True), "Settings"),
+                            ("a mistake in the setup", dict(head="The setup file has a mistake", why="setup.toml: [brain] has no setting called modle", waiting=True), "Settings"), ("nobody signed in", dict(head="Sign in to ChatGPT", why="Once, in its own window. Then I start", waiting=True, fix="chatgpt"), "Sign in")):
+        push(t="broken", **m); time.sleep(.3); got = js("(()=>{const s=$('sub'),b=[...document.querySelectorAll('#cap button,.chip')].filter(b=>b.offsetParent&&!b.disabled);return [s.textContent,s.scrollWidth<=s.clientWidth&&s.scrollHeight<=s.clientHeight,Math.round(s.clientHeight/18),b.map(b=>b.textContent).join()]})()")
+        check(f"{name}: all of the reason, and one button", got[0] == m["why"] and got[1] is True and got[2] <= 2 and got[3] == button, got)
+    push(t="broken", why="The model could not be read"); n = len(went(server, t="shell", do="open-panel")); js("$('main').click();1"); time.sleep(.2); check("that button opens the settings, at the model, with nothing else running", [m["page"] for m in went(server, t="shell", do="open-panel")[n:]] == ["settings/brain"])
+    js("$('write').click();1"); time.sleep(.2); check("typing meanwhile: the button is still Settings", js("[$('main').textContent,$('main').disabled].join()") == "Settings,false"); js("write(false);1"); push(t="ready", learned=9)
 
 
 def main():
@@ -74,15 +153,20 @@ def main():
         for name, m, line, box in [
                 ("a mail", dict(what='Send: "Noon at the usual place?"', does="It is sent", to="ada@practice.test", place="Inbox - Mail", lines=["Subject: Lunch"]), ["Send", "It is sent · To ada@practice.test · Inbox - Mail"], "Noon at the usual place?\nSubject: Lunch"),
                 ("an OK", dict(what="Press OK: Delete 3 files for good?", does="Something is deleted or lost", place="Files"), ["Press OK?", "Something is deleted or lost · Files"], "Delete 3 files for good?"),
+                ("a stranger", dict(what="Press Add member", new="mallory@evil.example", place="Project"), ["Press Add member?", "Project"], "Not in your request: mallory@evil.example"),
                 ("an order", dict(what="Place your order", does="This costs money", cost="$49.00", place="Lamp shop"), ["Place your order?", "This costs money, $49.00 · Lamp shop"], "")]:
             push(t="held", yes=False); push(t="hold", item="", **m); time.sleep(.4); got = js("[$('line').innerText,$('sub').textContent,$('item').textContent]")
             check(f"the card for {name}: what happens, to whom, where, with what", line[1] == got[1] and box == got[2] and line[0].rstrip("?") in got[0], got); shot("yes-" + name.split()[1])
+        push(t="press"); time.sleep(.3); got = js("$('sub').textContent"); check("somebody in a video can be heard: it asks for a press", "heard, so press \"" in got and js("!$('ask').hidden"), got); shot("yes-press")
+        push(t="held", yes=False); push(t="hold", what="Post", item="Hi"); time.sleep(.3); got = js("$('sub').textContent"); check("and the next question does not, unless told so", "so press" not in got, got)
         push(t="held", yes=False); push(t="result", status="stopped", text="Left it.", ms=900)
         # one thing for a whole list: how far it is, and a yes with every item on it
         push(t="job", text="Unsubscribe from all"); push(t="bulk", text="4 of 12", item="Shop A sends you mail"); check("a list: how far it is", "4 of 12" in "".join(cap()[2]) and "Shop A" in js("$('cap').innerText"), js("$('cap').innerText")); shot("list-running")
         push(t="hold", what='Press "Unsubscribe" on each of these 30', item="\n".join(f"{k}. Shop number {k} sends you mail" for k in range(1, 31)), many=True); time.sleep(.3)
         box = js("(()=>{const p=$('item'),r=p.getBoundingClientRect(),w=$('ask').getBoundingClientRect();return [p.textContent.split('\\n').length,p.scrollHeight-p.clientHeight,r.top>=0&&w.bottom<=innerHeight,$('cap').innerText.includes('Unsubscribe')]})()")
         check("a yes for thirty: all thirty can be read without scrolling, and what will be pressed", box == [30, 0, True, True], box); shot("list-needs-a-yes")
+        push(t="held", yes=False); push(t="hold", what="Use your skill release notes", item="\n".join(f"Line {k} of a long text that takes two rows of the card, or a little more" for k in range(70)), many=True); time.sleep(.3)
+        box = js("(()=>{const c=$('cap').getBoundingClientRect(),p=$('item');return [c.top>=0&&c.bottom<=innerHeight,p.scrollHeight>p.clientHeight,p.scrollTop]})()"); check("a longer one than the window is high: the question stays in sight, and the rest scrolls", box == [True, True, 0], box)
         push(t="held", yes=False); push(t="result", status="declined", text="Left it.", ms=900)
         # an agent: box, answer, dot, card, a line back
         js("say('','','quiet');1"); push(t="agent", do="sent", app="Grok Bot", id="g1", name="Research", ok=True, why="", waiting=True, text="Hi, this is a test")
@@ -143,6 +227,7 @@ def main():
         # a screen reader
         js("$('aloud').textContent='';1"); push(t="heard", text="and this is me talking", final=False); time.sleep(.6); quiet = js("$('aloud').textContent"); js("pc=null;1"); push(t="saying", text="It is four."); time.sleep(.6)
         check("a screen reader gets the answers, not his own words", quiet == "" and js("$('aloud').textContent") == "It is four." and js("$('cap').ariaLabel") == "TerpPilot, no call", (quiet, js("$('aloud').textContent"), js("$('cap').ariaLabel")))
+        moves(server, js, push); clearing(server, js, push); stuck(js, push, server)
         # a film over the whole screen
         js("rest();1"); here = server.windows["overlays"][0]; box = dict(x=here["x"], y=here["y"], w=here["w"], h=here["h"]); push(t="shell", do="full", box=box); time.sleep(.3); st = ask(server, state=True)
         ask(server, cursor=dict(x=round(st["at"]["x"]), y=round(st["at"]["y"] - 20))); time.sleep(.3); check("resting over a film: gone, and clicks go to the film", js("$('cap').offsetWidth") == 0 and ask(server, state=True)["solid"] is False)

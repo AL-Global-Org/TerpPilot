@@ -163,7 +163,7 @@ def without_model(R):
     R.fresh("cells2")
     tab = next(t for t in page.tabs(R.w["orders"]) if "Price list" in t["label"]); w = R.at("orders").read(); a.more(w); src = list(a.tables)[-1]; w.click(tab); time.sleep(.6); w = R.at("orders").read(); a.more(w); sheet = list(a.tables)[-1]
     R.js("orders", "window.T=[];for(const k of ['mousedown','keydown','keypress','input'])addEventListener(k,e=>T.push(k),true);1"); had = sum(map(bool, sum(R.rows("cells2"), [])))
-    t, went = time.perf_counter(), []; threading.Timer(.4, lambda: (R.d.at(R.entry("orders")).click(page.tabs(R.w["orders"])[0]), went.append(round(time.perf_counter() - t, 2)))).start()
+    t, went, here = time.perf_counter(), [], native.title(R.w["orders"]); threading.Timer(.4, lambda: [(R.d.at(R.entry("orders")).click(page.tabs(R.w["orders"])[0]), went.append(round(time.perf_counter() - t, 2)), time.sleep(.15)) for _ in range(8) if native.title(R.w["orders"]) == here]).start()      # among the presses of the filling one of his can get lost
     check("he goes to another tab meanwhile: it ends there", refuses("not showing", lambda: a.fill({"do": "fill", "from": src, "to": sheet, "cols": {"Order": "Order number", "Total": "Amount", "Customer": "Checked"}}, w)), dict(went=went, over=round(time.perf_counter() - t, 2)))
     check("and the page that shows then got one key at most, which was on its way already", R.js("orders", "T.length") <= 1 and 0 < sum(map(bool, sum(R.rows("cells2"), []))) - had < 72, (R.js("orders", "T.join()"), had, sum(map(bool, sum(R.rows("cells2"), [])))))
     # thousands of rows

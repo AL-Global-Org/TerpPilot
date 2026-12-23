@@ -1,0 +1,226 @@
+"""The page "Last request": is what it shows exactly what the models got, and does nothing private get onto it or into the report.
+
+    python lab/sent_test.py                                             through a real session, with a model server of its own. No window, no real model
+    TERPPILOT_LAB=sent python lab/aside.py lab/sent_test.py window         the whole app: a practice page, a private window and a private site in a test Chrome, and the panel itself
+    TERPPILOT_LAB=sent python lab/sent_test.py copy                        the copy button of the real panel, with a clipboard of its own: never his
+"""
+from here import LAB, ROOT, SCRATCH
+import json, os, re, shutil, subprocess, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace as Fake
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "lab")]; sys.stdout.reconfigure(encoding="utf-8")
+good = bad = 0
+
+
+def check(name, ok, seen=""):
+    global good, bad
+    good, bad = good + bool(ok), bad + (not ok)
+    print("PASS" if ok else "FAIL", name, "" if ok else f"| {seen!r}"[:1800], flush=True)
+
+
+class Model(BaseHTTPRequestHandler):
+    """A model server that writes down every question exactly as it came over the wire."""
+    protocol_version, got, says, wait = "HTTP/1.1", [], [], 0
+    def log_message(self, *_): pass
+    def do_POST(self):
+        if not self.path.endswith("/chat/completions"): self.rfile.read(int(self.headers["Content-Length"] or 0)); self.send_response(404); self.send_header("Content-Length", "0"); return self.end_headers()
+        last = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["messages"][-1]["content"]
+        text = last if isinstance(last, str) else "".join(p.get("text", "") for p in last); picture = None if isinstance(last, str) else next((p["image_url"]["url"].partition(",")[2] for p in last if "image_url" in p), None)
+        say = '{"do":"look"}'
+        if not text.startswith("Warm up"): self.got.append((text, picture)); say = self.says.pop(0) if self.says else '{"do":"answer","say":"Fine."}'; say = say(text) if callable(say) else say; time.sleep(self.wait)
+        if say == "DOWN": self.send_response(400); self.send_header("Content-Length", "2"); self.end_headers(); return self.wfile.write(b"{}")
+        self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers(); self.close_connection = True
+        half = len(say) // 2
+        for choices, more in (([dict(index=0, delta=dict(content=say[:half]), finish_reason=None)], {}), ([dict(index=0, delta=dict(content=say[half:]), finish_reason=None)], {}), ([dict(index=0, delta={}, finish_reason="stop")], {}), ([], dict(usage=dict(prompt_tokens=30000, completion_tokens=2, total_tokens=3)))):
+            self.wfile.write(b"data: " + json.dumps(dict(id="1", object="chat.completion.chunk", created=1, model="m", choices=choices, **more)).encode() + b"\n\n")
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+def served():
+    m = ThreadingHTTPServer(("127.0.0.1", 0), Model); threading.Thread(target=m.serve_forever, daemon=True).start(); return m.server_port
+steps = lambda *s: "\n".join(json.dumps(x) for x in s)
+flat = lambda v: json.dumps(v, ensure_ascii=False)
+
+
+def rules():
+    import soak_test as soak, app, parts, privacy, sent
+    mind = dict(use="local", model="qwen3.8-27b-of-berta.gguf", address=f"http://127.0.0.1:{served()}/v1", context=200000, sees=True, effort="", extra={}); parts.where = lambda m: ("here", "127.0.0.1", int(m["address"].split(":")[2][:-3]))
+    soak.how(); parts.NOW = parts.read("none"); parts.NOW["brain"], parts.NOW["thinker"] = dict(mind), dict(mind); parts.NOW["voice"]["use"], parts.NOW["ears"]["use"], parts.NOW["addons"]["use"] = "none", "off", ["lists", "privacy"]
+    s = app.Session(soak.push, set(), soak.OUT / "data/calls"); s.desktop.current = lambda: None; ask = lambda text: soak.ask(s, text); book = sent.BOOK; view = book.view; time.sleep(.5); Model.got.clear()
+
+    # exactly what went over the wire, and nothing that did not
+    check("before the first request the page is empty, warming up is no request", view()["of"] == 0, view())
+    for i in range(30):
+        Model.says[:] = [[steps(dict(do="remember", note=f"thing {i}"), dict(do="look")), '{"do":"answer","say":"Noted."}'], ['{"do":"think","needs":"nothing"}', "It depends on you."], []][i % 3]; ask(f"request number {i}")
+        kept = [(c.text, c.picture) for c in book.list[-1].calls]
+        if kept != Model.got[-len(kept):] or len(kept) != (2, 2, 1)[i % 3]: check(f"request {i}: the same as the server got", False, (kept, Model.got[-3:])); break
+    else: check(f"30 requests, {len(Model.got)} questions: every one kept is letter for letter what the server got", len(Model.got) == 50, len(Model.got))
+    check("only the last ten are kept", len(book.list) == sent.KEEP and view()["of"] == sent.KEEP and view(9)["goal"] == "request number 20" and view(99)["n"] == 9, view()["of"])
+    v = view(2); a, step, b = v["parts"]; check("a request, in order: asked, the step, asked again", [x["kind"] for x in v["parts"]] == ["call", "step", "call"] and v["goal"] == "request number 27" and v["status"] == "answer" and v["say"] == "Noted.", v)
+    check("what he wanted, in words", any(p["title"] == "What you asked" and p["lines"][0] == "request number 27" for p in a["sent"]), a["sent"]); check("and what the model wrote", b["got"] == ["Say: Noted."] and a["got"][-1] == "Look again", (a["got"], b["got"]))
+    check("the times fit together", 0 <= a["at"] <= a["at"] + a["first"] <= a["at"] + a["ms"] <= b["at"] + 50 and b["at"] + b["ms"] <= v["ms"] + 50 and a["at"] <= step["at"], (a["at"], a["first"], a["ms"], step["at"], b["at"], v["ms"]))
+    v = view(1); check("a hard question: who was asked", [x["role"] for x in v["parts"]] == ["plan", "other"] and v["parts"][1]["got"] == ["It depends on you."] and v["parts"][0]["to"] == "", v)
+    n = len(Model.got); ask("Add milk to my shopping list"); v = view(); check("done without a model: the page says that", v["goal"].startswith("Add milk") and not [x for x in v["parts"] if x["kind"] == "call"] and len(Model.got) == n and "No model was asked." in v["report"], v)
+    Model.says[:] = ["DOWN"]; ask("something"); v = view(); check("no answer: which one, and why", v["status"] == "error" and v["parts"][-1]["wrong"], v)
+    Model.wait = 1.5; r = soak.later(s, "a slow one"); time.sleep(.7); v = view(); check("while it is at work", v["live"] and v["goal"] == "a slow one" and v["parts"][0]["ms"] is None, v); s.stop(); r(10); Model.wait = 0; check("stopped", view()["status"] == "stopped", view())
+
+    # a window he began to speak at, then the request
+    book.begin(""); early = book.ask(dict(use="local", model="m", to="", role="plan", rules=1), "He has just begun to say something.", None, 0); early.end = time.perf_counter(); time.sleep(.02); book.begin("close it"); book.over("close it", "done", "Closed.", 5)
+    book.begin(""); one = book.ask(dict(use="local", model="m", to="", role="plan", rules=1), "He has just begun to say something.", None, 0); one.end = time.perf_counter(); time.sleep(.02); book.over("open it", "done", "Opened.", 5, time.perf_counter()); check("and when the words came into the same request", view()["goal"] == "open it" and view()["parts"][0]["ahead"] and view()["parts"][0]["at"] < 0, view()); book.list.pop()
+    check("what was read ahead belongs to what he then said", view()["goal"] == "close it" and view()["parts"][0]["ahead"] and view()["parts"][0]["at"] < 0, view()); check("and is no request of its own", view(1)["goal"] == "a slow one")
+
+    # secrets, and what is private by now
+    Model.says[:] = [steps(dict(do="answer", say="I put Swordfish7 in the box."))]; ask("my password is Swordfish7. log in"); v = view(); check("a password he said is nowhere, also not in the model's answer", "Swordfish7" in Model.got[-1][0] and "wordfish7" not in flat(v), v)
+    ask("what does Chase say about my card"); check("before: a site is there", "Chase" in flat(view())); privacy.names.path = soak.OUT / "private.txt"; privacy.names.add("chase.com"); v = view(); check("private from now on: gone from what is there already", "chase" not in flat(v).lower(), v); privacy.names.write([])
+    pic = "iVBOR" + "A" * 400; w = lambda h, app, title, url="": Fake(at=dict(window_id=h), app=app, title=title, url=url)
+    def windowed(h, goal, prompt, answer="click 4", title="Shop", url="https://shop.example/x", app_="chrome.exe"):
+        s.terppilot.window, s.desktop.front, s.desktop.numbers = w(h, app_, title, url), h, {h: 1, 77: 2}; book.begin(goal); c = book.ask(dict(use="local", model="berta.gguf", to="Anthropic", role="plan", rules=9), prompt, pic, 1); c.out, c.first, c.end = [answer], time.perf_counter(), time.perf_counter()
+        s.on_step("step", step=dict(do="click", id=4), name="Alpenrose", ok=True, ms=12); book.over(goal, "done", "Bought Alpenrose.", 40); s.terppilot.window = None; return view()
+    PAGE = 'Goal: "press it"\n\nWindow: "Shop"\nAddress: "https://shop.example/x"\nVisible part, top to bottom:\n"Edelweiss"\n[4] button "Alpenrose"\nOpen windows:\n{"window":1,"app":"chrome.exe","title":"Shop","current":true}\n{"window":2,"app":"chrome.exe","title":"Enzian and more","tabs":{"3":"Arnika"}}'
+    real, sent.veiled = sent.veiled, lambda h: h in (77, 88)
+    v = windowed(66, "press it", PAGE); check("a window in words, with its picture", v["parts"][0]["picture"] == pic and v["parts"][0]["got"] == ['Click button "Alpenrose"'] and any("Edelweiss" in l for p in v["parts"][0]["sent"] for l in p["lines"]), v)
+    check("another window that is a private one: neither its title nor its tabs", "chrome.exe, (private)" in flat(v) and not re.search("Enzian|Arnika", flat(v)), v)
+    v = windowed(88, "press it", PAGE.replace("Enzian and more", "News")); check("a private window itself: no text, no picture, no step, no answer", v["parts"][0]["shut"] and not v["parts"][0]["picture"] and not re.search("Alpenrose|Edelweiss|shop.example|iVBOR", flat(v)) and v["parts"][0]["chars"] > 100, v)
+    windowed(88, "press it", PAGE); one = book.list[-1].calls[0]; one.windows = {88: ("chrome.exe", "Shop", "")}, {}; two = book.ask(one.what, 'Problem: it is still there.\nSteps that already ran:\n{"do":"click","name":"Gentian"}', None, 1); two.windows, two.out = ({66: ("chrome.exe", "Shop", "")}, {}), ["It says Gentian."]
+    check("the next question of that request, asked at a normal window: it tells what was done in the private one, so it stays away too", "Gentian" not in flat(view()), view())
+    class Broken: numbers = property(lambda self: 1 / 0)
+    d, s.desktop = s.desktop, Broken(); book.begin("go on"); c = book.ask(dict(use="local", model="m", to="", role="plan", rules=1), 'Window: "Gentian"', None, 0); book.over("go on", "done", "", 5); s.desktop = d
+    check("a window that cannot be asked anything stops no request, and counts as private", c.text and view()["goal"] == "go on" and "Gentian" not in flat(view()), view())
+    v = windowed(66, "press it", PAGE, title="Statement", url="https://my.bank.example/a"); privacy.names.add("bank.example"); v = view(); check("a site made private later, known by its address only", v["parts"][0]["shut"] and not re.search("Alpenrose|Edelweiss|iVBOR", flat(v)), v); privacy.names.write([])
+    sent.veiled = real; check("a window that is gone before anybody looked counts as private", sent.veiled(int(1e9)) is True)
+
+    import reader; says = lambda x: sent.marked(x, reader.PRIVATE)
+    check("a private window says so in any language, a window without a name counts as one", all(map(says, ("News - Google Chrome (Incognito)", "News - Google Chrome (Inkognito)", "ニュース - Google Chrome（シークレット モード）", "Новости - Google Chrome (Режим инкогнито)", "News - [InPrivate] - Microsoft\u200b Edge", "News — Mozilla Firefox Private Browsing", "Новости — Mozilla Firefox Приватный просмотр", ""))))
+    check("and these are none", not any(map(says, ("News (3) - Google Chrome", "How private browsing works - Google Chrome - Berta", "Inbox (5) - Work - Microsoft\u200b Edge", "Mozilla Firefox", "What is incognito? — Mozilla Firefox", "Inbox - Mozilla Thunderbird"))))
+
+    # the report: two requests that differ in every word of his and in nothing else give the same report
+    def told(x, n):
+        book.forget(0); book.list.clear(); d = [f"{x}{i}" for i in range(n, n + 20)]; d = [f"C:\\{d[0]}.docx", f"https://{d[1]}.example/{d[2]}", *d]
+        s.terppilot.window, s.desktop.front = w(66, d[2], d[3], d[1]), 66; book.begin(f"type {d[4]} in {d[0]}")
+        c = book.ask(dict(use="local", model=d[0], to=d[1], role="plan", rules=9), f'Problem: these checks do not hold: "{d[5]}".\nWindow: "{d[6]}"\n[1] {d[7]} "{d[0]}"\n[2] button "{d[8]}" = "{d[1]}"\n' + flat(dict(window=1, app=d[9], title=d[10])), None, 0)
+        c.out = [f'set 2 "{d[11]}"\n' + flat({"do": d[12], "x": d[13]}) + f'\nopen "{d[3]}"']; e = book.ask(dict(use="api", model=f"gpt-6.2-{d[14]}", to="", role="other", rules=9), d[15], pic, 0); e.wrong = RuntimeError(d[0])
+        for kind, f in (("step", dict(text=f"Typed {d[16]}", ok=True, ms=3)), ("step", dict(text=d[17], ok=False, ms=3)), ("hold", dict(what=d[0])), ("answer", dict(yes=True, how=d[1])), ("away", dict(why=d[2]))): book.note(kind, f)
+        book.told(d[18]); book.over(book.list[-1].goal, d[19], d[0], 9)
+        r = book.list[-1]; r.at = c.at = c.first = c.end = e.at = e.end = r.over = 5.0; r.marks = [(5.0, *m[1:]) for m in r.marks]; return view()["report"]
+    one, two = told("Berta", 10), told("Wilma", 40); check("a report holds nothing of his: other names, addresses, files, texts and errors, the same report", one == two and not re.search("(?i)berta|docx|example/", one), (one, two)); print("\n".join("     " + x for x in one.split("\n")))
+    check("and says what helps", all(x in one for x in ("set, another step, open", "its proof did not hold", "1 button", "with a picture", "step: typed, worked", "waits for a yes", "local model", "gpt 6.2")), one)
+
+    # forgetting, room, speed
+    Model.says[:] = []; ask("the plumber is called Hedwig"); ask("Forget the last ten minutes"); check("forget the last ten minutes takes it, through the real session", "Hedwig" not in flat([view(i) for i in range(view()["of"])]) and not any(c for r in book.list for c in r.calls), [view(i) for i in range(view()["of"])])
+    log = "".join(p.read_text("utf-8", "replace") for p in soak.OUT.rglob("*") if p.is_file() and p.name != "mode.json.log"); check("nothing of what was sent is in a file", "Goal:" not in log and "Alpenrose" not in log.replace("Clicked Alpenrose", ""), re.findall(".{80}Goal:.{80}", log)[:2])
+    big = "x" * 3_000_000; book.begin("many pictures"); [book.ask(dict(use="local", model="m", to="", role="other", rules=1), "t", big, 0) for _ in range(70)]; size = sum(c.size for r in book.list for c in r.calls)
+    v = view(); check("room: 24 million characters at most, the newest pictures stay, and it says what is missing", size <= sent.MOST and v["parts"][-1]["picture"] == big and not v["parts"][0]["picture"] and v["parts"][0]["pictured"] and v["left"] == 10, (size, v["left"]))
+    book.begin("long texts"); [book.ask(dict(use="local", model="m", to="", role="other", rules=1), big, None, 0) for _ in range(7)]; book.begin("one more"); book.ask(dict(use="local", model="m", to="", role="other", rules=1), big[:2_999_990] , None, 0); check("texts alone cannot fill it either: the oldest request goes", [r.goal for r in book.list][-1] == "one more" and sum(c.size for r in book.list for c in r.calls) <= sent.MOST, [r.goal for r in book.list]); book.forget(0); book.list.clear()
+    ask_, prompt = sent.watch(Fake(ask=lambda text, on_text=None, picture=None: dict(text="")), mind, "").ask, "word " * 10000; s.desktop.numbers = {h: h for h in range(1000, 1030)}; ask_(prompt); t = []
+    for _ in range(500): a = time.perf_counter(); ask_(prompt); t.append(time.perf_counter() - a)
+    ms = 1000 * sorted(t)[250]; check("it costs a question next to nothing", ms < 1, ms); print(f"     {ms:.3f} ms a question, the middle of 500")
+    check("no thread died", not soak.died, soak.died); s.close()
+
+
+PAGE = """<!doctype html><title>%s</title><h1>%s</h1><p>%s</p><label>Password <input type=password value="Rhododendron99"></label><button onclick="document.querySelector('h1').textContent+=' %s'">%s</button>"""
+SITE = {"/shop": ("Practice shop", "Shop", "Edelweiss is on the shelf", "watered", "Water Alpenrose"), "/secret": ("Secret garden", "Garden", "Enzian grows in the dark", "picked", "Pick Arnika"), "/bank": ("Statement", "Account", "Balance 9981", "paid", "Pay Hedwig")}
+HIS = "Edelweiss|Alpenrose|Secret garden|Enzian|Arnika|Statement|9981|Hedwig|Rhododendron"
+
+
+class Site(BaseHTTPRequestHandler):
+    def log_message(self, *_): pass
+    def do_GET(self): body = (PAGE % SITE.get(self.path, SITE["/shop"])).encode(); self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+
+def panel(server):
+    """The page in the panel's real window. js runs in it."""
+    import bar_test
+    js = lambda code: bar_test.ask(server, window="panel", js=code); end = time.time() + 30
+    while not getattr(server, "windows", None) and time.time() < end: time.sleep(.05)
+    server.push(t="shell", do="open-panel", page="last")
+    while "panel" not in server.others.values() and time.time() < end: time.sleep(.1)
+    time.sleep(.5); return js
+
+
+def app_(name, only):
+    """The app with its own windows and a model of our own."""
+    import app, app_test, parts, pc, privacy, stage
+    pc.playing, pc.volume = lambda: {}, lambda: None            # what he listens to is nobody's business
+    home = Path(SCRATCH) / name; shutil.rmtree(home, ignore_errors=True); (home / "data").mkdir(parents=True); privacy.names = privacy.Names(home / "private.txt"); parts.FILE = home / "setup.toml"
+    mind = dict(use="local", model="qwen3.8-27b", address=f"http://127.0.0.1:{served()}/v1", context=200000, sees=True, effort="", extra={}); parts.where = lambda m: ("here", "127.0.0.1", int(m["address"].split(":")[2][:-3]))
+    parts.NOW = parts.read("none"); parts.NOW["brain"], parts.NOW["thinker"] = dict(mind), dict(mind); parts.NOW["voice"]["use"], parts.NOW["ears"]["use"], parts.NOW["addons"]["use"] = "none", "off", ["privacy"]
+    server = app.Server(port=app_test.port(47690), only=only, logs=home / "data/calls"); server.run(); return home, server, stage.shell(server.port, server.key, home / "data/shell.json", "--show-in-captures=1", "--test")
+
+
+def window():
+    import app, bar_test, ctypes, hands, lab_chrome as chrome, native, privacy, sent
+    web = ThreadingHTTPServer(("127.0.0.1", 0), Site); threading.Thread(target=web.serve_forever, daemon=True).start(); at = f"http://127.0.0.1:{web.server_port}"; H = hands.Hands(); p, shop = chrome.start(H, at + "/shop"); shell = None
+
+    def made():
+        found = []; native.u.EnumWindows(native.PROC(lambda h, _: found.append(h) or True), 0); pid = native.w.DWORD()
+        return [h for h in found if native.kind(h) == "Chrome_WidgetWin_1" and native.u.IsWindowVisible(native.w.HWND(h)) and (native.u.GetWindowThreadProcessId(native.w.HWND(h), ctypes.byref(pid)), pid.value == p.pid)[1]]
+    try:
+        subprocess.Popen([chrome.CH, "--user-data-dir=" + chrome.PROFILE, "--incognito", at + "/secret"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); end = time.time() + 20
+        while len(made()) < 2 and time.time() < end: time.sleep(.1)
+        dark = next(h for h in made() if h != shop); time.sleep(2); home, server, shell = app_("sent-window", {p.pid}); s = server.session = app.Session(server.push, server.only, server.logs); d = s.desktop; time.sleep(1); Model.got.clear()
+        check("a private window is told from a normal one, by the window itself", sent.veiled(dark) is True and sent.veiled(shop) is False, (sent.veiled(dark), sent.veiled(shop)))
+        press = lambda name: lambda text: steps(dict(do="click", id=int(re.search(r'\[(\d+)\] button "' + name, text)[1])), dict(do="done", say=f"Pressed {name}.", expect=[dict(shows="picked" if "Pick" in name else "watered")]))
+        def ask(front, text, *says): d.front = front; Model.says[:] = says; n = len(Model.got); r = s.errand(text, 60); v = sent.BOOK.view(); print("     asked after", [x["at"] for x in v["parts"] if x["kind"] == "call"], "ms, done after", v["ms"]); return r, v, Model.got[n:]
+        r, v, got = ask(shop, "water one", press("Water Alpenrose")); calls = [x for x in v["parts"] if x["kind"] == "call"]; told = flat(calls and calls[0]["sent"])
+        check("a normal page: what was sent and what was done, in words", r["status"] == "done" and len(calls) == len(got) and "Edelweiss" in told and calls[0]["got"][0] == 'Click button "Water Alpenrose"' and any(x["kind"] == "step" and x["ok"] and x["ms"] is not None for x in v["parts"]), (r, v))
+        check("the page's own password is nowhere", "Rhododendron" not in flat(v) + flat(got), v); check("the private window beside it was told to the model, and is not on the page", "Secret garden" in flat(got) and "Secret garden" not in flat(v), (flat(got)[-600:], told[-600:]))
+        r, v, got = ask(dark, "pick one", press("Pick Arnika")); check("in the private window: it works as before", r["status"] == "done" and "Enzian" in flat(got), (r, got)); check("and nothing of it is on the page", v["parts"][0]["shut"] and v["goal"] == "pick one" and not re.search("Enzian|Arnika|Secret garden|Rhododendron", flat(v)), v)
+        r, v, got = ask(shop, "what did you do", '{"do":"answer","say":"It is done."}'); check("nor in the next request, which was told about it", not re.search("Enzian|Arnika|Secret garden", flat(v)) and "Edelweiss" in flat(v), (flat(got)[:900], v))
+        chrome.tab(at + "/bank", False); time.sleep(2); privacy.names.add("Statement"); r, v, got = ask(shop, "pay it", '{"do":"answer","say":"I cannot see it."}'); check("a site on his private list: neither sent nor shown", not re.search("9981|Hedwig", flat(got) + flat(v)), (got, v)); privacy.names.write([])
+        check(f"{sum(len(q.calls) for q in sent.BOOK.list)} questions kept, as many as the server got, and letter for letter", [(c.text, c.picture) for q in sent.BOOK.list for c in q.calls] == Model.got, len(Model.got))
+
+        js = panel(server); text = lambda: js("$('main').innerText"); shot = lambda name: bar_test.ask(server, window="panel", picture=str(home / f"{name}.png")); check("the panel shows the newest request", "pay it" in text() and "It runs on this PC, so nothing was sent out" in text(), text())
+        js("[...document.querySelectorAll('button')].find(b=>b.textContent==='Earlier').click();1"); time.sleep(.5); js("[...document.querySelectorAll('button')].find(b=>b.textContent==='Earlier').click();1"); time.sleep(.5); check("Earlier: the private one, and it says why there is so little", "pick one" in text() and "A private window was in view" in text() and not re.search(HIS, text()), text()); shot("private")
+        js("[...document.querySelectorAll('button')].find(b=>b.textContent==='Earlier').click();1"); time.sleep(.5); js("document.querySelectorAll('details').forEach(d=>d.open=true);1"); time.sleep(.2); check("and the first one, opened", "water one" in text() and "Edelweiss" in text() and 'Click button "Water Alpenrose"' in text() and "Secret garden" not in text(), text()); shot("first")
+        js("document.execCommand=x=>(window.copied=x+': '+getSelection().toString()||document.activeElement.value,true);[...document.querySelectorAll('button')].find(b=>b.textContent==='Copy for a report').click();1"); time.sleep(.3); report = js("$('report').value")
+        check("the report is shown, marked and nothing of his is in it", js("window.copied||''").startswith("copy: What I asked for") and not re.search(HIS + "|water one|127.0.0.1", report) and "step: clicked, worked" in report and "1 button" in report, report); shot("report")
+        js("$('report').value='What I asked for (please write it here): mine';$('report').oninput();$('report').focus();1"); s.errand("what did you do", 20); time.sleep(1); check("what he writes in it stays, also when another request comes in between", js("$('report').value").endswith("mine"))
+        check("nothing sticks out", js("$('main').scrollWidth<=$('main').clientWidth")); js("document.activeElement.blur();1"); s.errand("Forget the last ten minutes", 20); time.sleep(1); check("forget the last ten minutes: gone from the open page as well", not re.search(HIS + "|water one|pick one|pay it", text()), text())
+        check("nothing of it goes through the queue that keeps everything", not [m for _, m in list(server.seen.queue) if m.get("t") == "sent" and "parts" in m])
+        s.close()
+    finally:
+        shell and subprocess.run(["taskkill", "/F", "/T", "/PID", str(shell.pid)], capture_output=True); chrome.stop(); H.close(); shutil.rmtree(chrome.PROFILE, ignore_errors=True)
+
+
+def copy():
+    """Makes a window station with a clipboard of its own, and starts the rest in there. As in system_test.py."""
+    import aside, ctypes as c, msvcrt
+    from ctypes import wintypes as w
+    k, u = c.WinDLL("kernel32"), c.WinDLL("user32"); u.CreateWindowStationW.restype = u.CreateDesktopW.restype = k.CreateMutexW.restype = w.HANDLE; u.CreateDesktopW.argtypes = [w.LPCWSTR, c.c_void_p, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p]
+    turn = k.CreateMutexW(None, False, "TerpPilotClipboardTest"); k.WaitForSingleObject(w.HANDLE(turn), 120000); st = u.CreateWindowStationW(None, 0, 0x37F, None); assert st and u.SetProcessWindowStation(w.HANDLE(st)) and station() != "WinSta0"
+    assert u.CreateDesktopW("d", None, None, 0, 0x10000000, None); s, p = aside.Startup(), aside.Made(); s.cb, s.desktop, s.flags = c.sizeof(s), station() + "\\d", 0x100
+    hs = [msvcrt.get_osfhandle(f.fileno()) for f in (sys.stdin, sys.stdout, sys.stderr)]; [k.SetHandleInformation(w.HANDLE(x), 1, 1) for x in hs]; s.i, s.o, s.e = hs
+    assert k.CreateProcessW(None, c.create_unicode_buffer(subprocess.list2cmdline([sys.executable, "-u", __file__, "inner"])), None, None, True, 0x08000000, None, None, c.byref(s), c.byref(p))
+    k.WaitForSingleObject(w.HANDLE(p.process), 90000); code = w.DWORD(); k.GetExitCodeProcess(w.HANDLE(p.process), c.byref(code)); check("the copy button, in a place with its own clipboard", code.value == 0, code.value)
+
+
+def station():
+    import ctypes as c
+    from ctypes import wintypes as w
+    u = c.WinDLL("user32"); u.GetProcessWindowStation.restype = w.HANDLE; n = w.DWORD(); b = c.create_unicode_buffer(200); u.GetUserObjectInformationW(w.HANDLE(u.GetProcessWindowStation()), 2, b, 400, c.byref(n)); return b.value
+
+
+def inner():
+    if station() == "WinSta0": return check("this is not his own clipboard", False)
+    import ctypes as c, sent
+    home, server, shell = app_("sent-copy", set())
+    try:
+        b = sent.BOOK; b.begin("buy Alpenrose"); b.over("buy Alpenrose", "done", "Bought.", 5); js = panel(server); js("[...document.querySelectorAll('button')].find(b=>b.textContent==='Copy for a report').click();1"); time.sleep(.5)
+        u, k = c.WinDLL("user32"), c.WinDLL("kernel32"); u.GetClipboardData.restype = k.GlobalLock.restype = c.c_void_p; k.GlobalLock.argtypes = [c.c_void_p]; end = time.time() + 5
+        while not u.OpenClipboard(None) and time.time() < end: time.sleep(.05)
+        h = u.GetClipboardData(13); got = c.wstring_at(k.GlobalLock(h)) if h else ""; u.CloseClipboard(); want = js("$('report').value")
+        check("what is in the clipboard is what the box shows, without his words", got.replace("\r\n", "\n") == want and want.startswith("What I asked for") and "Alpenrose" not in got, (got, want)); check("and the button says so", "Copied" in js("document.querySelector('.b.go').textContent") or js("$('told').textContent") == "Copied", js("$('told').textContent"))
+    finally: shell and subprocess.run(["taskkill", "/F", "/T", "/PID", str(shell.pid)], capture_output=True)
+
+
+if __name__ == "__main__":
+    part = (sys.argv[1:] or ["rules"])[0]
+    try: dict(rules=rules, window=window, copy=copy, inner=inner)[part]()
+    except Exception: import traceback; traceback.print_exc(); check(f"{part} ran", False)
+    if "soak_test" in sys.modules:
+        import psutil
+        for p in psutil.Process().children(recursive=True): p.kill()
+        shutil.rmtree(sys.modules["soak_test"].OUT, ignore_errors=True)
+    print(f"{good} good, {bad} bad", flush=True); os._exit(bool(bad))

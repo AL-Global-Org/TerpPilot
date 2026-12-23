@@ -46,6 +46,15 @@ def checked(rpc):
         raise RuntimeError("Codex still offers tools to its own agent: " + ", ".join(left[:5]))
 
 
+def hooked(rpc, thread):
+    """Does he have programs of his own that Codex runs at some point of an answer? If that cannot be found out: yes."""
+    try:
+        config, found = HOME / "config.toml", rpc("hooks/list", dict(threadId=thread))["data"]
+        return any(d.get("errors") or any(h.get("enabled", True) for h in d["hooks"]) for d in found) or config.exists() and "notify" in tomllib.loads(config.read_text("utf-8"))
+    except (RuntimeError, LookupError, TypeError, OSError, ValueError):
+        return True
+
+
 def account():
     """Which sign-in this PC has now, or None while there is none to see. Only the account's number is looked at, never a key."""
     return account_of(HOME)

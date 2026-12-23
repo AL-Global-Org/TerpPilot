@@ -83,7 +83,7 @@ def attempt(name, words):
             sys.exit(f"{step['do']} is not one of its steps. It has {', '.join(sorted(a.DO))}")
     else:
         host.said = " ".join(words)
-        step = a.quick(reflex.plain(host.said), None)
+        step = a.quick(host.said if a.WHOLE else reflex.plain(host.said), None)
         if step is None:
             print(f"quick leaves it alone, so the planner decides. Hand in the step it should choose, such as: python kit/kit.py try {name} do={sorted(a.DO)[0]} ...")
             return True
@@ -146,7 +146,7 @@ def check(name, live, reps):
         x.quick("hello", None)                  # Python prepares the patterns at the first call
         tries = m.get("try") or []
         for said in ORDINARY + [t["say"] for t in tries if not t.get("do")]:
-            text, took3 = reflex.plain(said), []
+            text, took3 = said if x.WHOLE else reflex.plain(said), []
             for _ in range(3):                  # the best of three, because the PC does other things as well
                 t = time.perf_counter()
                 step = x.quick(text, None)
