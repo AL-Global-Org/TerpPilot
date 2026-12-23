@@ -86,7 +86,7 @@ def a_no_ends_the_request():            # an add-on asked, he said no: the brain
     class Brain:
         def ask(b, prompt, feed): thought.append(prompt); feed(j.dumps(dict(do="sys", act="file")) + "\n" + j.dumps(dict(do="done", say="Opened.")) + "\n"); return {}
     one, add = L.TerpPilot(None, Brain(), lambda *a: False), Sys(); one.host = Fake(owner=lambda do: add if do == "sys" else None, quick=lambda *a: None)
-    r = one.run("open the corridor folder", None, 5, Fake(describe=lambda w: "", has=lambda n: False, running=lambda n: None, elsewhere=lambda *a: None))
+    r = one.run("open the harbor folder", None, 5, Fake(describe=lambda w: "", has=lambda n: False, running=lambda n: None, elsewhere=lambda *a: None))
     return r["status"] == "declined" and len(asked_) == len(thought) == 1 and "left it" in r["say"]
 def opens_folders_and_asks_for_programs():
     import os, tempfile, system
@@ -95,7 +95,7 @@ def opens_folders_and_asks_for_programs():
     os.startfile = opened.append
     try:
         with tempfile.TemporaryDirectory() as d:
-            for name in ("CORRIDOR", "old.app.py"): os.mkdir(os.path.join(d, name)); s.open(os.path.join(d, name))
+            for name in ("HARBOR", "old.app.py"): os.mkdir(os.path.join(d, name)); s.open(os.path.join(d, name))
             free = not asked_ and len(opened) == 2
             for name in ("tool.py", "tool.exe", "tool"):
                 Path(d, name).write_text(""); 
@@ -106,14 +106,14 @@ def opens_folders_and_asks_for_programs():
 def the_folder_with_that_very_name():
     import system
     f = system.Files.__new__(system.Files); now = time.time(); f.roots, f.places, f.dirty, f.lock, f.hurry, f.ready = ["C:\\x"], {}, set(), threading.RLock(), threading.Event(), {"C:\\x": threading.Event()}; f.ready["C:\\x"].set()
-    f.dirs = {"C:\\x": [("CORRIDOR", "folder", 0, now - 9e6, now - 9e6), ("corridor_godot", "folder", 0, now - 5, now - 5)]}
-    return [p[0][5:] for p in f.find("corridor", "folder")[0]] == ["CORRIDOR", "corridor_godot"]
+    f.dirs = {"C:\\x": [("HARBOR", "folder", 0, now - 9e6, now - 9e6), ("harbor_old", "folder", 0, now - 5, now - 5)]}
+    return [p[0][5:] for p in f.find("harbor", "folder")[0]] == ["HARBOR", "harbor_old"]
 def a_folder_without_being_told_so():
-    """The planner left out the kind, so only files were looked through, and "there is no corridor folder"."""
+    """The planner left out the kind, so only files were looked through, and "there is no harbor folder"."""
     import system
-    f = Fake(places={}, find=lambda words_, kind, where, when: ([("C:\\x\\CORRIDOR", 0, time.time())], 1, []) if kind == "folder" else ([], 0, []))
+    f = Fake(places={}, find=lambda words_, kind, where, when: ([("C:\\x\\HARBOR", 0, time.time())], 1, []) if kind == "folder" else ([], 0, []))
     s, opened = system.System.__new__(system.System), []; s.files, s.open = f, opened.append
-    s.do_find(dict(words="corridor", open=True), None); return opened == ["C:\\x\\CORRIDOR"]
+    s.do_find(dict(words="harbor", open=True), None); return opened == ["C:\\x\\HARBOR"]
 def proof_in_ordinary_windows():
     """In a window without a page, "changed" never held, and one that had closed proved nothing."""
     import native, pilot as L

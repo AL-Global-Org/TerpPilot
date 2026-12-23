@@ -527,7 +527,7 @@ class Files:
                 flat = re.sub(r"[^a-z0-9]+", "", name.casefold()) if want else ""
                 hits = [x in flat for x in want]
                 if all(h or x in low for h, x in zip(hits, want)):
-                    found[os.path.join(d, name)] = (sum(hits) + ("".join(want) in flat) + (ext == "folder" and "".join(want) == flat), max(made, changed), n)      # "the corridor folder" is Corridor, not a newer corridor_old
+                    found[os.path.join(d, name)] = (sum(hits) + ("".join(want) in flat) + (ext == "folder" and "".join(want) == flat), max(made, changed), n)      # "the harbor folder" is Harbor, not a newer harbor_old
         best = sorted(found.items(), key=lambda x: x[1][:2], reverse=True)
         return [(p, n, t) for p, (_, t, n) in best[:8]], len(best), behind
 
