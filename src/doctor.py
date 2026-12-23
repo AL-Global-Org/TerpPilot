@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -69,6 +70,25 @@ def signed_in(use):
             f"Run start.cmd and click Sign in{'. Codex uses an API key now, which costs per use' if how == 'key' else ''}")
 
 
+def within(seconds, do):
+    """What do() gives, or TimeoutError. Whatever still waits then holds nothing up: this program ends without asking its threads."""
+    got = []
+
+    def run():
+        try:
+            got.append((do(), None))
+        except Exception as e:
+            got.append((None, e))
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(seconds)
+    if not got:
+        raise TimeoutError
+    if got[0][1]:
+        raise got[0][1]
+    return got[0][0]
+
+
 def mind(role, m, ask):
     """One brain. The question is as long as a real one, because that is where local servers go wrong."""
     import brain
@@ -85,30 +105,39 @@ def mind(role, m, ask):
             return
     if not (ask or m["use"] == "local"):
         return
-    b = None
+    made = []
     try:
         lines = "\n".join(f"Row {i}: nothing to see here, this only fills the space that a real request takes." for i in range(700 if m["use"] == "local" else 5))
-        for last in False, True:
-            try:
-                b = brain.make(role, "The word for today is MANGO. Everything after this is filler.\n" + lines, setup={role: m})
-                first = b.ask("What is the word for today? Answer with that one word.")
-                t = time.perf_counter()
-                b.ask("And once more, the same word.")
-                again = time.perf_counter() - t
-                break
-            except brain.Down as e:
-                if last or "repeating itself" not in str(e):        # very small models do that now and then
-                    raise
-                b.close()
+
+        def talk():
+            for last in False, True:
+                try:
+                    made.append(brain.make(role, "The word for today is MANGO. Everything after this is filler.\n" + lines, setup={role: m}))
+                    first = made[-1].ask("What is the word for today? Answer with that one word.")
+                    t = time.perf_counter()
+                    made[-1].ask("And once more, the same word.")
+                    return first, time.perf_counter() - t
+                except brain.Down as e:
+                    if last or "repeating itself" not in str(e):        # very small models do that now and then
+                        raise
+                    made.pop().close()
+        if m["use"] == "local" and not SHORT:
+            print(f"          Asking {parts.called(m['model'])} one long question. That takes seconds on a fast PC, and is given up after {ARGS.patience:.0f} s", flush=True)
+        first, again = within(ARGS.patience, talk)
         row(name, "MANGO" in first["final"].upper(), f"first answer {first['total'] / 1000:.1f} s, next {again:.1f} s" if "MANGO" in first["final"].upper() else first["final"][:80],
             f"It did not see the start of a long request. Give it a context of {m.get('context') or 32768:,} tokens or more in its server")
         if m["use"] == "local" and again > 6:
             row("Fast enough to talk to", False, f"{again:.1f} s for one word", "Use a smaller model, or check that it runs fully on the graphics card (Ollama: ollama ps)", needed=False)
+    except TimeoutError:
+        while made:
+            threading.Thread(target=made.pop().kill, daemon=True).start()          # so that the server stops working on it
+        row(name, False, f"no answer within {ARGS.patience:.0f} s", "This PC is too slow for this model. Run .\\install.cmd and take a smaller one, one that fits on the graphics card, or a Claude or ChatGPT plan. docs/LOCAL.md says which model needs what"
+            if m["use"] == "local" else "Try again in a moment")
     except Exception as e:
         row(name, False, brain.plainly(e) if not isinstance(e, ValueError) else repr(e)[:160], "Check the lines above and docs/LOCAL.md" if m["use"] == "local" else "Check the sign-in or the key, and the model name")
     finally:
-        if b:
-            b.close()
+        if made:
+            made.pop().close()
 
 
 def ears(s):
@@ -197,6 +226,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ask", action="store_true")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--patience", type=float, default=180, metavar="SECONDS", help="how long a model may take for its first two answers")
     ARGS = p.parse_args()
     SHORT, OUT = ARGS.json, sys.stdout
     sys.stdout.reconfigure(encoding="utf-8")

@@ -453,7 +453,7 @@ def the_health_check():
     spec = importlib.util.spec_from_file_location("doctor", PUBLIC / "src/doctor.py")           # the stand-in has the same name
     d = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(d)
-    d.SHORT, d.ARGS, d.HERE = True, types.SimpleNamespace(json=False, ask=False), first / "src"
+    d.SHORT, d.ARGS, d.HERE = True, types.SimpleNamespace(json=False, ask=False, patience=.3), first / "src"
     real = d.importlib.import_module
     d.importlib.import_module = lambda name: (_ for _ in ()).throw(ImportError("x"))
     d.packages()
@@ -474,6 +474,22 @@ def the_health_check():
     d.microphone(dict(voice=dict(use="local")))
     winreg.OpenKey, winreg.QueryValueEx = had
     check("  allowed: fine, and no microphone at all is only a note", d.rows[n]["ok"] and not d.rows[n + 1]["needed"], d.rows[n:])
+
+    ended, had = [], {n: sys.modules.get(n) for n in ("brain", "configure")}
+    slow = types.SimpleNamespace(ask=lambda text: time.sleep(30), kill=lambda: ended.append("kill"), close=lambda: ended.append("close"))
+    quick = types.SimpleNamespace(ask=lambda text: dict(final="MANGO", total=900), kill=lambda: ended.append("kill"), close=lambda: ended.append("close"))
+    sys.modules["configure"] = types.SimpleNamespace(models=lambda address: ["tiny"])
+    seen, tiny = [], dict(use="local", address="http://127.0.0.1:9/v1", model="tiny", context=32768)
+    for one in slow, quick:
+        sys.modules["brain"], t = types.SimpleNamespace(make=lambda *a, one=one, **k: one, Down=RuntimeError, plainly=str), time.time()
+        d.mind("brain", tiny, False)
+        time.sleep(.2)
+        seen.append((d.rows[-1]["ok"], round(time.time() - t) < 5, ended[:]))
+        ended.clear()
+    check("a model that is there but takes for ever: given up in time, called too slow, and its question ended", seen[0] == (False, True, ["kill"]) and any("too slow for this model" in r["fix"] for r in d.rows), seen)
+    check("  a quick one passes", seen[1] == (True, True, ["close"]), seen)
+    for n, m in had.items():
+        sys.modules.pop(n) if m is None else sys.modules.update({n: m})
 
     def ends(**wrong):
         """How it ends when only this is wrong."""
