@@ -243,7 +243,7 @@ def mode(text):
 SCRATCH = re.compile(r"^(?:(?:um|uh|no|wait|okay|oh|actually) )*(?:scratch|delete|erase|undo|remove|forget) (?:that|the last (?:one|bit|part|sentence|line)|that last (?:one|bit|part|sentence|line))$")
 
 NAMED = re.compile(r"(?:(?:hey|okay|ok|yo) )?(?:terp|terp ?pilot|terp)\b")
-RETURNED = re.compile(START + r"(?:i'm|i am|we're|we are) back\b")
+RETURNED = re.compile(START + r"(?:sorry )?(?:i'?m|i am|we're|we are) back(?: (?:now|again|already))*\b")
 
 def returns(text, short=lambda more: False):
     """Is he back from talking to somebody else? Until then nobody but this PC hears him, so words that he may say to that person do not count: "go ahead", "back when I was a kid", "I'm back at work on Monday".
@@ -265,7 +265,7 @@ def returns(text, short=lambda more: False):
 def since(text, short=lambda more: False):
     """What he wants in the same breath as "I'm back" or the name. Nothing, if that is no order and no question. short: tells a short command, like "go back"."""
     said = " ".join(clean(text))
-    m = BACK.match(said) or re.match(r"(?:(?:hey|okay|ok|yo) )?(?:terp ?pilot|terp)\b", said)
+    m = RETURNED.match(said) or BACK.match(said) or re.match(r"(?:(?:hey|okay|ok|yo) )?(?:terp ?pilot|terp)\b", said)
     more = tail(text, len(said[m.end():].split())) if m else ""
     more = re.sub(r"^[\W_]*(?:(?:and|so|now|then|okay|ok)\b[\W_]*)*", "", more, flags=re.I)
     return more if has_order(more) or QUESTION.match(" ".join(clean(more))) or more and short(more) else ""

@@ -63,6 +63,14 @@ for said in ("Back when I was a kid we had no phones.", "Back in 2019 we went to
     check(f"said to somebody else, so it stays on hold: {said}", not words.returns(said))
 for said in ("I'm back.", "Okay, I'm back, sorry about that.", "I'm back can you open the settings", "Okay back.", "We're back!", "You can talk again.", "Where were we?", "Hey Terp", "I'm back now, thanks"):
     check(f"he is back: {said}", words.returns(said))
+lost = []
+for start in ("I'm", "I am", "We're", "We are", "Okay, I'm", "Hey, we are", "Sorry, I'm", "Alright I am", "Okay so I'm"):
+    for now in (" back", " back now", " back again"):
+        for rest, want in ((".", []), (", sorry about that.", []), (", thanks for waiting", []), (". Open the calculator.", ["Open the calculator."]), (", open the calculator", ["open the calculator"]), (" can you open the calculator", ["can you open the calculator"]), (", go back", ["go back"])):
+            if after(start + now + rest) != (True, "", want): lost.append(start + now + rest)
+        for rest in (" at work on Monday.", " in town next week, so call me", " home at six", " to normal"):
+            if after(start + now + rest) != (True, "hold", []): lost.append(start + now + rest)
+check("however he says that he is back, it counts, and what follows is passed on", not lost, lost[:5])
 check("the voice service heard it as well: it passes the rest on itself", after("I'm back, open the calculator.", "voice") == (True, "", []))
 for said in ("Turb, I'm back.", "Terb?", "hey turb"): check(f"the name, misheard: {said}", words.names(said).casefold().startswith(("terp", "hey terp")) and after(words.names(said))[1] == "", words.names(said))
 check("a tarp and the turf stay what they are", words.names("Put the tarp on the turf.") == "Put the tarp on the turf.")
