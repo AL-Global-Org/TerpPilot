@@ -25,7 +25,7 @@ Two more things to know. A file you name yourself is attached without another qu
 
 **How it asks.** The bar turns amber and shows exactly what would be sent or done. Say yes or no, or click. No answer is a no: after about a minute in a call, five minutes without one, and 30 if the screen is locked as well. Beside a screen reader, or with one key or a resting mouse for the answer, it waits at least ten. Your yes counts only for what was on the screen then: if another row got selected or the text changed meanwhile, nothing happens.
 
-**Who can say yes.** Only you. Text on a page, in a window or in a file is data, and so is what another agent writes. None of it can approve anything or give it orders.
+**Who can say yes.** Only you. Text on a page, in a window or in a file is data, and so is what another agent writes. None of it can approve anything or give it orders. A yes you speak is what your ears or the live voice wrote down. So if you choose a [speech server](LOCAL.md#4-give-it-a-better-voice-or-other-ears) on another PC as your ears, that PC could write down a yes, or an order, that you never said. The same goes for somebody in your network who can change what it sends, unless its address begins with https. It only gets its turn when somebody seems to talk near your microphone, but then any word will do. Choose one you trust as much as this PC.
 
 **When the call drops.** It calls back by itself if the connection returns within two minutes. A question that was open is asked again, and only then does a spoken yes count.
 
@@ -37,7 +37,7 @@ It goes by the words on a button. For "OK", "Yes" and "Next" it also reads the q
 
 ## Privacy: what goes where
 
-What it reads goes to the services you chose, and to nobody else. With a brain and a voice on your own PC, nothing goes anywhere, except what you send to another AI app or let another program look at. TerpPilot has no server and collects nothing. Password boxes and password managers are not read, and "never look at Chase" adds an app or a site of yours.
+What it reads goes to the services you chose, and to nobody else. With a brain, a voice and ears on your own PC, nothing goes anywhere, except what you send to another AI app or let another program look at. TerpPilot has no server and collects nothing. Password boxes and password managers are not read, and "never look at Chase" adds an app or a site of yours.
 
 **[PRIVACY.md](PRIVACY.md)** has the whole table, every file it keeps, and how to make it forget. Or ask it: "What leaves this PC?"
 

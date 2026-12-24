@@ -5,6 +5,7 @@ from ears.py straight to the session, so here is only the talking. The call wind
 microphone from hearing it. It also goes quiet by itself the moment he talks, and waits to be told whether that was anything (hush) or a cough (go_on).
 
 A more natural voice is used as soon as it is there: Kokoro or Piper, a package and a file in data/voices. setup.example.toml says which.
+Or one on a speech server of his own.
 """
 import base64
 import queue
@@ -15,6 +16,7 @@ import threading
 import numpy as np
 
 import aloud
+import nearby
 import parts
 import tongue
 
@@ -49,12 +51,13 @@ class Silent:
 
 class LocalVoice(Silent):
     """Talks sentence by sentence, so it starts at once however long the answer is."""
-    kind = "local"
+    kind, want, engine = "local", None, None
 
-    def __init__(self, on_event, push, name=""):
+    def __init__(self, on_event, push, want=None):
+        """want: another [voice] table than the one in force."""
         self.on_event, self.push, self.live, self.n = on_event, push, False, 0
         self.lines, self.lock, self.saying = queue.Queue(), threading.RLock(), []      # saying: [number, text, has it begun, how much of it he has heard] of what is on its way or being said
-        self.name = name
+        self.want = want
         self.least, self.ahead = 0, dict(text="", at=0, cut=False)
         threading.Thread(target=self.talk, daemon=True).start()
 
@@ -102,7 +105,7 @@ class LocalVoice(Silent):
     def talk(self):
         engine = spare = None
         try:                                    # both take a moment the first time, so not when he is waiting for an answer
-            engine = choose(lambda why: self.on_event("note", why))
+            engine = self.engine = choose(lambda why: self.on_event("note", why), self.want, lambda *how: self.on_event("served", how))
             self.least = engine.least
             engine.wav("Ready.")
         except Exception:                       # then it is tried again, and told, when there is something to say
@@ -114,7 +117,7 @@ class LocalVoice(Silent):
             if before is None:                  # hushed meanwhile
                 continue
             try:
-                engine = engine or Engine(parts.now()["voice"].get("name", ""))
+                engine = engine or Engine((self.want or parts.now()["voice"]).get("name", ""))
                 mine = engine
                 if not mine.speaks(tongue.code) and isinstance(mine, (Kokoro, Piper)):         # it has one language. Windows may have a voice for his
                     mine = spare = spare or Engine()
@@ -185,7 +188,11 @@ class LocalVoice(Silent):
     def hang_up(self):
         self.live = False
         self.hush()
-    close = hang_up
+
+    def close(self):
+        self.hang_up()
+        if isinstance(self.engine, Server):
+            self.engine.close()
 
 
 # ---- the voices -----------------------------------------------------------
@@ -305,10 +312,48 @@ class Piper(Reader):
         return np.concatenate([np.frombuffer(c.audio_int16_bytes, "<i2") for c in got]), got[0].sample_rate
 
 
-def choose(tell=lambda why: None):
-    """The voice that the setup names, or the best one that is on this PC."""
-    s = parts.now()["voice"]
+class Server(Reader):
+    """A voice that a speech server has, see nearby.py. While the server fails, Windows' own voice talks. It belongs to the thread that made it, as that one does."""
+    least = 12
+
+    def __init__(self, want, tell=None):
+        self.says, self.name = nearby.Says(want), want.get("name", "")
+        self.title, self.spare = f"{want.get('speaker') or want.get('model') or 'a voice'} on the speech server {self.says.host}", None
+        self.watch = nearby.Watch(self.says.host, lambda: self.says.ask("Ready.", nearby.FIRST), tell)
+    english = property(lambda self: tongue.code == "en")       # which languages it has nobody knows. He chose it, so it has his
+
+    def windows(self):
+        self.spare = self.spare or Engine(self.name, **({"speed": self.says.want["speed"]} if "speed" in self.says.want else {}))
+        return self.spare
+
+    def speaks(self, code):
+        return not self.watch.why or self.windows().speaks(code)
+
+    def sound(self, text):
+        return self.says.ask(text)
+
+    def wav(self, line, whole=False):
+        if not self.watch.why:
+            try:
+                return super().wav(line, whole)
+            except Exception as e:
+                self.watch.fell(e)
+        self.windows().speaks(tongue.code)
+        return self.windows().wav(line, whole)
+
+    def close(self):
+        self.watch.end.set()
+        self.says.close()
+
+
+def choose(tell=lambda why: None, want=None, served=None):
+    """The voice that the setup names, or the best one that is on this PC. want: another [voice] table than the one in force. served(text, bad): how a speech server is doing."""
+    s = want or parts.now()["voice"]
     use, name, speed = s.get("engine", "auto"), s.get("name", ""), {"speed": s["speed"]} if "speed" in s else {}
+    if use == "server":
+        if s.get("use") == "local":
+            return Server(s, served or (lambda text, bad: tell(text)))
+        use = "auto"                            # he went back to the live voice: what this PC says beside it, see count.py, is not for the server any more
     for kind in (Kokoro, Piper):
         if use in ("auto", kind.__name__.lower()):
             try:
@@ -328,4 +373,4 @@ def make(on_event, push, want=None):
     if use == "chatgpt":
         from voice import Voice
         return Voice(on_event)
-    return LocalVoice(on_event, push, want.get("name", "")) if use == "local" else Silent()
+    return LocalVoice(on_event, push, want) if use == "local" else Silent()

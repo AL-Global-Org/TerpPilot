@@ -6,6 +6,7 @@ goes to the service it belongs to and is never shown or kept.
 """
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -14,7 +15,10 @@ import threading
 import time
 import tomllib
 import urllib.request
+import wave
 from urllib.parse import urlsplit
+
+import numpy as np
 
 import accounts
 import brain as brains
@@ -22,6 +26,7 @@ import ears
 import extras
 import light
 import line
+import nearby
 import parts
 import pc
 import speech
@@ -33,8 +38,10 @@ KEYS = dict(ANTHROPIC_API_KEY=("Anthropic", {}), OPENAI_API_KEY=("OpenAI", dict(
             OPENROUTER_API_KEY=("OpenRouter", dict(maker="openai", address="https://openrouter.ai/api/v1")))
 ROOM = 32768                    # tokens. The rules alone are about 12,000
 OWN = "terppilot-"              # what the copies with more room are called in Ollama, the same as in configure.py
+SPEECH = [f"http://127.0.0.1:{port}/v1" for port in (5001, 8000, 8004, 8080, 8880)]          # where speech servers usually are: KoboldCpp, Speaches, Chatterbox, LocalAI, Kokoro-FastAPI
+SENTENCE, SOUNDS = "Open the calculator.", "Hi, this is Terp. This is how I would sound."
 QUESTION, RULES = "Why is the sky blue?", "You are TerpPilot, a voice assistant on somebody's PC. Answer in one short sentence, as you would say it out loud."
-WAITS = dict(local=240, claude=45, chatgpt=45, api=45)          # seconds a trial may take. A model at home is read from disk first
+WAITS = dict(local=240, claude=45, chatgpt=45, api=45, speech=120)          # seconds a trial may take. A model at home is read from disk first
 EARS = [("auto", "Best for this PC", "The large model on a graphics card, a small one without"), ("large", "Large", "Most accurate. Wants a graphics card"), ("small", "Small", "Quick on any PC"),
         ("tiny", "Smallest", "For slow PCs"), ("off", "Off", "Short commands wait for the live voice")]
 OURS = "# Written by the settings page. setup.example.toml shows everything that can stand here.\n"
@@ -110,6 +117,17 @@ def base(address):
     if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.query:
         raise No("That is not an address. It looks like http://other-pc:8080")
     return address.rstrip("/") if u.path.strip("/") else address.rstrip("/") + "/v1"
+
+
+def card():
+    """What is free on the graphics card and what it has, in GB: a voice, the ears and a model at home share it. None without a card of NVIDIA's."""
+    try:
+        import pynvml as n
+        n.nvmlInit()
+        m = max((n.nvmlDeviceGetMemoryInfo(n.nvmlDeviceGetHandleByIndex(i)) for i in range(n.nvmlDeviceGetCount())), key=lambda m: m.total)
+        return [round(m.free / 2 ** 30, 1), round(m.total / 2 ** 30)]
+    except Exception:
+        return None
 
 
 def heard_by(use):
@@ -249,6 +267,67 @@ def trial(role, m, halt):
     if out.get("wrong") or not out.get("said"):
         raise out.get("wrong") or No("It gave no answer.")
     return dict(out)
+
+
+def spoken():
+    """The sentence that a speech server has to write down, in one of Windows' voices. Without one it is quiet, which at least shows whether it answers."""
+    try:
+        with wave.open(io.BytesIO(speech.Engine().wav(SENTENCE))) as f:
+            sound, rate = np.frombuffer(f.readframes(f.getnframes()), "<i2").astype(np.float32) / 32768, f.getframerate()
+        gap = np.zeros(nearby.RATE // 4, np.float32)
+        return np.concatenate((gap, np.interp(np.arange(0, len(sound), rate / nearby.RATE), np.arange(len(sound)), sound).astype(np.float32), gap)), True
+    except Exception:
+        return np.zeros(nearby.RATE, np.float32), False
+
+
+def hearing(want, halt):
+    """One real sentence to a speech server: dict(said: what it wrote down, ms). The first time does not count, many load the model then."""
+    far = nearby.Hears(want)
+
+    def ask():
+        sound, words = spoken()
+        far.ask(sound, "en", WAITS["speech"])
+        start = time.perf_counter()
+        said = " ".join(p.text.strip() for p in far.ask(sound, "en")[0]).strip()
+        if words and not re.search(r"\w", said):
+            raise No("It answers, but wrote down nothing of a clear sentence. Is that a model that hears?")
+        return dict(said=said[:200] if words else "It answers", ms=round(1000 * (time.perf_counter() - start)))
+    return given(ask, far.close, halt)
+
+
+def talking(want, halt):
+    """One sentence from a voice on a speech server: dict(said, ms, wav)."""
+    far = speech.Server(want)
+
+    def ask():
+        far.says.ask("Ready.", WAITS["speech"])
+        start = time.perf_counter()
+        wav = speech.Reader.wav(far, SOUNDS)            # without anybody who stands in for it
+        return dict(said=SOUNDS, ms=round(1000 * (time.perf_counter() - start)), wav=wav)
+    return given(ask, far.close, halt)
+
+
+def given(ask, close, halt):
+    """What it gives, unless that takes too long or he stops it."""
+    out = {}
+
+    def go():
+        try:
+            got = ask()
+            out.setdefault("got", got)
+        except Exception as e:
+            out.setdefault("got", e)
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    late = wait([t], WAITS["speech"], halt)
+    close()
+    got = late or out["got"]
+    if isinstance(got, (OSError, nearby.Failed)):
+        text = nearby.plainly(got)
+        raise No(text[:1].upper() + text[1:])
+    if isinstance(got, Exception):
+        raise got
+    return got
 
 
 # ---- switching --------------------------------------------------------------
@@ -395,6 +474,7 @@ class Choices:
         self.server, self.one, self.looks = server, threading.Lock(), threading.Lock()
         self.starts, self.halt = threading.Lock(), threading.Event()        # starts: held while the session is built, see app.py
         self.found, self.tried, self.doing, self.wish, self.lists = None, {}, None, {}, {}
+        self.at, self.offers, self.engine = dict(ears=[], voice=[]), {}, None       # speech servers: the addresses he typed, what is at each, and which engine talked on this PC before one did
         self.good = raw() or {}
         self.file = parts.FILE.with_name("choices.json")            # what each source was set to when he last used it, so going back is one click too
         try:
@@ -432,8 +512,12 @@ class Choices:
         try:
             s, had = parts.shown(), self.found or {}
             places = {**SERVERS, **had.get("places", {}), **{m["address"]: "" for m in (*self.known.values(), s["brain"], s["thinker"]) if m.get("use") == "local" and m.get("address") and m["address"] not in SERVERS}}
+            theirs = {*SPEECH, *self.at["ears"], *self.at["voice"], s["ears"].get("address"), s["voice"].get("address")} - {None}
+            heard = threading.Thread(target=lambda: self.offers.update(together(**{a: lambda a=a: nearby.offers(a) for a in theirs})), daemon=True)
+            heard.start()
             got = together(claude=lambda: accounts.state("claude"), chatgpt=lambda: accounts.state("chatgpt"), **{a: lambda a=a: models(a) for a in places})
-            self.found = dict({k: had[k] for k in ("ears", "voices") if had.get(k)}, **got, places=places)
+            heard.join(25)
+            self.found = dict({k: had[k] for k in ("ears", "voices") if had.get(k)}, **got, places=places, card=card())
             if "ears" not in self.found or "voices" not in self.found:         # those do not change while it runs, and the first time they take seconds
                 self.show()
                 self.found.update(together(ears=lambda: {n: heard_by(n) for n, _, _ in EARS if n != "off"}, voices=lambda: speech.Engine().names))
@@ -464,6 +548,20 @@ class Choices:
                 goes = parts.goes(dict(use="api", **KEYS[key][1])) if key in KEYS else parts.goes(now)
                 out.append(dict(id="key " + key, name=KEYS.get(key, (key,))[0], about=f"Goes to {goes}. Costs per use. Key in {key}", types=key != "ANTHROPIC_API_KEY", models=self.lists.get(key, []), model=self.model(s, "key " + key),
                                 fix="" if there else f"No key in {key}", **(dict(usual=usual("key " + key, "anthropic")) if key == "ANTHROPIC_API_KEY" else {})))
+        return out
+
+    def served(self, s):
+        """The speech servers as the page shows them, for the ears and for the voice: the one in the setup, those he typed, and what was found on this PC."""
+        out = {}
+        for what, lists in (("ears", "hears"), ("voice", "says")):
+            named = [a for a in (s[what].get("address"), *self.at[what]) if a]
+            out[what], here = [], [a.replace("//localhost:", "//127.0.0.1:") for a in named]
+            for at in dict.fromkeys(named + [a for a in SPEECH if a not in here and (self.offers.get(a) or {}).get(what)]):
+                mine, has = s[what] if s[what].get("address") == at else {}, self.offers.get(at, {})
+                fix = "Not running" if has is None else "" if (has or {}).get(what) is not False else "It runs without a model that hears" if what == "ears" else "It runs without a voice"
+                out[what].append(dict(id="at " + at, name=f"Speech server {nearby.name(at)}", about="Stays on this PC" if parts.at_home(dict(address=at)) else "Your voice goes to that PC, and what it writes down counts as your words, also a yes" if what == "ears" else "What it says goes to that PC",
+                                      away=not parts.at_home(dict(address=at)), on=bool(mine) and (s["ears"]["use"] == "server" if what == "ears" else s["voice"]["use"] == "local" and s["voice"].get("engine") == "server"),
+                                      fix=fix, models=(has or {}).get(lists, []), one=(has or {}).get(what) is True and not has[lists], model=mine.get("model", ""), **(dict(voices=(has or {}).get("voices", []), speaker=mine.get("speaker", "")) if what == "voice" else {})))
         return out
 
     def model(self, s, id):
@@ -500,7 +598,7 @@ class Choices:
                          brains=rows, brain=source(s["brain"]), thinker=source(s["thinker"]) if file.get("thinker", {}).get("use") else "same",
                          absent=[SERVERS[a] for a in SERVERS if f and f[a] is None and not any(r["id"] == "at " + a for r in rows)],
                          live=accounts.words("chatgpt", f["chatgpt"])[0] if f.get("chatgpt") in ("out", "key", "missing") else "",
-                         voice=s["voice"]["use"], name=s["voice"].get("name", ""), voices=f.get("voices") or [], ears=s["ears"]["use"],
+                         card=f.get("card"), speech=self.served(s), engine=s["voice"].get("engine", ""), voice=s["voice"]["use"], name=s["voice"].get("name", ""), voices=f.get("voices") or [], ears=s["ears"]["use"],
                          hears=[dict(id=n, name=name, about=about, fix="" if have.get(n, True) else "Not on this PC") for n, name, about in EARS],
                          addons=[dict(id=n, name=part(n)[0], about=part(n)[1], on=n in on, fix="Needs a Claude plan" if n == "workers" and n not in on and not claude else "Name one in data/setup.toml, then start again" if n == "servers" and not s.get("servers") else failed.get(n, "") if n in on else "") for n in ADDONS] +
                                 [dict(id=n, name=n, about=m["about"], on=n in s["addons"].get("extra", []) and not news[n], by=m["author"], may=[extras.MAY[p][0] for p in m["may"]], seal=seals[n],
@@ -516,7 +614,7 @@ class Choices:
 
     def sample(self, name):
         """How one of Windows' voices sounds. The page plays it."""
-        self.server.push(t="sample", wav=base64.b64encode(speech.Engine(name).wav("Hi, this is Terp. This is how I would sound.")).decode())
+        self.server.push(t="sample", wav=base64.b64encode(speech.Engine(name).wav(SOUNDS)).decode())
 
     # ---- changing ---------------------------------------------------------
     def table(self, role, id, model=""):
@@ -545,7 +643,7 @@ class Choices:
     def change(self, do, d):
         what, id = str(d.get("what")), str(d.get("id") or "")
         waited = False
-        if what in ("voice", "ears"):           # those are part of a call. The newest wish counts
+        if what in ("voice", "ears") and do == "use":           # those are part of a call. The newest wish counts
             self.wish[what], s = d, self.server.session
             if waited := bool(s and s.state == "live"):
                 self.show(note="Changes when this call ends", at=what)
@@ -559,10 +657,10 @@ class Choices:
         try:
             self.tried.pop(mark, None)
             self.halt.clear()
-            self.doing = dict(what=what, id=id, say="Trying it" if what in ("brain", "thinker") else "Getting it ready")
+            self.doing = dict(what=what, id=id, say="Trying it" if what in ("brain", "thinker") or id.startswith("at ") else "Getting it ready")
             self.show()
             if do == "address":
-                return self.address(id)
+                return self.serve(what, id) if what in ("ears", "voice") else self.address(id)
             got = getattr(self, "to_" + dict(brain="mind", thinker="mind", voice="voice", ears="ears", addons="addons")[what])(d, do == "try")
             if got:
                 self.tried[mark] = got
@@ -586,6 +684,32 @@ class Choices:
         self.found["places"].setdefault(address, "")
         self.found[address] = have
 
+    def serve(self, what, typed):
+        """A speech server, by its address. What it can do shows when it is tried."""
+        address = base(typed)
+        has = nearby.offers(address)
+        if has is None:
+            raise No(f"Nothing answers at {address}")
+        self.offers[address], self.at[what] = has, [address, *(a for a in self.at[what] if a != address)]
+
+    def tried_out(self, what, d, only_try):
+        """[ears] or [voice] for his speech server, after it has done one real sentence. Gives (the table, what came of it)."""
+        said = dict(self.said().get(what, {}))
+        address = str(d["id"]).removeprefix("at ")
+        if not parts.web(address):
+            raise No("There is no such choice.")
+        put = {k: "".join(c for c in str(d.get(k) or "") if c.isprintable()).strip()[:200] for k in ("model", "speaker")[:1 + (what == "voice")]}
+        table = {k: v for k, v in {**said, "address": address, **put}.items() if v != ""}
+        got = (hearing if what == "ears" else talking)(table, self.halt)
+        if wav := got.pop("wav", None):
+            if only_try:
+                self.server.push(t="sample", wav=base64.b64encode(wav).decode())
+        self.offers[address] = self.offers.get(address) or {}      # it runs, whatever was there when the page last looked
+        if not only_try:
+            self.tried[f"{what} at {address}"] = got
+            self.say("Getting it ready")
+        return table, got
+
     def to_mind(self, d, only_try):
         role, id = d["what"], str(d.get("id"))
         said = self.said()
@@ -604,21 +728,41 @@ class Choices:
         self.put(said)
         return r
 
-    def to_voice(self, d, _):
-        id, name = str(d.get("id")), str(d.get("name") or "")
+    def to_voice(self, d, only_try):
+        id, name, got = str(d.get("id")), str(d.get("name") or ""), None
         said = self.said()
-        voice = dict(said.get("voice", {}), use=id)
+        if id.startswith("at "):                # it is still this PC that listens and decides when to talk, so everything else is as with its own voice
+            voice, got = self.tried_out("voice", d, only_try)
+            if only_try:
+                return got
+            if voice.get("engine") != "server":
+                self.engine = voice.get("engine")
+            id, voice = "local", dict(voice, use="local", engine="server")
+        else:
+            voice = dict(said.get("voice", {}), use=id)
+            if id == "local" and voice.get("engine") == "server":
+                del voice["engine"]             # the address stays, so going back is one click
+                if self.engine:
+                    voice["engine"] = self.engine
         if name:
             voice["name"] = name
         said["voice"] = voice
         if id == "local" and said.get("ears", {}).get("use") == "off":
             said["ears"] = dict(said["ears"], use="auto")           # then it is all it has
         self.put(said)
+        return got
 
-    def to_ears(self, d, _):
-        said = self.said()
-        said["ears"] = dict(said.get("ears", {}), use=str(d.get("id")))
+    def to_ears(self, d, only_try):
+        said, id, got = self.said(), str(d.get("id")), None
+        ears = said.get("ears", {})
+        if id.startswith("at "):
+            ears, got = self.tried_out("ears", d, only_try)
+            if only_try:
+                return got
+            id = "server"
+        said["ears"] = dict(ears, use=id)
         self.put(said)
+        return got
 
     def to_addons(self, d, _):
         id, on, said = str(d.get("id")), d.get("on") is True, self.said()

@@ -2,6 +2,23 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.3
+
+Better voices from your own graphics card, and ears that run somewhere else.
+
+### New
+
+- **Speech servers.** The voice and the ears can be models that run in a program of their own: on this PC, next to a model that plans, or on another PC in your home. What answers like OpenAI's speech service works: KoboldCpp, Kokoro-FastAPI, Speaches and others. Open Settings, then Voice or Ears. One that runs on this PC is there already; for another one, type its address. "Hear it" plays the voice, "Try" shows what it heard. Only what answered can be chosen. When a server is off or fails, this PC's own voice and ears go on with that very sentence, and it goes back by itself when the server works again. What is free on the graphics card stands there as well. [How to get a better voice](docs/LOCAL.md#4-give-it-a-better-voice-or-other-ears). Try this: "Read this page out loud to me."
+
+### Fixed
+
+- **Another Windows voice, chosen in the settings, talks from the next call on.** Until now the old one went on until TerpPilot was started again, and the list showed the first voice whichever was chosen.
+
+### Known gaps
+
+- The names on the screen, which help this PC's own ears with unusual words, do not go to a speech server.
+- A speech server with a password does not work yet, and without https the way to another PC is not encrypted. Use it at home.
+
 ## 0.4.2
 
 Repairs. The bar could stop taking clicks, and many requests waited 13 seconds for nothing.

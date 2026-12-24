@@ -209,8 +209,12 @@ def ears(s):
         if r.returncode:
             raise RuntimeError(r.stderr.strip().splitlines()[-1])
         where, took = json.loads(r.stdout.splitlines()[-1])
-        row("Speech recognition on this PC", True, f"{'on the graphics card' if where == 'cuda' else 'on the processor'}, loads in {took:.1f} s")
         import parts
+        if want == "server":
+            row("Your speech server", where == "server", f"{parts.told(s)['ears']}, answers in {took:.1f} s" if where == "server" else f"nothing at {s['ears']['address']} writes down what it hears", "Start the server, or choose other ears in the settings"
+                + ("" if where == "nowhere" else ". Until then this PC hears by itself"), needed=where == "nowhere" and s["voice"]["use"] == "local")
+            return
+        row("Speech recognition on this PC", True, f"{'on the graphics card' if where == 'cuda' else 'on the processor'}, loads in {took:.1f} s")
         if where != "cuda" and s["ears"]["device"] != "cpu" and shutil.which("nvidia-smi") and not parts.at_home(s["brain"]):       # a model at home needs the card more
             row("It could use your NVIDIA card", False, "", "Run in the TerpPilot folder: .\\install.cmd -Keep -Gpu on", needed=False)
     except Exception as x:
@@ -238,8 +242,11 @@ def voice():
         import speech
         why = []
         one = speech.choose(why.append)
-        row("Voice on this PC", len(one.wav("Ready.")) > 2000, one.title, "Windows Settings, Time and language, Speech: add an English voice")
-        if why:
+        here = not isinstance(one, speech.Server)
+        row("Voice on this PC" if here else "A voice to talk with", len(one.wav("Ready.")) > 2000, one.title if here or not why else one.spare.title, "Windows Settings, Time and language, Speech: add an English voice")
+        if why and not here:
+            row("The voice of your speech server", False, why[0], "Start the server, or choose another voice in the settings. Until then Windows' own voice talks", needed=False)
+        elif why:
             row("The better voice", False, "; ".join(why)[:300], "python src/configure.py --speaker kokoro", needed=False)
     except Exception as e:
         row("Voice on this PC", False, repr(e)[:160], "Windows Settings, Time and language, Speech: add an English voice")
@@ -260,7 +267,7 @@ def clean(text):
     text = re.sub(r"(?i)\b(https?://)(?!(?:127\.0\.0\.1|localhost|\[::1\]|aka\.ms|cua\.ai|openrouter\.ai|api\.openai\.com|api\.anthropic\.com|huggingface\.co)(?![\w.@-]))[^\s/'\"]+", r"\1<address>", text)
     text = re.sub(r"(?i)(?<![a-z])(?:file:/+)?(?:[a-z]:|\\{2,4}[^\\/\s]+)[\\/]+(?:[^\\/:*?\"<>|']+[\\/]+)*", "<folder>/", text)
     text = re.sub(r"(?<![\d.])(?<!driver )(?!127\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])", "<address>", text)
-    text = re.sub(r"(?i)(?<=\bhost )(?!localhost)[\w.-]+|\b[\w-]+\.(?:local|lan|home|internal|corp)\b|(?<![\w:])(?!::1\b)(?:[\da-f]{0,4}:){3,7}[\da-f]{1,4}(?![\w:])", "<address>", text)
+    text = re.sub(r"(?i)(?<=\bhost )(?!localhost)[\w.-]+|(?<=\bspeech server )(?!localhost\b|127\.)[\w.-]+|\b[\w-]+\.(?:local|lan|home|internal|corp)\b|(?<![\w:])(?!::1\b)(?:[\da-f]{0,4}:){3,7}[\da-f]{1,4}(?![\w:])", "<address>", text)
     return text.replace("\ue000", "<name>")
 
 

@@ -254,7 +254,7 @@ def short():
 def page():
     """The box in the real settings window: a wrong password, the right one, forget it."""
     import bar_test, choices_test as c
-    A, a = c.serve("Anna", "small-one"); c.choices.SERVERS = {a: "Ollama"}; c.accounts.state, c.accounts.used = lambda who: "missing", lambda s=None: []
+    A, a = c.serve("Anna", "small-one"); c.choices.SERVERS, c.choices.SPEECH = {a: "Ollama"}, []; c.accounts.state, c.accounts.used = lambda who: "missing", lambda s=None: []
     c.write(f'[brain]\nuse = "local"\naddress = "{a}"\nmodel = "small-one"\n[voice]\nuse = "none"\n[ears]\nuse = "off"\n[addons]\nuse = ["obs"]\n')
     o, free = Stand(), socket.socket(); free.bind(("127.0.0.1", 0)); at = free.getsockname()[1]; free.close(); server = app.Server(port=at, logs=c.HOME / "data" / "calls"); app.DATA = c.HOME / "data"; pics = Path(tempfile.gettempdir()) / "terppilot-obs-page"; pics.mkdir(exist_ok=True); code = [1]
 

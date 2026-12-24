@@ -231,6 +231,7 @@ class Session:
     off, over, put_off = (0.0, ""), 0.0, []     # when he last ended something, and what that was; which of the voice service's words are done with because of it; those it has not written down yet
     counted, warned, planned = 0.0, None, -1e9      # since when this call counts against his limit; for which of those the bar said that the end is near; when the plan was looked up
     data, away, worker = "", False, None      # his folder; is a request waiting for the internet; the thread that does what is asked for
+    fell = "", 0.0                  # the speech server that failed last, and when
 
     def __init__(self, push, only=None, logs=DATA / "calls", window_pid=None):
         self.data = Path(logs).parent
@@ -341,8 +342,15 @@ class Session:
     def new_ears(self, setup=None):
         s = setup or parts.now()
         if s["voice"]["use"] != "local":
-            return Ears(self.here, want=s["ears"])
-        return Ears(self.turn_here, whole=True, begins=self.begins, nothing=self.nothing, watch=lambda: self.speaking and not self.far(), partly=self.partly, want=s["ears"])
+            return Ears(self.here, want=s["ears"], tell=self.served)
+        return Ears(self.turn_here, whole=True, begins=self.begins, nothing=self.nothing, watch=lambda: self.speaking and not self.far(), partly=self.partly, want=s["ears"], tell=self.served)
+
+    def served(self, text, bad):
+        """How his speech server is doing. bad: the one that fails. That is shown, for he may wonder who talks or hears now. Only once when it did both."""
+        self.log("note", text=text)
+        before, self.fell = self.fell, (bad, time.monotonic())
+        if bad and (before[0] != bad or before[1] + 60 < time.monotonic()):
+            self.push(t="note", text=text)
 
     def warm_search(self):
         def warm():
@@ -1102,6 +1110,8 @@ class Session:
             threading.Thread(target=self.dropped, args=(data, self.call), daemon=True).start()
         elif kind == "note":
             self.log("note", text=data)
+        elif kind == "served":
+            self.served(*data)
 
     def cut_short(self, cut):
         """He cut in. What was not said aloud he does not know, and neither the brain nor the next call may think he does. "Go on" says it."""

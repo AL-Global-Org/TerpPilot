@@ -90,7 +90,7 @@ class Quiet:
 
 def rules():
     A, a = serve("Anna", "small-one", "big-one", "text-embed"); B, b = serve("Bert", "only-one"); C, c = serve("Cloud", "maker/model-x")
-    choices.SERVERS = {a: "Ollama", b: "LM Studio", "http://127.0.0.1:9/v1": "vLLM"}; choices.KEYS["OPENROUTER_API_KEY"] = ("OpenRouter", dict(maker="openai", address=c))
+    choices.SERVERS = {a: "Ollama", b: "LM Studio", "http://127.0.0.1:9/v1": "vLLM"}; choices.SPEECH = []; choices.KEYS["OPENROUTER_API_KEY"] = ("OpenRouter", dict(maker="openai", address=c))
     accounts.state = lambda who: dict(claude="missing", chatgpt="out")[who]; choices.heard_by = lambda use: use != "tiny"
     write(""); w = Quiet(); page = choices.Choices(w); page.asked(dict(do="look")); m = w.last; rows = {r["id"]: r for r in m["brains"]}
     check("it finds the servers that run and what is in them", [rows["at " + x]["models"] for x in (a, b)] == [["small-one", "big-one"], ["only-one"]] and m["absent"] == ["vLLM"], m["brains"])

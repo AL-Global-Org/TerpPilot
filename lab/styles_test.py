@@ -285,7 +285,7 @@ def panel():
     """The app itself with a pretend model, and its settings page."""
     if not os.environ.get("TERPPILOT_LAB"): sys.exit("this runs through lab/aside.py")
     import choices_test as T, accounts, app, bar_test, choices
-    A, a = T.serve("Anna", "small-one"); A.plan.update(say=['{"do":"ask","say":"Anna here"}']); choices.SERVERS = {a: "Ollama"}; accounts.state, accounts.used = lambda who: "missing", lambda s=None: []; out = Path(SCRATCH + "/panel"); out.mkdir(parents=True, exist_ok=True)
+    A, a = T.serve("Anna", "small-one"); A.plan.update(say=['{"do":"ask","say":"Anna here"}']); choices.SERVERS, choices.SPEECH = {a: "Ollama"}, []; accounts.state, accounts.used = lambda who: "missing", lambda s=None: []; out = Path(SCRATCH + "/panel"); out.mkdir(parents=True, exist_ok=True)
     T.write(f'[brain]\nuse = "local"\naddress = "{a}"\nmodel = "small-one"\n[voice]\nuse = "none"\n[ears]\nuse = "off"\n'); data = T.HOME / "data"; server = app.Server(port=47643, logs=data / "calls"); app.DATA = data
 
     def ready(server):

@@ -257,7 +257,8 @@ class Hearsay:
         if not all(len(x) > 1 for x in want):
             raise Trouble("I need a word or a name to listen for")
         hears = self.host.s.ears
-        if want and not hears.up.wait(20) or want and not hears.model:
+        model = ears.own(hears.model) if want and hears.up.wait(20) else None       # this PC's own, for a server need not hear all that plays here
+        if want and not model:
             raise Trouble("my own ears are off or could not start, so I cannot listen for words")
         minutes = step.get("minutes")
         minutes = min(max(1.0, amount(minutes)), MOST / 60) if minutes else None
@@ -289,7 +290,7 @@ class Hearsay:
         threading.Thread(target=self.follow, args=(job, part), daemon=True, name="hearsay").start()
         self.show()
         till = f" for the next {round(minutes)} minutes" if minutes and minutes < 90 else f" for the next {minutes / 60:g} hours" if minutes else ""
-        slow = " Without a graphics card I may miss some." if want and getattr(getattr(hears.model, "model", None), "device", "") == "cpu" else ""
+        slow = " Without a graphics card I may miss some." if want and getattr(getattr(model, "model", None), "device", "") == "cpu" else ""
         if want:
             return f"Okay, I'm listening for {quoted(both)} in what this PC plays{till or ', until you say stop listening for it'}.{slow}"
         return "I had not kept that. From now on I keep the last minute, so next time say play that again."
@@ -344,7 +345,7 @@ class Hearsay:
             self.end("Something broke on my side, so I am not listening to this PC's sound any more.", job)
 
     def read(self, sound, job):
-        model, out = self.host.s.ears.model, []
+        model, out = ears.own(self.host.s.ears.model), []
         if not model:
             return ""
         for _, x in listen.pieces(sound):

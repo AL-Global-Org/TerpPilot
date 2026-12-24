@@ -94,7 +94,7 @@ class Wake:
         self.s, self.sound, self.phrase, self.told = session, queue.Queue(), "", None
         self.mode = ""                          # "said": the phrase was heard, "held": the key is down. Until that is over, no other ears get the sound
         self.judge, self.spare, self.looked, self.renewed = None, 1.0, time.monotonic(), -999
-        self.at = self.began = 0.0              # when the newest sound came in, and the first of what was read last
+        self.at = self.began = self.pressed = 0.0          # when the newest sound came in, the first of what was read last, and when the key went down
         self.fresh()
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -105,12 +105,15 @@ class Wake:
 
     def look(self):
         """Should it wait for the phrase now? Asked every two seconds; the bar opens and closes the microphone."""
-        want = self.phrase if self.phrase and getattr(self.s.ears, "model", None) and not native.locked() else ""
+        model = getattr(self.s.ears, "model", None)
+        want = self.phrase if self.phrase and model and not getattr(model, "lacks", False) and not native.locked() else ""
         if not want and not self.mode:
             self.judge = None                   # it holds on to the model, and with it to the memory on the graphics card
         if want != self.told:
             self.told = want
             self.s.push(t="wait", phrase=want, on=bool(self.phrase))
+            if want:
+                self.sound.put("ready")
 
     def listens(self):
         return bool(self.mode or self.told)
@@ -124,6 +127,7 @@ class Wake:
     def press(self):
         """The key went down. Without a call his words are kept here until he lets go, because the call needs a second or two to come up."""
         if self.s.state != "live" and getattr(self.s.ears, "model", None) and not self.mode:
+            self.pressed = time.perf_counter()
             self.catch("held", "Let go when done")
             self.sound.put("press")
             self.s.names.look()
@@ -170,6 +174,10 @@ class Wake:
         self.s.push(t="catch", on=False)
 
     def take(self, x):
+        if x == "ready":                        # with a speech server as his ears, this PC's own model is loaded only now
+            if self.s.ears.model and not ears.own(self.s.ears.model):
+                self.s.push(t="note", text="The start phrase needs a speech model on this PC, and there is none")
+            return
         if x == "press":
             return self.fresh()
         if x in ("release", "tap"):
@@ -179,6 +187,8 @@ class Wake:
                 self.over()
             return
         self.at, x = x
+        if self.mode == "held" and self.at < self.pressed:      # from before the key, and still here because this PC's own model took long to load. Read in one go, it would reach his speech server
+            return
         self.rest = np.concatenate((self.rest, np.frombuffer(x, np.int16).astype(np.float32) / 32768))
         while len(self.rest) >= FRAME:
             frame, self.rest = self.rest[:FRAME], self.rest[FRAME:]
@@ -251,7 +261,7 @@ class Wake:
         return self.spare > 0 or bool(self.levels) and ears.usual(self.levels) > 1.5 * self.usual
 
     def hears(self, sound):
-        model, start = self.s.ears.model, time.process_time()
+        model, start = ears.own(self.s.ears.model), time.process_time()
         if not model:
             return False
         judge = self.judge
