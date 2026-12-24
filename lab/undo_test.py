@@ -158,6 +158,30 @@ NOT = ["undo my last commit", "undo the follow", "go back three pages", "put the
 check("what he can say", lambda: all((got := undo.asked(reflex.plain(t))) is not None and {k: v for k, v in got.items() if k != "do"} == want or print("   ", t, got) for t, want in SAYS.items()))
 check("and what is about something else", lambda: all(undo.asked(reflex.plain(t)) is None or print("   ", t) for t in NOT))
 
+def his_tab():
+    p = undo.Past(); p.begin(); p.add("files", "photo.png", lambda: None); what = lambda: undo.asked(reflex.plain("Bring back the tab I just closed")).get("what"); none = p.jobs(what())
+    me = types.SimpleNamespace(past=p, check=lambda: None, goal="Bring back the tab I just closed"); written = undo.take(me, dict(do="undo")); kept = len(p.done)         # and the brain that is asked then can only write "undo"
+    tabs = [1, 2]; w = types.SimpleNamespace(tabs=[dict(id=1), dict(id=2)], at=dict(window_id=1)); w.glance = lambda: types.SimpleNamespace(tabs=[dict(id=x) for x in tabs]); w.chord = lambda keys: tabs.append(3); tabs.remove(2); p.begin(); undo.on_pc(me, "close tab", w, {1, 2})
+    return not none and written is None and kept == 1 and undo.take(me, dict(do="undo")) == (True, "Put back the tab I closed.") and tabs == [1, 3] and [d.said for d in p.done] == ["photo.png"] or print("    ", none, written, kept, tabs, p.done)
+check("he closed a tab himself: nothing else goes back for it, and one that I closed still does", his_tab)
+def twins(first="", second="his other note", more=0):
+    acts, w = [], types.SimpleNamespace(rows={n: dict(role="Edit", label="", value=v) for n, v in ((1, first), (2, second))}, at=dict(window_id=1), app="own.exe"); w.read = lambda: w
+    me, was = types.SimpleNamespace(past=undo.Past(), check=lambda: None, act=lambda step, window: acts.append((step["id"], step["value"]))), (undo.there, undo.native); me.past.begin(); undo.there, undo.native = lambda h: True, types.SimpleNamespace(kind=lambda h: "Own")
+    try:
+        done = undo.about(me, dict(do="type", text="hello world"), w, None); w.rows[1]["value"] = first + "hello world"; done(dict(do="type", text="hello world"))
+        if more: w.rows[3] = dict(role="Edit", label="", value="")
+        return acts, undo.take(me, dict(do="undo"))
+    finally: undo.there, undo.native = was
+check("app: two boxes without a name: the text of the other one does not come into this one", lambda: all(twins(a, b) == ([(1, a)], (True, "Put back the text in the box.")) or print("    ", a, b, twins(a, b)) for a, b in (("", "his other note"), ("", ""), ("my list. ", ""), ("my list. ", "his other note"))))
+check("  and with one more of them since, it leaves it and says so", lambda: twins(more=1)[0] == [] and "several boxes" in twins(more=1)[1][1])
+def worked_in(change):
+    p, q = ROOT / f"copy {change.__name__}", []; (p / "sub").mkdir(parents=True); (p / "sub" / "draft.txt").write_text("one"); me = types.SimpleNamespace(past=undo.Past(), check=lambda: None); me.past.begin(); it = types.SimpleNamespace(terppilot=me, approve=lambda *a: q.append(a) and False)
+    undo.made(it, p, "the copy"); undo.take(me, dict(do="undo")); same = len(q); change(p / "sub"); r = undo.take(me, dict(do="undo")); return same == 1 and len(q) == 1 and "changed" in r[1] or print("    ", same, q, r)
+def saved(sub): (sub / "draft.txt").write_text("one and an hour of work")
+def renamed(sub): os.rename(sub / "draft.txt", sub / "final.txt")
+def added(sub): (sub / "new.txt").write_text("")
+check("a copied folder he has worked in since: left alone, and he hears why", lambda: all([worked_in(x) for x in (saved, renamed, added)]))
+
 if "plain" in sys.argv:
     print(f"{sum(good)}/{len(good)}"); sys.stdout.flush(); os._exit(0 if all(good) else 1)
 

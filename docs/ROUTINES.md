@@ -14,7 +14,7 @@ From then on, "stream mode" does all of it, one step after the other. Each step 
 
 "Watch me do this: send the weekly report to Sam." Do it yourself, then say "done". Later, "send the weekly report to Priya" does the same with the other name, and still asks before it sends.
 
-It notes clicks, typing and choices. It does not note right-clicks, drags, double-clicks, terminals or password managers.
+It notes clicks, typing and choices. It does not note right-clicks, drags, double-clicks, terminals, password managers, or what you write in a document, as in Word or the Notepad of Windows 11.
 
 ## Tell me when
 

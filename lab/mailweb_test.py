@@ -146,6 +146,27 @@ def words(_=None):
         except mailweb.Trouble as e: return str(e)
     check("a time that is over, a title that is missing, a length that is none", "already over" in why(title="X", when="2020-01-01 10:00") and "title" in why(when="2030-01-01") and all("minutes" in why(title="X", when="2030-01-01 10:00", minutes=x) for x in ("soon", "0", 99999, -5)) and "day and a time" in why(title="X", when="whenever"))
     H.terppilot.guest = object(); check("not for other programs", "not for other programs" in why(title="X", when="2030-01-01 10:00")); H.terppilot.guest = None
+    line = lambda i, role, label="", high=20, value="": dict(id=i, role=role, label=label, value=value, at=(0, 100 * i, 500, 100 * i + high), web=True, focused=True, selected=None)
+    class Gmail:
+        """A list with one mail in it, from Katrin, or that mail, and over both what he has begun to write."""
+        at, doc, fox, tap, url, title = dict(window_id=0), 1, False, None, "https://mail.google.com/mail/u/0/#inbox", "Inbox - me@x.com - Gmail"
+        read = steady = lambda s: s; loading = lambda s: False; lines = lambda s, r: "Body" in r["label"]; value_of = lambda s, r: r["value"]
+        body = property(lambda s: [line(1, "Edit", "Search mail")] + ([line(4, "Button", "Reply")] if "/a1" in s.url else [line(2, "DataItem", "Katrin , Dinner"), line(3, "CheckBox")]) + s.begun)
+        def visit(s, url): s.url = url
+        def click(s, r): s.begun.append(line(9, "Edit", "Message Body", 85)) if r["label"] == "Reply" else vars(s).update(url=s.url + "/a1", title="Dinner - me@x.com - Gmail")
+        def set(s, r, text): r["value"] = text
+    def answered(*begun, **who):
+        """What stands in his boxes afterwards, and what is told."""
+        w = Gmail(); w.begun = list(begun); who or w.click(w.body[1])
+        try: said = m.serve(dict(do="mail", act="reply", text="Thursday works", **who), w)
+        except mailweb.Trouble as e: said = str(e)
+        return [r["value"] for r in w.begun if r["label"] == "Message Body"], said
+    H.terppilot.risk = lambda *a: None; bob = lambda about: (line(6, "ComboBox", "To recipients", value="Bob <bob@x.com>"), line(7, "Edit", "Subject", value=about), line(8, "Edit", "Message Body", 240))
+    for name, begun, who in (("she is found and opened first", bob(""), {"from": "Katrin"}), ("her mail is open", bob(""), {}), ("her mail is open, and the one to Bob is about dinner as well", bob("Dinner"), {}), ("the other one is an answer to Bob", bob("Re: Lunch"), {})):
+        got = answered(*begun, **who); check(f"an answer to Katrin does not go into the empty mail to Bob: {name}", got[0] == [""] and "begun there already" in got[1], got)
+    for name, begun, who in (("she is found, and Reply is pressed", (), {"from": "Katrin"}), ("into the empty answer he has begun", (line(8, "Edit", "Message Body", 85),), {}), ("the same with a line for the subject", bob("Re: Dinner"), {})):
+        got = answered(*begun, **who); check(f"an answer to Katrin is written: {name}", got[0] == ["Thursday works"] and "not sent" in got[1], got)
+    check("nobody to be read above the box is no fault", m.to(Fake(fox=False, body=[line(1, "Text", "bob@x.com"), line(5, "Edit", "Message Body", 85)], lines=lambda r: r["id"] == 5)) == "")
     import host
     real = {n: getattr(__import__(n), c) for n, c in host.ADDONS.items()}; check("nobody else has these steps", not [n for n, c in real.items() if n != "mailweb" and {"mail", "event"} & set(c.DO)])
 

@@ -302,8 +302,8 @@ def often(t):
 
 
 def at_times(t):
-    """"every weekday at 9:00 AM", for one that comes back."""
-    return often(t) + ("" if t.get("every") else " at " + clock(t["at"], False))
+    """"every weekday at 9:00 AM", for one that comes back, and "at 9:00 AM" for one that does not."""
+    return (often(t) + ("" if t.get("every") else " at " + clock(t["at"], False))).strip()
 
 
 def clock(at, day=True, now=None):

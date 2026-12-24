@@ -154,6 +154,8 @@ lying = lambda: sorted(f.name for d in (home / "his/data/voices", home / "data/v
 check("no answer and no are both a no: nothing is fetched or installed", not fetch() and not fetch() and not ran and not Shop.asked, (ran, Shop.asked))
 Shop.short = True; check("a download that breaks off leaves nothing behind", not fetch() and lying() == [], lying())
 Shop.short = False; check("a yes: the package and both files", fetch() and ran[-1][-1] == "kokoro-onnx" and lying() == ["kokoro-v1.0.int8.onnx", "voices-v1.0.bin"], (ran, lying())); builtins.input = had
+own = home / ".venv/Scripts/python.exe"; own.parent.mkdir(parents=True); own.write_text(""); configure.speaker("kokoro", True)
+check("the package goes into TerpPilot's own Python, whichever one he typed", ran[-1][0] == str(own) and ran[0][0] == sys.executable, ran); own.unlink()
 
 # ---- how soon
 speech.choose = real; setup(); speech.VOICES = home / "none"; sent = []

@@ -38,6 +38,24 @@ def program(who):
     return find("codex.exe") or find("codex")
 
 
+def env():
+    """This PC's environment for Claude Code, without what a Claude Code that started TerpPilot left in it. Every way to sign in stays: to take one away is not ours to do."""
+    off = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT"}
+    return {k: v for k, v in os.environ.items() if k not in off}
+
+
+def billed():
+    """Claude Code takes a key in Windows before the plan he is signed in with, and then every call costs money though he chose his plan. He has to know that, and decides himself.
+    Not with an address of his own for the service: the key belongs to that one."""
+    s, have = parts.now(), env()
+    chosen = "ANTHROPIC_API_KEY" in (s["brain"].get("key"), s["thinker"].get("key"))         # its agents may run on that then, too
+    return bool(have.get("ANTHROPIC_API_KEY")) and (have.get("ANTHROPIC_BASE_URL") or "api.anthropic.com").split("//", 1)[-1].startswith("api.anthropic.com") and bool("claude" in used(s) or parts.addons(["workers"], s) and not chosen)
+
+
+BILLED = "Claude is billed to your API key, not to your plan"
+HOW = "Windows has a key in ANTHROPIC_API_KEY, and Claude Code takes that first. To use your plan, delete that variable (search Windows for 'environment variables') and start me again"
+
+
 def state(who):
     """in, out, key (Codex with an API key, which would be billed), missing, or unknown when the program itself does not say."""
     exe = program(who)

@@ -94,6 +94,8 @@ bad += [("docs/COMMANDS.md", repr(s), "is said to work without a model, and does
 for s, mode in {"Quiet mode.": "hush", "You can talk again": "loud", "Hold on a second.": "hold", "I'm back": "back", "Type everything I say.": "dictate"}.items():
     if s not in PAGES["docs/COMMANDS.md"] or words.mode(s) != mode:
         bad.append(("docs/COMMANDS.md", s, "should be", mode))
+bad += [("docs/COMMANDS.md", "speaks of his town, and not of who gets it") for line in PAGES["docs/COMMANDS.md"].splitlines() if "your town" in line and "Open-Meteo" not in line]
+bad += [("CHANGELOG.md", "has something to try with the Minecraft teammate, and not that it is off until set up") for line in PAGES["CHANGELOG.md"].splitlines() if "teammate" in line and "Try this" in line and "MINECRAFT.md" not in line]
 
 # ---- scores stand in two places, and only there ----
 scored = {n for n, t in PAGES.items() if re.search(r"\b\d+ of \d+\b", t)}

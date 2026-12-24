@@ -1,11 +1,11 @@
 """What it remembers and what it learns, with a fake host and, with "page", on a practice page in the hidden test Chrome.
 
-    python lab/memory_test.py                                  the notes, his own words only, the ways and the corrections. No window, no model
+    python lab/memory_test.py                                  the notes, his own words only, the ways and the corrections, and that nothing of it gets lost. No window, no model
     TERPPILOT_LAB=memory python lab/aside.py lab/memory_test.py page          a way through a real page: tried first, checked, given up when the page is different
     TERPPILOT_LAB=memory python lab/aside.py lab/memory_test.py claude        the same with the real brain: how long the first time, how long the second
 """
 from here import LAB, ROOT, SCRATCH
-import http.server, json, re, shutil, sys, threading, time
+import http.server, json, msvcrt, re, shutil, sys, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
@@ -148,6 +148,35 @@ def corrections():
     r.did("open the club", "Club Seven", **D); r.did("no, open the settings", "Settings", **D); check("a new wish is not another meaning", m.way("open the club", screen(at="discord.com")) is None and not m.recall("open the club"), (m.ways, m.recall("open the club")))
     for t in ("no thanks", "no, just stop", "open notes", "actually open Spotify", "no problem", "nothing else"): check(f"no correction: {t}", not memory.NO.match(" ".join(words.clean(t))))
     r.did("open the den", "Old Den", **D); r.did("open the den", "Old Den", **D); w = m.way("open the den", screen(at="discord.com")); r.l.goal, r.l.trail, r.l.taken = "open the den", [], w; m.noted("open the den", dict(status="done", calls=0, steps=[])); r.did("undo that"); check("undo right after it: not trusted any more", m.way("open the den", screen(at="discord.com")) is None, m.ways)
+    r.did("open the porch", "More", "Porch"); knew = m.way("open the porch", screen()); r.did("undo that"); check("undo right after a brain found the way: not trusted either", knew and m.way("open the porch", screen()) is None, m.ways); m.close()
+
+
+def held(path, seconds):
+    """Another program has this file for so long: it can neither be read nor replaced."""
+    f = open(path, "rb+"); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1 << 20); t = threading.Thread(target=lambda: (time.sleep(seconds), f.close())); t.start(); return t
+
+
+def whole():
+    """What stands in his files stays there: other facts, his own headings, and all of it while another program holds the file."""
+    r = Room("facts"); n = r.m.notes; facts = ["My wife is Ana", "My wife is allergic to peanuts", "My car is a blue Golf", "My car is parked on level 3", "I work at Harbor", "I work at home on Fridays", "I work for eight hours a day", "I live in Oslo", "I live in a small apartment", "My name is Theodore", "Call me Theo"]
+    for t in facts[:-1]: r.says("Remember that " + t[:1].lower() * (t[0] != "I") + t[t[0] != "I":])
+    r.says("Call me Theo", dict(do="remember", note="Call me Theo")); check("what somebody is called and what she is allergic to are two facts, and so with a car, a job, a home and a name", n.all() == facts, n.all())
+    r.says("Remember that I work at Lamplight"); r.says("Remember that I live in Rome"); check("a new job and a new city take the place of the old ones", not {"I work at Harbor", "I live in Oslo"} & set(n.all()) and len(n.all()) == len(facts), n.all())
+    r = Room("sorted"); n = r.m.notes; n.path.parent.mkdir(); n.path.write_text("# Family\n- My wife is Ana\n\n# Work\nI own a boat\n", "utf-8"); r.says("Remember that my dog is called Rex"); n.drop("My wife is Ana"); r.says("Remember that my dog is called Max")
+    check("his headings, empty lines and lines without a dash stay as he wrote them", n.path.read_text("utf-8") == "# Family\n\n# Work\nI own a boat\n- My dog is called Max\n", n.path.read_text("utf-8"))
+    r = Room("held"); m, n = r.m, r.m.notes; n.save(["My wife is Ana", "I own a boat"]); had = n.all(); t = held(n.path, .1); r.says("Remember that my dog is called Rex"); t.join(); check("another program has the notes for a moment: none is lost", n.all() == [*had, "My dog is called Rex"], n.all())
+    t = held(n.path, .8); why = refused(lambda: r.says("Remember that my cat is called Tom")); t.join(); check("and for longer: he hears it, and none is lost", "cannot be read" in str(why) and len(n.all()) == 3, (why, n.all()))
+    import privacy; p = privacy.Privacy.__new__(privacy.Privacy); p.host, p.fresh = r.host, lambda s: None; r.s.file, r.s.outside, r.s.notes = None, Fake(now=True), n; forget = lambda: p.lately(time.time() - 60)
+    r.did("open the porch", "More", "Porch"); m.close(); t = held(n.path, .8); got = forget(); t.join(); check("forget the last minutes: it names the notes when they could not follow", got == ["memory.md"] and len(n.all()) == 3, (got, n.all()))
+    r.did("open the porch", "More", "Porch"); m.close(); f = open(m.path); got = forget(); f.close(); check("and the ways it learned", got == ["learned.json"] and "porch" in m.path.read_text("utf-8") and not n.all(), (got, n.all())); got = forget(); check("said once more when nobody has them: gone", got == [] and "porch" not in m.path.read_text("utf-8"), got)
+    r.did("open the porch", "More", "Porch"); m.close(); t = held(m.path, .1); x = memory.Memory(r.host); t.join(); check("held for a moment at the start: it knows what it learned", len(x.ways) == 1, x.ways)
+    t = held(m.path, .8); r.m = memory.Memory(r.host); t.join(); r.did("open the attic", "Attic"); r.m.close(); check("and for longer: nothing goes over it", len(r.m.ways) == 1 and "porch" in m.path.read_text("utf-8"), m.path.read_text("utf-8"))
+    f = HOME / "timers.json"; f.write_text(json.dumps([dict(at=time.time() + 5000, what="oven")]), "utf-8"); t = held(f, .2); x = pc.Timers(f, print); t.join(); x.close(); check("so with the timers", [y["what"] for y in x.list] == ["oven"], x.list)
+    lists = []; t = held(f, 1.6); x = pc.Timers(f, print, Fake(on=True, shown=lambda: (), keep=lambda y: lists.append(y) or True)); t.join(); x.add(900, "tea"); time.sleep(.3); x.close(); check("and for longer: the file and Windows' own list stay, and he hears that the new one is not in there", "oven" in f.read_text("utf-8") and not lists and "could not be read" in str(x.trouble), (f.read_text("utf-8"), lists, x.trouble))
+    seen, real = [], (pc.os.fsync, Path.replace); pc.os.fsync, Path.replace = lambda fd: (seen.append("disk"), real[0](fd))[1], lambda self, to: (seen.append("name"), real[1](self, to))[1]
+    try: pc.keep(HOME / "k.txt", "a"); pc.keep(HOME / "k.txt", b"b")
+    finally: pc.os.fsync, Path.replace = real
+    check("a file is on the disk before it gets its name, so a power cut leaves the old one or the new one", seen == ["disk", "name"] * 2 and (HOME / "k.txt").read_bytes() == b"b", seen)
 
 
 def broken_off():
@@ -229,5 +258,5 @@ def on_a_page(real):
 
 
 if "page" in sys.argv or "claude" in sys.argv: on_a_page("claude" in sys.argv)
-else: [f() for f in (notes, only_his, small, ways, corrections, broken_off)]
+else: [f() for f in (notes, only_his, small, ways, corrections, whole, broken_off)]
 print(f"{good}/{good + bad}", flush=True); __import__("os")._exit(bad > 0)

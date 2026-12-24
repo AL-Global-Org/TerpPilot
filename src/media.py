@@ -358,12 +358,11 @@ def hear(o):
     if (o.get("subtitles") or o.get("words")) and keep:
         tell(.1)
         import ears                         # the same model as the live ears, but one of its own: it is gone from the graphics card when this ends
-        import tongue
         import words as mend
         import light
         BatchedInferencePipeline = light.whisper().BatchedInferencePipeline
         cut = sound if o.get("words") else np.concatenate([piece(k) for k in keep])
-        said, total, other = [], len(cut) / rate, tongue.pick != "en" and bool(ears.many())
+        said, total, other = [], len(cut) / rate, o.get("tongue", "en") != "en" and bool(ears.many())
         for s in BatchedInferencePipeline(ears.load(other=other)).transcribe(cut, language=None if other else "en", beam_size=2, batch_size=4, word_timestamps=True)[0]:
             if s.no_speech_prob < .7 and not ears.NOTHING.fullmatch(s.text.strip()):
                 said += [(w.start, w.end, w.word.strip()) for w in s.words if w.word.strip()]
@@ -455,8 +454,9 @@ class Job:
 
     def helper(self, what, o, step):
         """look or hear, and what came of it."""
+        import tongue                           # that process does not know which language he has chosen
         with tempfile.TemporaryFile() as err:
-            p, out = self.start([sys.executable.replace("pythonw.exe", "python.exe"), str(Path(__file__).resolve()), what, json.dumps(o)], stderr=err), None
+            p, out = self.start([sys.executable.replace("pythonw.exe", "python.exe"), str(Path(__file__).resolve()), what, json.dumps(dict(o, tongue=tongue.pick))], stderr=err), None
             for line in p.stdout:
                 if line.startswith(b"{"):
                     m = json.loads(line)
@@ -499,13 +499,14 @@ def obs():
 SAME = dict(trim={}, cut={}, join={}, speed={}, silence=dict(silence=True), silences=dict(silence=True), vertical=dict(vertical=True), shorts=dict(vertical=True), subtitles=dict(subtitles=True), captions=dict(subtitles=True),
             smaller=dict(small=True), small=dict(small=True), compress=dict(small=True), gif={"as": "gif"}, audio={"as": "mp3"}, mp3={"as": "mp3"})
 PLAIN = ("mp3", "wav", "m4a")
+MORE = ("from", "to", "first", "last", "cut", "silence", "vertical", "subtitles", "speed", "small", "mb", "as")         # what can be done to a video besides joining it to another one
 IT = r"(?:it|this|that|them|(?:the|that|this|my)(?: (?:last|latest|new|newest))? (?:video|recording|clip))"
 SHORT = [(re.compile(p), s) for p, s in (
     (rf"(?:make|turn) {IT} (?:in)?(?:to )?(?:a )?(?:vertical|short|vertical video|vertical short)(?: (?:for|on) (?:youtube )?(?:shorts|tiktok|reels))?(?: (?:and )?keep(?:ing)? my face in(?: it)?)?", dict(vertical=True)),
     (rf"(?:make|turn) {IT} (?:in)?(?:to )?(?:a )?(?:vertical|short)(?: video)? with (?:small |the )*(?:subtitles|captions)", dict(vertical=True, subtitles=True)),
     (rf"(?:cut|take|edit|remove|get rid of)(?: out)? (?:all )?(?:the |my )?(?:silent parts|silences?|dead air|quiet parts|pauses)(?: out)?(?: (?:of|from|in) {IT})?", dict(silence=True)),
     (rf"(?:put|add|burn)(?: small| the)* (?:subtitles|captions)(?: (?:on|to|in|into) {IT})?(?: small and white)?", dict(subtitles=True)),
-    (rf"(?:cut|trim|chop|take)(?: off)? the (?P<end>first|last) (?P<n>\d+) (?P<unit>second|minute)s?(?: (?:off|out))?(?: (?:of|from))?(?: {IT})?", None))]
+    (rf"(?:(?:cut|trim|chop)(?: off)?|take off|take(?= .* (?:off|out)\b)) the (?P<end>first|last) (?P<n>\d+) (?P<unit>second|minute)s?(?: (?:off|out))?(?: (?:of|from))?(?: {IT})?", None))]
 BEST = re.compile(r"(?:make|cut|get|turn out|take)(?: me)? (?:(?P<n>\d+|a|a few|some) )?(?:(?:short|vertical|tall|good) )*(?:clips?|shorts?|videos?)(?: (?:for|on) (?:youtube )?(?:shorts|tiktok|reels))? (?:of|from|out of|with) (?:the )?(?:best|good|strongest|most interesting) (?:parts?|bits?|moments?)"
                   rf"(?: (?:of|from|in|out of) {IT})?(?: (?:with|and)(?: (?:the|small|tiny|white|and|plain))* (?P<subs>subtitles|captions))?")
 THOSE = re.compile(r"(?:(?:yes|yeah|okay|ok|go ahead and) )*(?:make|cut|render) (?:them|the clips|those(?: clips)?|all(?: of them| the clips| three)?)(?: now)?")
@@ -678,7 +679,11 @@ class Media:
         if j.state == "done" and j.files:
             self.last, new = (time.time(), str(j.files[0])), [str(f) for f in j.files]
             if s := self.system:            # so "open it" and "show me" mean this
-                s.found, s.fresh = new + [p for p in s.found if p not in new][:max(0, 8 - len(new))], time.time()
+                told = len(s.found) > 1 and s.found == getattr(s, "every", [])[:8]          # several that he was told as one list
+                if len(new) > 1:                # these are the next one, and what he had found before is not among "them"
+                    s.every, s.found, s.fresh = new, new[:8], time.time()
+                elif not told or time.time() - s.fresh > 120:           # a list he has just heard keeps its numbers, an older one goes. System.newer knows of the video then
+                    s.found, s.fresh = new + [p for p in s.found if p not in new and not told][:7], time.time()
                 s.files.dirty.add(str(Path(j.files[0]).parent))
         if j.state in ("done", "failed") and j.result:
             import pc
@@ -764,11 +769,14 @@ class Media:
         if not after:
             self.closed(files)
             infos = [probe(f) for f in files]
-            much = sum(i["seconds"] for i in infos)
+            much, room = sum(i["seconds"] for i in infos), sum(i["size"] for i in infos)
             if len(files) < 2:
-                keep, _, speed = self.plan(e, infos[0])
+                keep, kind, speed = self.plan(e, infos[0])
                 much = sum(y - x for x, y in keep) / speed
-            if shutil.disk_usage(files[0].parent).free < sum(i["size"] for i in infos) + 2e9:
+                room = 2e5 * much if kind in PLAIN else room * min(1, much / infos[0]["seconds"])       # ten seconds of a long recording need no room for all of it, and neither does its sound
+            elif any(e.get(x) for x in MORE):   # joined first, and then what he wants is made of it: both lie there at once
+                room *= 2
+            if shutil.disk_usage(files[0].parent).free < room + 2e9:
                 raise trouble(f"drive {files[0].drive} is too full for another video")
         name = ", ".join(self.tags(e, e.get("as")))
         self.job(name[0].upper() + name[1:], lambda j: self.edit(j, e, files), after, True)
@@ -780,8 +788,8 @@ class Media:
             if job.after.state != "done" or not job.after.files:
                 raise trouble("the one before it did not work out")
             files = [Path(job.after.files[0])]
-        source, tmp, infos = files[0], Path(tempfile.mkdtemp(prefix="terp-media-")), [probe(f) for f in files]
-        only = not any(e.get(x) for x in ("from", "to", "first", "last", "cut", "silence", "vertical", "subtitles", "speed", "small", "mb", "as"))
+        only = not any(e.get(x) for x in MORE)
+        source, tmp, infos = files[0], Path(tempfile.mkdtemp(prefix=".terp-media-", dir=files[0].parent if len(files) > 1 and not only else None)), [probe(f) for f in files]         # what is joined first is as big as all of them: it goes where the room was looked at, into a folder that the search for files leaves out
         try:
             if len(files) > 1:
                 path = self.path(source, e, "joined", ".mp4") if only else (tmp / "joined.mp4", None)
@@ -801,7 +809,7 @@ class Media:
         """What the result is called until it is whole, and after."""
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", str(e.get("name") or "")).strip(". ")
         out = free(source.parent / ((re.sub(re.escape(end) + "$", "", name, flags=re.I) or source.stem + f" - {tag}" * (not re.search(rf" - {re.escape(tag)}( \d+)?$", source.stem))) + end))
-        return out.with_name("~" + out.name), out
+        return out.with_name(f"~{uuid.uuid4().hex[:6]} {out.name}"), out         # two jobs at once may want the same name
 
     @staticmethod
     def right(path, seconds, slack=0, sound=None, size=None):
@@ -814,9 +822,9 @@ class Media:
         return i
 
     def done(self, path, say):
-        path = path[0], free(path[1])           # somebody may have taken the name meanwhile
-        os.rename(*path)
         with self.lock:
+            path = path[0], free(path[1])       # somebody may have taken the name meanwhile
+            os.rename(*path)
             self.kept["made"].append(str(path[1]))
             self.keep()
         return say, [path[1]]
@@ -1285,9 +1293,17 @@ class Media:
         if not to.strip(". ") or re.search(r'[<>:"/\\|?*\x00-\x1f]', to):
             raise trouble(f"{to!r} cannot be a file name" if to else "what should they be called?")
         files, folder = self.those(e, window)
-        if not files and not folder:
-            files = [Path(p) for p in self.found]
         pointed = 0 < len(files) <= 8           # more than the list he was told
+        if not files and not folder:
+            files, s = [Path(p) for p in self.found], self.system
+            late = self.last and s and self.last[0] > s.fresh           # a video was ready after he had heard that list
+            told = not late and self.found == getattr(s, "every", self.found)           # and they are not videos made one after the other
+            if not re.search(rf"\b(?:rename|call|name) (?!them\b)(?:{IT}|the file)\b", (self.host.said or "").split(" user: ")[0], re.I):
+                pointed = told and len(files) <= 8 or len(files) < 2 and not late
+            elif late or len(files) < 2 or not told and self.last and str(files[0]) == self.last[1]:            # "it" is what was made last
+                pointed, files = True, [Path(self.last[1])] if late else files[:1]
+            else:
+                raise trouble(f"which of the {len(files)} files?")
         if folder and not files:
             files = [p for p in folder.iterdir() if p.is_file() and not p.name.startswith(("~", ".")) and p.name.casefold() not in ("desktop.ini", "thumbs.db")]
             kinds = [VIDEO, SOUND, {".jpg", ".jpeg", ".png", ".webp", ".gif"}]
@@ -1333,9 +1349,10 @@ class Media:
             raise trouble("not every file has its new name")
         now = {os.path.normcase(a): str(b) for a, b in pairs}
         self.kept["made"] = [now.get(os.path.normcase(p), p) for p in self.kept["made"]]
+        self.last = self.last and (self.last[0], now.get(os.path.normcase(self.last[1]), self.last[1]))
         self.keep()
         if s := self.system:
-            s.found, s.every = ([now.get(os.path.normcase(p), p) for p in x] for x in (s.found, s.whole()))
+            s.found, s.every = ([now.get(os.path.normcase(p), p) for p in x] for x in (s.found, getattr(s, "every", s.found)))
             s.files.dirty |= {str(b.parent) for _, b in pairs}
 
     def do_undo(self, e, window):
@@ -1385,7 +1402,7 @@ class Media:
         if going or clips:
             return "\n".join(x for x in ("Video work: " + "; ".join(f"{j.name} ({j.step})" for j in going[-4:]) if going else "", clips) if x)
         if self.last and time.time() - self.last[0] < 1800:
-            return f"The file made last: {os.path.basename(self.last[1])}"
+            return f"The file made last{', after the found files' * bool(self.found and self.last[0] > self.system.fresh)}: {os.path.basename(self.last[1])}"
         new = self.recordings()[:1]
         return f"His newest recording: {new[0].name}" if new and time.time() - new[0].stat().st_mtime < 7200 else ""
 

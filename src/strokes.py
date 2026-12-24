@@ -80,7 +80,7 @@ EVEN = lambda t: t
 g = c.WinDLL("gdi32")
 for f, args, back in ((u.GetWindowDC, [w.HWND], w.HDC), (u.ReleaseDC, [w.HWND, w.HDC], c.c_int), (u.PrintWindow, [w.HWND, w.HDC, w.UINT], w.BOOL), (g.CreateCompatibleDC, [w.HDC], w.HDC),
                       (g.CreateDIBSection, [w.HDC, c.c_void_p, w.UINT, c.POINTER(c.c_void_p), w.HANDLE, w.DWORD], w.HBITMAP), (g.SelectObject, [w.HDC, w.HGDIOBJ], w.HGDIOBJ),
-                      (g.DeleteObject, [w.HGDIOBJ], w.BOOL), (g.DeleteDC, [w.HDC], w.BOOL), (u.OpenClipboard, [w.HWND], w.BOOL), (u.GetClipboardData, [w.UINT], w.HANDLE),
+                      (g.DeleteObject, [w.HGDIOBJ], w.BOOL), (g.DeleteDC, [w.HDC], w.BOOL), (u.WindowFromPoint, [w.POINT], w.HWND), (u.OpenClipboard, [w.HWND], w.BOOL), (u.GetClipboardData, [w.UINT], w.HANDLE),
                       (u.SetClipboardData, [w.UINT, w.HANDLE], w.HANDLE), (u.GetClipboardFormatNameW, [w.UINT, w.LPWSTR, c.c_int], c.c_int), (k.GlobalAlloc, [w.UINT, c.c_size_t], w.HANDLE),
                       (k.GlobalLock, [w.HANDLE], c.c_void_p), (k.GlobalUnlock, [w.HANDLE], w.BOOL), (k.GlobalSize, [w.HANDLE], c.c_size_t), (g.CopyEnhMetaFileW, [w.HANDLE, w.LPCWSTR], w.HANDLE),
                       (k.GetCurrentThread, [], w.HANDLE), (k.SetThreadPriority, [w.HANDLE, c.c_int], w.BOOL)):
@@ -1182,17 +1182,27 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             if not MINE.search(self.host.said or "") and not self.ask("Move your own mouse for this"):
                 raise Declined("I left your mouse alone")
             gaming.keys_free()                  # it may lie over the window this is meant for
+            r, root = self.rect(window), lambda h: u.GetAncestor(h, 3)          # 3: a small window that belongs to it counts as the window itself
+            spots = points[:1] + [p for p in points[-1:] if r.left <= p[0] < r.right and r.top <= p[1] < r.bottom]        # an end outside of it is meant
+            covered = lambda: any(root(u.WindowFromPoint(w.POINT(round(x), round(y)))) != root(window.at["window_id"]) for x, y in spots)
+            if covered():                       # his mouse goes by place: whatever lies on top there would get it
+                self.host.desktop.front_of(dict(window.at, app_name=getattr(window, "app", "")))
+                time.sleep(.2)
+                if covered():
+                    raise Trouble("another window lies over that place, so I left your mouse alone")
             return Real().stroke(points, 400, step.get("button") or "left", self.going)
         if native.kind(window.at["window_id"]) == PAINT:
             raise Trouble("Paint takes no strokes from here. Use sketch, with picture for a thing or with scene for plain shapes. No tool or colour has to be picked first")
         if not page:
             if len(points) > 2 or step.get("hold"):
                 raise Trouble("this window only takes that from a real mouse; say use my mouse")
-            r = self.rect(window)
+            r, same = self.rect(window), self.unchanged(window)
             (ax, ay), (bx, by) = points
             got = window.hands.call("drag", **window.at, from_x=ax - r.left, from_y=ay - r.top, to_x=bx - r.left, to_y=by - r.top, duration_ms=300)
             if not got["ok"]:
                 raise Trouble("this window did not take the drag; it may need a real mouse")
+            if same():                          # sent is not taken: many programs only listen to a real mouse
+                raise Trouble("I dragged it, but nothing in the window changed. It may only listen to a real mouse; if he says use my mouse, add real")
             return None
         hold = tuple(str(h).casefold() for h in ([step["hold"]] if isinstance(step.get("hold"), str) else step.get("hold") or []))
         if set(hold) - set(HOLD) - {"space"}:

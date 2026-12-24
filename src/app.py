@@ -2713,7 +2713,7 @@ class Session:
                 known = (r.get("quick") or seen or routine) and not any(s.get("do") in ("timer", "hello") or s.get("aloud") for s in r.get("steps") or [])       # a timer he may not see, and "help" wants an answer, so that is said
                 if known and not narrates(self):           # he can see it; saying it as well would only be in the way
                     self.done_quietly(goal, r["say"])
-                elif not (errand and errand.waits and self.aside() and pc.held(self.host, r["say"])):
+                elif not (errand and errand.waits and self.aside() and pc.held(self.host, r["say"], self.hush and "secret")):          # what is private stays out of the log here too, and when it is said after the call
                     text = self.narrate.result(r["say"]) if known and self.narrate else r["say"]
                     if text:
                         self.tell(gaming.brief(self, text) if r["status"] in ("done", "answer") else text)
@@ -3425,6 +3425,8 @@ class Server:
             self.push(**dict(getattr(self.session, "rings", dict)() or dict(t="ring"), text=" ".join(early)))
         if self.lost:
             self.push(t="note", text=self.lost)
+        if accounts.billed():
+            self.push(t="note", text=accounts.BILLED)
 
     @property
     def url(self):

@@ -72,7 +72,10 @@ DOER = rule(r"(?:accept|answer|apply|arrange|ask|bake|book|bring|build|buy|call|
 TITLES = rule(r"\b(?:movies?|films?|books?|songs?|music|albums?|shows?|series|games?|bands?)\b")     # "Fast and Furious" is one of them, "Alien and Dune" are two
 UNIT = (r"(?:bottles?|cans?|bags?|box(?:es)?|packs?|packets?|packages?|cartons?|jars?|loa(?:f|ves)|pounds?|lbs?|kilos?|kilograms?|kg|grams?|g|liters?|litres?|l|ml|gallons?|dozen|bunch(?:es)?|heads?|sticks?|rolls?|cups?|ounces?|oz|slices?|pieces?|"
         r"cases?|tubs?|tins?|bars?|sacks?|pints?|quarts?|six-?packs?|pairs?|sets?)")
-AMOUNT = rule(rf"(?P<n>\d+(?:[.,]\d+)?|half a dozen|a dozen|a couple(?: of)?|an?(?= {UNIT}\b)|{'|'.join([*reflex.NUMBERS, *reflex.TENS])})(?:(?P<more> more)?(?: (?P<unit>{UNIT})(?: of)?(?= ))?|(?P<short>kg|g|l|ml|oz|lbs?)(?: of)?) (?P<thing>.+)")
+# "2 inch nails" and "9 am standup" are no two or nine of something: that number belongs to the name. "3 meters of rope" is an amount
+SIZE = (r"(?! ?(?:inch(?:es)?|mm|cm|km|m(?! and\b)|(?:milli|centi|kilo)?met(?:er|re)s?|miles?|feet|foot|ft|yards?|by|gauge|grit|ply|mg|watts?|volts?|amps?|gb|tb|gigabytes?|terabytes?|percent|degrees?|"
+        r"am|pm|a\.m|p\.m|o'?clock|minutes?|mins?|hours?|days?|weeks?|months?|years?)\b(?! of\b))")
+AMOUNT = rule(rf"(?P<n>half a dozen|a dozen|a couple(?: of)?|an?(?= {UNIT}\b)|(?:\d+(?:[.,]\d+)?|{'|'.join([*reflex.NUMBERS, *reflex.TENS])}){SIZE})(?:(?P<more> more)?(?: (?P<unit>{UNIT})(?: of)?(?= ))?|(?P<short>kg|g|l|ml|oz|lbs?)(?: of)?) (?P<thing>.+)")
 WORTH = {"half a dozen": 6, "a dozen": 12, "a couple": 2, "a couple of": 2, "a": 1, "an": 1, **reflex.NUMBERS, **reflex.TENS}
 SECRET = "that looks like a password, a key or a card number, and I never keep those"
 
@@ -109,9 +112,9 @@ def amount(item):
 
 
 def key(item):
-    """What makes two entries the same thing: "Eggs", "12 eggs" and "the egg"."""
+    """What makes two entries the same thing: "Eggs", "12 eggs" and "the egg", or "ten minute walk" and "10 minute walk"."""
     thing = amount(item)[3]
-    return tuple(single(w) for w in words.clean(thing) if w not in ("the", "a", "an", "some", "my")) or (thing.casefold(),)
+    return tuple(single(words.DIGITS.get(w, w)) for w in words.clean(thing) if w not in ("the", "a", "an", "some", "my")) or (thing.casefold(),)
 
 
 def merged(old, new):
@@ -177,7 +180,7 @@ class Lists:
     def __init__(self, host):
         self.host, self.lock, self.home = host, threading.RLock(), host.data / "lists"
         self.near, self.at, self.read_to = None, 0.0, 0         # the list he spoke of last, when, and how far it was read out
-        self.new = {}                           # what was written since the start, and when, for "forget the last ten minutes"
+        self.new = {}                           # for "forget the last ten minutes": each entry written since the start, with when that was and what stood there before, for every change of it
 
     # ---- files ---------------------------------------------------------------
     def files(self):
@@ -236,8 +239,12 @@ class Lists:
             keep(path, raw)
             if path.read_bytes() != raw:
                 raise Trouble(f"{path.name} did not take that")
-            had = set(map(self.item, lines))
-            self.new.update({(name, x): time.time() for x in map(self.item, new) if x and x not in had})
+            olds, news = list(map(self.item, lines)), list(map(self.item, new))
+            had = set(olds)
+            for n, x in enumerate(news if back else ()):        # what lately() puts back is not new
+                if x and x not in had:          # as long as nothing was taken off, they stand in the same order. Else it is the one that went and was the same thing
+                    before = olds[n] if n < len(olds) <= len(news) else next((o for o in olds if o not in news and key(o) == key(x)), "")
+                    self.new[name, x] = [*self.new.get((name, before), ()), (time.time(), before)]
 
         def put_back():
             with self.lock:
@@ -558,13 +565,18 @@ class Lists:
 
     def lately(self, since):
         """He wants the last minutes forgotten, and with them what he had written down in them. Gives the files that could not follow."""
-        gone, held = {k for k, at in self.new.items() if at >= since}, []
-        for name in {n for n, _ in gone}:
+        late, held = {k for k, past in self.new.items() if past[-1][0] >= since}, []
+
+        def before(name, line):                 # "eggs" from last week that he made "a dozen eggs" just now are eggs again
+            x = self.item(line)
+            old = next((old for at, old in self.new.get((name, x), ()) if at >= since), x)
+            return line if old == x else old and line.replace(x, old, 1)
+        for name in {n for n, _ in late}:
             try:
-                self.save(name, lambda lines, end: [x for x in lines if (name, self.item(x)) not in gone], back=False)
+                self.save(name, lambda lines, end: [y for x in lines if (y := before(name, x))], back=False)
             except (Trouble, OSError):
                 held.append(self.path(name).name)
-        self.near, self.new = None, {k: at for k, at in self.new.items() if k not in gone}
+        self.near, self.new = None, {k: past for k, past in self.new.items() if k not in late}
         return held
 
     def told(self, step):

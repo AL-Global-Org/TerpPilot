@@ -215,7 +215,7 @@ class Bin:
         b = space.Bin(c.sizeof(space.Bin))
         if c.WinDLL("shell32").SHQueryRecycleBinW(None, c.byref(b)):
             raise Trouble("Windows does not say what is in the Recycle Bin")
-        return b.count, b.bytes
+        return b.things, b.bytes
 
     def empty(self):
         if bell.LAB:

@@ -174,7 +174,7 @@ class Draw:
     PAGE = ("draw ready", "draw done", "draw empty", "draw bar", "draw clear", "shell up")            # what ui/overlay.html tells, the bar, and the shell when the monitors changed: host.clicked(d) passes it to clicked()
     PROMPT = '''
     A thing to draw or to mark goes straight onto the user's screen, over everything:
-    {"do":"draw","shapes":[{"k":"ring","on":5}]}  on something in the window. k: ring (circle it), underline, mark (highlighter), cross (cross out), tick, point (arrow to it), spot (dim the rest), badge with "n":1. on: a control's id, or words exactly as they stand in the window. Optional "text":"short note", "tone":"lime|white|amber|red|blue|violet".
+    {"do":"draw","shapes":[{"k":"ring","on":5}]}  on something in the window. k: ring (circle it), underline, mark (highlighter), cross (cross out), tick (only a drawing: a box is ticked with click), point (arrow to it), spot (dim the rest), badge with "n":1. on: a control's id, or words exactly as they stand in the window. Optional "text":"short note", "tone":"lime|white|amber|red|blue|violet".
     {"do":"draw","shapes":[{"k":"arrow","from":[450,550],"to":[960,50]}]}  anywhere. k: arrow, line, box, ellipse, free with "points", text with "text","size":"l|xl|xxl|fill" ("fill" for huge or "across the screen"), in the middle unless you give "x","y". Numbers run from 0 to 1000 across and down the screen. "weight":"bold" when he says big or thick, "heavy" for huge.
     {"do":"draw","picture":"a cat"}  any real thing to draw. Optional "x","y","w","h" for where.
     {"do":"draw","diagram":"how a rocket gets to orbit"}  a whole diagram, flowchart, timeline, comparison, mind map or roadmap, on a board. Say what it is about in his words, with every fact from the talk or the window that belongs in it. {"do":"draw","change":"make it simpler"} changes the one that is up.
@@ -238,6 +238,11 @@ class Draw:
         shapes = shapes if isinstance(shapes, list) else [shapes]
         given = {x: step[x] for x in ("weight", "tone", "size") if step.get(x) and step is not shapes[0]}          # said once for all of them
         shapes = [dict(given, **s) if isinstance(s, dict) else s for s in shapes]
+        if window is not None and not step.get("drawn") and not re.search(r"(?i)\b(?:draw|paint|sketch)", getattr(self.host, "goal", "") or ""):
+            on = {flat(s["on"]) for s in map(scene.clean, shapes) if s and s["k"] == "tick" and s.get("on") is not None}
+            box = next((r for i, r in window.rows.items() if (r.get("role") in ("CheckBox", "RadioButton") or r.get("role") == "Button" and r.get("selected") is not None) and on & {str(i), flat(r.get("label") or "")}), None)
+            if box:                             # painted over it, the box would only look ticked
+                raise pc.Trouble(f"{box.get('label') or 'that'!r} can be ticked, and a drawn tick would leave it as it is. Click it. Only if he asked for a drawing of a tick, add \"drawn\":true")
         if (pen := getattr(self.host, "strokes", None)) and pen.for_paint(window, self.host.goal) and not any(isinstance(s, dict) and ("on" in s or s.get("in")) for s in shapes):
             step["in"] = "Paint"
             return pen.paint(window, shapes=shapes)
@@ -716,6 +721,8 @@ class Draw:
         def on(at):
             glued.clear()
             pen = pens.get(at["id"]) or pens.setdefault(at["id"], scene.Scene(self.frames(window, at), at["scale"], units))
+            if window is not None and not u.IsIconic(w.HWND(window.at["window_id"])):       # he can have moved it since the last mark
+                pen.frames.update(self.frames(window, at))
             return pen.place([s], self.finder(window, at, glued, missing, known, given or {}), [*avoid, *self.avoid(window, at)])
         groups = on(at)
         if window is None or not groups or not groups[0].get("box") or len(self.map) < 2:
@@ -745,6 +752,8 @@ class Draw:
     def locate(self, window, on):
         """A control's number, or words that stand on the page, to the place on the screen where that is right now."""
         hwnd, doc, body = window.at["window_id"], getattr(window, "doc", None), getattr(window, "body", None)
+        if isinstance(on, str) and on.strip().isdigit() and (row := next((r for r in body or () if r["role"] == "Text" and flat(r["label"]) == flat(on)), None)):
+            return self.held(hwnd, row, doc)                    # "circle 12": the 12 that stands on the page, not control number 12, and not the 12 in "2012"
         on = int(on) if str(on).strip().isdigit() and int(on) in window.rows else on
         if body is None:                                        # a plain Windows program, or one that is only a picture
             row = window.rows.get(on) or next((r for r in window.rows.values() if flat(r.get("label") or "") == flat(on)), None) or \
@@ -952,9 +961,9 @@ class Draw:
     OURS = re.compile(rf"(?:all (?:of )?)?(?:the |that |this |those |these |your )?(?:(?:little|big|whole|entire|red|green|blue|white|yellow|purple) )?(?:(drawings?|sketch(?:es)?|doodles?|scribbles?|annotations?|markings?|overlay|diagram|flow ?chart|white ?board)|({'|'.join(CALLED.values())}))(?: thing| stuff)?")
     # "show me on the left one", "move the diagram to my other screen". "Put it on the left screen" is about his window.
     CARRY = re.compile(rf"(?:(?:can|could) you )?(?:(?:show|draw)(?: me)?(?: that| it| this)?|(?:move|put|bring|send|drag|show|throw)(?: me)? (?:the|that|this|your) (?:drawing|sketch|picture|board|white ?board|diagram|flow ?chart|chart|lesson))(?: over)? (?:on|onto|to) ({monitors.NAME})(?: instead)?")
-    MARK = re.compile(r"(?:(?:can|could) you )?(circle|ring|underline|highlight|spotlight|point (?:at|to)|cross out|tick) (.+?)(?: in (\w+))?(?: for me)?")
+    MARK = re.compile(r"(?:(?:can|could) you )?(circle|ring|underline|highlight|spotlight|point (?:at|to)|cross out) (.+?)(?: in (\w+))?(?: for me)?")        # not "tick": that is a press on a box
     COLOR = re.compile(r"(?:make|turn|draw|paint|color|colour) (?:it|that|them) (\w+)")
-    KIND = dict(circle="ring", ring="ring", underline="underline", highlight="mark", spotlight="spot", tick="tick")
+    KIND = dict(circle="ring", ring="ring", underline="underline", highlight="mark", spotlight="spot")
 
     def quick(self, text, window):
         text = re.sub(r"^(?:ok |okay |please |now |hey |and )+|(?: please| now| thanks| thank you)+$", "", text.strip())
@@ -1297,10 +1306,13 @@ class Lesson:
             avoid = [self.board[:2] + (self.board[0] + self.board[2], self.board[1] + self.board[3])] if self.up and self.near["id"] == self.at["id"] else []
             for s in onto:
                 groups, at, glued = self.draw.mark(s, self.window, self.near, self.pens, [], avoid, dict(window=self.seen))
-                for g in groups:
-                    if g["k"] != "erase":
-                        g.update(bare=True, raw=s, glue=glued.get("it") or self.draw.stick(self.window, g, s, at))
-                        self.draw.put([g], at, batch=self.batch)
+                with self.draw.lock:                            # stopped or cleared while this was being looked for: then nothing more comes
+                    if self.over.is_set():
+                        break
+                    for g in groups:
+                        if g["k"] != "erase":
+                            g.update(bare=True, raw=s, glue=glued.get("it") or self.draw.stick(self.window, g, s, at))
+                            self.draw.put([g], at, batch=self.batch)
             self.draw.follow()
         self.first = self.first or round(1000 * (time.perf_counter() - self.began))
 

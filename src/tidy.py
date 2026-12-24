@@ -351,9 +351,9 @@ def plan(folder, kinds, by="kind", bin=True, now=None, only=None, photos=False, 
     return moves, out
 
 
-def free(path, taken=()):
-    """This name, or the next one nobody has: report (2).pdf. Nothing is ever replaced."""
-    stem, ext = os.path.splitext(path)
+def free(path, taken=(), folder=False):
+    """This name, or the next one nobody has: report (2).pdf. Nothing is ever replaced. folder: what comes behind a dot in its name is no ending."""
+    stem, ext = (path, "") if folder else os.path.splitext(path)
     n = 1
     while os.path.normcase(path) in taken or os.path.lexists(path):
         n += 1

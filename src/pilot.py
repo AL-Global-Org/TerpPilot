@@ -1873,7 +1873,8 @@ class TerpPilot:
         def quickly(goal):
             """What needs no model. Gives how it ended, or nothing if there is something left for the brain."""
             nonlocal second
-            pieces = tongue.parts(goal)
+            armed = getattr(getattr(self.host, "teach", None), "armed", None)
+            pieces = [goal] if armed and armed[0] == goal else tongue.parts(goal)       # a step he showed is no sentence of his: in German 'Press "Öffnen"' would be "open Press"
             if len(pieces) > 1 and any(when.asked(x) or reflex.clock(x) for x in (reflex.plain(tongue.en(p)) for p in pieces[:-1])):
                 return None                     # "wake me at seven and play music": the music is for seven, too. And what stands behind a timer would never be done
             if quick and len(pieces) > 1:

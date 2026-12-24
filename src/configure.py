@@ -281,7 +281,8 @@ def speaker(which, yes):
     print(f"\n    {which.title()} talks on this PC. No sound and no text leaves it.\n    Package: {package} from pypi.org ({terms}; {size})\n    Voice:   {', '.join(files)} from {place} ({voice_terms}; {sum(files.values())} MB)\n    Goes to: {room}")
     if not yes and input("    Download and install it? y or n [n]: ").strip().lower() not in ("y", "yes"):
         stop("Nothing was downloaded.")
-    if subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", package]).returncode:
+    own = parts.HERE.parent / ".venv/Scripts/python.exe"        # TerpPilot's own Python, whichever one runs this
+    if subprocess.run([str(own) if own.is_file() else sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", package]).returncode:
         stop(f"{package} could not be installed. The lines above say why.")
     room.mkdir(parents=True, exist_ok=True)
     for f in files:

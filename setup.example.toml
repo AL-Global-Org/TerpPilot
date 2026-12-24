@@ -42,8 +42,8 @@
 # name = "Zira"                 # which voice, for "local". Without it, the most natural one that Windows has
 # speed = 120                   # how fast it talks, for "local", in percent
 # A more natural voice for "local", from this PC all the same. It talks as soon as its package is installed and its files lie in data/voices:
-#   Kokoro: python src/configure.py --speaker kokoro     (or by hand: pip install kokoro-onnx, then kokoro-v1.0.onnx and voices-v1.0.bin from github.com/thewh1teagle/kokoro-onnx)
-#   Piper:  python src/configure.py --speaker piper      (or by hand: pip install piper-tts, then NAME.onnx and NAME.onnx.json from huggingface.co/rhasspy/piper-voices)
+#   Kokoro: .venv\Scripts\python src\configure.py --speaker kokoro     (or by hand: .venv\Scripts\python -m pip install kokoro-onnx, then kokoro-v1.0.onnx and voices-v1.0.bin from github.com/thewh1teagle/kokoro-onnx)
+#   Piper:  .venv\Scripts\python src\configure.py --speaker piper      (or by hand: .venv\Scripts\python -m pip install piper-tts, then NAME.onnx and NAME.onnx.json from huggingface.co/rhasspy/piper-voices)
 # engine = "windows"            # stay with Windows' voice all the same. Or "kokoro", "piper"
 # Or any voice on a speech server of your own, on this PC or another one: KoboldCpp, Kokoro-FastAPI, Speaches. The settings page finds and tries them. docs/LOCAL.md
 # engine = "server"             # while it does not work, Windows' voice talks

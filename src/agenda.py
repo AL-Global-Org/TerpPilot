@@ -51,10 +51,11 @@ def clock(text, part, floor=None):
     h, more = reflex.number(m[2]), {"half past ": 30, "quarter past ": 15, "quarter to ": -15}.get(m[1], 0) + (45 if m[3] == "forty five" else reflex.number(m[3]) if m[3] else 0)
     if h > 24 or more > 59:
         raise ValueError(text)
+    late = part == "night" and h % 12 < 5       # "at 12 tonight", "friday night at 1": after midnight, so it is the next day
     if m[4]:
-        h = h % 12 + 12 * (m[4] == "p")
+        h = h % 12 + (12 if m[4] == "p" else 24 * late)
     elif 0 < h <= 12 and part != "morning" and (h < 7 or part or floor is not None and 3600 * h + 60 * more <= floor < 3600 * (h + 12)):
-        h = h % 12 + 12
+        h = h % 12 + (24 if late else 12)
     return 3600 * h + 60 * more
 
 
@@ -383,8 +384,8 @@ class Agenda:
         return sorted({(e.start, e.end, e.name): e for f in self.feeds if f.cal for e in f.cal.between(a, max(b, a + 1))}.values(), key=lambda e: (e.start, e.end))
 
     # ---- the answers
-    def when(self, e, now, day=False, length=False):
-        """"at 3 PM", "from 3 to 4 PM", "until 5 PM" for what is going on; day: with the day it is on."""
+    def when(self, e, now, day=False, length=False, since=None):
+        """"at 3 PM", "from 3 to 4 PM", "until 5 PM" for what is going on; day: with the day it is on. since: where the time begins that he asked about."""
         a, b = self.here.wall(e.start), self.here.wall(e.end)
         bare = lambda t: named(t, now).removeprefix("on ")
         if e.whole:
@@ -394,6 +395,8 @@ class Agenda:
             return f"until {hour(b)}" + ("" if b.date() == now.date() else " " + named(b, now))
         if b - a >= timedelta(1):
             return f"from {bare(a)} at {hour(a)} to {bare(b)} at {hour(b)}"
+        if since and a.date() < since.date() and since < b:         # it began the evening before: "at 11 PM" would be taken for that day
+            return f"until {hour(b)} {named(b, now)}"
         return (named(a, now) + " " if day else "") + (between(a, b) if length and b > a else f"at {hour(a)}") + ("" if e.sure else ", if I read its time right")
 
     def called(self, e, now, **how):
@@ -415,11 +418,11 @@ class Agenda:
             if len(timed) > most + 1:
                 out = [count + ": " + listed([f"{len(es)} {'' if d == now.date() else 'on '}{name(d)}" for d, es in days.items()]) + f". The first is {self.called(timed[0], now, day=True)}."]
             else:
-                out = [count + "."] + [f"{name(d).capitalize()}: {listed([self.called(e, now) for e in es])}." for d, es in days.items()]
+                out = [count + "."] + [f"{name(d).capitalize()}: {listed([self.called(e, now, since=s.since) for e in es])}." for d, es in days.items()]
         elif timed:
             some = timed if len(timed) <= most else timed[:max(1, most - 1)]
             more = [f"{len(timed) - len(some)} more, the last {self.when(timed[-1], now)}"] if len(some) < len(timed) else []
-            out = [f"{count}: {listed([self.called(e, now, length=len(timed) == 1) for e in some] + more)}."]
+            out = [f"{count}: {listed([self.called(e, now, length=len(timed) == 1, since=s.since) for e in some] + more)}."]
         if whole:
             some = whole[:max(1, most // 2)]
             names = [f'"{title(e.name) or "something without a name"}"' + ("" if e.end - e.start < 100000 else ", " + self.when(e, now)) for e in some]
@@ -453,7 +456,7 @@ class Agenda:
             at = max(at, wall(e.end))
         if s.until - at >= timedelta(minutes=15):
             gaps.append(f"after {hour(at)}" if s.until.hour in (0, 4) else between(at, s.until))
-        has = f"you have {listed([self.called(e, now, length=True) for e in timed])}" if len(timed) < 4 else f"{len(timed)} things are on"
+        has = f"you have {listed([self.called(e, now, length=True, since=s.since) for e in timed])}" if len(timed) < 4 else f"{len(timed)} things are on"
         return f"{first}{s.label[0].upper()}{s.label[1:]} {has}. " + (f"You are free {listed(gaps)}." if gaps else "There is no time left in between.")
 
     def next(self, now):

@@ -4,7 +4,7 @@
     python lab/aside.py lab/pdfform_test.py chrome                  the form open in a test Chrome on the hidden desktop: filled in, shown, corrected, shown again
     python lab/pdfform_test.py claude                               the real model decides what goes where: two forms, once
 """
-import io, json, os, shutil, sys, time
+import io, json, os, shutil, sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT / "src"), str(ROOT / "lab")]; sys.stdout.reconfigure(encoding="utf-8")
@@ -95,6 +95,25 @@ def paper():
     T = pdfpage.Form(made.pdf([("q 0 1 -1 0 595 0 cm\n" + made.text((50, 500, "Name")) + made.line(100, 498, 400) + "Q\n", [], "/Rotate 90")])); check("a wide page that is stored on its side reads as he sees it", [b.label for b in T.blanks] == ["Name"], [(b.label, b.spots) for b in T.blanks])
     if T.blanks: (OUT / "t.pdf").write_bytes(T.write({1: "Ada Lovelace"})); check("and is written the right way up", pdfpage.Form((OUT / "t.pdf").read_bytes()).reads(1, T) == "Ada Lovelace"); see = made.drawn(OUT / "t.pdf", OUT / "t.png"); check("in Windows' drawing too", see.width > see.height and dark(see, (102, 500, 160, 510), 595) > .02, see.size)
 
+    # circles 1 to 5 that are called 0 to 4 inside, and a list like that
+    said = [("HE SAYS NOW", "a 4")]; p, asked = pdfform.Pdfform(None), []; p.host = Fake(brain=lambda name: Fake(ask=lambda text: (asked.append(text.split("THE BLANKS:")[1]), dict(final="[]"))[1]))
+    rate = made.pdf([(made.text((50, 700, "How satisfied were you?"), *((235 + 60 * i, 700, str(i + 1)) for i in range(5))), [("<</FT/Btn/Ff 49152/T(rate)/V/Off/Kids[{KIDS}]>>", [made.dot(220 + 60 * i, 698, str(i)) for i in range(5)])])], more=made.LOOKS)
+    kids = made.pdf([(made.text((50, 700, "How many")), [made.box(120, 696, 300, 712, "K", f"/Ff 131072/Opt[{''.join(f'[({i})({i + 1})]' for i in range(5))}]", "Ch")])])
+    for name, raw in (("circles", rate), ("a list", kids)):
+        F, copy = pdfpage.Form(raw), pdfform.Copy(raw, "", "x", {1: "3"}); p.ask(F, copy, said); got = [p.sorted(F, pdfform.Copy(raw, "", "x"), [{"n": 1, "value": v, "from": "a 4"}], said)[0] for v in (1, "4", "5", "0")]
+        check(f"{name} with other names inside than beside them: only what he sees is told, and that one is chosen", 'one of: "1"; "2"; "3"; "4"; "5", has "4" in it' in asked[-1] and got == [{1: "0"}, {1: "3"}, {1: "4"}, {}], (asked[-1], got))
+    R = pdfpage.Form(made.rental()); p.ask(R, pdfform.Copy(b"", "", "x"), said); check("where they cannot be mixed up both are told", '"CA" (California); "NY" (New York)' in asked[-1] and '"0" (single); "1" (married)' in asked[-1], asked[-1])
+    # too long for its blank
+    small = lambda most, value: (raw := made.pdf([(made.text((50, 700, "Entry")), [made.box(120, 696, 300, 712, "T1", f"/MaxLen {most}")])]), p.sorted(pdfpage.Form(raw), pdfform.Copy(raw, "", "x"), [{"n": 1, "value": value, "from": value}], [("HE SAYS NOW", value)]))[1]
+    long = [(15, "Anna Maria Huber"), (14, "Jean-Luc Picard"), (9, "Main St. 12"), (7, "J. R. Kim"), (4, "J. Li")]; got = [small(*x) for x in long]; check("a name is not written in one word to make it fit, he hears that it is too long", got == [({}, [f"Entry has room for {n} letters only, so I left it empty."]) for n, _ in long], got)
+    got = [small(n, v)[0].get(1) for n, v in ((8, "03/04/1990"), (9, "123-45-6789"), (18, "NL91 ABNA 0417 1643 00"), (6, "K1A 0B1"), (9, "04 Mar 1990"), (3, "U.S.A."))]; check("a date, a number and an IBAN still go in without their marks", got == ["03041990", "123456789", "NL91ABNA0417164300", "K1A0B1", "04Mar1990", "USA"], got)
+    # filled in before by a program that leaves the drawing to whoever shows it
+    def pics(first, more="/NeedAppearances true"):
+        raw = made.pdf([(made.text((50, 700, "Name"), (50, 670, "City"), (50, 640, "Code"), (50, 610, "Land")), [first, made.box(120, 666, 300, 682, "T2"), made.box(120, 636, 300, 652, "T3", "/V(hunter2)/Ff 8192"), made.box(120, 606, 300, 622, "T4", "/V(CH)/Ff 131072/Opt[[(CH)(Switzerland)][(AT)(Austria)]]", "Ch")])], form=more)
+        r = pypdf.PdfReader(io.BytesIO(pdfpage.Form(raw).write({2: "Bern"}))); return [w.get_object()["/AP"]["/N"].get_object().get_data().decode() if "/AP" in w.get_object() else "" for w in r.pages[0]["/Annots"]], "/NeedAppearances" in r.trailer["/Root"]["/AcroForm"]
+    got, left = pics(made.box(120, 696, 300, 712, "T1", "/V(Anna Huber)")); check("what another program had filled in is drawn in the copy too, but no password", [x.encode().hex() in y for x, y in zip(("Anna Huber", "Bern", "", "Switzerland"), got)] == [True] * 4 and got[2] == "" and not left, (got, left))
+    got, left = pics(made.box(120, 696, 160, 706, "T1", "/V(A very long line that never fits into such a small box)")); check("one that we cannot draw is still left to the program that shows it", [bool(x) for x in got] == [False, True, False, True] and left, (got, left))
+
 
 # ---- the whole step -----------------------------------------------------------------------------------------
 ME = ["My name is Ada B. Lovelace", "I live at 12 Analytical Way, Oakland, California 94607", "My phone number is 510-555-0142 and my mail is ada@example.com", "I am married and we file jointly", "Two kids", "I work for Engines Ltd since May 2nd, 2024"]
@@ -142,6 +161,12 @@ def form():
     check("a line with an X before it is for signing too", [b.sign for b in pdfpage.Form(cross).blanks] == [False, True, True, True], [(b.label, b.sign) for b in pdfpage.Form(cross).blanks])
     files = r.host.addons.pop("system"); r.host.addons["papers"] = Fake(secret=lambda path: files.no_such_thing); p = r.put("Alone.pdf", made.rental()); r.brain.say = {"City": ("Oslo", "city Oslo")}; say = refused(r.says, "city Oslo", r.front(p)); r.host.addons["system"] = files; del r.host.addons["papers"]
     check("with the files part switched off the form in front still works, and he hears that he opens the copy himself", p.with_name("Alone (filled).pdf").exists() and "Open it to see it" in say, say)
+    # opened straight out of a mail
+    top = OUT / "mail"; mail, docs = top / "AppData/Local/Microsoft/Windows/INetCache/Content.Outlook/7RB2", top / "Documents"; mail.mkdir(parents=True); docs.mkdir(); (mail / "form.pdf").write_bytes(b"%PDF"); real, undo.made = undo.made, lambda *a: None
+    save = lambda folder, **addons: (p := pdfform.Pdfform(Fake(addons=addons)), p.save(str(folder / "form.pdf"), p.start(str(folder / "form.pdf")), b"%PDF filled", {}, {}))[1]; files = Fake(files=Fake(places=dict(documents=[docs]), roots=[str(docs)]))
+    dest, where = save(mail, system=files); check("a form opened straight out of a mail: the copy goes to his documents, and he hears why", dest == str(docs / "form (filled).pdf") and "in Documents, because the original is only in a hidden folder" in where and os.listdir(mail) == ["form.pdf"], (dest, where))
+    was, tempfile.tempdir = tempfile.tempdir, str(top / "temp"); zipped = top / "temp/Temp1_forms.zip"; zipped.mkdir(parents=True); (zipped / "form.pdf").write_bytes(b"%PDF"); dest, where = save(zipped, system=files); tempfile.tempdir = was; check("the same out of a zip, wherever Windows keeps what is only for now", dest == str(docs / "form (filled) (2).pdf"), (dest, where))
+    dest, where = save(mail); check("with the files part switched off it lies beside the original", dest == str(mail / "form (filled).pdf") and where == "next to the original", (dest, where)); undo.made = real
     # from a window
     r = Room("window"); p = r.put("Club.pdf", made.paper()); was = p.read_bytes(); mail = r.windows[3] = Fake(title="Welcome - Mail", text="Dear Grace Hopper,\nyour member number is A-1906.", at=dict(window_id=7), url="https://mail.example.com"); copy = p.with_name("Club (filled).pdf")
     r.brain.say = {"First name": ("Grace", "Dear Grace Hopper"), "Surname": ("Hopper", "Dear Grace Hopper"), "Member number": ("A-1906", "member number is A-1906"), "Place, date": (time.strftime("%m/%d/%Y"), "today")}; say = r.says("fill in this form from the mail", r.front(p), window=3); got = r.reads(copy, was)

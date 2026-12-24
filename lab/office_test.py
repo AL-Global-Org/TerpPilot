@@ -122,6 +122,21 @@ def table(d, look=True):
     d.app(lambda a: contextless(a, "M1", "'=1+1"))
     check("a cell that is left alone stays as it is", lambda: d.cells(put=[[None, "n"]], at="M1") and d.grid("M1:N1") == [["=1+1", "n"]] and d.undo() and d.grid("M1:N1") == [["=1+1", ""]] or d.grid("M1:N1")); d.app(lambda a: contextless(a, "M1", ""))
     check("a table of one row gets one total", lambda: d.cells(put=[["Thing", "Cost"], ["Pen", 3]], at="Q1") and d.cells(total="Cost") and d.cells(total="Cost") == "There is a total in R3 already." or d.o.last); d.cells(yes=True, delete="Q:R")
+    away = lambda: d.app(lambda a: a.show((40, 0, 40, 0)))          # with the cursor in a table, that one is meant anyway
+    d.cells(put=[["Guest", "Town"], ["Mia", "Rome"], ["Adam", "Oslo"], ["Zoe", None], ["Ben", "Graz"]], at="W1"); away()
+    check("a list of only words: the heading stays on top", lambda: d.cells(sort="W") == "Sorted 4 rows by Guest." and d.grid("W1:W5") == [["Guest"], ["Adam"], ["Ben"], ["Mia"], ["Zoe"]] or (d.o.last, d.grid("W1:X5"))); d.cells(yes=True, delete="W:X")
+    d.cells(put=[["Task", "Status"], ["Roof", "Open"], ["Door", "Paid"], ["Wall", "Open"], ["Attic", "Paid"]], at="W1"); away()
+    check("a word that is only in the rows means its column, for the whole table", lambda: d.say("sort by paid") and d.grid("X1:X5") == [["Status"], ["Open"], ["Open"], ["Paid"], ["Paid"]] or d.grid("W1:X5")); d.cells(yes=True, delete="W:X")
+    d.cells(put=[["Plan", None, "May"], ["Thing", "Shop", "Worth"], ["Rug", "Ikea", "tbd"], ["Desk", "Ikea", 120], ["Chair", "Otto", 40]], at="W1"); away()
+    check("a price that is still open: that row is sorted too, and a title stays where it is", lambda: d.cells(sort="W") == "Sorted 3 rows by Thing." and d.grid("W1:W5") == [["Plan"], ["Thing"], ["Chair"], ["Desk"], ["Rug"]] or (d.o.last, d.grid("W1:Y5"))); d.cells(yes=True, delete="W:Y")
+    d.cells(put=[["Time", "Voltage"], ["s", "V"], [3, 5], [1, 6]], at="W1"); away()
+    check("units under the names stay there", lambda: d.cells(sort="W") and d.grid("W1:W4") == [["Time"], ["s"], [1], [3]] or d.grid("W1:X4")); d.cells(yes=True, delete="W:X")
+    d.cells(put=[["Name"], ["Mia"], ["Adam"], ["Zoe"]], at="W1"); away()
+    check("one column of words, sorted by its name", lambda: d.say("sort by name") and d.grid("W1:W4") == [["Name"], ["Adam"], ["Mia"], ["Zoe"]] or d.grid("W1:W4")); d.cells(yes=True, delete="W:W")
+    d.cells(put=[["Income", "Worth"], ["Job", 3000], ["Tips", 120], [None, None], ["Expense", "Costs"], ["Rent", 900], ["Food", 350]], at="W1"); away()
+    check("two tables below each other: the one with the column he names is sorted", lambda: d.say("sort by worth") and d.grid("X1:X7") == [["Worth"], [120], [3000], [""], ["Costs"], [900], [350]] or d.grid("W1:X7")); away()
+    check("and gets the total", lambda: d.say("put a total under worth") and d.formulas("X4") == [["=SUM(X2:X3)"]] and d.grid("X8") == [[""]] or d.formulas("X1:X8")); away()
+    check("and the other one, now that they touch, by its own", lambda: d.say("sort by costs") and d.grid("X5:X7") == [["Costs"], [350], [900]] or d.grid("W1:X7")); d.cells(yes=True, delete="W:X")
     d.host.wait = lambda: d.app(lambda a: a.bring("Next year", False))
     check("a yes for one sheet is none for another", lambda: refuses(lambda: d.cells(yes=True, delete="40:40"), says="changed while") is True); d.host.wait = None; d.cells(sheet=d.first)
     check("a look that takes too long is given up, and the step behind it still runs", lambda: d.o.ask(d.window, lambda a: time.sleep(1.2), .2, True) is None and d.cells(put="ok", at="M1") and d.grid("M1") == [["ok"]] and d.undo())
@@ -208,9 +223,24 @@ def libre():
             except psutil.Error: pass
 
 
+def lists():
+    """One cell of Excel as Microsoft documents it: what is set as Formula gets an @ before a list, what is set as Formula2 does not. new: does it know Formula2?"""
+    def cell(new, kept):
+        class Cell:
+            Value = Value2 = property(lambda s: kept.get("v", "")); Formula = property(lambda s: kept["f"].replace("@", ""), lambda s, v: kept.update(f=v.replace("(A2", "(@A2")))
+            if new: Formula2 = property(lambda s: kept["f"], lambda s, v: kept.update(f=v))
+            def __setattr__(s, k, v): object.__setattr__(s, k, v) if hasattr(type(s), k) else (_ for _ in ()).throw(AttributeError(k))
+        sheet = types.SimpleNamespace(Name="Data", Range=lambda at: Cell()); return office.Excel(types.SimpleNamespace(Parent=types.SimpleNamespace(Worksheets=lambda n: sheet), ActiveSheet=sheet))
+    kept = dict(f="=SORT(A2:A9)"); x = cell(True, kept); x.write((1, 5, 1, 5), [["=UNIQUE(A2:A50)"]]); wrote = kept["f"]
+    check("a formula for a whole list goes in without an @, and undo puts such a one back", lambda: wrote == "=UNIQUE(A2:A50)" and x.back("", x.kept()) and kept["f"] == "=SORT(A2:A9)" or (wrote, kept)); kept["v"] = -2146826243
+    check("a list without room is told as what it is", lambda: x.wrong((1, 5, 1, 5)) == "#SPILL!" or x.values((1, 5, 1, 5))); old = dict(f=""); cell(False, old).write((1, 5, 1, 5), [["=SUM(A1:A9)"]])
+    check("an older Excel gets it as before", lambda: old["f"] == "=SUM(A1:A9)" or old)
+
+
 def microsoft():
     global TIMED
     TIMED = False
+    if "excel" in WHAT: lists()
     for kind, cls, run in (("excel", "XLMAIN", table), ("word", "OpusApp", text)):
         if kind not in WHAT: continue
         p = subprocess.Popen([sys.executable, str(HERE / "office_stand.py"), kind])
