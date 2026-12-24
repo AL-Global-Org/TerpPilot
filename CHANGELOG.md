@@ -2,6 +2,19 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.2
+
+One repair, for everybody with an Elgato microphone and Wave Link.
+
+### Fixed
+
+- **Your own words are yours, also with Elgato's Wave Link.** Wave Link plays your microphone to a device that calls and recordings listen to. TerpPilot heard that as somebody else on this PC: a spoken yes needed a click, and some things you said were taken for a video and ignored. What only Wave Link plays now counts as you, and a video that plays as well is still known as one. Try this: ask for something that needs a yes, and say "yes".
+
+### Known gaps
+
+- While another program records what the PC plays, like OBS, a spoken yes still needs a click with Wave Link.
+- Other mixers that play your microphone back, like Voicemeeter, have not been tried and are treated as before.
+
 ## 0.4.1
 
 One repair. In 0.4.0 the bar could say "Could not start".

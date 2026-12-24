@@ -3,7 +3,7 @@
     python lab/speakers_test.py plain       made-up voices: finding the loudspeaker in the microphone, and the rules of the real session. No model
     python lab/speakers_test.py             that, and whole scenes in real time: Windows' voices, a room, the real ears, the real session. Needs the speech model
 """
-import io, queue, sys, threading, time, wave
+import io, os, queue, sys, threading, time, wave
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
@@ -155,6 +155,47 @@ def rules():
         check("drowned out by a video, \"cancel that and open the calculator\" stops, and opens nothing", s.stopped == [1] and s.jobs.empty() and not s.head and not s.trying, (s.stopped, s.trying))
 
 
+def mixer():
+    """Wave Link plays his own microphone to a device for calls. Stand-ins for Windows' list of programs: what really runs here is never looked at."""
+    class One:
+        def __init__(s, loud=0.0): s.loud, s.gone = loud, False
+        def GetPeakValue(s):
+            if s.gone: raise OSError("unplugged")
+            return s.loud
+    class List(speakers.Sources):
+        mix, there, looks = True, (), 0
+        def look(s): s.looks += 1; s.mixer, s.meters = s.mix, list(s.there)
+    tone, none = np.full(160, .1, np.float32), np.zeros(160, np.float32)
+    def ask(l, begin, seconds, x=tone): return [l.handed_on(x, begin + i / 100) for i in range(int(seconds * 100))]
+    l = List(1); l.there = [One()]; check("only the mixer plays: that is he himself", all(ask(l, 100, 2)))
+    song = One(.2); l.there = [One(), song]; got = ask(l, 102, 1); check("a video begins: known as one within .5 s", 0 < sum(got) <= 45 and not any(got[45:]), sum(got)); l.looks = 0; ask(l, 103, 5); check("     and while it plays the programs are not listed again and again", l.looks == 0, l.looks)
+    song.loud = 0; got = ask(l, 108, 1); check("     it stops: half a second later he is himself again", not any(got[:45]) and all(got[65:]), got.index(True)); song.loud = .2; check("     it goes on: known at once", sum(ask(l, 109, 1)) <= 10)
+    song.gone, l.there = True, [One()]; got = ask(l, 110, 1); check("     its device is unplugged: nothing breaks, and when in doubt it is a video", not any(got[:45]) and all(got[65:]), got.index(True)); check("silence asks Windows for nothing", ask(l, 111, 1, none) and l.asked < 111 and l.handed_on(np.zeros(0, np.float32), 112))
+    l = List(1); l.mix, l.there = False, [One()]; check("no mixer: every sound is a program's, as ever, and the list is made every five seconds", not any(ask(l, 100, 12)) and l.looks == 3, l.looks); l.mix = True; check("     it is started in the middle of a call", all(ask(l, 117, 1)))
+    l = List(1); l.look = lambda: 1 / 0; check("Windows gives no list: as if there were no mixer", not any(ask(l, 100, 12)))
+    class No(Exception): pass
+    def process(names, above): return Fake(Error=No, Process=lambda pid: Fake(name=lambda: names[pid], parents=lambda: [Fake(pid=p) for p in above.get(pid, [])]) if pid in names else (_ for _ in ()).throw(No()))
+    me = os.getpid(); ps = process({-1: "electron.exe", -2: "electron.exe", -3: "Elgato.WaveLink.exe", -4: "chrome.exe", me: "python.exe", -5: "chrome.exe"}, {-1: [me], -2: [-1, me], -4: [-9], -5: [me]}); got = [speakers.Sources(-1).kind(ps, x) for x in (-1, -2, me, -3, -4, -5, -6)]
+    check("which program is which: its window and itself, for it listens; the mixer; and all the others, even one it has opened for him", got == ["own", "own", "own", "mixer", "other", "other", "other"], got)
+    # the whole guard: his microphone, and the same a moment earlier or later out of the mixer
+    def call(lag, played, mixed=True, words=1.5, start=100.0):
+        his, n = babble(2, words, 190), int((10 + words + .4) * RATE); mic = np.zeros(n, np.float32); mic[10 * RATE:10 * RATE + len(his)] = his; copy = np.roll(mic, int(lag * RATE)) * .5; mic = mic + np.random.default_rng(3).normal(0, .0008, n).astype(np.float32); s = Speakers(); s.on = True; s.talks = lambda x: 1.0
+        l = List(1); there = One(); l.there, out = [there], []
+        for i in range(0, n - 511, 512):
+            for j in range(i, i + 512, 128): there.loud = float(np.abs(played[j:j + 128]).max()) if len(played) > j else 0.0; x = copy[j:j + 128] + (played[j:j + 128] if len(played) > j else 0); at = start + (j + 128) / RATE + .01; s.played(x, at, mixed and l.handed_on(x, at))
+            out.append(back(s.clean(bits(mic[i:i + 512]), start + (i + 512) / RATE + .04)))
+        return s, s.theirs(start + 10.04, start + 10.04 + words), s.talking > 0, np.concatenate(out), mic
+    empty = np.zeros(0, np.float32); lags = (-.04, -.02, 0, .02, .04, .1); was = [call(x, empty, False) for x in lags]; now = [call(x, empty) for x in lags]
+    check("his microphone comes back out of a mixer: without the rule his words are thrown away and his yes is refused", any(x[1] for x in was) and all(x[2] for x in was), [x[1] for x in was]); check("     with it they are his, whenever the copy comes, nobody else is heard, and not one bit of them is changed", not any(x[1] or x[2] for x in now) and all(x[3].tobytes() == back(bits(x[4][:len(x[3])])).tobytes() for x in now), [x[1:3] for x in now])
+    for mixed in (False, True):
+        s = session(True, call(.02, empty, mixed, start=P() - 11.9)[0]); done = []; t = threading.Thread(target=lambda: done.append(s.approve("Delete order", ["Standing mat"])), daemon=True); t.start()
+        while not s.told: time.sleep(.001)
+        s.on_voice("said", dict(text="Delete order: Standing mat. Should I?", final=True)); time.sleep(.01); s.turn_here("Yes, do it.", P() - .005, P()); t.join(.3); check("     a question is open and he says yes: " + ("it counts" if mixed else "refused without the rule"), done == [True] * mixed, done); s.pending and s.answer(False, "test"); t.join(2)
+    video = babble(1, 12, 110); s, theirs, talk, *_ = call(.02, video); check("     a video plays as well: somebody is heard", talk and s.sounding > 111)
+    s = Speakers(); s.on, s.talks = True, lambda x: 1.0; s.again(babble(1, 1, 110)); s.own[1] = 100; [s.played(tone, 100 + i / 100, True) for i in range(1, 50)]; check("     TerpPilot plays a piece of a video again: that is somebody, mixer or not", s.talking > 100 and s.loud.last(s.loud.at - 20, s.loud.at).any())
+    late = np.concatenate((np.zeros(int(10.3 * RATE), np.float32), babble(1, 3, 110))); (s, _, talk, *_), (whole, *_) = (call(.02, late, mixed, .2) for mixed in (True, False)); at = int(110.3 * RATE / HOP); check("     one that begins right after his words: not a moment of it is lost", talk and s.loud.at == whole.loud.at and np.array_equal(s.loud.last(at, s.loud.at), whole.loud.last(at, s.loud.at)))
+
+
 def tapping():
     """Opening and closing with the call, with a stand-in for Windows."""
     taps, notes, live = [], [], [False]
@@ -253,6 +294,6 @@ def scenes():
 
 
 if __name__ == "__main__":
-    sound(); rules(); tapping()
+    sound(); rules(); mixer(); tapping()
     if sys.argv[1:] != ["plain"]: scenes()
-    print("all good" if not bad else f"{bad} wrong"); sys.stdout.flush(); import os; os._exit(bool(bad))
+    print("all good" if not bad else f"{bad} wrong"); sys.stdout.flush(); os._exit(bool(bad))
