@@ -311,6 +311,11 @@ def ticked(step, window, meant=None):
 INTO = re.compile(r"(?i)\b(?:to|into|as|with|by|says?|reads?|called)\b|[=:\u2192]")          # behind it stands what is to be written
 
 
+def bare(label):
+    """The name of a cell without what newer programs say behind it: "In stock Row 3, Not sorted."."""
+    return re.sub(r"(?<=\d),\D*$", "", label or "")
+
+
 def table(rows):
     """The cells of a table, whose names are only their column and the number of their row, "In stock Row 3": the headings, and for each row what is in it. The names of its cells begin with a heading.
     Nothing is known of them when two are called the same, or when a heading comes after cells: those are two tables."""
@@ -320,7 +325,7 @@ def table(rows):
         return heads, {}
     for r in rows:
         for h in heads if r["role"] != "Header" else ():
-            if hit := re.fullmatch(re.escape(h) + r"(\W+[^\W\d]+\W+\d+)", r.get("label") or ""):
+            if hit := re.fullmatch(re.escape(h) + r"(\W+[^\W\d]+\W+\d+)", bare(r.get("label"))):
                 if h in lines.setdefault(hit[1], {}):
                     return heads, {}
                 lines[hit[1]][h] = str(r.get("value") or "")
@@ -337,7 +342,7 @@ def in_table(label, goal, rows):
     """Is this the cell of a table, and does he call its row by its whole name and no other row by anything? Only then nobody has to be asked.
     Every single word of the request has to be known here: the name, a heading, a number, or one of PLAIN. "One down from the honey", "not the honey" and "rename" are in none of them."""
     heads, lines = table(rows)
-    at, head = next(((n, h) for n, line in lines.items() for h in line if label == h + n), (None, None))
+    at, head = next(((n, h) for n, line in lines.items() for h in line if bare(label) == h + n), (None, None))
     if at is None or head == heads[0] and stems(goal) & stems(head):         # the names themselves are to be changed
         return False
     said = re.findall(r"\w+", re.sub(r"['\u2019]s\b", "", goal.casefold()))
@@ -436,7 +441,8 @@ class Guard:
         line = {h + n: n for n, x in table(list(rows.values()))[1].items() for h in x}
         inside = lambda r: rows.get(r.get("parent_index")) if r and r["role"] == "Edit" else None
         to = rows.get(step.get("id")) if step["do"] == "set" else next((r for r in rows.values() if inside(r) and inside(r)["role"] == "DataItem"), None)
-        return line.get(((inside(to) or to) if to else {}).get("label"), line.get(self.cell)) != line.get(self.cell)
+        mine = line.get(bare(self.cell))
+        return line.get(bare(((inside(to) or to) if to else {}).get("label")), mine) != mine
 
     def named(self, step, rows):
         """Does the control with this id have this name? If not, but exactly one other does, that is the one that was meant."""
@@ -485,7 +491,7 @@ class Guard:
                 same = exact
         self.twins = same if mine and len(same) > 1 else []
         name = titles(window.rows.values())
-        them = [name.get(x) for x in sorted(self.twins, key=lambda x: x != label)]       # the row it clicked comes first
+        them = [name.get(bare(x)) for x in sorted(self.twins, key=lambda x: x != label)]       # the row it clicked comes first
         if all(them) and len({x.casefold() for x in them}) == len(them):
             self.twins = them
 
