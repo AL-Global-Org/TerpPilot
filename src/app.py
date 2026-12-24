@@ -1945,7 +1945,7 @@ class Session:
         now, before = time.perf_counter(), seen[0]
         seen[0] = now
         rings = self.timers and self.timers.ringing
-        if .04 < now - before < .6 and (rings or self.active or self.pending or self.dictation.on or self.terppilot.roll.on or self.ringing or self.host.busy()):
+        if .04 < now - before < .6 and (rings or self.at_work()):
             seen[0] = 0.0
             self.log("escape")
             rings and self.quieted()
@@ -2026,9 +2026,13 @@ class Session:
             p["press"] = True
             self.speak("Somebody else can be heard on this PC, so this one needs a click.")
 
+    def at_work(self):
+        """Is there anything that a typed stop, or Escape twice, could end?"""
+        return bool(self.active or self.pending or self.trying or self.his_part() or not self.jobs.empty() or self.alone and self.speaking or self.dictation.on or self.terppilot.roll.on or self.ringing or self.host.busy())
+
     def running(self, text):
-        """Is there anything that these words could end? A teammate that an add-on has at work beside the PC counts only for a plain stop, and only when there is no job."""
-        return bool(self.active or self.pending or self.his_part() or not self.terppilot.roll.on and (words.is_stop(text) or words.stops_all(text)) and extras.those(self.host, "busy"))
+        """Is there anything that these words could end? A teammate that an add-on has at work beside the PC counts only for a plain stop, and only when there is no job. So does a PC about to shut down."""
+        return bool(self.active or self.pending or self.his_part() or not self.terppilot.roll.on and (words.is_stop(text) or words.stops_all(text)) and (extras.those(self.host, "busy") or "system" in self.host.addons and self.host.system.busy()))
 
     def stop(self, quiet=False, everybody=False):
         """With a job on the PC, an add-on that works by itself beside it goes on, unless he means everybody or the call is over."""
@@ -2354,7 +2358,7 @@ class Session:
         if (agenda := self.host.addons.get("agenda")) and (found := agenda.pasted(text)):       # his calendar's private address: it is not written down and goes to nobody
             return self.push(t="note", text=agenda.asked(dict(do="add", address=found)))
         self.moved = self.his = time.time()
-        live = self.state == "live"
+        live, at_work = self.state == "live", words.is_stop(text) and self.at_work()       # asked before its voice is quiet: that counts as well
         if self.alone:
             (self.host.count if self.mode == "count" else self.voice).hush()         # he is doing something else now, so it does not go on talking
         if self.rung(text):
@@ -2362,7 +2366,7 @@ class Session:
         if self.ends(text):
             return self.enough(text)
         if words.is_stop(text):
-            if not (self.active or self.pending or not self.jobs.empty() or self.host.busy()):
+            if not (at_work or words.stops_all(text)):
                 return self.push(t="note", text="Nothing is running")
             self.stop(everybody=words.stops_all(text))
             return self.terppilot.clear.set()

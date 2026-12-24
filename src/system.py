@@ -1003,9 +1003,13 @@ class System:
         if self.home:
             pc.keep(self.home, json.dumps(self.kept, ensure_ascii=False))
 
+    def busy(self):
+        """The PC is about to go down: a stop has to get through although nothing else is at work."""
+        return time.time() - self.down < 12
+
     def stop(self):
         self.halt = self.files.stopped = True
-        if time.time() - self.down < 12:        # "stop" while the PC is about to go down
+        if self.busy():
             self.down = 0
             self.power.cancel()
 

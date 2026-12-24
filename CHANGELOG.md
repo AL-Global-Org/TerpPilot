@@ -6,6 +6,7 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ### Fixed
 
+- **Saying "stop" calls off a shutdown.** "The PC shuts down in ten seconds. Say stop if you changed your mind", it said, and then a spoken stop did nothing. Only a typed one and pressing Escape twice worked. Now all of them do.
 - **Every request begins sooner.** Before each one, TerpPilot asked itself whether something was still going on, and by mistake that measured the processor of the PC first. It also always came out as yes. Now nothing is measured, and the list of open windows is read once instead of twice.
 - **A call that the start phrase or a held key began closes the microphone after 45 quiet seconds.** That was always meant to be so, but because of the same mistake it stayed open for three minutes.
 - **"Say that again" is instant, and "stop" says when nothing is running.** Both came from the same mistake.

@@ -55,5 +55,35 @@ def call():
     return s
 
 
-current(); s = call()
+class Keys:
+    """Windows, but with an Escape key of our own."""
+    def __init__(s, u, down): s.u, s.down = u, down
+    def __getattr__(s, n): return getattr(s.u, n)
+    def GetAsyncKeyState(s, key): return s.down.pop() if key == 0x1B and s.down else 0
+
+
+def stops(s):
+    """"The PC shuts down in ten seconds. Say stop if you changed your mind." No request runs any more then, and it has to work in every way he can say it."""
+    system, down, off, was, power = s.host.system, [], [], native.u, s.host.system.power
+    def typed(): s.written("stop")
+    def heard(): s.over = 0.0; t = time.perf_counter(); s.turn_here("stop", t - .5, t)
+    def service(): s.over = 0.0; s.settled("stop", time.perf_counter())
+    def escape(): down[:] = [1, 1]; s.escape(); time.sleep(.06); s.escape()
+    s.watch_order = lambda tick: None           # the app looks at the key all the time, and here only we press it
+    s.state = "live"
+    native.u, system.power = Keys(was, down), Fake(cancel=lambda: off.append("called off"))
+    try:
+        for name, way in (("typed", typed), ("by the microphone", heard), ("by the voice service", service), ("Escape twice", escape)):
+            system.down = time.time(); off.clear(); soak.seen.clear(); way()
+            check(f"stop while the PC is about to shut down, {name}: it stays on", off == ["called off"] and not system.busy() and "Nothing is running" not in soak.texts("note"), (off, soak.texts("note")))
+            system.down = time.time() - 20; off.clear(); way(); check("  and long after that there is nothing to call off", off == [], off); system.down = 0
+            if way in (typed, escape):          # said aloud it is a word for the dictation, see dictate_test.py
+                s.dictation.on = True; way(); check(f"stop while he dictates, {name}: it ends", not s.dictation.on); s.dictation.on = False
+        system.down, s.over = time.time(), 0.0; off.clear(); t = time.perf_counter(); s.turn_here("stop", t - .5, t); s.settled("stop", t - .5)
+        check("both listeners write the same stop down: one stop, and nothing goes to the brain", off == ["called off"] and s.jobs.empty(), off)
+    finally:
+        native.u, system.power, s.state = was, power, "off"
+
+
+current(); s = call(); stops(s)
 print(f"{len(soak.failed)} failed" if soak.failed else "All good."); s.close(); sys.stdout.flush(); app.os._exit(bool(soak.failed))
