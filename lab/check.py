@@ -193,6 +193,7 @@ def read(paths, tmp, top=TOP, public=SRC != TOP):
 # ---- the tests ---------------------------------------------------------------------
 GOING = set()
 TESTS.append("oneword_test.py")
+TESTS.append("idle_test.py")
 
 
 def end(p): subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=HIDE); p.wait()

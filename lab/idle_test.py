@@ -1,0 +1,59 @@
+"""What every sentence costs before the brain is asked: nothing may measure this PC, wait or count windows twice for it, and a call where nothing goes on must know that.
+
+    python lab/idle_test.py        the real session with all its add-ons, a stand-in for the driver. No model, no window, no sound
+"""
+import sys
+import threading
+import time
+from types import SimpleNamespace as Fake
+import soak_test as soak
+from soak_test import app, check, parts
+import desktop, native
+
+
+def current():
+    """His ears ask for the window in front, and right after that whoever does the work."""
+    asked, there = [], {1, 2}
+    row = lambda n: dict(window_id=n, pid=5, title=f"Window {n}", app_name="order.exe", is_on_screen=True, minimized=False, bounds=dict(width=500), z_index=9 - n)
+    d = desktop.Desktop(Fake(call=lambda tool, **k: (asked.append(tool), dict(ok=True, data=dict(windows=[row(n) for n in sorted(there)])))[1])); small = set()
+    was, native.u = native.u, Fake(IsWindowVisible=lambda h: h.value in there, IsIconic=lambda h: h.value in small)
+    kind, desktop.page.modern = desktop.page.modern, lambda h: False
+    def at(): n, w = len(asked), d.current(); return w and w.at["window_id"], len(asked) - n
+    try:
+        d.front = 1; check("the list of windows is asked for once, not once per question", [at(), at()] == [(1, 1), (1, 0)])
+        d.front = 2; check("he is in another window: looked at anew", at() == (2, 1)); check("  and that is kept", at() == (2, 0))
+        small.add(2); check("he made it small: looked at anew", at()[1] == 1); small.clear(); at()
+        there.discard(2); check("it closed: the one behind it", at() == (1, 1)); check("  and while the one he is in is unknown, every time", at() == (1, 1))
+        d.front = 1; at(); d.last = d.last[0], d.last[1] - 1.1; check("after a second it is looked at anew", at() == (1, 1))
+        there.clear(); check("no window at all", [at(), at()] == [(None, 1), (None, 1)])
+    finally:
+        native.u, desktop.page.modern = was, kind
+
+
+def call():
+    soak.how(); parts.NOW = parts.read("none"); parts.NOW["voice"]["use"], parts.NOW["ears"]["use"], parts.NOW["addons"]["leave_out"] = "none", "off", ["agents"]
+    s = app.Session(soak.push, set(), soak.OUT / "data/calls"); s.desktop.current = lambda: None; host = s.host
+    check("all of its add-ons are there", len(host.addons) > 25 and {"system", "narrate"} <= set(host.addons), len(host.addons))
+    odd = {n: got for n, a in host.addons.items() if (got := getattr(a, "busy", bool)()) not in (False, None)}
+    check("nothing goes on, and every add-on says so", not odd, odd); check("  and so does the host", host.busy() is False)
+    system, slept = sys.modules["system"], []
+    was, nap, system.procs = system.procs, time.sleep, lambda: (slept.append("listed the programs"), was())[1]
+    mine = threading.get_ident(); time.sleep = lambda n: (threading.get_ident() == mine and slept.append(f"waited {n} s"), nap(n))[1]
+    try:
+        for text in ("Archive this one.", "Put Ada Lovelace in as the customer.", "Who wrote about the standing mats?", "Say that again.", "Go on."): app.reflex.shaped(app.reflex.gist(text)); host.quick(text, None)
+    finally:
+        system.procs, time.sleep = was, nap
+    check("trying a sentence without a model lists no programs and waits for nothing", not slept, slept)
+    s.lastly = "It is raining."; check('"say that again" needs no model', (host.quick("say that again", None) or {}).get("act") == "again")
+    soak.seen.clear(); s.written("stop"); check('"stop" with nothing going on says that', "Nothing is running" in soak.texts("note"), soak.seen)
+    ends, end, s.end = [], s.end, lambda why: ends.append(why)
+    s.state, s.idle = "live", app.BRIEF
+    for quiet in (app.BRIEF - 10, app.BRIEF + 10): s.moved = s.his = time.time() - quiet; s.limits(); ends.append(quiet)
+    check("a call that the start phrase or a held key began closes the microphone after its short limit, and not before", ends == [app.BRIEF - 10, "Nobody spoke, so I hung up.", app.BRIEF + 10], ends)
+    s.state, s.idle, s.end = "off", 0, end
+    check('"what is my PC doing" is still answered', "processor is at" in host.addons["system"].do_pc(dict(about="cpu"), None))
+    return s
+
+
+current(); s = call()
+print(f"{len(soak.failed)} failed" if soak.failed else "All good."); s.close(); sys.stdout.flush(); app.os._exit(bool(soak.failed))

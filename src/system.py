@@ -2169,7 +2169,7 @@ class System:
                 total[nice(name)] += amount
         return total.most_common(n)
 
-    def busy(self):
+    def load(self):                 # not "busy": that is what the host asks every add-on, many times a minute, and means "is it doing something for him"
         a, t = procs(), time.perf_counter()
         time.sleep(.12)
         b, real = procs(), (time.perf_counter() - t) * 1e7 * os.cpu_count()
@@ -2209,7 +2209,7 @@ class System:
         if text := self.pulse.answer(about, str(step.get("which") or ""), step.get("loose")):
             return text
         if about in ("cpu", "processor"):
-            return self.busy()
+            return self.load()
         if about in ("memory", "ram"):
             return self.memory()
         if about in ("gpu", "graphics", "graphics card"):
@@ -2234,7 +2234,7 @@ class System:
             card = " " + self.graphics()
         except Trouble:
             card = ""
-        return (f"{listed(hung)} is not responding. " if hung else "") + self.busy() + " " + self.memory() + card
+        return (f"{listed(hung)} is not responding. " if hung else "") + self.load() + " " + self.memory() + card
 
     def do_force_close(self, step, window):
         """End a stuck app, and what it started. Never Windows itself, and never this program."""

@@ -2,6 +2,19 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.5
+
+### Fixed
+
+- **Every request begins sooner.** Before each one, TerpPilot asked itself whether something was still going on, and by mistake that measured the processor of the PC first. It also always came out as yes. Now nothing is measured, and the list of open windows is read once instead of twice.
+- **A call that the start phrase or a held key began closes the microphone after 45 quiet seconds.** That was always meant to be so, but because of the same mistake it stayed open for three minutes.
+- **"Say that again" is instant, and "stop" says when nothing is running.** Both came from the same mistake.
+- **A page that is being loaded again no longer ends a request with an error,** when it goes away in the moment it is looked for.
+
+### Known gaps
+
+- A call you begin with a click still stays open for three quiet minutes. "Hang up after one minute of silence" makes that shorter.
+
 ## 0.4.4
 
 Two things that went wrong in real use: a search that looked for the wrong words, and a pause that did nothing.

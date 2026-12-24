@@ -46,6 +46,7 @@ class Desktop:
         self.hands, self.memory, self.eyes, self.mine = hands, memory, eyes, mine
         self.only = only            # tests: the only processes that may be seen or touched
         self.front, self.numbers, self.apps, self.counting = None, {}, None, threading.Lock()
+        self.last = None, 0.0               # what current() found last, and when
         self.rolling = lambda: False    # is a page scrolling by itself right now
         self.seen = {}              # when each title was last in front, to know which of two Twitch tabs he means
         self.watching, self.opener = True, native.launch
@@ -173,8 +174,13 @@ class Desktop:
         return self.at(x)
 
     def current(self):
-        found = self.windows()
-        return self.at(found[0]) if found and not found[0]["minimized"] else None
+        x, when = self.last                 # his ears ask, and right after that whoever does the work. The list takes 40 to 180 ms, and the window he is in stands first in it anyway
+        there = native.w.HWND(x and x["window_id"])
+        if not (x and x["window_id"] == self.front and time.perf_counter() - when < 1 and native.u.IsWindowVisible(there) and not native.u.IsIconic(there)):
+            when, found = time.perf_counter(), self.windows()
+            x = found[0] if found and not found[0]["minimized"] else None
+            self.last = x, when
+        return self.at(x) if x else None
 
     def known(self, hwnd):
         """That window, if it is still there. It may be behind others."""
