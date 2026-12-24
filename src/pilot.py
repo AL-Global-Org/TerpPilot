@@ -2768,7 +2768,7 @@ class TerpPilot:
                 text = "Erased " + self.draft[2][:60]
             elif kind == "down to":
                 step = dict(do="scroll", to=value)
-                if not page.find(value, self.check, 5):
+                if not page.find(value, self.check, 5, test=reflex.SECTION.fullmatch):
                     return None
                 pressed, text = True, f"Scrolled to {name}"
             elif kind == "roll":

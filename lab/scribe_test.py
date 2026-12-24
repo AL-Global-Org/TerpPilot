@@ -101,6 +101,9 @@ def say():
 check("ears: ElevenLabs' words", (g := say()) == [("Click Kubek.", True)], g)
 tone = np.concatenate((tone, np.zeros(512 * 5, np.float32), tone)); seen.clear(); check("ears: a small gap in a word stays with ElevenLabs, and all of it is sent", (g := say()) == [("Click Kubek.", True)] and [x for x in seen if x[0] == "sound"][-1][1] > len(tone) * 2, g)
 e.here = lambda: True; seen.clear(); check("ears: after \"hold on a second\" nothing he says leaves this PC", (g := say()) == [("local words", False)] and not seen, (g, seen)); e.here = lambda: False
+e.here = lambda: True; e.longest = 16000; begins = "local"; e.waited = lambda: lambda text: text.startswith(begins)
+check("ears: on hold, a long sentence that begins with \"I'm back\" is heard whole, here", (g := say()) == [("local words", False)], g)
+begins = "other"; check("ears: on hold, a long sentence to somebody else is not", (g := say()) == [], g); e.here, e.longest, e.waited = lambda: False, ears.LONGEST, lambda: None
 import tongue
 lines = lambda: [x[2].get("language_code") for x in seen if x[0] == "open"]; other = []; ears.read = lambda model, what, names=None: other and setattr(tongue, "code", other[0]) or "local words"
 broken, tone = tone, tone[:19200]; tongue.use("any"); seen.clear(); check("ears: any language, and he goes on in the same one", (g := say()) == [("Click Kubek.", True)] and not lines(), g)

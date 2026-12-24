@@ -1762,14 +1762,15 @@ class Page(Window):
         p = p and p.QueryInterface(U.IUIAutomationScrollPattern)
         return p if p and p.CurrentVerticallyScrollable and p.CurrentVerticalViewSize < 95 else None
 
-    def find(self, what, check=lambda: None, wait=15, exact=False):
+    def find(self, what, check=lambda: None, wait=15, exact=False, test=None):
         """Bring into view what is further up or down in a list. Apps with long lists keep only the rows that can be seen, so it is looked for screen by
-        screen: small lists first, because they hold the names, and the big one last. Gives the row, or nothing, and then every list is where it was."""
+        screen: small lists first, because they hold the names, and the big one last. Gives the row, or nothing, and then every list is where it was.
+        test: which of the names that have it in them can be meant."""
         want = " ".join(words.clean(what))
 
         def best(rows):
             """The row that is called that, or says it; and one that only resembles it."""
-            rows = [r for r in rows if r["label"] and r["role"] != "Edit"]
+            rows = [r for r in rows if r["label"] and r["role"] != "Edit" and (not test or test(r["label"]))]
             hit = next((r for r in rows if r["role"] != "Text" and want in (reflex.label(r), reflex.lead(r))), None)
             said = [r for r in rows if f" {want} " in f" {' '.join(words.clean(r['label']))} "]
             return hit or None if exact else hit or next((r for r in said if r["role"] == "Text"), None), None if exact else next(iter(said), None)
@@ -1785,7 +1786,7 @@ class Page(Window):
             parts = self.parts(True)
         except (comtypes.COMError, ValueError):
             raise Stop("the lists of this window cannot be read right now")
-        if self.told_of(want, what, len(parts) < 2) and (hit := best(self.steady().body)[0]):
+        if self.told_of(want, what, len(parts) < 2 or bool(test), test) and (hit := best(self.steady().body)[0]):
             return hit
         big = parts.pop(0) if parts else None
         parts = sorted(parts[::-1], key=lambda p: not self.scroller(p)) + [big] * bool(big)     # those that scroll when asked are the fastest
@@ -1810,10 +1811,10 @@ class Page(Window):
                     raise Stop("the window is gone")
                 continue                                # that part went away meanwhile
         if isinstance(close, str):                      # further away: its full name finds it again
-            return self.find(close, check, max(3, end - time.perf_counter())) if close != what else None
+            return self.find(close, check, max(3, end - time.perf_counter()), test=test) if close != what else None
         return close
 
-    def told_of(self, want, what, said):
+    def told_of(self, want, what, said, test=None):
         """Many pages tell of things that cannot be seen right now, and show them when asked. That is much faster than looking screen by screen.
         said: also words that only occur in something, if there is no list in which something is called that."""
         a, near = client(), None
@@ -1821,6 +1822,8 @@ class Page(Window):
             found = (self.doc or a.ElementFromHandle(self.at["window_id"])).FindAll(4, a.CreatePropertyConditionEx(NAME, what, 3))        # 3: anywhere in the name, capitals or not
             for el in (found.GetElement(i) for i in range(min(found.Length, 200))):
                 name = " ".join(words.clean(el.CurrentName or ""))
+                if test and not test(el.CurrentName or ""):
+                    continue
                 if name == want and el.CurrentControlType != 50020:
                     near = el
                     break

@@ -344,7 +344,7 @@ class Session:
     def new_ears(self, setup=None):
         s = setup or parts.now()
         if s["voice"]["use"] != "local":
-            return Ears(self.here, want=s["ears"], tell=self.served)
+            return Ears(self.here, want=s["ears"], tell=self.served, waited=lambda: self.mode == "hold" and words.returns)
         return Ears(self.turn_here, whole=True, begins=self.begins, nothing=self.nothing, watch=lambda: self.speaking and not self.far(), partly=self.partly, want=s["ears"], tell=self.served)
 
     def served(self, text, bad):
@@ -954,12 +954,12 @@ class Session:
                 self.dictation.add(text)
             return True
         if self.mode == "hold":
-            if ask == "back" or ask == "loud" or re.match(r"(?:(?:hey|okay|ok|yo) )?(?:terp|terp ?pilot|terp)\b", " ".join(words.clean(text))):
+            if words.returns(text):
                 self.set_mode("", "Listening")
                 if ask == "back" and self.narrate and (rest := self.narrate.rest(text)):      # "okay, go on": with what it was saying when he asked for a moment
                     self.rest = None
                     self.speak(rest)
-                elif source == "here" and (more := words.since(text)):       # the voice service was cut off and heard none of it
+                elif source == "here" and (more := words.since(text, lambda more: reflex.shaped(reflex.gist(more)))):       # the voice service was cut off and heard none of it
                     threading.Thread(target=self.written, args=(more,), daemon=True).start()
             return True
         if ask == "hold" and (self.active or self.pending or self.terppilot.roll.on or held.on()):

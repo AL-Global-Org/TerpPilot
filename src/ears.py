@@ -186,7 +186,7 @@ def voices():
 
 
 class Ears:
-    def __init__(self, heard, model=None, whole=False, begins=lambda: None, nothing=lambda: None, watch=lambda: False, partly=lambda text: None, want=None, ending=None, tell=None):
+    def __init__(self, heard, model=None, whole=False, begins=lambda: None, nothing=lambda: None, watch=lambda: False, partly=lambda text: None, want=None, ending=None, tell=None, waited=None):
         """want: another [ears] table than the one in force. tell(text, bad): how a speech server is doing, if he has one. whole: there is nobody else to listen, so long sentences count as well. begins: somebody is really talking now. nothing: there were no words in it.
         watch: is it worth knowing what he says before he has said it all? Then partly gets the words so far, a few times in the first two seconds.
         ending: the place for a small model that hears whether a sentence is over. It gets the phrase so far, 16,000 numbers a second, and gives 0 to 1; words.patience() makes the wait of it.
@@ -199,6 +199,7 @@ class Ears:
         self.names = None                       # what is on the screen, see likely.Around
         self.apart = lambda: False              # is only the far louder part of a phrase wanted, and not the voice's own words before it? See count.py
         self.whole, self.longest = whole, 28 * RATE if whole else LONGEST
+        self.waited = waited or (lambda: None)  # gives a test for how a sentence begins that is wanted whole, however long it is. Else nothing
         self.want, self.tell = want or parts.now()["ears"], tell
         self.up = threading.Event()             # set once it listens, or cannot
         self.talking, self.since = False, 0.0   # is somebody speaking right now, and since when
@@ -360,6 +361,8 @@ class Ears:
                         tell(lambda: setattr(self, "sure", float(self.ending(np.concatenate(phrase)))))
                     fits = self.whole or len(phrase) * FRAME <= self.longest
                     said = self.far.end() if self.far else None       # that one is good at long sentences as well
+                    if not fits and said is None and (test := self.waited()) and test(words_in(np.concatenate(phrase)[:4 * RATE])):
+                        fits = True                                   # "I'm back, can you ...": nobody else hears him now
                     mine = None
                     if self.far and tongue.pick == "any":             # only this PC tells which language that was
                         mine = words_in(np.concatenate(phrase)[:None if fits else self.longest], self.names)

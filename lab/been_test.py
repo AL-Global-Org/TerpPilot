@@ -55,7 +55,7 @@ class Call(app.Session):
     def written(s, text): s.did.append(text)
 def after(said, source="here"):
     c = Call(); done = c.moded(said, source); time.sleep(.05); return done, c.mode, c.did
-for said, want in (("I'm back, open the calculator.", ["open the calculator."]), ("Okay, I'm back. So what is on my calendar?", ["what is on my calendar?"]), ("Hey Terp, open the calculator", ["open the calculator"]), ("I'm back.", []), ("I'm back, sorry about that.", []), ("Terp?", [])):
+for said, want in (("I'm back, open the calculator.", ["open the calculator."]), ("Okay, I'm back. So what is on my calendar?", ["what is on my calendar?"]), ("Hey Terp, open the calculator", ["open the calculator"]), ("I'm back, go back.", ["go back."]), ("I'm back, louder", ["louder"]), ("I'm back.", []), ("I'm back, sorry about that.", []), ("Terp?", [])):
     check(f"back, and nothing he said is lost: {said}", after(said) == (True, "", want), after(said))
 check("he still talks to somebody else: nothing is passed on", after("open the window please, it is hot in here") == (True, "hold", []), after("open the window please, it is hot in here"))
 check("the voice service heard it as well: it passes the rest on itself", after("I'm back, open the calculator.", "voice") == (True, "", []))
@@ -77,6 +77,19 @@ class Player(tunes.Tunes): check = lambda s: None
 def plays(site): return Player.__new__(Player).plays(site, dict(role="Hyperlink", value=SONG), "Kubek", {}, False, False)
 quiet = Site(); check("a song that stays is playing, and nothing is opened twice", plays(quiet) and not quiet.visits)
 back = Site(.15); check("taken away again by a late \"back\": it is opened again, and then it plays", plays(back) and back.visits == [SONG], back.visits)
+
+
+# ---- "Scroll to the comments" under a video whose name has that word in it
+import page as pages, reflex
+class Under(pages.Page):
+    def __init__(s, *labels): s.body, s.at = [dict(role="Text", label=x) for x in labels], dict(window_id=0)
+    def read(s, *a): return s
+    steady = read
+    def parts(s, turned=False): return []
+    def told_of(s, *a): return False
+heading = reflex.SECTION.fullmatch
+check("the video's name is not the comments", Under("Reading Your Comments", "Kubek").find("Comments", test=heading) is None)
+check("their heading is", (Under("Reading Your Comments", "1,204 Comments").find("Comments", test=heading) or {}).get("label") == "1,204 Comments")
 
 
 # ---- Notepad++ is not Notepad: with both open, "close Notepad++" closed the other one

@@ -512,6 +512,8 @@ def held(text):
 
 COMMENTS = re.compile(r"(?:(?:scroll|go)(?: (?:all the way|right|on))?(?: down)?(?: (?:to|until i (?:can )?see|(?:so (?:that )?)?i can (?:see|read)|so we can (?:see|read)|and show me))|show me|let me see|let's (?:see|read)) the comments?(?: section)?")
 
+SECTION = re.compile(r"\s*(?:[\d.,\s]+[kmb]?\s*)?comments(?:\s*[\d.,]+[kmb]?|\s+are turned off.*)?\s*", re.I)      # how that part of the page is headed. A video called "Reading your comments" is not it
+
 
 def hunt(text, page, look, tabs, recent, desktop):
     """Search where he is, in the page's own box, or on the site he named."""
@@ -531,14 +533,16 @@ def hunt(text, page, look, tabs, recent, desktop):
         what = what.replace(HELD, exact)
     elif re.fullmatch(r"(?:(?:the|this|that) )?search (?:bar|box|field)", what) or words.QUESTION.match(what) or len(what.split()) > 12 or NO_SEARCH.fullmatch(what) or words.trails(what) or words.trails(text):
         return None                                 # he wants an answer, not a page of results
-    showing = next((t for t in tabs if t["selected"]), None)
-    here = showing and next((s for s in ENGINES if s in SITES and re.search(SITES[s], showing["label"])), None)
-    address = ENGINES[site or here] + quote_plus(what) if site or here else None
+    address = ENGINES[site] + quote_plus(what) if site else None
     tab = tab_for(site, tabs, recent) if site and site in SITES else None
     if site and not (tab and tab["selected"]):
         return Reflex("site", (tab, address, None if tab else far_from(site, page, desktop)), f"{site} results for {what}")
     box = box_of(look()) if tabs else None
-    if not box and not address and (wiki := re.match(r"https://[\w-]+\.(?:m\.)?wikipedia\.org/", getattr(page, "url", "") or "")):
+    if not site and (showing := next((t for t in tabs if t["selected"]), None)):
+        at = (urlsplit(getattr(page, "url", "") or "").hostname or "").split(".")
+        here = next((s for s in ENGINES if s in SITES and re.search(SITES[s], showing["label"]) and (at == [""] or urlsplit(ENGINES[s]).hostname.split(".")[-2] in at)), None)
+        address = here and ENGINES[here] + quote_plus(what)     # an article about GitHub is not GitHub, so its address has to say so too
+    if not box and not site and (wiki := re.match(r"https://[\w-]+\.(?:m\.)?wikipedia\.org/", getattr(page, "url", "") or "")):
         address = f"{wiki[0]}w/index.php?search={quote_plus(what)}"      # further down an article its search box is out of sight
     return Reflex("search", (box, what, address), f"results for {what}") if box or address else None
 
