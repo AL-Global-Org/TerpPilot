@@ -6,7 +6,7 @@ What counts is what each of them says about itself afterwards, and that the wind
 from here import LAB, ROOT, SCRATCH
 import functools, http.server, json, os, sys, threading, time
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
-import knobs, page
+import knobs, page, undo
 from desk import Desk; from hands import Hands; from pilot import TerpPilot, Stop, Window
 from steps import short
 from pilot import Halt
@@ -142,6 +142,10 @@ def windows(hands, old=False):
         b.do("tree, pick what came up", "click {TreeItem:2026}", lambda s: s["folder"] == "Projects\\2026")
         b.do("tree, close", 'set {TreeItem:Projects} "closed"', lambda s: "Projects" not in s["open"])
         b.do("table, text", 'set {DataItem:Price Row 2} "99"', lambda s: s["cells"]["2"][1] == "99")
+        b.do("table, the box that opens in a cell", "click {DataItem:Price Row 1}"); b.do("  what goes into it is kept, without an enter", 'set {Edit:Editing} "77"', lambda s: s["cells"]["1"][1] == "77", asks=False)
+        was = d.state()["cells"]; b.L.past.begin(); b.do("  the same in another row", "click {DataItem:Price Row 2}"); b.do("  its box is given a price", 'set {Edit:Editing} "55"', lambda s: s["cells"]["2"][1] == "55", asks=False)
+        b.do("  a row that says the same is opened", "click {DataItem:Price Row 1}"); b.do("  and has it too", 'set {Edit:Editing} "55"', lambda s: s["cells"]["1"][1] == "55"); b.L.past.done = b.L.past.done[:-2]; w.read(); told = undo.take(b.L, dict(do="undo"))
+        b.tells("  undo that: the price of the row it was written into, and not of the one that is open now", lambda w: d.state()["cells"]["2"] == was["2"] and d.state()["cells"]["1"][1] == "55" or print("    ", told, d.state()["cells"], was))
         b.do("table, tick", "click {CheckBox:Ready Row 2}", lambda s: s["cells"]["2"][2])
         b.do("table, drop-down", 'set {ComboBox:Size Row 2} "L"', lambda s: s["cells"]["2"][3] == "L")
         b.do("tab that does not fit", "click {TabItem:Shipping}", lambda s: s["page"] == "Shipping")

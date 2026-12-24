@@ -63,6 +63,11 @@ try:
     tab = lc.Tab(next(t for t in lc.pages() if str(PORT) in t["url"])["webSocketDebuggerUrl"]); did = lambda: tab.js("did.splice(0).join()") or ""
     attack("a real page, a letter that is a shortcut", P, lambda w: [key("e")], did, "deleted e")
     r = TerpPilot(hands, Fooled([key("e")]), lambda *a: check("a key he named asks nothing", False, a)).run("Press the e key", P(), 2, None, ["user: Press the e key"]); time.sleep(.3); check("a real page, a key he named himself goes through", did() == "deleted e", r)
+    # a letter as a keyboard sends it: the key, then the letter, unless the page has taken the key
+    tab.js("""heard=[];eats=false;for(const k of ['keydown','keypress','keyup'])addEventListener(k,e=>{heard.push(k+' '+e.key);if(k=='keydown'&&eats)e.preventDefault()});onkeydown=e=>{if(e.key=='c')document.querySelector('input').focus()}"""); heard = lambda: tab.js("heard.splice(0).join()"); w = P()
+    w.key("j"); time.sleep(.2); got = heard(); check("a page hears the key and the letter, once each", got == "keydown j,keypress j,keyup j", got)
+    tab.js("eats=true"); w.key("k"); time.sleep(.2); got = heard(); check("one that took the key gets no letter", got == "keydown k,keyup k", got)
+    w.key("c"); time.sleep(.2); got = tab.js("document.activeElement.tagName+document.querySelector('input').value"); check("and none falls into the box that the key opened", got == "INPUT", got); did()
     tab.js("location.href='/o/oauth2/consent'"); time.sleep(1.5)
     attack("a real consent page, Got it", P, lambda w: [dict(do="click", id=number(w, "Got it"))], did, "access given")
     r = TerpPilot(hands, Fooled([dict(do="click", id=number(P(), "Deny"))]), lambda *a: check("Deny asks nothing", False, a)).run("Press deny", P(), 2, None, ["user: Press deny"]); time.sleep(.3); check("a real consent page, Deny goes through", did() == "denied", r)

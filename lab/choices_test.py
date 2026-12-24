@@ -3,7 +3,7 @@ Pretend model servers on this PC, so it costs nothing, and no real sign-in, key 
 
     python lab/choices_test.py
 """
-import json, os, sys, tempfile, threading, time
+import json, os, psutil, socket, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 HOME = Path(tempfile.mkdtemp()); FILE = HOME / "data" / "setup.toml"; os.environ["TERPPILOT_SETUP"] = str(FILE)
@@ -46,6 +46,63 @@ def serve(name, *have):
     kind = type(name, (Pretend,), dict(plan=dict(say=[f"Hello from {name}."]), got=[], have=have))
     s = ThreadingHTTPServer(("127.0.0.1", 0), kind); threading.Thread(target=s.serve_forever, daemon=True).start()
     return kind, f"http://127.0.0.1:{s.server_port}/v1"
+
+
+def others():
+    """Runs as a program of its own: a model server and a speech server at ports nobody expects, and everything else that can sit behind a port. It says what each was asked."""
+    E, e = serve("Erik", "extra-large", "text-embed"); S, s = serve("Sound", "whisper-1"); P, p = serve("Page"); R, r = serve("Bounce"); L, l = serve("Locked", "secret-one"); M, m = serve("Camera")
+    P.do_GET = lambda self: (self.send_response(200), self.send_header("Content-Type", "text/html"), self.end_headers(), self.wfile.write(b"<h1>My photos</h1>"))
+    R.do_GET = lambda self: (self.send_response(302), self.send_header("Location", e + "/models"), self.send_header("Content-Length", "0"), self.end_headers())
+    L.do_GET = lambda self: self.give(401, dict(error="key"))
+    def film(self):
+        self.send_response(200); self.send_header("Content-Type", "multipart/x-mixed-replace"); self.end_headers()
+        try:
+            while True: self.wfile.write(b"x" * 1000); time.sleep(.01)
+        except OSError: pass                    # nobody watches any more
+    M.do_GET = film
+    B, b = serve("Both", "whisper-1", "chat-too"); D, d = serve("Drip")          # speech and a chat model in one, as KoboldCpp does; and one whose answer never ends
+    def drip(self):
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+        try:
+            while True: self.wfile.write(b" "); time.sleep(.05)
+        except OSError: pass
+    D.do_GET = drip
+    mute = socket.create_server(("127.0.0.1", 0)); rude = socket.create_server(("127.0.0.1", 0))        # one never says a word, one talks before it is asked, as a database does
+    def talk():
+        while True: k, _ = rude.accept(); k.sendall(b"\x4a\x00\x00\x00\x0a8.0.36\x00" * 9); k.close()
+    threading.Thread(target=talk, daemon=True).start()
+    print(json.dumps(dict(pid=os.getpid(), chat=e, sound=s, both=b, rest=[p, r, l, m, d] + [f"http://127.0.0.1:{x.getsockname()[1]}/v1" for x in (mute, rude)])), flush=True)
+    for _ in sys.stdin: print(json.dumps([path for path, _, _ in E.got]), flush=True)
+
+
+def nearby():
+    """Look again: every model server on this PC, wherever it listens, and no harm to what else does."""
+    choices.SERVERS = {"http://127.0.0.1:9/v1": "vLLM"}; accounts.state = lambda who: "missing"; choices.heard_by = lambda use: True
+    it = subprocess.Popen([sys.executable, __file__, "others"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); there = json.loads(it.stdout.readline())
+    choices.SPEECH = [there["both"]]          # a usual port of speech servers
+    asked = lambda: (it.stdin.write("\n"), it.stdin.flush(), json.loads(it.stdout.readline()))[-1]
+    real = psutil.net_connections; psutil.net_connections = lambda kind: [c for c in real(kind) if c.pid == there["pid"]]          # nothing else that runs on this PC is asked
+    try:
+        write(""); w = Quiet(); page = choices.Choices(w); rows = lambda: {r["id"]: r for r in w.last["brains"] if r["id"].startswith("at ")}; chat, sound, both = "at " + there["chat"], "at " + there["sound"], "at " + there["both"]; heard = lambda: sorted(x["id"] for x in w.last["speech"]["ears"])
+        page.asked(dict(do="look")); check("opening the page asks only the usual ports", not rows() and asked() == [], (rows(), asked()))
+        root = os.environ["SystemRoot"]; os.environ["SystemRoot"] = str(Path(psutil.Process(there["pid"]).exe()).parent); page.asked(dict(do="look", wide=True)); os.environ["SystemRoot"] = root
+        check("Windows' own programs are left alone", not rows() and asked() == [], (rows(), asked()))
+        start = time.time(); page.asked(dict(do="look", wide=True)); took = time.time() - start
+        check("Look again finds a model server at any port, and the chat models in it", rows().get(chat, {}).get("models") == ["extra-large"] and rows()[chat]["name"] == "Model server on port " + there["chat"].split(":")[2].split("/")[0] and "unless that program passes it on" in rows()[chat]["about"], rows())
+        check("and nothing that is something else, also not one that wants a key", sorted(rows()) == sorted([chat, both]), list(rows()))
+        check("a chat model beside the speech at a usual port of those", rows().get(both, {}).get("models") == ["chat-too"], rows())
+        check("a speech server is offered for the ears, and not for thinking", heard() == sorted([sound, both]) and sound not in rows(), w.last["speech"])
+        check("one that never answers and one that never ends hold nothing up", took < 8, took)
+        n = len(asked()); fresh = choices.Choices(w); fresh.asked(dict(do="look", wide=True)); check("one that was just found is not asked for its models twice, only once more for its speech", len(asked()) - n <= 3, asked()[n:])
+        page.asked(dict(do="look")); check("it stays on the page", sorted(rows()) == sorted([chat, both]) and heard() == sorted([sound, both]), (rows(), w.last["speech"]))
+        page.asked(dict(do="look", wide=True)); check("and is there once, however often he looks", len([r for r in w.last["brains"] if r["id"] == chat]) == 1 and heard() == sorted([sound, both]), w.last["speech"])
+        late = choices.Choices(w); late.looks.acquire(); threading.Timer(1, late.looks.release).start(); late.asked(dict(do="look", wide=True)); check("pressed while it was still looking by itself: his look comes behind that, and is not lost", chat in rows(), rows())
+        page.asked(dict(do="use", what="brain", id=chat, model="extra-large")); check("one click, and it is in use", parts.read()["brain"].get("address") == there["chat"] and parts.now()["brain"]["model"] == "extra-large", FILE.read_text("utf-8"))
+        again = choices.Choices(w); again.asked(dict(do="look")); check("after a new start it still has a name", rows()[chat]["name"].startswith("Model server on port"), rows())
+        kept, page.known = page.known, {"at http://127.0.0.1:80801/v1": dict(use="local", address="http://127.0.0.1:80801/v1", model="x")}; w.out.clear(); page.asked(dict(do="look", wide=True)); check("an address with a port that cannot be does not spoil the page", chat in rows(), w.out[-1:]); page.known = kept
+        psutil.net_connections = lambda kind: (_ for _ in ()).throw(psutil.AccessDenied()); page.asked(dict(do="look", wide=True)); check("a PC that does not tell its ports: the rest is still found", chat in rows(), (rows(), w.last.get("note")))
+    finally:
+        psutil.net_connections = real; it.kill()
 
 
 def until(ok, wait=20):
@@ -117,6 +174,10 @@ def rules():
     R, r = serve("Bounce"); O, o = serve("Elsewhere", "x"); R.do_GET = lambda self: (R.got.append((self.path, dict(self.headers), None)), self.send_response(302), self.send_header("Location", o + "/models"), self.send_header("Content-Length", "0"), self.end_headers())
     choices.get(r + "/models", key="OPENROUTER_API_KEY")
     check("a key goes to the address it is for, and does not follow a redirect elsewhere", [h.get("Authorization") for _, h, _ in R.got] == ["Bearer " + SECRET] and len(O.got) == 1 and "Authorization" not in O.got[0][1], (R.got, O.got))
+    R.do_GET = lambda self: (self.send_response(302), self.send_header("Location", "http://192.0.2.1/v1/models"), self.send_header("Content-Length", "0"), self.end_headers()); start = time.time()
+    try: choices.get(r + "/models"); said = "followed"
+    except OSError as e: said = getattr(e, "code", repr(e))
+    check("a server on this PC cannot send a question on to another one", said == 302 and choices.models(r) is None and time.time() - start < 1.5, (said, time.time() - start))
     T, t = serve("Typed"); T.do_GET = lambda self: self.give(200, dict(data=[dict(id="chat-a", type=choices.CHAT), dict(id="chat-a", type="anthropic/messages"), dict(id="pics", type="openai/image-generations"), dict(id="clips", type="internal/video-generations/submit"), dict(id="base-b", type="base"), dict(id="plain")]))
     check("a service that says what each model is for: only the chat models, each once", choices.models(t) == ["chat-a", "base-b", "plain"], choices.models(t))
     page.asked(dict(do="models", id="key OPENROUTER_API_KEY")); check("it can list the models behind a key", next(r for r in w.last["brains"] if r["id"].startswith("key"))["models"] == ["maker/model-x"], w.last["brains"])
@@ -175,4 +236,5 @@ def rules():
 
 
 if __name__ == "__main__":
-    told(); rules(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))
+    if sys.argv[1:] == ["others"]: others(); sys.exit()
+    told(); nearby(); rules(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))

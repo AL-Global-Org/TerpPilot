@@ -192,6 +192,68 @@ def second():
     got = looked("The cable tray one.", click(2), talk=("user: Change Theo's order to nine.",)); check("the other row fits his words better", got[0].startswith("stop: ") and "Cable tray" in got[0], got)
     for goal, i in [("Set the last order from Theo to 9", 4), ("Make all of Theo's orders urgent", 2), ("Priya actually wants five of those mats", 3), ("Set the monitor arm to 3", 2), ("Move it up by one", 2), ("Change some order of Theo to 5", 2)]:
         got = looked(goal, click(i), put(10, "5")); check(f"no question where none is needed: {goal}", got == [click(i), put(10, "5")], got)
+    table = [("Header", x, None) for x in ("Item", "Shelf", "In stock")] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Green tea", "B1", "24"), ("Black tea", "B1", "3"), ("Honey", "C2", "17"), ("Rice", "D1", "31")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
+    for goal, i, v in (("Somebody just bought three jars of honey. Take them off the stock.", 11, "14"), ("The rice is on shelf A3 now.", 13, "A3")):
+        got = looked(goal, click(i), put(i, v), window=SimpleWin(*table)); check(f"a cell is clicked first, and its column is a word he said: no question which row. {goal}", got == [click(i), put(i, v)], got)
+    newer = [(role, f"{x}, {'Sorted ascending' if x.startswith('Shelf') else 'Not sorted'}." if role == "DataItem" else x, v) for role, x, v in table]
+    got = looked("Somebody just bought three jars of honey. Take them off the stock.", click(11), put(11, "14"), window=SimpleWin(*newer)); check("a newer program says behind the name of each cell whether it is sorted: no question either", got == [click(11), put(11, "14")], got)
+    got = looked("Set the stock to 5", click(11), put(11, "5"), window=SimpleWin(*newer)); check("  and he is asked there with the names in the rows as well", got[1:] == ["ask: Which one: Honey, or Green tea, or Black tea?"], got)
+    got = looked("The rice is on shelf A3 now.", click(6), click(7), put(7, "A3"), window=SimpleWin(*table[:3], *table[9:])); check("nor a hint to another row in a short table, where the cell with the name is clicked before", got == [click(6), click(7), put(7, "A3")], got)
+    got = looked("Set the stock in row 2 to 14", click(11), window=SimpleWin(*table)); check("when he says the number of the row, another one is still questioned", got[0].startswith("stop: ") and "Row 2" in got[0], got)
+    got = looked("Set the stock in row 3 to 14", click(8), window=SimpleWin(*table)); check("also when the other one has that number in it", got[0].startswith("stop: ") and "Row 3" in got[0], got)
+    got = looked("Set the stock in row 2 to 24", click(5), window=SimpleWin(*table)); check("or has the new value already", got[0].startswith("stop: ") and "Row 2" in got[0], got)
+    soup = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Honey", "B1", "24"), ("Chicken stock", "B1", "3"), ("Milk 3 L", "C2", "17")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
+    for goal in ("Set the stock in row 3 to 14", "Set the stock in row number 3 to 14"):
+        got = looked(goal, click(8), window=SimpleWin(*soup)); check(f"or has a word of the column in its name: {goal}", got[0].startswith("stop: ") and "Row 3" in got[0], got)
+    got = looked("Set the stock to 5", click(8), put(8, "5"), window=SimpleWin(*soup)); check("the name of the column names no row, also when one is called like that", got[1:] and got[1].startswith("ask: "), got)
+    got = looked("We used two chicken stocks, so set that stock to 1", click(8), put(8, "1"), window=SimpleWin(*soup)); check("and with its own word that row is found", got == [click(8), put(8, "1")], got)
+    shop = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Tea set", "B1", "24"), ("Honey", "C2", "17"), ("Rice", "D1", "31")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
+    for goal, i, what, why in (("Set the stock to 5", 11, table, "he named no row"), ("The rice is on shelf B1 now.", 4, table, "it clicked the row of the tea, which is on that shelf"), ("Set the stock of the tea to 5", 5, table, "tea is in two rows"),
+                               ("Set the stock on shelf C2 to 14", 5, shop, "only the word set fits the row with the tea set"), ("Change the item on shelf D1 to Honey Mustard", 6, shop, "honey is what is to be written"), ("Change the stock in the row below Honey to 14", 8, shop, "he means the row beside it"),
+                               ("The stock after honey is 14", 8, shop, "it is the one after it"), ("Set the stock of the honey and the rice to 5", 8, shop, "he named two"), ("The item on shelf D1 is honey now", 6, shop, "another row is named by its shelf"), ("The stock isn't right for honey", 8, shop, "he says not"),
+                               ("Go one down from Honey and set the stock to 14", 8, shop, "one word of it is not known here")):
+        got = looked(goal, click(i), put(i, "5"), window=SimpleWin(*what)); check(f"a table is still asked about when {why}: {goal}", got[1:] and str(got[1]).startswith("ask: "), got)
+    got = looked("Set the stock to 5", click(8), put(8, "5"), window=SimpleWin(*shop)); check("and he is asked with the names that stand in the rows", got[1:] == ["ask: Which one: Honey, or Tea set, or Rice?"], got)
+    got = looked("The rice is on shelf C2 now", click(10), put(10, "C2"), window=SimpleWin(*shop)); check("another row may have that already which is to be written", got == [click(10), put(10, "C2")], got)
+    ids, honey = list(SimpleWin(*shop).rows), "Set the stock of the honey to 14"; moved = {ids[3 + 3 * n + k]: dict(value=v) for n, line in enumerate((("Tea set", "B1", "24"), ("Rice", "D1", "31"), ("Honey", "C2", "17"))) for k, v in enumerate(line)}
+    got = looked(honey, click(8), put(8, "14"), window=SimpleWin(*shop)); check("a table that stays as it is: the honey is changed", got == [click(8), put(8, "14")], got)
+    got = looked(honey, click(8), put(8, "14"), window=SimpleWin(*shop), now=moved); check("  and one that was sorted meanwhile, which was not seen yet: another row lies there now, and he is asked", got[1:] == ["ask: Which one: Rice, or Tea set, or Honey?"], got)
+    w = SimpleWin(*shop); G = small.Guard(lambda: honey, stop=pilot.Stop); Win.now = {}; G.step(click(8), w); Win.now = moved
+    for step in (put(8, "14"), dict(do="type", text="14"), dict(do="key", keys="delete")):
+        try: got = G.step(dict(step), w)
+        except pilot.Stop as e: got = str(e)
+        check(f"  also when it is sorted between the click and this: {step['do']}", "has changed" in str(got), got)
+    w = SimpleWin(*shop); G = small.Guard(lambda: honey, stop=pilot.Stop); Win.now = {}; G.step(click(8), w); G.step(put(8, "14"), w); Win.now = moved; got = G.step(dict(do="key", keys="ctrl+s"), w); check("  but saving what was written goes on when that alone has sorted it", got is True, got); Win.now = {}
+    teas = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Tea", "B1", "24"), ("Tea set", "C2", "17"), ("Rice", "D1", "31")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
+    got = looked("Set the stock of the tea to 14", click(8), put(8, "14"), window=SimpleWin(*teas)); check('the word "set" does not make the tea a tea set', str(got[1]).startswith("ask: "), got)
+    coke = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Coke", "B1", "24"), ("Coke Zero", "C2", "17"), ("Fanta", "D1", "31")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
+    got = looked("We have zero bottles of coke in stock. Update it please", click(8), put(8, "0"), window=SimpleWin(*coke)); check('and "zero bottles of coke" no Coke Zero', str(got[-1]).startswith("ask: "), got)
+    two = [("Header", "Item", None), ("Header", "Code", None), ("DataItem", "Item Row 1", "Honey"), ("DataItem", "Code Row 1", "H1"), ("DataItem", "Item Row 2", "Rice"), ("DataItem", "Code Row 2", "R1"), ("Header", "Article", None), ("Header", "In stock", None), ("DataItem", "Article Row 1", "R1"), ("DataItem", "In stock Row 1", "31"), ("DataItem", "Article Row 2", "H1"), ("DataItem", "In stock Row 2", "17")]
+    got = looked(honey, click(9), put(9, "14"), window=SimpleWin(*two)); check("nor are two tables taken for one that have other headings", str(got[-1]).startswith("ask: "), got)
+    w = SimpleWin(*shop); G = small.Guard(lambda: honey, stop=pilot.Stop); Win.now = {}; G.step(click(8), w); was = list(w.rows.values()); w.read = lambda: setattr(w, "rows", dict(enumerate([dict(role="Button", label="Undo"), dict(role="Button", label="Hide"), dict(role="Button", label="Why?"), *was])))
+    try: got = G.step(put(8, "14"), w)
+    except pilot.Stop as e: got = str(e)
+    check("controls that come up above the table move its numbers: nothing is written into the row that has that number now", "changed yet" in str(got), got)
+    got = looked(honey, click(8), put(5, "14"), window=SimpleWin(*shop)); check("the number of the cell above it by mistake: nothing is written there", "another row" in str(got[-1]), got)
+    got = looked(honey, click(8), put(7, "C3"), window=SimpleWin(*shop)); check("  but another cell of the same row is all right", got == [click(8), put(7, "C3")], got)
+    form = SimpleWin(*shop, (E, "Quantity", "")); got = looked(honey, click(8), put(12, "14"), window=form); check("  and a field beside the table", got == [click(8), put(12, "14")], got)
+    w = SimpleWin(*shop); w.rows[99] = dict(role="Edit", label="Editing Control", value="24", parent_index=5); G = small.Guard(lambda: honey, stop=pilot.Stop); G.step(click(8), w)
+    try: got = G.step(dict(do="type", text="14"), w)
+    except pilot.Stop as e: got = str(e)
+    check("nor is it typed when the box is open in another row", got is not True, got)
+    for at, want in ((8, True), (5, False)):
+        w = SimpleWin(*shop); w.rows[99] = dict(role="Edit", label="Editing Control", value="17", parent_index=at); G = small.Guard(lambda: honey, stop=pilot.Stop); G.step(click(8), w)
+        try: got = G.step(put(99, "14"), w)
+        except pilot.Stop as e: got = str(e)
+        check(f"the box that opened in a cell: {'in that one it is filled' if want else 'when it stands in another one by now, nothing is written'}", (got is True) == want, got)
+    for i in (5, 11):
+        got = looked(honey, click(i), put(i, "14"), window=SimpleWin(*table[:3], *[("DataItem", f"{x} Row {n}", v) for both in ((("Rice", "D1", "31"), ("Tea", "B1", "24")), (("Honey", "C2", "17"), ("Cocoa", "B1", "24"))) for n, line in enumerate(both, 1) for x, v in zip(("Item", "Shelf", "In stock"), line)])); check(f"two tables with the same headings are not mixed up: {i}", str(got[1]).startswith("ask: "), got)
+    got = looked("Item 3 has honey and its stock is 14", click(8), window=SimpleWin(*shop)); check("a number behind another heading is a row, and it is told so", got[0].startswith("stop: ") and "Row 3" in got[0], got)
+    twice = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Honey", "B1", "24"), ("Honey", "C2", "17")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
+    got = looked("Set the stock of the honey to 5", click(8), put(8, "5"), window=SimpleWin(*twice)); check("  but with the names of the cells when the rows are called the same", got[1:] == ["ask: Which one: In stock Row 1, or In stock Row 2?"], got)
+    named = [("Header", "Invoice", None), ("Header", "Customer", None), ("DataItem", "Invoice No. 7", None), ("DataItem", "Invoice No. 8", None), (E, "Notes", "")]
+    got = looked("Mark the invoice paid", click(2), put(4, "paid"), window=SimpleWin(*named)); check("records that only look like cells are still asked about", got[1:] == ["ask: Which one: Invoice No. 7, or Invoice No. 8?"], got)
+    got = looked("Open the invoice and write paid", click(1), put(3, "paid"), window=SimpleWin(("Header", "Name", None), ("DataItem", "Invoice 7", None), ("DataItem", "Invoice 8", None), (E, "Notes", ""))); check("rows with names of their own in a table are still asked about", got[1:] == ["ask: Which one: Invoice 7, or Invoice 8?"], got)
     got = looked("Make sure it's set to 5", put(10, "5")); check("no question about a field he never named", got == [put(10, "5")], got)
     w = Win(); w.rows[2]["selected"] = True; got = looked("Change Theo's order to nine", click(2), put(10, "9"), window=w); check("nor when he has the row selected himself", got == [click(2), put(10, "9")], got)
     goal = "Priya actually wants five of those mats, and it's urgent."

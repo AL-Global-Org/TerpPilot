@@ -63,6 +63,8 @@ llama-server -m MODEL.gguf --ctx-size 32768 --n-gpu-layers all --parallel 1 --ji
 .\install.cmd -Brain local -Voice local -Address http://127.0.0.1:8000/v1 -Model NAME
 ```
 
+Or start it on any port you like and press **Look again** in **Settings**, under **Planning**. That asks every program on this PC that takes connections for its list of models, except those of Windows itself, and shows the ones that have chat models. Nothing you said is in that question, and it goes only to programs on this PC. If the one you choose is just a way to another PC or to a service, such as a gateway or a tunnel, what you ask goes there: TerpPilot cannot see that.
+
 ### A model on another PC
 
 Start the server there so that your network can reach it (`--host 0.0.0.0` for llama.cpp, `OLLAMA_HOST=0.0.0.0` for Ollama), then point to it:
@@ -151,7 +153,7 @@ You can mix. A local brain with ChatGPT's live voice sounds better and keeps you
 | It mishears you | `install.cmd -Keep -Gpu on` with an NVIDIA card, or `use = "large"` under `[ears]` |
 | "Your speech server ... does not work" | The rest of that sentence says why. This PC does it meanwhile, and nothing is lost. Start the server again, and it goes back by itself |
 | The graphics card holds this PC's speech model as well | The start phrase, and "tell me when they say my name", listen all the time. That is always done here and never sent to a server. Once loaded for that, it stays until TerpPilot is started again |
-| Your speech server is not on the settings page | Only the usual ports on this PC are looked at. Type its address there and press **Find** |
+| Your model server or speech server is not on the settings page | By itself it looks only at the usual ports. Press **Look again**: that finds one at any port of this PC, if it answers `/v1/models` without a password. If not, type its address there and press **Find** |
 | It starts in the middle of your sentence | When the brain is ready, a good third of a second of quiet after a whole sentence is enough, otherwise it is half a second. When something is missing ("send the invoice") or more is likely to come it waits longer, up to three seconds, and after two long pauses it waits longer for you in general. Just go on: what you add counts as a change |
 | Diagrams come out empty or odd | They are the hardest thing it does. Give `[thinker]` a bigger model |
 

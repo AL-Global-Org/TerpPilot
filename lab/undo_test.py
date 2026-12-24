@@ -174,6 +174,25 @@ def twins(first="", second="his other note", more=0):
     finally: undo.there, undo.native = was
 check("app: two boxes without a name: the text of the other one does not come into this one", lambda: all(twins(a, b) == ([(1, a)], (True, "Put back the text in the box.")) or print("    ", a, b, twins(a, b)) for a, b in (("", "his other note"), ("", ""), ("my list. ", ""), ("my list. ", "his other note"))))
 check("  and with one more of them since, it leaves it and says so", lambda: twins(more=1)[0] == [] and "several boxes" in twins(more=1)[1][1])
+def table(change, step=dict(do="set", id=99, value="14"), items=("Honey", "Tea", "Rice"), at=0, end=""):
+    """A box is open in the cell In stock of one row and gets 14. Then change(rows, open) does something, and he says undo that."""
+    lines, acts, w = [[x, shelf, n] for x, shelf, n in zip(items, ("C2", "B1", "D1"), ("17", "14", "31"))], [], types.SimpleNamespace(at=dict(window_id=1), app="own.exe")
+    def draw(box=None):
+        w.rows = {i: dict(role="Header", label=h) for i, h in enumerate(("Item", "Shelf", "In stock"))} | {10 * (n + 1) + i: dict(role="DataItem", label=f"{h} Row {n + 1}{end}", value=line[i]) for n, line in enumerate(lines) for i, h in enumerate(("Item", "Shelf", "In stock"))}
+        if box is not None: w.rows[99] = dict(role="Edit", label="Editing Control", value=lines[box][2], parent_index=10 * (box + 1) + 2)
+    w.read = lambda: w; draw(at)
+    me, was = types.SimpleNamespace(past=undo.Past(), check=lambda: None, act=lambda step, window: acts.append((w.rows[w.rows[step["id"]].get("parent_index", step["id"])]["label"], step["value"]))), (undo.there, undo.native); me.past.begin(); undo.there, undo.native = lambda h: True, types.SimpleNamespace(kind=lambda h: "Own")
+    try:
+        done = undo.about(me, dict(step), w, None if step["do"] == "type" else w.rows[99]); lines[at][2] = "14"; draw(at); done(dict(step)); change(lines, draw)
+        return acts, undo.take(me, dict(do="undo"))[1]
+    finally: undo.there, undo.native = was
+one, typed = ("In stock Row 1", "17"), dict(do="type", text="14")
+def sorts(lines, draw): lines.sort(key=lambda x: x[0], reverse=True); draw()
+for name, change, want, how in (
+        ("the box is closed since", lambda lines, draw: draw(), one, {}), ("the box is open in another row by now, which says 14 as well", lambda lines, draw: draw(1), one, {}), ("the table has been sorted: the row is found by its name", sorts, ("In stock Row 3", "17"), {}),
+        ("sorted, and the program says behind each cell whether it is", sorts, ("In stock Row 3, Not sorted.", "17"), dict(end=", Not sorted.")), ("two rows of that name: the one with the same shelf", sorts, ("In stock Row 2", "17"), dict(items=("Honey", "Tea", "Honey"))), ("the row is gone", lambda lines, draw: (lines.pop(0), draw()), None, {}),
+        ("typed into the box, which is still open", lambda lines, draw: draw(0), one, dict(step=typed)), ("typed, and the box is open in another row that says the same", lambda lines, draw: draw(1), None, dict(step=typed))):
+    check(f"the cell of a table, {name}", lambda: (got := table(change, **how))[0] == ([want] if want else []) and (bool(want) or "left it" in got[1]) or print("    ", got))
 def worked_in(change):
     p, q = ROOT / f"copy {change.__name__}", []; (p / "sub").mkdir(parents=True); (p / "sub" / "draft.txt").write_text("one"); me = types.SimpleNamespace(past=undo.Past(), check=lambda: None); me.past.begin(); it = types.SimpleNamespace(terppilot=me, approve=lambda *a: q.append(a) and False)
     undo.made(it, p, "the copy"); undo.take(me, dict(do="undo")); same = len(q); change(p / "sub"); r = undo.take(me, dict(do="undo")); return same == 1 and len(q) == 1 and "changed" in r[1] or print("    ", same, q, r)
