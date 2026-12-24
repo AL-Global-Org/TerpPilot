@@ -8,7 +8,7 @@ import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]; sys.stdout.reconfigure(encoding="utf-8")
-import desktop, dictate, gaming, gecko, pilot, native, page, privacy, reflex, sent, system, tunes, words
+import desktop, dictate, gaming, gecko, pilot, native, page, privacy, reflex, sent, system, words
 bad = []
 
 
@@ -26,8 +26,8 @@ def names():
     for app in ("firefox.exe", "zen.exe", "librewolf.exe", "chromium.exe", "vivaldi.exe", "opera.exe"): check(f"{app} is a browser, and no game when a video fills the screen", app in reflex.BROWSERS and gaming.TOOLS.fullmatch(app[:-4]))
     for url in ("about:logins", "about:logins?filter=x", "vivaldi://settings/passwords", "opera://settings/passwords", "chrome://password-manager/passwords"): check(f"saved passwords are left alone: {url}", privacy.Names().hides("", "", url) == "a password manager")
     check("a page about logins is none of these", not privacy.Names().hides("", "about:logins explained", "https://example.com/about:logins"))
-    for title in ("News \u2014 Mozilla Firefox Private Browsing", "News \u2014 Zen Browser Private Browsing", "News - Google Chrome (Incognito)"): check(f"music opens no tab in {title!r}", tunes.PRIVATE.search(title))
-    check("but in a usual one it does", not tunes.PRIVATE.search("Private lessons \u2014 Mozilla Firefox") and not tunes.PRIVATE.search("News - Brave"))
+    for title in ("News \u2014 Mozilla Firefox Private Browsing", "News \u2014 Zen Browser Private Browsing", "News - Google Chrome (Incognito)"): check(f"music opens no tab in {title!r}", sent.WORDS.search(title))
+    check("but in a usual one it does", not sent.WORDS.search("Private lessons \u2014 Mozilla Firefox") and not sent.WORDS.search("News - Brave"))
     for open_, want in ((["code", "brave", "chrome"], "brave"), (["firefox"], "firefox"), (["notepad"], "chrome")): check(f"\"my browser\" with {open_} open is {want}", system.meant("my browser", open_) == want)
     S = system.System.__new__(system.System); ran, was = [], (system.tidy.openers, system.starts, system.os.startfile); system.tidy.openers = lambda p: [(n, lambda n=n: ran.append(n)) for n in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Firefox")]
     system.starts = lambda p: False

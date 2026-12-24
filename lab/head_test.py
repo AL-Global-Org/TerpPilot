@@ -151,7 +151,7 @@ def session(piece, alone=False, **more):
     s = object.__new__(app.Session); s.lane, s.jobs, s.shown = threading.RLock(), outside.Jobs(), []
     s.ears, s.alone, s.state, s.pending, s.epoch, s.piece, s.recent = Fake(talking=False, level=.08), alone, "live", None, 3, piece, [("user", "message the bot and say hi")]
     s.claim, s.trying, s.since, s.turn, s.taken, s.got, s.kept, s.owed, s.handed, s.phrase, s.raw = None, None, [], [], 0, [], "", 0.0, [], 0, ""
-    s.odd, s.full_at, s.log, s.push = {}, 1e12, lambda *a, **k: None, lambda **k: s.shown.append(k); vars(s).update(more)
+    s.traced = []; s.odd, s.full_at, s.log, s.push = {}, 1e12, lambda *a, **k: None, lambda **k: s.shown.append(k); vars(s).update(more)
     return s
 now = time.perf_counter(); WHICH = "Which list, Work or Home?"
 s = session(("Reminders. The home list is fine.", now)); took = s.answered_ahead(WHICH, now - 4); job = s.jobs.get() if not s.jobs.empty() else None

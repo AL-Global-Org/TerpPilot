@@ -103,7 +103,7 @@ def taken():                    # while the bin is looked through, somebody take
         if p == note and once: once.clear(); raise FileNotFoundError(p)
         return real(p)
     Path.read_bytes = read
-    try: r = go("undo that"); return names() == start and not once or print("     ", r["say"])
+    try: r = go("undo that"); found = system.bin_notes(str(ROOT)[:2], 5000); return names() == start and not once and str(other).casefold() not in found or print("     ", r["say"])
     finally: Path.read_bytes = real; note.with_name("$R" + note.name[2:]).unlink(); note.unlink()
 check("also when something else is taken out of the bin at that moment", taken)
 def many():

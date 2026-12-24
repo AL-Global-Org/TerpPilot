@@ -505,10 +505,12 @@ OPEN = re.compile(r"\b(?:where|which|what|how|who|when)\b")
 
 def puts(said, what, own="", question=""):
     """Did the voice really ask whether to do this, or some question of its own? "Should I post it?" yes, "Where should I post it?" no. own, question: how it is asked in his language."""
-    if tongue.code != "en":                     # what is around the buttons of a list is said in his language, so it goes by their names
-        what = re.sub(r'(?s)^(Press ".*") on (?:each of these \d+|this one)$', r"\1", what)
+    many = tongue.code != "en" and re.match(r'(?s)Press "(.*)" (?:on|for) (?:each of these \d+(?: rows)?|this one|this row)$', what)
+    what = f'Press "{many[1]}"' if many else what       # what is around the buttons of a list is said in his language, so it goes by their names
     label = set(clean(what.split(": ")[0].split(' "')[0])) - {"the", "in", "on", "to", "it", "a"}
     need = {w for w in clean(what) if len(w) > 2}
+    if many and need <= {"press"}:              # a button like "Ja"
+        label = set(clean(many[1]))
     last, english = "", tongue.code == "en"
     if tongue.puts(said, label, need, own, question):
         return True

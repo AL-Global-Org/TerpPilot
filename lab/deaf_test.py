@@ -10,7 +10,7 @@ the messages, and for programs that ask Windows itself the message that stands f
 """
 import ctypes as c, json, os, subprocess, sys, tempfile, time, types
 from pathlib import Path
-LAB = Path(__file__).resolve().parent; sys.path[:0] = [str(LAB.parent), str(LAB)]; sys.stdout.reconfigure(encoding="utf-8")
+LAB = Path(__file__).resolve().parent; sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(LAB)]; sys.stdout.reconfigure(encoding="utf-8")
 import chords, deaf, gaming, native
 from native import u, w
 good, only = [], sys.argv[1:]

@@ -944,9 +944,17 @@ After these, end with done and no expect.'''
             self.host.log("habit", zone=zone[0], moved=len(off))
             self.show()
 
+    def slept(self):
+        """This thread comes by every half minute, unless the PC sleeps. Asked again right before what is due is looked at: it can fall asleep in between as well."""
+        now = time.time()
+        if now - self.seen > 60:
+            self.dark = self.seen, now
+        self.seen = now
+
     def due(self):
         """Run what is due now. What was due while this program was closed or the PC slept goes to late.py, which asks him once about all of it."""
-        now, behind, run = time.time(), [], []
+        self.slept()
+        now, behind, run = self.seen, [], []
         with self.lock:
             came = sorted((x for x in self.state["schedules"] if x["next"] <= now), key=lambda x: x["next"])
             if not came:
@@ -1316,9 +1324,7 @@ After these, end with done and no expect.'''
         peek(c.byref(message), None, 0, 0, 0)           # gives this thread the queue that Windows' notices arrive in
         while not self.closed:
             try:
-                if time.time() - self.seen > 60:
-                    self.dark = self.seen, time.time()
-                self.seen = time.time()
+                self.slept()
                 self.moved()
                 self.due()
                 self.tell_windows()

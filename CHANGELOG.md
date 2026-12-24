@@ -35,7 +35,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - **While you are live in OBS or share your screen, notes, lists, your day and your notifications are hidden,** and it asks before it reads any of them out. Anything that cannot be taken back needs a click or a key then, not a spoken yes. You can switch that off in Settings.
 - **What you had copied is still there** after it draws or pastes for you: text, pictures, files and Excel cells, also when you stop it halfway.
 - **Short commands start sooner,** "set the copies to twelve" and "check the gift wrap box" need no model any more, and the bar says at once what it is opening.
-- **Its name can stand in front of anything, and an "uh" in the middle does no harm.** "Hey TerpPilot, uh, next song."
+- **Its name can stand in front of anything, and an uh in the middle does no harm.** "Hey TerpPilot, uh, next song."
 - **Programs that ignore keys sent in the background now hear many of them.** The others come to the front for a moment. You are told why the first time, and you are put back where you were.
 - **It uses what stands anywhere on a long page,** not only the part you see, and finds something far up in a long chat several times faster. If it runs out of time, it says how far back it looked.
 - **With a model on your own PC the first answer after a start comes in about half the time.**

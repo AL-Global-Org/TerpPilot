@@ -52,9 +52,9 @@ def itself(hwnd):
 
 
 def suspect(hwnd):
-    """Is it one of the kinds that can be deaf? A window with ordinary controls in it is not."""
+    """Is it one of the kinds that can be deaf? A window with ordinary controls in it is not, and one that is gone is no kind at all."""
     kind = native.kind(hwnd)
-    return bool(TOOLS.fullmatch(kind) or not OTHERS.fullmatch(kind) and not terminal.WINDOW.match(kind) and not knobs.children(hwnd))
+    return bool(kind) and bool(TOOLS.fullmatch(kind) or not OTHERS.fullmatch(kind) and not terminal.WINDOW.match(kind) and not knobs.children(hwnd))
 
 
 # ---- what worked before ----------------------------------------------------------
@@ -127,7 +127,8 @@ class Watch:
     """The window's picture before, and whether it is another one afterwards."""
 
     def __init__(self, hwnd):
-        self.hwnd, self.was = hwnd, self.looks()
+        self.hwnd = hwnd
+        self.was = self.looks()
         self.before = self.shot()
         time.sleep(.02)
         self.moves = self.differs(self.before)          # what moves by itself says nothing

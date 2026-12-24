@@ -230,7 +230,7 @@ def no_guessing_in_a_menu():
         def __init__(w): L.Window.__init__(w, None, 1, 1); w.rows, w.snapshot = rows, "s"
         def read(w): return w
         def describe(w): return ""
-    one, win = L.TerpPilot(Fake(call=lambda *a, **k: (pressed.append(k["element_token"]), dict(ok=True, ms=1, text=""))[1]), None, lambda *a: True), Win(); one.emit = lambda *a, **k: None; one.touch = lambda *a, **k: None; one.risk = lambda *a: None
+    one, win = L.TerpPilot(Fake(call=lambda *a, **k: (pressed.append(k["element_token"]), dict(ok=True, ms=1, text=""))[1]), None, lambda *a: True), Win(); one.emit = lambda *a, **k: None; one.touch = lambda *a, **k: None; one.risk = lambda *a: None; one.first = 1
     menu = {5: dict(role="MenuItem", label="Save")}; one.saw = 1, {i: (r["role"], r["label"]) for i, r in rows.items()}
     real, one.hands.call = one.hands.call, lambda *a, **k: (rows.update(menu) if k["element_token"] == "s:1" else None, real(*a, **k))[1]
     one.act(dict(do="click", id=1), win)

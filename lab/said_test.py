@@ -14,7 +14,7 @@ import accounts
 PROGRAM = accounts.program              # the real one, before the stand-in below takes its place
 import soak_test as soak
 from soak_test import app, check, failed, parts, pc
-import agents, agents_test, brain, dictate, digits, gaming, host, injection_test, listen, pilot, native, obs as studio, pins, privacy, programs, pulse, reflex, rewrite, skills, steps, styles, system, undo, when, words, workers
+import agents, agents_test, brain, tongue, silent, dictate, digits, gaming, host, injection_test, listen, pilot, native, obs as studio, pins, privacy, programs, pulse, reflex, rewrite, skills, steps, styles, system, undo, when, words, workers
 from injection_test import button, link
 MAKE = brain.make; box = lambda label, value="": dict(role="Edit", label=label, value=value)
 
@@ -26,12 +26,13 @@ keys = lambda t: [key(x) for x in t.split("|")]
 # ---- what stands in quotes and is not for saying to it --------------------------
 QUOTES = {
     "a button or a switch": "Your words|Read my notifications|Show in recordings and streams|Streaming Start|Streaming Stop|Hear what the PC plays|Tidy up after dictating|Hold to talk|Start with a phrase|web|Sign in|Talk",
-    "what the app shows, or its name": "TerpPilot|Could not start|Could not start. My brain stopped working on that.|Should I still do it?|saved|Waiting for Ollama|Nothing answers at ...|only read a part of what I sent",
-    "a heading": "Delete everything|my antivirus stopped it|it mishears me|That was wrong",
-    "a word on a page, or a sound": "gears|um|OK|Yes|Next|Trip|Road trip|block Tom",
+    "what the app shows, or its name": "TerpPilot|Could not start|Could not start. My brain stopped working on that.|Should I still do it?|saved|Waiting for Ollama|Nothing answers at ...|only read a part of what I sent|Hear it|Try|Your speech server ... does not work",
+    "a heading": "Delete everything|my antivirus stopped it|it mishears me|That was wrong|It is slow",
+    "a word on a page, or a sound": "gears|um|OK|Yes|Next|Trip|Road trip|block Tom|type|environment variables|Click Kubek|Click back",
     "what he counts into a table, see count_test.py": "blue mugs, fourteen, tea towels, six, no, sixteen",
     "what it does not do": "Remember my password",
-    "half a sentence, as an example": "send the invoice",
+    "half a sentence, as an example": "send the invoice|in Paint|This|these three|there",
+    "what the Minecraft teammate is told, which is off here: its own tests in addons/mate have it": "Build a wall from here to there, three high.|a bridge over this water|a house like that one, over there|make the roof from spruce|copy this side to the other side|tear that down|here|Higher|not there|a bit to the left|follow me|Get us ready for the night|Put 20 cobblestone in my chest|take two dirt out of my chest|Guard me",
 }
 QUOTES = {k: why for why, all_ in QUOTES.items() for k in keys(all_)}
 
@@ -60,6 +61,7 @@ def quotes(paths):
         head = ""
         for n, line in enumerate(whole.splitlines(), 1):
             head = line if line.startswith("#") else head
+            if p.name == "CHANGELOG.md" and re.match(r"### (?:Fixed|Known gaps|Thanks)", head): continue          # tells what went wrong, in the words it went wrong with
             for m in re.finditer(r'["\u201c]([^"\u201c\u201d]+)["\u201d]', line):
                 k = key(m[1])
                 if k:
@@ -207,7 +209,8 @@ SCENES = [      # the page, what else is there, and the sentences
     ("social", talk("I am making a video course for streamers", "Nice. What will be in it?", "forty short lessons about editing"), "Ask Claude and Codex what we should charge, and tell me where they disagree."),
     ("social", talk("find the newest file in my downloads", "The newest is lease.pdf."), "Ask Codex what we did last"),
     ("shop", None, "Have an agent compare these three laptops while I keep working.|Compare these two tabs."),
-    ("watch", None, "What is this video about?|Follow this video with me|Give me the short version of this video.|Jump to where he talks about the price."), ("watch", hears, "What did he just say?"),
+    ("watch", None, "What is this video about?|Follow this video with me|Give me the short version of this video.|Jump to where he talks about the price.|Skip ahead 30 seconds|Rewind.|jump to 2:30|start it over|Skip the ad|rewind ten seconds|Skip ahead thirty seconds."), ("social", lambda s: tongue.use("de"), "Weck mich morgen um halb acht."), ("social", lambda s: tongue.use("fr"), "Mets du lait sur la liste de courses"),
+    ("social", lambda s: setattr(silent, "on", True), "Talk to me again"), ("watch", hears, "What did he just say?"),
     ("mail", None, "Unsubscribe from all of these except my bank.|unsubscribe from all of these|Reply to this mail with the March figures from the ledger.|Check this before I send it.|Attach the newest screenshot."),
     ("mail", lambda s: routine(s, "send the weekly report to ...", order=["who"], taught={}), "Send the weekly report to Priya."),
     ("video", None, "Play the second video.|Pause.|Next song."),
@@ -300,6 +303,7 @@ def world():
     s.stop = lambda *a, **k: DID.append("stop"); s.goodbye = lambda t: DID.append("goodbye"); s.enough = lambda t: DID.append("stop scrolling")
     lined = s.in_line; s.in_line = lambda *a, **k: lined(*a, **k) and not DID.append("the line")       # what waits is told, or changed, without a request
     mode = s.set_mode; s.set_mode = lambda to, *a, **k: (DID.append("mode " + (to or "off")), mode(to, *a, **k))
+    hush = s.silent_now; s.silent_now = lambda text: hush(text) and not DID.append("silent")
     s.quieted = lambda later=0: (DID.append("rung"), s.timers.answer(later))
     s.real = L; s.state = "live"
     return s
@@ -310,7 +314,7 @@ STEP = []           # the whole step behind the last word in DID
 
 def before(s, page="social", what=None):
     """As if nothing had been said yet, and then what this sentence needs."""
-    h = s.host; s.state, s.mode, s.active, s.recent, s.terppilot.open, s.terppilot.roll.on, s.timers.ringing = "live", "", None, [], False, False, []
+    tongue.use("en"); silent.on = False; h = s.host; s.state, s.mode, s.active, s.recent, s.terppilot.open, s.terppilot.roll.on, s.timers.ringing = "live", "", None, [], False, False, []
     h.agenda.feeds, h.draw.script, h.tunes.last, h.gamefeed.last, h.gamefeed.tells = [], None, None, {}, []; [vars(h.gamefeed).pop(n, None) for n in ("front", "open")]
     h.onair.state, h.onair.on, h.hearsay.clip, s.rest = {}, None, None, None; vars(h.chores).pop("near", None); vars(s.line).pop("rows", None); vars(s.line).pop("act", None)
     [vars(a).pop(n, None) for a, n in ((h.inbox, "on"), (h.obs, "there"), (h.listen, "on"), (h.hello, "level"), (h.skills, "there"))]
@@ -375,7 +379,7 @@ class SimpleKeys:
 def learn(s, thought, every, known, everything):
     """What the real planner writes for each of these, once. Only its first answer, and nothing of it is done."""
     todo = [k for k in thought if everything or k not in known]
-    accounts.program = PROGRAM; system_, mind = app.SYSTEM + app.DESK + s.host.prompt() + parts.about(), None
+    accounts.program = PROGRAM; system_, mind = pilot.SYSTEM + pilot.DESK + s.host.prompt() + parts.about(), None
     for n, k in enumerate(todo):
         if n % 12 == 0:                 # a clean memory now and then, as in the app
             if mind: mind.close()
@@ -402,7 +406,7 @@ def spoken(said, now):
     if re.search(r"\b[1-9]\d?\b(?!:)", low): yield "a number as a word", re.sub(r"\b[1-9]\d?\b(?!:)", lambda m: NUMBERS.get(m[0], m[0]), low)
 
 
-same = lambda: (list(DID), json.dumps(STEP, default=str).lower())
+same = lambda: (list(DID), re.sub(r', "more": (?:true|false)|"more": (?:true|false),? ?', "", json.dumps(STEP, default=str).lower()))          # more: whether it waits a moment for the rest of the sentence
 
 
 def tries(s, every):
@@ -429,7 +433,7 @@ def main():
     came, thought = tries(s, every)
     print(f"      {len(every)} sentences in {time.time() - start:.1f} s: {len(came) - len(thought)} without a model, {len(thought)} for the planner")
     if "claude" in sys.argv: return learn(s, thought, every, known, "all" in sys.argv)
-    offered = set(re.findall(r'"do": ?"(\w+)"', app.SYSTEM + app.DESK + s.host.prompt() + parts.about()))
+    offered = set(re.findall(r'"do": ?"(\w+)"', pilot.SYSTEM + pilot.DESK + s.host.prompt() + parts.about()))
     new = [k for k in thought if k not in known]
     for k in new: print(f"new   {every[k][1]}   {every[k][0]}: no model has tried it yet")
     check(f"no more than {LATE} sentences wait for a try with a model", len(new) <= LATE, f"{len(new)}. Run lab/said_test.py claude, read what it wrote, and mend the code or the document")

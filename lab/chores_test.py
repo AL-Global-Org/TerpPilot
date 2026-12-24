@@ -200,7 +200,7 @@ try:
     W.now[3] = "blocked"; check("airplane mode", refuses(lambda: do("turn on bluetooth"), "airplane mode")); del W.now[3]; check("none in this PC", refuses(lambda: do("turn on bluetooth"), "has no Bluetooth"))
 
     # ---- through the app itself: its queue, its card, his yes. Only the folders, the bin and the radios are ours --------------
-    F.close(); Path.home = home; import soak_test as soak; system.places = lambda: PLACES; chores.Bin, chores.Radios = lambda: B, lambda: W; pilot.native.u = types.SimpleNamespace(GetForegroundWindow=lambda: 0)
+    F.close(); Path.home = home; import soak_test as soak; system.places = lambda: PLACES; chores.Bin, chores.Radios = lambda: B, lambda: W; real = pilot.native.u; pilot.native.u = type("Desk", (), dict(__getattr__=lambda s, name: getattr(real, name), GetForegroundWindow=staticmethod(lambda: 0)))()
     soak.how(); soak.parts.NOW = n = soak.parts.read("none"); n["voice"]["use"], n["ears"]["use"], n["addons"]["use"] = "none", "off", ["chores", "system"]; W.now[3] = "off"; B.n, B.keeps, had = 7, 0, B.emptied
     A = soak.app.Session(soak.push, set(), soak.OUT / "data/calls"); check("it is in the app", {"chores", "system"} <= set(A.host.addons), A.host.failed); cards = lambda: [m for m in soak.seen if m["t"] == "hold"]
     go = lambda text, act=None: (r := soak.later(A, text), act and soak.until(lambda: A.pending) and act(), r(40))[-1]

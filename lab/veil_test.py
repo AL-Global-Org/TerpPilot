@@ -223,7 +223,8 @@ if __name__ == "__main__":
         try: part()
         except Exception: import traceback; traceback.print_exc(); check(f"{part.__name__} ran", False)
     if "soak_test" in sys.modules:
-        import psutil
-        for p in psutil.Process().children(recursive=True): p.kill()
+        import contextlib, psutil
+        for p in psutil.Process().children(recursive=True):
+            with contextlib.suppress(psutil.NoSuchProcess): p.kill()
         shutil.rmtree(sys.modules["soak_test"].OUT, ignore_errors=True)
     print(f"{base.good} good, {base.bad} bad", flush=True); os._exit(bool(base.bad))

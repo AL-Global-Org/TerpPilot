@@ -356,7 +356,7 @@ class Session:
 
     def silent_now(self, text):
         """"Be silent from now on", "talk to me again": only where his own words come in, never from a page or another program."""
-        to = silent.wish(text, self.state == "live" or bool(self.wake and self.wake.spoken))       # said behind his phrase, "be silent" is for the call that is coming up
+        to = silent.wish(reflex.smooth(text), self.state == "live" or bool(self.wake and self.wake.spoken))       # said behind his phrase, "be silent" is for the call that is coming up
         if to is not None:
             self.push(t="silence", on=to)
         return to is not None
@@ -571,7 +571,7 @@ class Session:
         if began and began < self.lined and self.line.about(text):
             return True                         # two listeners write it down, and the faster one had it already
         p = self.pending
-        if not (got := self.line.asked(text, bool(p), bool(p and p.get("card", {}).get("many")))):
+        if not (got := self.line.asked(reflex.smooth(text), bool(p), bool(p and p.get("card", {}).get("many")))):
             return False
         say, again = got
         again = again and bool(p and p.get("lent") and p["lent"]["ask"] == self.host.habits.late.said)       # it is that question which comes again by itself, and not another one that stands before it
@@ -1826,7 +1826,7 @@ class Session:
         if self.silent_now(text):
             return True
         on, asks, works = self.going, self.pending, self.active or not self.jobs.empty()
-        asks = asks if asks and not asks["job"] and str(asks.get("who")).startswith("The add-on ") else None
+        asks = asks if asks and not asks.get("job") and str(asks.get("who")).startswith("The add-on ") else None
         if (not (works or asks) or self.pending and words.verdict(text) is not None
                 or on and time.perf_counter() - on.ended < AGAIN and words.trails(f"{on.text} {on.added}")):
             return False

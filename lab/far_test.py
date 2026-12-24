@@ -6,7 +6,7 @@ The same in a real window needs an Electron.
 import random, sys, time
 from pathlib import Path
 from types import SimpleNamespace as N
-ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT)]; sys.stdout.reconfigure(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
 import page
 from pilot import Stop
 good = bad = 0

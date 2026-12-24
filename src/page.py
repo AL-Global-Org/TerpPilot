@@ -1944,7 +1944,7 @@ class Page(Window):
         return bool(old) and self.which() not in (old, None)
 
     def visit(self, url):
-        """Go to an address in the tab that is showing."""
+        """Go to an address in the tab that is showing. True if it led to the very page he was on: then nothing on it will change any more."""
         a, root = client(), client().ElementFromHandle(self.at["window_id"])
         bars = list(filter(None, [gecko.bar(a, root)])) if self.fox else [e for e in (lambda f: [f.GetElement(i) for i in range(f.Length)])(root.FindAll(4, a.edit)) if "Omnibox" in (e.CurrentClassName or "")]
         if not bars:
@@ -1987,7 +1987,7 @@ class Page(Window):
             except comtypes.COMError:
                 pass
             if came and not on and (self.url, self.title) == was and urlsplit(self.url).netloc == urlsplit(url if "//" in url else "//" + url).netloc:
-                return                          # it came, and it is the page he was on already, also where a page has no number of its own
+                return True                     # it came, and it is the page he was on already, also where a page has no number of its own
         raise Stop("the page is taking too long to load")
 
     def leave_full(self, settle=True):

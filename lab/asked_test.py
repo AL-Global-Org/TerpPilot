@@ -97,7 +97,7 @@ f, r, m = job("Tom's coming on Monday now.", click(1) + done(id=1, selected=True
 check("the wrong day is not pressed, and the model puts it right by itself", f.v["day"] == "Monday" and r["status"] == "done" and len(m.asked) == 2 and '"Monday", not "Friday"' in m.asked[1], (f.v, r, m.asked[1][:300]))
 f, r, m = job("Tom's coming on Monday now.", *[click(1) + done("Monday it is.", id=1, selected=True)] * 2, done("Monday it is.", id=1, selected=True))
 check("one that insists may have it, but he hears what it is", f.v["day"] == "Friday" and r["say"] == "I chose Friday. I did nothing with Monday, which is off.", (f.v, r))
-f, r, m = job("Tom's coming on Monday now.", click(1) + done(id=1, selected=True), click(0) + done(id=0, selected=True), careful=False); check("a large model is not held up before a press, only before it says done", f.v["day"] == "Monday" and r["status"] == "done" and len(m.asked) == 2 and "speaks of" in m.asked[1], (r, m.asked[1][:300]))
+f, r, m = job("Tom's coming on Monday now.", click(1) + done(id=1, selected=True), click(0) + done(id=0, selected=True), careful=False); check("a large model is not held up before a press, only before it says done", f.v["day"] == "Monday" and r["status"] == "done" and len(m.asked) == 2 and '"Monday"' in m.asked[1], (r, m.asked[1][:300]))
 
 for careful in (True, False):
     f, r, m = job(both, click(4) + done("Both are right now.", id=4, selected=False), click(3) + done("Both are right now.", id=3, selected=True), careful=careful)

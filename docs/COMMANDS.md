@@ -37,7 +37,7 @@ These are matched against what is really on your screen, so they work the moment
 | Timers | "Set a timer for ten minutes for the pasta." "Remind me in half an hour to call Sam." |
 | Alarms | "Wake me at half past six." "Set an alarm for every weekday at 6:45." |
 
-A site that is already open is shown, not opened a second time. Two buttons with the same name? Then the brain decides, or asks. You can put its name in front of anything, and an "uh" in the middle does no harm: "Hey TerpPilot, uh, next song."
+A site that is already open is shown, not opened a second time. Two buttons with the same name? Then the brain decides, or asks. You can put its name in front of anything, and an uh in the middle does no harm: "Hey TerpPilot, uh, next song."
 
 In Counter-Strike 2 and Dota 2 it knows your numbers the same way: "How much health do I have?" "What's the score?" "Tell me when I respawn." [How that works](GAMES.md#your-numbers-from-the-game-itself).
 

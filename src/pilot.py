@@ -219,6 +219,17 @@ ROWS = {"ListItem", "DataItem", "TreeItem"}
 CAPTION = {"System", "Minimize", "Maximize", "Restore", "Close"}
 
 
+OPENS = re.compile(r"(?i)(?:^|(?<=[.!?:\n]))\W*(?:the|this|that|these|those|it|its|there|here|they|their|he|she|his|her|you|your|we|our|my|and|but|so|or|yes|no|not|now|then|well|okay|right|sure|about|around|roughly|nearly|almost|over|under|some|most|many|several|all|both|each|approximately|approx|estimated|officially|originally|actually|reportedly|recently|probably|possibly|presumably|usually|generally|typically|historically|exactly|precisely|according|currently|today|yesterday|tomorrow|as|in|on|at|by|for|from|with|within|since|until|after|before|during|between|while|when|where|which|what|who|how|if|although|though|however|also|only|just|once|more|less|least|up|down|out|still|again|even|because)\b")        # begin a sentence and are no name
+WHOLE = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]\w{2,}")
+
+
+def backed(say, there):
+    """Do all the names and numbers of this answer stand in that text, and are there at least two? Whole ones: 8,210 is not in 48,210."""
+    whole = lambda x: WHOLE.findall(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", x or ""))
+    said = {x.casefold() for x in whole(OPENS.sub(" ", say or "")) if not x[0].islower()}
+    return len(said) > 1 and said <= {x.casefold() for x in whole(there)}
+
+
 class Stop(Exception):
     """A step did not run. The message goes back to the brain once, then to the user."""
 
@@ -2138,7 +2149,7 @@ class TerpPilot:
         tried = None                            # how many steps had run when a check failed last
         mended, broke, came = 0, None, self.came        # how often the brain was replaced during this goal, why this time, and what its steps brought back so far
         tries, lack = [], ""                    # the checks that failed so far, each with how many steps had run by then and what he was to be told; what the last one missed
-        unproven, halves, kept = False, False, True     # halves: was it asked already whether one step was all of it. kept: is what the brain was told last still in its conversation
+        unproven, halves, kept, asked = False, False, True, ""     # asked: what it was told already that he may miss. halves: was it asked already whether one step was all of it. kept: is what the brain was told last still in its conversation
         acted = False                           # has the brain done anything for it yet
         basis, lost, unheard, text = None, 0, "", ""        # the page the brain is asked about, see outdated() in page.py; how many answers came too late for theirs; what the last question said besides the window; the skill that went with it
 
@@ -2520,14 +2531,13 @@ class TerpPilot:
                     return finish("stopped", "")
                 except (Stop, OSError, ValueError) as e:
                     trouble, self.stuck = str(e), (ending, "", e)
-            if kind == "done" and self.led and not trouble:
-                self.led, trouble = False, "the last menu step only opened a menu, and nothing in it was chosen yet. If the goal needs a command from it, choose that one now with its whole path"
             if kind == "done" and not trouble and not halves and (rest := self.undone(goal)):      # "type it and save it", and only the typing was done
                 halves, trouble = True, f"only one step was done so far, and he also wanted: {json.dumps(rest, ensure_ascii=False)}. Do that now. If that step was all of it, end the same way again"
+                asked = trouble
             if kind == "done" and not trouble and (trouble := self.heed.ending(self.window, self.goal)):
-                fault, turns = False, turns + 1
+                fault, turns, asked = False, turns + 1, trouble
             if kind == "done" and not trouble and (gap := more_than_done()):
-                if gap[0] and gap[0] not in self.warned and calls < turns:
+                if gap[0] and gap[0] not in self.warned and calls < turns and not (asked and (halves and "says nothing about" in gap[0] or (about := re.findall(r'"[^"]+"', gap[0])) and all(x in asked for x in about))):        # once is enough for one thing, whoever saw it
                     self.warned.add(gap[0])
                     trouble, fault = gap[0], False
                     if self.pressed:
@@ -2690,9 +2700,8 @@ class TerpPilot:
     def reads(self, goal, say):
         """He wanted to be told something from where he went, and all the names and numbers in the answer stand in the window."""
         left = [x for x in tongue.parts(goal)[self.sound[2]:] if not (GOES.match(tongue.en(x)) and not MORE.search(tongue.en(x)))]
-        facts = re.findall(r"\d+(?:[.,]\d+)*|(?<=[^\W\d_] )[^\W\d_a-z]\w{2,}", say or "")
-        there = self.window.text.casefold() if self.window and hasattr(self.window, "url") else ""
-        return bool(left) and all(words.wants_words(x) and not MORE.search(tongue.en(x)) for x in left) and len(facts) > 1 and all(f.casefold() in there for f in facts)
+        there = self.window.text if self.window and hasattr(self.window, "url") else ""
+        return bool(left) and all(words.wants_words(x) and not MORE.search(tongue.en(x)) for x in left) and backed(say, there)
 
     def honest(self):
         """What can be said about the last press when nobody knows whether it worked."""
@@ -3241,12 +3250,11 @@ class TerpPilot:
                     show(tab) if tab else None
                     self.check()
                     before = page.steady().links(), page.which()
-                    page.visit(address)
-                    page.arrived(before)
+                    page.visit(address) or page.arrived(before)
                 else:
                     self.window = desktop.go(address, False, page if getattr(page, "tabs", None) else None)
             else:                               # search
-                box, what, address = value
+                (box, what, address), same = value, False
                 step, was, before = dict(do="set", id=box and box["id"], value=what), (page.read().url, page.title), (page.links(), page.which())
                 pressed = True
                 found = lambda: page.steady() and ((page.url, page.title) != was or page.another(before[1]))      # the same words again: the same address, loaded anew
@@ -3257,8 +3265,8 @@ class TerpPilot:
                 if not (took and until(found, 2.5)):
                     if not address:
                         raise Stop("the search box did not react")
-                    page.visit(address)
-                page.arrived(before)
+                    same = page.visit(address)
+                same or page.arrived(before)
             if known:
                 undo.after(self, step, self.window, known)
             elif kind in ("item", "site", "search"):

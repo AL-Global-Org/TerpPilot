@@ -319,7 +319,7 @@ class Host:
 
     def quick(self, text, window):
         """The step an add-on is certain about, without a model."""
-        self.asked = said = reflex.smooth(text); text = reflex.plain(text)
+        self.asked = said = reflex.smooth(text); text = reflex.plain(said)
         for name, a in self.addons.items():
             try:
                 step = a.quick(said if getattr(a, "WHOLE", False) else text, window)

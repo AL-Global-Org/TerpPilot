@@ -8,10 +8,11 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import app, bulk, effects, guide, native, outside, pickers, strokes, teach, tongue, words
+import app, bulk, effects, guide, native, outside, pickers, sent, strokes, teach, tongue, words
 from pilot import TerpPilot
 good, bad = 0, []
 native.kind = lambda hwnd: "Practice"
+sent.veiled = lambda hwnd: False                # a window that is not there would count as a private one
 native.options = lambda hwnd, rows: {}
 
 
