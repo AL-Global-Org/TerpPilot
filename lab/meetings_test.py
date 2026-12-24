@@ -108,6 +108,10 @@ def news():
         once = sum("so I write it" in x for x in bar); shown = all(any(k in x for x in bar) for k in marks); s.told.clear(); calm = state
         stand_in(m, {}); until(lambda: s.told); one = list(s.told); r = s.errand("what came in"); until(lambda: len(s.told) >= 5); every = all(any(k in x for x in s.told[1:]) for k in marks)
         check(name, quiet and shown and once == 1 and his and len(one) == 1 and one[0].startswith("Four things came in") and every and not m.kept, "" if quiet and his and every and shown else f"quiet {quiet} shown {shown} once {once} his {his} after {one} all {every}")
+    works = []
+    for name, state in STATES.items():
+        stand_in(m, state); works += [name] if not m.busy() or s.host.busy() or s.at_work() else []
+    stand_in(m, {}); check("in a call, live or presenting, nothing counts as at work for that alone", not works, works)
     check("the bell stays silent then", not [x for x in s.seen if x["t"] == "ring"] and any("Tea" in x["text"] for x in s.seen if x["t"] == "saying"))
     for name, state in FREE.items():
         stand_in(m, state); s.told.clear(); s.ring("Tea", 0); check(f"said as always: {name}", len(s.told) == 1 and not m.kept, s.told)

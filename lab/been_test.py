@@ -66,9 +66,9 @@ for said in ("I'm back.", "Okay, I'm back, sorry about that.", "I'm back can you
 lost = []
 for start in ("I'm", "I am", "We're", "We are", "Okay, I'm", "Hey, we are", "Sorry, I'm", "Alright I am", "Okay so I'm"):
     for now in (" back", " back now", " back again"):
-        for rest, want in ((".", []), (", sorry about that.", []), (", thanks for waiting", []), (", that was my mother", []), (". There was somebody at the door.", []), (", there was somebody at the door", []), (", this took a while", []), (". What is in my calendar on Monday?", ["What is in my calendar on Monday?"]), (". Open the calculator.", ["Open the calculator."]), (", open the calculator", ["open the calculator"]), (" can you open the calculator", ["can you open the calculator"]), (", go back", ["go back"])):
+        for rest, want in ((".", []), (", sorry about that.", []), (", thanks for waiting", []), (", that was my mother", []), (". There was somebody at the door.", []), (", there was somebody at the door", []), (", this took a while", []), ("... sorry", []), (". What is in my calendar on Monday?", ["What is in my calendar on Monday?"]), (". Open the calculator.", ["Open the calculator."]), (", open the calculator", ["open the calculator"]), (" can you open the calculator", ["can you open the calculator"]), (", go back", ["go back"])):
             if after(start + now + rest) != (True, "", want): lost.append(start + now + rest)
-        for rest in (" at work on Monday.", " in town next week, so call me", " home at six", " to normal", ", next Monday.", ", this weekend I think", ", probably on Friday", ", tomorrow at nine"):
+        for rest in (" at work on Monday.", " in town next week, so call me", " home at six", " to normal", ", next Monday.", ", this weekend I think", ", this Saturday", "... next Monday.", "\u2026 on Friday", ", probably on Friday", ", tomorrow at nine"):
             if after(start + now + rest) != (True, "hold", []): lost.append(start + now + rest)
 check("however he says that he is back, it counts, and what follows is passed on", not lost, lost[:5])
 check("the voice service heard it as well: it passes the rest on itself", after("I'm back, open the calculator.", "voice") == (True, "", []))

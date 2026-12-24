@@ -4,18 +4,22 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.7
 
-A TerpPilot for the Mac.
+A TerpPilot for the Mac, and two repairs for Windows.
 
 ### New
 
 - **TerpPilot for Mac, an early version.** A native app in Swift by [MiaAI-Lab](https://github.com/MiaAI-Lab): it finds the buttons and boxes in the app in front, presses and fills them, and asks before it sends, buys or deletes. It can think with Apple's own model, a model on your machine, ChatGPT, Claude or Gemini. You need macOS 26, Apple silicon and Xcode 26, because you build it yourself: [mac/README.md](mac/README.md). Try this: "Open Calculator."
+
+### Fixed
+
+- **While OBS is live or you are in a call, "say that again" is instant and a call that a held key began closes after 45 quiet seconds,** on Windows. TerpPilot took the stream or the call for work of its own, so it always thought that something was still running.
+- **"I'm back, this Saturday" keeps the hold.** It is a plan you tell somebody, so the ChatGPT voice goes on hearing nothing.
 
 ### Known gaps
 
 - There is no download for the Mac yet, and it does less than the Windows version: no live voice of ChatGPT, no messages to your other AI apps, no agents in the background.
 - The Mac app was tried on one Mac, mostly in practice windows. Real websites, a real voice on a live microphone and macOS 26 on somebody's own Mac have not been measured. Stay close when it matters.
 - With Apple's own model it still gets some longer requests wrong. The numbers are in [mac/README.md](mac/README.md).
-- For Windows nothing changed in this release.
 
 ### Thanks
 

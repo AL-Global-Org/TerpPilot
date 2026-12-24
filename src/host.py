@@ -35,7 +35,7 @@ FITS = [
     ("agents", "A job for an AI app about what is on the screen: his words, then the facts it needs from the window (folder, file, the error word for word). It cannot see his screen."),
 ]
 ADDONS["meter"] = "Meter"          # not in the list above: every lane writes there
-KEEPS = {"workers", "agents", "programs"}      # "stop" ends what is going on in front of him, not what works on in the background
+KEEPS = {"workers", "agents", "programs", "meetings"}      # "stop" ends what is going on in front of him, not what works on in the background, or the call he is in
 ADDONS["mailweb"] = "Mailweb"
 ADDONS["tunes"] = "Tunes"                       # late, so that the parts above have had their look at his words first
 ADDONS["react"] = "React"
