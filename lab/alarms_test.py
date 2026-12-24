@@ -1,6 +1,6 @@
 """Alarms and reminders at clock times: what he says, when it rings, and what he answers. No model, no window, no sound, and nothing on Windows' list.
 
-    python lab/alarms_test.py [part ...]      parts: words clock ringing answers habits planner
+    python lab/alarms_test.py [part ...]      parts: words clock ringing answers habits planner down
 """
 from here import LAB, ROOT, SCRATCH
 import datetime as dt, json, os, shutil, subprocess, sys, threading, time
@@ -226,8 +226,22 @@ def planner_():
     finally: pc.volume = loud; s.timers.close()
 
 
+def down_():
+    """The brain does not come up: Windows has to ring instead. The last part, because a session sets a few things for the whole program."""
+    import parts
+    home = HOME / "down"; home.mkdir(parents=True, exist_ok=True); (home / "timers.json").write_text(json.dumps([dict(at=time.time() + 1, what="to call mum", kind="reminder")]), "utf-8"); held, made, why = [], [], ""
+    hosts = Fake(close=lambda: None, addons={}); nothing = lambda *a, **k: Fake(start=lambda *a, **k: None, call=lambda *a, **k: None, close=lambda *a: None, load=lambda: hosts, connect=lambda: None, up=threading.Event(), addons={})
+    def gone(self, *a, **k): made.append(self); until(lambda: held); raise RuntimeError("the plan is used up")
+    class Down(app.Session): new_ears = new_thinker = nothing; new_brain = gone; rehearse = voiced = lambda self: None; bell = lambda self, kind: Fake(keep=lambda rows: held.append(sorted(r[1] for r in rows.values())) or True, shown=lambda: set())
+    names = ("Hands", "Speakers", "Desktop", "Host"); was, now, make = [getattr(app, k) for k in names], parts.NOW, app.speech.make; app.speech.make, parts.NOW = nothing, parts.read("none"); [setattr(app, k, nothing) for k in names]
+    try: Down(lambda **m: None, None, home / "calls")
+    except RuntimeError as e: why = str(e)
+    finally: app.speech.make, parts.NOW = make, now; [setattr(app, k, v) for k, v in zip(names, was)]
+    time.sleep(1.5); ok("the brain does not come up: the reminder stays on Windows' list, so Windows rings", why and held and held[-1] == ["Time to call mum"], (why, held)); made[0].timers.close()
+
+
 if __name__ == "__main__":
     shutil.rmtree(HOME, ignore_errors=True); HOME.mkdir(parents=True)
-    for part in ("words", "clock", "ringing", "answers", "habits", "planner"):
+    for part in ("words", "clock", "ringing", "answers", "habits", "planner", "down"):
         if not PARTS or part in PARTS: globals()[part + "_"]()
     print(f"{count[0]}/{count[1]}", flush=True); os._exit(count[0] != count[1])

@@ -5,7 +5,7 @@ Only what TerpPilot itself brought into its folder is deleted, by name. Anything
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
 $Venv = Join-Path $Root '.venv'
-$Ours = '.venv', 'src', 'docs', 'kit', 'lab', 'licences', 'results', 'seen', '.github', '.git', '.gitignore', '.gitattributes', 'README.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'NOTICE', 'AGENTS.md', 'CLAUDE.md',
+$Ours = '.venv', 'src', 'docs', 'kit', 'lab', 'licences', 'mac', 'results', 'seen', '.github', '.git', '.gitignore', '.gitattributes', 'README.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'NOTICE', 'AGENTS.md', 'CLAUDE.md',
     'CONTRIBUTING.md', 'SECURITY.md', 'requirements.txt', 'setup.example.toml', 'get.ps1', 'install.cmd', 'start.cmd', 'update.cmd', 'remove.cmd'         # .venv first: if something is still running, it shows there
 $Yours = 'data', 'addons'
 

@@ -361,6 +361,7 @@ After these, end with done and no expect.'''
         self.lock, self.live, self.eyes, self.hooked, self.folders = threading.RLock(), {}, {}, {}, {}
         self.state = dict(routines={}, watchers=[], schedules=[], missed=[], next=1)
         self.names, self.recent, self.touched, self.turn, self.running, self.runs, self.closed = {}, [], False, 0, set(), 0, False
+        self.seen = time.monotonic()            # when the waiting thread last came by
         self.going, self.slow = {}, set()       # what repeats and is on its way right now: [how often it came up again, was a question open then]; which of them were too slow for their own clock, as he was told
         self.load()
         if self.timers:
@@ -1180,6 +1181,7 @@ After these, end with done and no expect.'''
         peek(c.byref(message), None, 0, 0, 0)           # gives this thread the queue that Windows' notices arrive in
         while not self.closed:
             try:
+                self.slept()
                 self.due()
                 self.tell_windows()
                 self.alarm.set(min([x["next"] for x in list(self.state["schedules"])], default=None))
@@ -1195,6 +1197,14 @@ After these, end with done and no expect.'''
         [self.disarm(e) for e in self.eyes.values()]
         [k.FindCloseChangeNotification(h) for h in self.folders.values()]
         [k.CloseHandle(x["handle"]) for x in self.live.values() if x.get("handle")]
+
+    def slept(self):
+        """This thread comes by every half minute, unless the PC sleeps. What is watched slept as well: that was no quiet, so it is counted from now on."""
+        now = time.monotonic()
+        if now - self.seen > 60:
+            for info in list(self.live.values()):
+                info.update({n: now for n in ("changed", "since") if n in info})
+        self.seen = now
 
     def arm(self, eye):
         """Ask Windows to say when something in this window changes. Once is enough: then it is read, and asked again."""

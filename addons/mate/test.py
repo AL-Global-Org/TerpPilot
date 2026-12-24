@@ -132,6 +132,13 @@ real.at -= 1000
 assert a.there(), "it works, so it is there"
 do("stay")
 
+# it is in one world and he means the other: nothing is done in the wrong one
+last = link.id
+where.write_text("{}", "utf-8"); fails("still in the practice world", "get", what="iron", n=10, world="mine"); where.unlink()
+link.extra = ["--port", "25571"]; fails("still in your own", "get", what="wood", world="practice"); link.extra = []
+assert link.id == last, "a goal went to the wrong world"
+do("follow", world="mine"); do("stay")          # no world.json: there is only the one he can mean
+
 # the PC slept for a minute: the body could say nothing meanwhile either, and is not ended for that
 host.aloud.clear()
 wire, clock = sys.modules[type(link).__module__], time.monotonic

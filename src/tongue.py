@@ -103,6 +103,7 @@ class Words:
         polite, yes = either(d["please"]), either(d["yes"])
         self.front, self.back = re.compile(rf"(?:(?:{polite}) )+(?=\S)"), re.compile(rf"(?: (?:{polite}))+$")
         self.yes, self.no = re.compile(rf"(?=(?:.* )?(?:{yes})(?: |$))(?:(?:{yes}|{polite})(?: |$))+"), re.compile(rf"\b(?:{either(d['no'])})\b")
+        self.nay = re.compile(rf"(?:(?:{either(d['no'])}|{polite})(?: |$))+")
         self.go = {plain(x) for x in d["go"]}
         self.answer = re.compile(rf"(?:(?:{yes}|{polite}|{either(d['no'] + d['stop'])})(?: |$))+")
         self.orders, self.tells = (re.compile(rf"(?:{either(d[k])})(?: |$)") for k in ("orders", "tells"))
@@ -223,7 +224,11 @@ STOPS = {plain(x) for d in ALL.values() for x in d["stop"]}
 def stops(text):
     """The stop of every language works in every language."""
     said = plain(text)
-    return said in STOPS or code != "en" and known(code).peel(said)[0] in STOPS
+    if said in STOPS or code == "en":
+        return said in STOPS
+    *front, last = [plain(p) for p in re.split(r"[,.;:!\u2026\u2014]+", text) if plain(p)] or [""]        # "Nein, stopp!". Without a mark "não para" is "don't stop"
+    w = known(code)
+    return w.peel(said)[0] in STOPS or bool(front) and w.peel(last)[0] in STOPS and all(map(w.nay.fullmatch, front))
 
 
 def verdict(text):

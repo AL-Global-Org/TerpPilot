@@ -487,6 +487,10 @@ def removing():
     (root / "data").mkdir()
     r = cmd(root / "remove.cmd", answers="y\ny\n" + "n\n" * 6, cwd=root, env=dict(os.environ, USERPROFILE=str(me), LOCALAPPDATA=str(me / "nothing"), HF_HOME=str(me / "nothing")))
     check("remove.cmd: everything, itself included", not (root / "remove.cmd").exists() and not (root / "data").exists() and "Done" in r.stdout and "cannot be found" not in r.stderr, r.stdout + r.stderr)
+    names = subprocess.run([shutil.which("git") or "git", "-C", str(PUBLIC), "ls-tree", "--name-only", "HEAD"], **HIDDEN).stdout.split() if shutil.which("git") else []
+    script = (PUBLIC / "src/remove.ps1").read_text("utf-8-sig")
+    left = [n for n in {"mac", *names} if f"'{n}'" not in script]          # mac: not in the project itself, but in every release
+    check("  it knows by name all that a release brings", not left, left)
 
 
 def choosing():

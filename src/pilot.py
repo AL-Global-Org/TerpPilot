@@ -1228,6 +1228,8 @@ class TerpPilot:
                 raise Stop(f"{row.get('label')!r} is disabled")
             if hasattr(window, "his") and window.his(row) or do == "set" and secret(row, window) or row.get("is_password"):
                 raise His()
+            if do == "set" and step.get("add") and str(row.get("value") or "").strip() and not hasattr(window, "tap") and knobs.rich(window, row):
+                raise Stop("nothing was changed: this box only takes all of its text anew, and the links, pictures and bold words in it would be lost. Click into it, press ctrl+end, then use type")
             if do == "click" and row["role"] == "ComboBox":
                 raise Stop("do not open a drop-down; use set with one of its options")
         page, has = hasattr(window, "tap"), lambda: getattr(window, "painted", None)        # has: something was found in its picture
@@ -1872,8 +1874,8 @@ class TerpPilot:
             """What needs no model. Gives how it ended, or nothing if there is something left for the brain."""
             nonlocal second
             pieces = tongue.parts(goal)
-            if len(pieces) > 1 and any(when.asked(reflex.plain(tongue.en(x))) for x in pieces[:-1]):
-                return None                     # "wake me at seven and play music": the music is for seven, too
+            if len(pieces) > 1 and any(when.asked(x) or reflex.clock(x) for x in (reflex.plain(tongue.en(p)) for p in pieces[:-1])):
+                return None                     # "wake me at seven and play music": the music is for seven, too. And what stands behind a timer would never be done
             if quick and len(pieces) > 1:
                 return None
             if len(pieces) > 1 and self.memory and self.memory.knows(goal):       # "set the customer to Theo and set the quantity to two" was one way

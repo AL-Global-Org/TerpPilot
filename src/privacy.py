@@ -530,6 +530,8 @@ class Privacy:
                 a.lately(since)
             elif name == "narrate":
                 a.forget(since)
+            elif name == "workers":
+                held += a.forget(since)
             elif name in ("lists", "pins"):
                 held += a.lately(since)
             elif name == "rest":

@@ -22,7 +22,7 @@ from pc import Trouble
 PRESS = {"Button", "CheckBox", "RadioButton", "MenuItem", "Hyperlink", "SplitButton", "ListItem", "DataItem", "TreeItem", "TabItem", "Image"}
 NAMED = {"CheckBox", "RadioButton", "ListItem", "DataItem", "TreeItem"}         # these are called what the item is called, not what a press does
 FIELDS = {"Edit", "ComboBox", "Spinner", "Slider", "CheckBox"}
-BAD = re.compile(r"\b(?:error|wrong|failed|try again|too (?:many|fast|often)|limit|invalid|required|must|cannot|can't|could not|couldn't|not (?:allowed|complete|valid|found))\b", re.I)
+BAD = re.compile(r"\b(?:error|wrong|failed|try again|too (?:many|fast|often)|limit|invalid|required|must|cannot|can't|could not|couldn't|not (?:allowed|complete|valid|found)|(?:was|were) not (?:saved|sent|added|created)|already (?:exists?|registered|taken|been|in use|used|booked|a member)|exists already|duplicate (?:entry|record|value)|(?:name|e-?mail|address|number) is taken|session (?:has |is )?expired)\b", re.I)
 AGO = re.compile(r"\b(?:just now|\d+ ?(?:s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)(?: ago)?)\b", re.I)
 COUNT = re.compile(r"[\d.,]+ ?[KMB]?%?(?: \w+)?", re.I)
 GONE = "not there any more, or it says something else now"

@@ -505,6 +505,7 @@ class Worker:
         self.over, self.lock, self.sent, self.later = threading.Event(), threading.RLock(), 0.0, None
         self.seen, self.looked, self.checked = links(f"{ask} {said}"), {}, False       # web addresses that really turned up, the tool calls that count for that, and whether its result was sent back once
         self.tries, self.half, self.did, self.had, self.saving = 0, False, [], [], threading.Lock()      # for going on after it was cut off
+        self.heard, self.private = time.time(), False           # when he last told it something. private: he wanted that forgotten, so it is written down no more
         self.steps, self.tokens, self.most, self.turn = 0, 0, dict(minutes=60, steps=300), None          # what it used, what it may use, and the answer that is being counted
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "job"
         base = boss.own / "parts" / slug if boss else WORK / f"{datetime.date.today()}-{slug}"
@@ -547,6 +548,8 @@ class Worker:
         file = WORK / ".jobs" / f"{self.id}.json"
         try:
             with self.saving:                           # looked up in here too, or an older state could be written over a newer one
+                if self.private:
+                    return
                 d = {n: getattr(self, n) for n in "id name ask said light lead looks state result details begun ended tries".split()}
                 d.update(guide=self.guide[1], folder=str(self.named or ""), own=str(self.own), files=[str(f) for f in self.files], changed=[str(f) for f in self.changed], kept=[[str(a), str(b or "")] for a, b in list(self.kept.items())],
                          had=self.had + [x.report() for x in self.kids if x.state == "done"], did=self.did + [x for kid in self.kids for x in kid.did], by=self.team.me, home=self.team.home,
@@ -567,6 +570,7 @@ class Worker:
         x = cls(team, d["name"], d["ask"], light=d["light"], folder=folder, lead=d["lead"], said=d["said"], guide=({}, d.get("guide") or ""), looks=d.get("looks"))
         for n in "id state result details begun ended tries had did".split():
             setattr(x, n, d[n])
+        x.heard = x.begun or 0
         x.own, x.files, x.changed = Path(d["own"]), [Path(f) for f in d["files"]], [Path(f) for f in d["changed"]]
         x.kept = {Path(a): Path(b) if b else None for a, b in d["kept"]}
         x.seen.update(links(" ".join(d["had"])))
@@ -791,6 +795,7 @@ class Worker:
             self.save()
 
     def tell(self, text):
+        self.heard = time.time()
         for kid in self.kids:
             if kid.state in BUSY:
                 kid.tell(text)
@@ -885,8 +890,8 @@ class Worker:
             return "An address this long only from a search result."         # a page must not be able to make it carry his files away
         return ""
 
-    def ask_him(self, what, item):
-        """One question at a time for all workers. Only host.approve can say yes, and a yes is for exactly this."""
+    def ask_him(self, what, item, once=False):
+        """One question at a time for all workers. Only host.approve can say yes, and a yes is for exactly this. once: the same words can be about something else the next time, so he is asked again."""
         if (what, item) in self.yes:
             return True
         with self.lock:
@@ -906,7 +911,7 @@ class Worker:
                     self.state, self.step = "working", before
             self.card()
         yes = yes and self.state == "working" and self.claude is claude       # not for the one that took over meanwhile
-        if yes:
+        if yes and not once:
             self.yes.add((what, item))
         return yes
 
@@ -962,7 +967,7 @@ class Worker:
         if len(command) > 120:
             raise pc.Trouble("Too long for him to judge. Make it one short command that does one thing.")
         own = any(p.name.lower() in command.lower() for p in [*self.own.rglob("*.*"), *self.changed] if p.suffix.lower() in SPAWNERS)
-        if not self.ask_him(f"Let {self.name} run {'a script it wrote itself' if own else 'this'} on your PC, with internet", command):
+        if not self.ask_him(f"Let {self.name} run {'a script it wrote itself' if own else 'this'} on your PC, with internet", command, once=own):
             raise pc.Trouble(NO)
         n = len(self.did)
         self.once(f"ran {command}")
@@ -1006,7 +1011,7 @@ class Worker:
                     shutil.copy2(source, to / os.path.relpath(at, path) / f)
 
     def do_move(self, moves):
-        plan, out, done = [], [], []
+        plan, done = [], []
         for m in moves:
             a, b = real(m["from"]), real(m["to"])
             b = b / a.name if b.is_dir() else b
@@ -1019,9 +1024,10 @@ class Worker:
             if not a.exists() or b.exists() or a == self.named:
                 raise pc.Trouble(f"{f'{b} is already there' if b.exists() else f'{a} cannot be moved, or is not there'}. Nothing was moved.")
             plan.append((a, b))
-            out += [str(p.parent) for p in (a, b) if not self.mine(p)]
-        if out and not self.ask_him(f"Let {self.name} move {len(plan)} file{'s' * (len(plan) != 1)} outside its own folder", ", ".join(sorted(set(out)))[:180]):
-            raise pc.Trouble(NO)
+        if out := [x for x in plan if not all(map(self.mine, x))]:
+            names = ", ".join(a.name for a, _ in out[:4]) + (f" and {len(out) - 4} more" if len(out) > 4 else "")
+            if not self.ask_him(f"Let {self.name} move {len(out)} file{'s' * (len(out) != 1)} outside its own folder", f"{names}: {', '.join(sorted({str(p.parent) for x in out for p in x if not self.mine(p)}))}", once=True):
+                raise pc.Trouble(NO)
         try:
             for a, b in plan:
                 b.parent.mkdir(parents=True, exist_ok=True)
@@ -1046,13 +1052,15 @@ class Worker:
             if private(p) or p in (self.own, self.named) or not p.exists():
                 raise pc.Trouble(f"{p} is {'not yours to delete' if p.exists() else 'not there'}. Nothing was deleted.")
         his = [p for p in paths if not inside(p, self.own)]
+        if off := next((p.drive for p in his if k.GetDriveTypeW(p.drive + "\\") != 3), None):         # as in system.recycle: there Windows would destroy them without a word
+            raise pc.Trouble(f"{off} has no Recycle Bin, so they would be gone for good. Nothing was deleted. Leave them there, and name them at the end.")
         if his:
             count = sum(1 if p.is_file() else sum(len(f) for _, _, f in os.walk(p)) for p in his)
             names = ", ".join(p.name + (" (folder)" if p.is_dir() else "") for p in his[:4]) + (f" and {len(his) - 4} more" if len(his) > 4 else "")
-            if not self.ask_him(f"Let {self.name} put {count} file{'s' * (count != 1)} in the Recycle Bin", f"{names}, from {his[0].parent}"):
+            if not self.ask_him(f"Let {self.name} put {count} file{'s' * (count != 1)} in the Recycle Bin", f"{names}, from {' and '.join(dict.fromkeys(str(p.parent) for p in his))}", once=True):
                 raise pc.Trouble(NO)
         for p in paths:
-            shell.SHFileOperation((0, con.FO_DELETE, str(p), None, con.FOF_ALLOWUNDO | con.FOF_NOCONFIRMATION | con.FOF_SILENT | con.FOF_NOERRORUI, None, None))
+            shell.SHFileOperation((0, con.FO_DELETE, str(p), None, con.FOF_ALLOWUNDO | con.FOF_NOCONFIRMATION | con.FOF_SILENT | con.FOF_NOERRORUI | 0x4000 * (p in his), None, None))        # 0x4000: warn before really destroying one of his that is too big for the bin
         self.once("deleted " + ", ".join(p.name for p in paths[:20]))
         left = [p.name for p in paths if p.exists()]
         if gone := [p for p in his if not p.exists()]:
@@ -1477,6 +1485,28 @@ After a start say in a few words that an agent is on it, never that the job is d
         name, act = step.get("name") or "the agent", step.get("act") or "start"
         return dict(start=f"Started an agent: {name}", tell=f"Told {name}: {step.get('ask')}", stop="Stopped all agents" if every(name) else f"Stopped {name}",
                     open=f"Opened what {name} made", status="Checked on the agents", used="Looked at what the agents used").get(act, "Agents")
+
+    def forget(self, since):
+        """What he asked an agent from then on, or heard from one, goes out of the notes and the list. What was made for him stays. One that is still at work goes on, without a note."""
+        with self.lock:
+            them = [x for x in self.all if max((x.boss or x).heard, (x.boss or x).ended or 0) >= since]
+            gone = [x for x in them if x.ended]
+            self.all[:] = [x for x in self.all if x not in gone]
+        for x in them:
+            with x.saving:                              # a note that is being written is through first, and there is no next one
+                x.private = True
+            x in gone and x.drop()
+        self.push(do="gone", ids=[x.id for x in gone])
+        held, stay = [], {x.id for x in self.all if not x.private}
+        for file in (WORK / ".jobs").glob("*.*"):       # also of those that are on the list no more, and what is left of one that could not be written
+            try:
+                if file.stem not in stay and file.stat().st_mtime >= since and json.loads(file.read_text("utf-8")).get("home") == self.home:
+                    file.unlink()
+            except ValueError:                          # nobody can tell whose it was
+                pass
+            except OSError:
+                held.append(file.name)
+        return held
 
     def stop(self):
         self.end_all(self.going())

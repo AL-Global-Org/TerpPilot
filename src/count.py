@@ -35,6 +35,8 @@ TEN = {w: 10 * n for n, w in enumerate("twenty thirty forty fifty sixty seventy 
 SCALE = dict(hundred=100, thousand=1000, dozen=12)
 SAID = {n: w for w, n in {**ONE, **TEN}.items()}
 NONE = {"none", "nothing", "nil"}
+UNITS = dict(gram="g", gramme="g", kilo="kg", kilogram="kg", milligram="mg", lb="lb", pound="lb", foot="ft", feet="ft", ounce="oz", liter="l", litre="l", centiliter="cl", centilitre="cl", milliliter="ml", millilitre="ml",
+             millimeter="mm", millimetre="mm", centimeter="cm", centimetre="cm", meter="m", metre="m", watt="w", volt="v")
 MARKS = set("absent present excused sick ill late missing passed failed".split())         # a teacher's column takes these as well as numbers
 FILL = set("the a an and then um uh so okay ok next is are has have had got we there there's that's it it's its i i've with for of at about only just exactly pieces piece pcs units unit now yeah yes please".split())
 AGAINST = {"no", "nope", "sorry", "wait", "oops", "actually", "correction", "rather"}
@@ -50,6 +52,7 @@ START = re.compile(r"(?P<bare>(?:(?:let me|let's|let us|i want to|i'll|i will|i'
 LOOSE = re.compile(r"\b(?:count(?:ing)?\b.*\b(?:into|loud|aloud|stock|shelf|shelves|table|list|sheet|column)|stock ?take|inventory|(?:marks|grades|scores|numbers) out|(?:as|while) (?:i|we) (?:say|call|read|count|shout))\b", re.I)
 HEAD = re.compile(r"\b(?:counted|counts?|actual|qty|quantity|number|amount|marks?|grades?|scores?|points|results?|today|new|stock|on hand|attendance)\b", re.I)
 OLD = re.compile(r"\b(?:last|prev\w*|old|before|expected|system|book|should|par|ordered|stock|on hand|yesterday)\b", re.I)
+ASIDE = re.compile(r"\b(?:notes?|comments?|remarks?|e-?mails?|phone|address)\b", re.I)          # no numbers go in there unless he names it
 NAME = re.compile(r"\b(?:names?|items?|products?|articles?|students?|pupils?|descriptions?|what|who|child|guest|player|title)\b", re.I)
 PART = re.compile(r"\b(?:first|given|last|family|sur) ?names?\b|^(?:first|last)$", re.I)
 SUMS = {"total", "totals", "sum", "subtotal", "grand total", "average", "all"}
@@ -80,6 +83,11 @@ def stem(w):
         if re.search(end, w):
             return re.sub(end, to, w)
     return w
+
+
+def unit(w):
+    """A word behind a number: the list says 500g, and he says 500 grams."""
+    return UNITS.get(w.removesuffix("s"), stem(w))
 
 
 def small(t, i):
@@ -130,7 +138,8 @@ def one_of(run, apart):
     if len(run) > 2 and run[0] == 1 and run == list(range(1, len(run) + 1)):
         return run[-1]
     if all(v < 10 for v in run) and run[0] and run != [1, 2]:
-        return int("".join(map(str, run)))
+        whole = int("".join(map(str, run)))
+        return run if apart and told(whole) != " ".join(SAID[v] for v in run) else whole          # "one, four" is still 14, and "five, six" is not 56
     return run[0] * 100 + run[1] if len(run) == 2 and 0 < run[0] < 10 <= run[1] < 100 and not apart else run
 
 
@@ -140,14 +149,14 @@ def heard_as(text, rows, waiting=False):
     t, seq, i = tokens(text, True), [], 0
     while i < len(t):
         w, two = t[i], tuple(t[i:i + 2])
-        if w in ",.;":
+        if w in ",.;" or w == "and" and seq[-1:] and seq[-1][0] == "n":
             seq[-1:] and seq[-1][0] == "n" and seq.append(("pause", None))
             i += 1
             continue
         if got := number(t, i):
             raw = "".join(t[i:got[1]]) if w[0].isdecimal() else str(got[0])
             name = [x for _, x in seq[next((k + 1 for k in range(len(seq) - 1, -1, -1) if seq[k][0] != "w"), 0):]]
-            after = stem(t[got[1]]) if got[1] < len(t) else None
+            after = unit(t[got[1]]) if got[1] < len(t) else None
             if rows.numbered(name, raw, after):
                 seq.append(("w", raw))                      # "screws 5 mm, forty": the five is part of the name
             elif seq[-1:] == [("not", None)]:
@@ -164,7 +173,7 @@ def heard_as(text, rows, waiting=False):
         elif w == "not" or w in AGAINST:
             seq.append(("not" if w == "not" else "no", None))
         elif w in MORE:
-            seq.append(("more", None))
+            seq.insert(len(seq) - ([x[0] for x in seq[-2:]] == ["pause", "n"]), ("more", None))         # "five. And two more"
         elif w in NONE or w in MARKS:
             seq.append(("n", 0 if w in NONE else w))
         elif w in words.SOUNDS and seq[-1:] and seq[-1][0] == "w" and not any(x not in ",.;" for x in t[i:]):
@@ -174,13 +183,13 @@ def heard_as(text, rows, waiting=False):
     joined = []                                             # words that belong together, and numbers behind each other: [kind, them, was there a pause]
     for kind, x in seq:
         if kind == "pause":
-            joined[-1][2] = "open"
+            joined[-1][2] = joined[-1][2] or "open"
         elif joined and joined[-1][0] == kind and kind in "wn":
             joined[-1][1].append(x)
             joined[-1][2] = bool(joined[-1][2])
         else:
             if joined and joined[-1][2] == "open":
-                joined[-1][2] = len(joined[-1][1]) > 2
+                joined[-1][2] = False
             joined.append([kind, [x], False])
     if not waiting and joined and joined[0][0] == "n" and joined[-1][0] == "w" and {x[0] for x in joined} == {"n", "w"}:
         joined = [x for k in range(0, len(joined), 2) for x in (joined[k + 1], joined[k])]          # "fourteen blue mugs, six tea towels"
@@ -198,7 +207,7 @@ def heard_as(text, rows, waiting=False):
                 out[-1].name, name = name, []               # "fourteen blue mugs, no, red mugs"
             fix = fix or not name                           # "blue mugs, make that fifteen" is no correction of the row before
         else:
-            new = Bag(name=name, value=one_of(x, bool(apart) and len(x) > 1), add=add, fix=fix)
+            new = Bag(name=name, value=one_of(x, apart is True), add=add, fix=fix)
             if fix and out and out[-1].value is not None:           # said and taken back in one breath
                 new.name, new.fix = name or out[-1].name, out[-1].fix
                 out.pop()
@@ -267,11 +276,11 @@ class Rows:
     @staticmethod
     def key(text):
         t = tokens(text)
-        return tuple(stem(w) for w in t if w not in FILL) or tuple(t)
+        return tuple(unit(w) if n and t[n - 1][-1:].isdecimal() else stem(w) for n, w in enumerate(t) if w not in FILL) or tuple(t)
 
     def numbered(self, name, raw, after):
         """Is this number a part of the name? "Screws 5 mm", "10 inch pan", "pump 2"."""
-        name = tuple(map(stem, name))
+        name = self.key(" ".join(name))
         return bool((raw, after) in self.pairs and (not name or (name[-1], raw) in self.pairs) or
                     name + (raw,) in self.keys and name not in self.keys)
 
@@ -566,11 +575,11 @@ class Count:
             raise Trouble(f"there is no column called {want} that takes a number, only {listed([heads[c] or 'one without a name' for c in may][:6])}")
         if len(hits := said(re.sub(r"\b(?:the|my|our|a|this|today's|stock|numbers?|counts?)\b", "", str(step.get("what") or "")).strip())) == 1:
             return hits
-        free = [c for c in may if all(not row[c] or amount(row[c]) is not None or row[c].casefold() in MARKS for row in rows)]        # nothing but numbers, or nothing at all
+        free = [c for c in may if not ASIDE.search(heads[c]) and all(not row[c] or amount(row[c]) is not None or row[c].casefold() in MARKS for row in rows)]        # nothing but numbers, or nothing at all
         empty = [c for c in free if not any(row[c] for row in rows)]
         called = [c for c in free if HEAD.search(heads[c]) and not OLD.search(re.sub(r"(?i)stock|on hand", "", heads[c]))]
         some_left = [c for c in free if heads[c] and not all(row[c] for row in rows)]
-        for some in ([c for c in empty if c in called], empty if len(empty) == 1 else [], [c for c in called if c in some_left], some_left, called, free):
+        for some in ([c for c in empty if c in called], [*(c for c in called if c in some_left), *empty] if len(empty) == 1 else [], [c for c in called if c in some_left], some_left, called, free):
             if some:
                 return some[:4]
         return may[:4]
@@ -924,6 +933,9 @@ class Count:
         if SKIP.match(said) or words.DONE.match(said) or DONE.match(said):
             return self.answered(d)
         text = re.sub(r"(?i)\b(the (?:\w+ ){1,3})ones?\b", r"\1", text)           # "the blue one" is no number
+        text = re.sub(r"(?i)\b(?:not )?(?:(?<!just )(?<!only )the|this|that|which|neither) ones?\b(?! (?:hundred|thousand|point)\b)", "it", text)          # and neither is "that one"
+        if yes is False:
+            text = re.sub(r"(?i)(?<!are )\b(?:none|nothing|nil)\b", "", text)          # "no, change nothing" is no zero
         got = heard_as(text, self.rows, True)
         x = got[-1] if got else Bag(name=[], value=None)
         value = d.value if x.value is None else x.value

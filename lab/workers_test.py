@@ -180,6 +180,31 @@ def gate():
     check("moved inside the folder he named, and written down", (named / "sorted/del.txt").exists() and "sorted" in (w.own / "moved.jsonl").read_text())
     host.yes = True
     check("deleted after a yes", "checked" in w.do_delete([str(named / "sorted")]) and not (named / "sorted").exists())
+    from win32com.shell import shell
+    stick, went, kinds, bin_, n = named / "stick.jpg", [], W.k.GetDriveTypeW, shell.SHFileOperation, len(host.asked); stick.write_text("x")
+    W.k.GetDriveTypeW, shell.SHFileOperation = lambda d: 2, went.append
+    try: w.do_delete([str(stick)]); said = "deleted"
+    except pc.Trouble as e: said = str(e)
+    W.k.GetDriveTypeW, shell.SHFileOperation = kinds, bin_
+    check("a drive without a Recycle Bin: nothing is deleted, and he is not asked", "no Recycle Bin" in said and not went and len(host.asked) == n, (said, went))
+    two = [named / "scan.pdf", SCRATCH / "taxes" / "scan 2.pdf"]; two[1].parent.mkdir(exist_ok=True); [p.write_text("x") for p in two]; host.yes = False
+    try: w.do_delete([str(p) for p in two])
+    except pc.Trouble: pass
+    check("files from two folders: the card names both", all(os.path.realpath(p.parent) in host.asked[-1][1] for p in two), host.asked[-1])
+    w.own.mkdir(parents=True, exist_ok=True); (w.own / "go.cmd").write_text("echo one"); host.yes, n = True, len(host.asked); w.unsealed("echo go.cmd", W.bundle(), 20); (w.own / "go.cmd").write_text("echo two"); w.unsealed("echo go.cmd", W.bundle(), 20)
+    check("a script it wrote itself is asked about every time: by then it can be another one", len(host.asked) == n + 2, host.asked[n:])
+    desk, there = SCRATCH / "desk", SCRATCH / "there"; shutil.rmtree(there, True); desk.mkdir(exist_ok=True); inside = [named / f"{i}.txt" for i in range(4)]; [p.write_text("x") for p in (*inside, desk / "one.txt", desk / "two.txt")]; n = len(host.asked)
+    for moves in [(desk / "one.txt", there / "one.txt")], [(desk / "two.txt", there / "two.txt")], [(there / "one.txt", desk / "one.txt")], [*((p, named / "kept" / p.name) for p in inside), (desk / "one.txt", there / "one.txt")]: w.do_move([{"from": str(a), "to": str(b)} for a, b in moves])
+    check("his yes to moving one file is none to the next, nor to the way back", len(host.asked) == n + 4, host.asked[n:])
+    check("and the card names the file that leaves, not those that stay", [("move 1 file " in what, item.split(":")[0]) for what, item in host.asked[n:]] == [(True, x) for x in ("one.txt", "two.txt", "one.txt", "one.txt")], host.asked[n:]); shutil.rmtree(named / "kept")
+    host.said, host.yes = "have an agent look into it", True; t = Pretend(host); old, still_, late, told = (begun(t, name=x, ask=f"look into {x}") for x in ("bakery", "ferry times", "knee clinics", "bus times")); ago = time.time() - 3600
+    old.do_finish("It opens at seven."); late.do_finish("There are three of them."); old.heard, old.ended, still_.heard, told.heard = ago, ago + 60, ago, ago; told.tell("and is the lift broken"); [x.save() for x in (old, still_, late)]
+    import privacy; from types import SimpleNamespace as Plain; p = privacy.Privacy.__new__(privacy.Privacy); p.fresh = lambda s: None           # what "forget the last ten minutes" calls, with nothing else in it
+    p.host = Plain(data=host.data, addons=dict(workers=t), s=Plain(file=None, notes=Plain(new={}), outside=Plain(now=True), terppilot=Plain(past=Plain(lock=threading.Lock(), done=[]))))
+    left = lambda: "".join(f.read_text("utf-8") for f in (W.WORK / ".jobs").glob("*")); before, held, now = left(), p.lately(time.time() - 600), left()
+    check("forget the last ten minutes: what he told an agent since, and what it found, is in no note and on no list", all(x in before for x in ("knee clinics", "There are three", "lift broken")) and not held and not any(x in now for x in ("knee clinics", "There are three", "lift broken")) and late not in t.all, (held, now[-600:]))
+    check("an older one and those at work stay", "It opens at seven" in now and "ferry times" in now and t.all == [old, still_, told] and still_.state == told.state == "working", [x.name for x in t.all])
+    told.save(); t.close(); p.lately(0); check("delete everything: no note is left", not left() and not t.all, left()[-600:])
     host.yes = False
     for folder in ("C:\\", home, "C:\\Windows", home + "\\AppData", str(SCRATCH / "nothing here")):
         try:
