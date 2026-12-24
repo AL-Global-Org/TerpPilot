@@ -244,8 +244,8 @@ SCRATCH = re.compile(r"^(?:(?:um|uh|no|wait|okay|oh|actually) )*(?:scratch|delet
 
 NAMED = re.compile(r"(?:(?:hey|okay|ok|yo) )?(?:terp|terp ?pilot|terp)\b")
 RETURNED = re.compile(START + r"(?:sorry )?(?:i'?m|i am|we're|we are) back(?: (?:now|again|already))*\b")
-# When or where he is back: that is a plan he tells somebody.
-PLAN = re.compile(r"(?:(?:probably|maybe|hopefully|i think|like|around|about|and|but|only|not) )*(?:next|this|on|in|at|by|from|for|until|till|after|before|when|if|once|tomorrow|tonight|today|later|soon|home|there|to|early|every|each|"
+# When he is back: that is a plan he tells somebody.
+PLAN = re.compile(r"(?:(?:probably|maybe|hopefully|i think|like|around|about|and|but|only|not) )*(?:next|this (?:week|weekend|month|year|morning|afternoon|evening)|on|in|at|by|until|till|after|before|tomorrow|tonight|today|later|soon|early|every|each|"
                   r"(?:mon|tues|wednes|thurs|fri|satur|sun)days?|january|february|march|april|may|june|july|august|september|october|november|december)\b")
 
 def returns(text, short=lambda more: False):
@@ -262,7 +262,7 @@ def returns(text, short=lambda more: False):
     if re.fullmatch(r"(?:(?:now|again|please|bro|man|dude|then|thanks|thank you|sorry|okay|ok|terp|terp ?pilot|terp)(?: |$))*", left):
         return True
     head = text[:len(text) - len(tail(text, len(left.split())))].rstrip()
-    return bool(m) and (bool(since(text, short)) or head.endswith((",", ".", "!", "?", ";", ":", "\u2026", "\u2014", "-")) and not PLAN.match(left))
+    return bool(m) and (head.endswith((".", "!", "?")) or bool(since(text, short)) or head.endswith((",", ";", ":", "\u2026", "\u2014", "-")) and not PLAN.match(left))
 
 
 def since(text, short=lambda more: False):
