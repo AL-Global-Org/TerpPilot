@@ -12,6 +12,7 @@ What you ask for:
 
 - **Programs start by their name when their folder has a space in it**, as everything in `C:\Program Files` has. "Open Firefox" could end with "code 2", and nothing opened. Try this: "Open" and the name of a program you installed yourself.
 - **"Print this" and "find that word" go through in ordinary programs.** TerpPilot took the windows Print, Find, Replace, Font and Run for windows in which a file is chosen, and could get stuck there.
+- **"Install VLC" works on a new PC as well.** Windows' own package manager stumbles there for some seconds, and TerpPilot gave up at once with "the program did not take it". Now it tries again for up to ten seconds, and if there is an error, you hear which. The same goes for updating and removing programs.
 - **Alarms and reminders ring even when TerpPilot cannot start its brain,** for example because your plan is used up. Before, neither TerpPilot nor Windows rang. Now Windows does it until TerpPilot is up again.
 - **"Set a timer for five minutes and open YouTube" does both.** It set the timer and forgot the rest.
 - **"Nein, stopp!", "No, para", "Non, arrête !", "Não, para!" and "No, ferma" stop a job that is running.** They did not. What you say behind it is done next.
@@ -51,7 +52,6 @@ Settings and models:
 - **A request no longer hangs for ever when the picture of a window cannot be made.** It ends and asks you to say it once more.
 - **A local model with a small context (about 16K) still knows your window after a few requests.** It was told only what had changed in a window that it had forgotten by then.
 - **Programs that paint themselves are looked at faster on wide screens.** With 60 things in the window, each look took two thirds of a second longer than it had to.
-- **"Update Notepad++" goes through while Windows is just renewing its list of programs.** It gave up with "the program did not take it". Now it waits a moment, and if Windows has an error to tell, you hear which.
 - **The settings name LibreOffice instead of Outlook** where they say which office programs it works in.
 
 Setting up and taking away:

@@ -82,7 +82,8 @@ def winget():
 
 def ask(*args, wait=60):
     """Only looks something up, so it may be asked again. Gives (exit code, text)."""
-    for more in (["--output-locale", "en-US"], ["--output-locale", "en-US"], []):       # winget now and then trips over itself, and an older one does not know the last two words
+    more, pauses = ["--output-locale", "en-US"], [.3, 1, 3, 5]
+    while True:
         try:
             r = subprocess.run([*winget(), *args, "--disable-interactivity", *more], stdin=subprocess.DEVNULL, capture_output=True, timeout=wait, creationflags=0x08000000)
         except subprocess.TimeoutExpired:
@@ -90,10 +91,13 @@ def ask(*args, wait=60):
         except OSError as e:
             raise Trouble(f"winget does not start: {e.strerror or e}")
         code = r.returncode & 0xFFFFFFFF
-        if code == 0 or code & 0xFFF in WHY and code & 0xFFF not in (0x45, 0x4B):
-            break
-        time.sleep(1.5 * (code not in (0x8A150001, 0x8A150002)))         # its list is just being renewed, for example, and is there again in a moment
-    return code, r.stdout.decode("utf-8", "replace")
+        if more and code == 0x8A150002:         # an older one does not know these two words
+            more = []
+        elif not pauses or code == 0 or code & 0xFFF in WHY and code & 0xFFF not in (0x45, 0x4B):
+            return code, r.stdout.decode("utf-8", "replace")
+        else:                                   # it trips over itself for some seconds, above all on a new PC, or renews its list
+            time.sleep(pauses.pop(0))
+            more = more if len(pauses) > 2 else []
 
 
 def reason(code):

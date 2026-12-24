@@ -115,8 +115,8 @@ def names():
     his = [("VLC", "VLCをインストールして"), ("微信", "帮我安装微信吧"), ("Spotify", "asenna Spotifyn uudelleen"), ("VLC", "instala VLC, por favor"), ("Visual Studio Code", "get me vs code"), ("Notepad++", "I need notepad plus plus")]; check("he named it, in his own language", all(programs.his_words(a, b) for a, b in his), [a for a, b in his if not programs.his_words(a, b)])
     foul = [("VLC", "installiere das hier"), ("Git", "digital clock"), ("Acme Player", "a player please"), ("GitHub Desktop", "install git"), ("微博", "帮我安装微信吧"), ("VLC Toolbar", "install VLC")]; check("he did not", not any(programs.his_words(a, b) for a, b in foul), [a for a, b in foul if programs.his_words(a, b)])
     check("exit codes in words", programs.reason(0x8A150108 - 1) == "there is no internet" and "code 1603" in programs.reason(1603) and programs.reason(1602) == "it was cancelled" and plain.why(pc.Trouble(programs.reason(0x8A15000F))) == "winget ended with code 8A15000F")
-    codes, run, wait = [0x8A15000F, 0x8A15000F, 0], subprocess.run, time.sleep; subprocess.run = lambda *a, **k: Fake(returncode=codes.pop(0), stdout=b"fine"); time.sleep = lambda s: None
-    try: check("while winget renews its list it is asked again", programs.ask("upgrade") == (0, "fine") and not codes); codes += [0x8A150014, 0]; check("and an answer is an answer", programs.ask("upgrade")[0] == 0x8A150014 and codes == [0])
+    codes, run, wait = [0x8A150001, 0x8A150002, 0x8A150001, 0x8A15000F, 0], subprocess.run, time.sleep; subprocess.run = lambda *a, **k: Fake(returncode=codes.pop(0), stdout=b"fine"); time.sleep = lambda s: None
+    try: check("while winget trips over itself or renews its list it is asked again", programs.ask("upgrade") == (0, "fine") and not codes); codes += [0x8A150014, 0]; check("and an answer is an answer", programs.ask("upgrade")[0] == 0x8A150014 and codes == [0])
     finally: subprocess.run, time.sleep = run, wait
 
 
