@@ -207,9 +207,16 @@ def second():
     shop = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Tea set", "B1", "24"), ("Honey", "C2", "17"), ("Rice", "D1", "31")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
     for goal, i, what, why in (("Set the stock to 5", 11, table, "he named no row"), ("The rice is on shelf B1 now.", 4, table, "it clicked the row of the tea, which is on that shelf"), ("Set the stock of the tea to 5", 5, table, "tea is in two rows"),
                                ("Set the stock on shelf C2 to 14", 5, shop, "only the word set fits the row with the tea set"), ("Change the item on shelf D1 to Honey Mustard", 6, shop, "honey is what is to be written"), ("Change the stock in the row below Honey to 14", 8, shop, "he means the row beside it"),
-                               ("The stock after honey is 14", 8, shop, "it is the one after it"), ("Set the stock of the honey and the rice to 5", 8, shop, "he named two"), ("The item on shelf D1 is honey now", 6, shop, "another row is named by its shelf"), ("The stock isn't right for honey", 8, shop, "he says not")):
-        got = looked(goal, click(i), put(i, "5"), window=SimpleWin(*what)); check(f"a table is still asked about when {why}: {goal}", got[1:] and got[1].startswith("ask: "), got)
-    got = looked("Set the stock to 5", click(8), put(8, "5"), window=SimpleWin(*shop)); check("and he is asked with the names that stand in the rows", got[1:] == ["ask: Which one: Tea set, or Honey, or Rice?"], got)
+                               ("The stock after honey is 14", 8, shop, "it is the one after it"), ("Set the stock of the honey and the rice to 5", 8, shop, "he named two"), ("The item on shelf D1 is honey now", 6, shop, "another row is named by its shelf"), ("The stock isn't right for honey", 8, shop, "he says not"),
+                               ("Go one down from Honey and set the stock to 14", 8, shop, "one word of it is not known here")):
+        got = looked(goal, click(i), put(i, "5"), window=SimpleWin(*what)); check(f"a table is still asked about when {why}: {goal}", got[1:] and str(got[1]).startswith("ask: "), got)
+    got = looked("Set the stock to 5", click(8), put(8, "5"), window=SimpleWin(*shop)); check("and he is asked with the names that stand in the rows", got[1:] == ["ask: Which one: Honey, or Tea set, or Rice?"], got)
+    got = looked("The rice is on shelf C2 now", click(10), put(10, "C2"), window=SimpleWin(*shop)); check("another row may have that already which is to be written", got == [click(10), put(10, "C2")], got)
+    w = SimpleWin(*shop); G = small.Guard(lambda: "Set the stock of the honey to 14", stop=pilot.Stop); G.step(dict(do="look"), w)
+    for n, line in enumerate((("Honey", "C2", "17"), ("Rice", "D1", "31"), ("Tea set", "B1", "24"))):
+        for k, v in enumerate(line): w.rows[list(w.rows)[3 + 3 * n + k]]["value"] = v
+    G.step(click(8), w); check("a table that was sorted meanwhile: the row that lies there now is not the honey, and he is asked", len(G.twins) == 3, G.twins)
+    got = looked("Item 3 has honey and its stock is 14", click(8), window=SimpleWin(*shop)); check("a number behind another heading is a row, and it is told so", got[0].startswith("stop: ") and "Row 3" in got[0], got)
     twice = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Honey", "B1", "24"), ("Honey", "C2", "17")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
     got = looked("Set the stock of the honey to 5", click(8), put(8, "5"), window=SimpleWin(*twice)); check("  but with the names of the cells when the rows are called the same", got[1:] == ["ask: Which one: In stock Row 1, or In stock Row 2?"], got)
     named = [("Header", "Invoice", None), ("Header", "Customer", None), ("DataItem", "Invoice No. 7", None), ("DataItem", "Invoice No. 8", None), (E, "Notes", "")]
