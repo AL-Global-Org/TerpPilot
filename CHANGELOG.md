@@ -43,6 +43,7 @@ What you ask for:
 Dictating:
 
 - **You can hold the dictation key again right after letting go.** While TerpPilot was still reading your last sentence, the next one was thrown away and the microphone closed. Now both are typed, one after the other. The end of a sentence is no longer cut off on a slow PC either.
+- **What you dictate stays with the window you said it in.** If you let go of the key and went on in another window while your words were still being read, they were typed there, into a chat for example. Now they are copied instead, and you are told.
 - **A slow page no longer swallows what you dictated.** When TerpPilot put an early word right, it could erase the whole text and lose most of it. Now it takes letters back only while it can see they are its own. If the page does not keep up, it stops, tells you and copies all of it.
 - **Correcting a date, a phone number or opening hours no longer garbles them.** "On 5/12/2027, no, 5/13/2027" became "On 5/12/5/13/2027", and "from 9 to 5, no, 9 to 6" became "from 9 to 9 to 6". Now such a sentence stays as you said it when it is not clear which part you mean, and "from 9 to 5, no, 6" still becomes "from 9 to 6".
 - **When a call drops while you dictate, the dictation ends with it.** What you had said is still typed. Before, it stayed on without a microphone.

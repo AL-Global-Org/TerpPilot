@@ -769,6 +769,9 @@ class Session:
         self.before_it = ""
         if self.dictation.on and not self.held:         # its microphone went with the call, and nothing else would ever end it. What he has said is still written. A held key ends it when he lets go
             self.dictation.end() if self.dictation.model else self.dictation.drop()
+            one = self.dictation
+            while one:                          # and the one before it, if that is still being written
+                one.shut, one = True, one.after
         held.let_go()                           # nobody hears his "stop" any more
         self.voice.hang_up()
         self.mode = ""

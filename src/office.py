@@ -1035,8 +1035,8 @@ They are checked here, so end with done and no checks. Answer questions about th
             return None, number(want)
         raise Trouble(f"there is no column called {text}")
 
-    def about(self, app, text):
-        """The table with this column: its box, the first and last row of the data, the row with the totals or None, the column, and what it is called."""
+    def about(self, app, text, bare=False):
+        """The table with this column: its box, the first and last row of the data, the row with the totals or None, the column, and what it is called. bare: he says that it has no headings."""
         head, col = self.column(app, text)
         end, marked, self.guessed = app.used(), app.marked(), False
         filled = [r for r, (v,) in enumerate(app.formulas((0, col, end[2], col))) if v != ""] if col <= end[3] else []
@@ -1049,7 +1049,10 @@ They are checked here, so end with done and no checks. Answer questions about th
 
         def only_words(row, least=2):
             return full(row) >= min(least, len(row)) and all(isinstance(v, str) and not re.match(r"\d{4}-\d\d-\d\d|\d\d:\d\d$", v) for v in row)
-        if head is None:                        # the header is the first row of words, also when there are only words under it
+        start = box[0]
+        if head is None and bare:
+            start += next((i for i, row in enumerate(top) if full(row) > 1 or len(row) < 3), 0)         # what stands alone over a table is its title
+        elif head is None:                      # the header is the first row of words, also when there are only words under it
             rows = [i for i, row in enumerate(top[:-1]) if only_words(row)]
             at = next((i for i in rows if not only_words(top[i + 1], 0)), None)           # the last one before the numbers begin
             if at is None:                      # there are none. In a single column of words nothing says that the first one is a header
@@ -1058,7 +1061,7 @@ They are checked here, so end with done and no checks. Answer questions about th
             elif any(map(only_words, zip(top[at], top[at + 1]))):       # that can be one of the rows, with "tbd" for a price. The header is the fullest one then, and what is less full over it a title
                 at = max((i for i in rows if i <= at), key=lambda i: full(top[i]))
             head = None if at is None else box[0] + at
-        first, last, total = box[0] if head is None else head + 1, box[2], None
+        first, last, total = start if head is None else head + 1, box[2], None
         if last > first:
             low = (last, box[1], last, box[3])
             adds = any(re.match(rf"=(?:SUM|SUBTOTAL|AVERAGE)\((?:\d+,)?[A-Z]+{first + 1}(?::[A-Z]+{last})?\)", str(f).replace("$", "")) for f in app.formulas(low)[0])
@@ -1088,10 +1091,8 @@ They are checked here, so end with done and no checks. Answer questions about th
         return None, go
 
     def cells_sort(self, app, text, step):
-        box, first, last, _, col, name = self.about(app, text)
+        box, first, last, _, col, name = self.about(app, text, bool(step.get("all")))
         guessed = self.guessed and not step.get("named")
-        if guessed and step.get("all"):
-            first, name, guessed = first - 1, f"column {letters(col)}", False
         if last <= first:
             raise Trouble("there is nothing to sort there")
         down, column = bool(step.get("down")), (first, col, last, col)

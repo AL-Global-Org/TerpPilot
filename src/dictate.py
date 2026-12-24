@@ -140,8 +140,8 @@ def pieced(kind, left, old, middle, new, after):
     if more or not a or not b:                          # "555-1234, no, 555-1235", "nine thirty, no, ten"
         return True
     sign, same, long = piece[2].strip(), len(a[0]) == len(b[0]), max(len(a[0]), len(b[0]))
-    if sign == "/":                                     # "5/12/2026, no, 2027" and "on 5/8, no, 9", but not "1/2 cup, no, 1 cup"
-        return not (same and (long > 1 or re.search(r"\b(?:on|until|till|before|after|since) \d/$", left, re.I)))
+    if sign == "/":                                     # "5/12/2026, no, 2027" and "on 5/9, no, 10", but not "1/2 cup, no, 1 cup"
+        return not (same and long > 1 or long < 3 and re.search(r"\b(?:on|until|till|before|after|since) \d\d?/$", left, re.I))
     if sign:                                            # "9-5, no, 6", "555-1234, no, 1235"
         return not (same or long < 3)
     return not (same and long > 2 or len(piece[1]) == 4 and long < 3 or month and month[1] == piece.end(1) and not (old.isdigit() or new.isdigit()))      # "May 3 1990, no, 1991", "in 2027 3 of us, no, 4 of us", "May 3 5 pm, no, 6 pm"
@@ -639,28 +639,28 @@ class Dictation:
         self.where, self.lock = None, threading.RLock()                 # the window he is in; add() and watch() are two threads
         self.kept = ""                              # all of it up to the last sentence that had to wait
         self.cur, self.now = [], []                 # the sound of the last sentences, one piece per breath: [quiet frames before it, sound]; and of the piece he is saying
+        self.shut = False                           # the call dropped, and the microphone went with it. What he has said is still written
         self.after, self.taken, self.until = None, 0, 0     # the one before it, while that is still being written; how many pieces of sound were taken from the queue, and how many he had said when he let go
 
     def start(self, key=False, settings=None, model=None, after=None):
         """A model means: listen to the sound that comes in. Without one, whole phrases are handed over with add(). after: the one before it. If that is still being read and written, it comes first, and what he says meanwhile waits."""
         self.on, self.key, self.model, settings = True, key, model, settings or {}
         self.own, self.neat = word_list(settings.get("words")), settings.get("tidy") is True
+        self.where = self.front()               # what he says is meant for this window, however long the one before it takes
+        threading.Thread(target=self.watch, daemon=True).start()
         if after and after.on:
             self.after = after
-            threading.Thread(target=self.begin, args=(key, time.monotonic()), daemon=True).start()
+            threading.Thread(target=self.begin, args=(key,), daemon=True).start()
         else:
-            self.begin(key, time.monotonic())
+            self.begin(key)
 
-    def begin(self, key, at):
-        """at: when he pressed the key, or asked for it."""
+    def begin(self, key):
         while self.after and self.after.on:
             time.sleep(.01)
         self.after = None
         if not self.on:
             return
-        self.where = self.front()
-        threading.Thread(target=self.watch, daemon=True).start()
-        if key:
+        if key and self.front() in (None, self.where):
             self.looked = threading.Thread(target=self.look, daemon=True)
             self.looked.start()
         if self.model:
@@ -702,12 +702,18 @@ class Dictation:
         last = -9
         while self.on:
             time.sleep(.03)
-            if touched(self.s):
+            if self.gone():
+                last = -9
+            elif touched(self.s):
                 last = time.monotonic()
             if time.monotonic() - last < 1.5:
                 self.where = self.front()
             if not self.model:
                 self.again()                        # else listen() does it, between two readings
+
+    def gone(self):
+        """Has he let go of the key? Then he may go on in another window while this is still being read, and it does not follow him there."""
+        return self.ending and time.perf_counter() - self.ending > .3          # a click just before that may still bring its window up
 
     def again(self):
         """He is back, or has answered: what was kept goes in at once. Not into another box: that click may only have been to read it, or to close it."""
@@ -797,7 +803,7 @@ class Dictation:
         return True
 
     def tell(self, text, sub=None):
-        if self.on:                             # stopped in the middle of a reading: this would open the microphone again
+        if self.on and not self.shut:           # stopped in the middle of a reading, or the call is gone: this would open the microphone again
             self.s.push(t="mode", to="dictate", text=text, sub=("Let go to type it" if self.key else "Say \"done\" to end") if sub is None else sub)
 
     # ---- the box ----------------------------------------------------------

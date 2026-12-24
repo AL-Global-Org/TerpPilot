@@ -88,7 +88,7 @@ WRITTEN = {        # as the listener writes it down -> as it should stand in the
     "On 5/12/2027, no, 5/13/2027.": "On 5/12/2027, no, 5/13/2027.", "My number is 555-1234, no, 555-1235.": "My number is 555-1234, no, 555-1235.",
     "The shop is open from 9 to 5, no, 9 to 6.": "The shop is open from 9 to 5, no, 9 to 6.", "At nine thirty, no, ten.": "At nine thirty, no, ten.",
     "It costs $5 to $10, no, $6 to $10.": "It costs $5 to $10, no, $6 to $10.", "Open Monday to Friday, no, Monday to Saturday.": "Open Monday to Friday, no, Monday to Saturday.",
-    "Take version 2.1.3, no, 2.1.4.": "Take version 2.1.3, no, 2.1.4.", "Add 1/2 cup, no, 1 cup.": "Add 1/2 cup, no, 1 cup.",
+    "Take version 2.1.3, no, 2.1.4.": "Take version 2.1.3, no, 2.1.4.", "Add 1/2 cup, no, 1 cup.": "Add 1/2 cup, no, 1 cup.", "On 5/9, no, make that 10.": "On 5/10.", "Come on 12/9, no, 10.": "Come on 12/10.", "Until 5/12, no, 9.": "Until 5/9.",
     "On 5/12/2026, no, 2027.": "On 5/12/2027.", "Open from 9 to 5, no, 6.": "Open from 9 to 6.", "Read pages 10, no, 10-20.": "Read pages 10-20.", "On May 3 5 pm, no, 6 pm.": "On May 3 6 pm.",
 }
 PROSE = """Thanks for the call yesterday. I went over the numbers again and I think we should wait until the end of the month before we sign anything. The planner said the carton boxes are too small, so somebody has to
@@ -172,8 +172,19 @@ def go():
         real.key_held(True); one = real.dictation; real.held -= 1; real.key_held(False); real.key_held(True); two = real.dictation; two.drop(); real.key_held(False); check("stopped with two of them going: both end", (one.on, two.on, real.mode), (False, False, ""))
         real.voice.hang_up, real.file = lambda: None, None; real.key_held(True); real.key_held(False); one = real.dictation; real.finish("The connection dropped", kept=True)
         check("the call drops while he dictates: the dictation ends as well", (bool(one.ending), real.mode), (True, "")); one.drop()
+        real.state = "live"; both = []
+        for _ in (1, 2): real.key_held(True); real.held -= 1; real.key_held(False); both.append(real.dictation)
+        real.finish("The connection dropped", kept=True); sent.clear(); both[0].tell("Dictating"); both[0].on = False; real.dictated("Done"); both[1].tell("Dictating")
+        check("it drops with two of them still being written: nothing opens the microphone again", (both[0] is not both[1], both[1].on, modes()), (True, True, [])); both[1].drop(); check("  and then it is over", real.dictation.on, False)
     finally:
         dictate.Dictation.listen = begun
+    # two of them, and he goes to another window meanwhile
+    hand, dictate.touched = dictate.touched, lambda s: getattr(s.desktop, "front", None)
+    def moves(let_go_first):
+        s, d, p = pad(); d.drop(); s.over.clear(); s.pushed.clear(); s.desktop.front = 2; one, two = dictate.Dictation(s), dictate.Dictation(s); one.on = True; two.start(True, {}, None, one)
+        if let_go_first: two.end(); time.sleep(.4)
+        s.desktop.front = 1; time.sleep(.15); two.end(); one.on = False; time.sleep(.1); two.raw = "This is for the letter."; two.finish(); return p.text, [m["text"] for m in s.pushed if m["t"] == "clip"]
+    check("he has let go and goes to a chat while the one before it is still being read: not into the chat", moves(True), ("", ["This is for the letter."])); check("but while he holds the key it goes where he goes", moves(False), ("This is for the letter.", [])); dictate.touched = hand
     # a reading that takes long
     s, d, p = pad(); d.drop(); d, r, heard, hear = dictate.Dictation(s), np.random.default_rng(1), [], dictate.hear; dictate.hear = lambda model, x: (time.sleep(0 if heard else .6), heard.append(len(x) // 512), "All of it.")[2]
     talk = lambda: [d.feed((r.normal(0, .05 if i % 6 < 4 else .0005, 512) * 32767).astype(np.int16).tobytes()) for i in range(25)]; d.start(True, {}, object()); talk(); time.sleep(.15); talk(); d.end(); end = time.time() + 5
