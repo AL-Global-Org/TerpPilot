@@ -142,6 +142,7 @@ def windows(hands, old=False):
         b.do("tree, pick what came up", "click {TreeItem:2026}", lambda s: s["folder"] == "Projects\\2026")
         b.do("tree, close", 'set {TreeItem:Projects} "closed"', lambda s: "Projects" not in s["open"])
         b.do("table, text", 'set {DataItem:Price Row 2} "99"', lambda s: s["cells"]["2"][1] == "99")
+        b.do("table, the box that opens in a cell", "click {DataItem:Price Row 1}"); b.do("  what goes into it is kept, without an enter", 'set {Edit:Editing} "77"', lambda s: s["cells"]["1"][1] == "77", asks=False)
         b.do("table, tick", "click {CheckBox:Ready Row 2}", lambda s: s["cells"]["2"][2])
         b.do("table, drop-down", 'set {ComboBox:Size Row 2} "L"', lambda s: s["cells"]["2"][3] == "L")
         b.do("tab that does not fit", "click {TabItem:Shipping}", lambda s: s["page"] == "Shipping")

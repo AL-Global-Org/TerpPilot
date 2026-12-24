@@ -308,9 +308,70 @@ def ticked(step, window, meant=None):
     return step if i is None else None if bool(window.rows[i].get("selected")) == on else dict(do="click", id=i, **{k: v for k, v in step.items() if k == "called"})
 
 
+INTO = re.compile(r"(?i)\b(?:to|into|as|with|by|says?|reads?|called)\b|[=:\u2192]")          # behind it stands what is to be written
+
+
+def table(rows):
+    """The cells of a table, whose names are only their column and the number of their row, "In stock Row 3": the headings, and for each row what is in it. The names of its cells begin with a heading.
+    Nothing is known of them when two are called the same, or when a heading comes after cells: those are two tables."""
+    heads, lines = [r["label"] for r in rows if r["role"] == "Header" and r.get("label")], {}
+    first = next((i for i, r in enumerate(rows) if r["role"] != "Header" and any((r.get("label") or "").startswith(h) for h in heads)), len(rows))
+    if any(r["role"] == "Header" and r.get("label") and any((x.get("label") or "").startswith(r["label"]) for x in rows[i + 1:]) for i, r in enumerate(rows) if i > first):
+        return heads, {}
+    for r in rows:
+        for h in heads if r["role"] != "Header" else ():
+            if hit := re.fullmatch(re.escape(h) + r"(\W+[^\W\d]+\W+\d+)", r.get("label") or ""):
+                if h in lines.setdefault(hit[1], {}):
+                    return heads, {}
+                lines[hit[1]][h] = str(r.get("value") or "")
+    return heads, lines
+
+
+def titles(rows):
+    """Cell -> what stands first in its row, by which people call it: "In stock Row 3" is "Honey"."""
+    heads, lines = table(list(rows))
+    return {h + n: line.get(heads[0], "").strip() for n, line in lines.items() for h in line}
+
+
+def in_table(label, goal, rows):
+    """Is this the cell of a table, and does he call its row by its whole name and no other row by anything? Only then nobody has to be asked.
+    Every single word of the request has to be known here: the name, a heading, a number, or one of PLAIN. "One down from the honey", "not the honey" and "rename" are in none of them."""
+    heads, lines = table(rows)
+    at, head = next(((n, h) for n, line in lines.items() for h in line if label == h + n), (None, None))
+    if at is None or head == heads[0] and stems(goal) & stems(head):         # the names themselves are to be changed
+        return False
+    said = re.findall(r"\w+", re.sub(r"['\u2019]s\b", "", goal.casefold()))
+    number = lambda x: bool(re.search(r"\d", x)) or x in words.DIGITS
+    if head == heads[0]:                        # only to choose the row. What is to be changed is the column before the only value: "it is on shelf A3 now"
+        before = [was for was, x in zip(["", *said], said) if number(x)]
+        head = next((h for h in heads[1:] if len(before) == 1 and not INTO.search(goal) and stems(before[0]) & stems(h)), head)
+    tops, mine, name = stems(" ".join(heads)), stems(head), stems(lines[at].get(heads[0]))
+    name -= tops
+    first, last = stems(INTO.split(goal, maxsplit=1)[0]), ""
+    for word in said:
+        if number(word):
+            if stems(last) & tops - mine or not (word.isdigit() or word in words.DIGITS or last in ("to", "into") or stems(last) & mine or stems(word) <= name):        # "item 3" is a row, and "shelf A3" only a new place when that is the column
+                return False
+        elif word in ("like", "or", "up", "no", "about") or not stems(word) <= PLAIN | tops | name:
+            return False
+        last = word
+    if name & PLAIN or any(x.isdigit() or x in NUMBERS for x in name) or not name or not name <= first:         # in "set the stock of the tea", "set" does not make it the tea set, nor "zero cokes" a Coke Zero
+        return False
+    told = {x for x in stems(goal) - tops - PLAIN if not x.isdigit() or x in first}
+    fits = lambda h, v: {x for x in stems(v) & told if h != head or not re.search(r"\d", x)}         # that another one has 14 in this column, or is on shelf A3 already, says nothing
+    return not any(hit and not hit < name for n, line in lines.items() if n != at for hit in [fits(*x) for x in line.items()])
+
+
 def stems(text):
     """The words of a text, so that "lamps" is "lamp" and "Maya's" is "Maya"."""
     return {re.sub(r"(?<=\w\w\w)e?s?$", "", w) for w in re.findall(r"\w+", re.sub(r"['\u2019]s\b", "", str(text or "").casefold())) if w not in words.SMALL}
+
+
+PLAIN = stems("set change make put take move update add remove raise lower increase decrease reduce correct edit enter write adjust sell sold buy bought order ordered use used need needs give gave have has had got came "
+              "arrived please just them off more less only so and today again somebody someone they their you your our jar bag box pack packet bottle piece tin kilo kilogram gram litre liter ve ll")
+
+
+NUMBERS = {x for w in words.DIGITS for x in stems(w)}
 
 
 class Guard:
@@ -323,6 +384,7 @@ class Guard:
         self.first, self.row = None, ""         # the controls at the start; the row that was clicked last
         self.check, self.at = check, window and window.at["window_id"]         # raises when he said stop; the window it began in
         self.left, self.ran = [], ran           # what it wanted and was not done, and why; the steps that were done, as they come in
+        self.cell = ""                          # the cell of a table that was clicked and not asked about, because he called its row by its name
         self.twins, self.unsaved = [], ""       # rows that fit as well as that one; the field that was changed in it and not saved yet
 
     def back(self, kind, text, always=False):
@@ -342,8 +404,18 @@ class Guard:
             self.named(step, rows)
         row = rows.get(step.get("id")) if do in ("click", "set") else None
         if app and do == "click" and row and row["role"] in ROWS:
-            self.picks(row.get("label") or "", row["role"], rows)
+            self.picks(row.get("label") or "", row["role"], window, step["id"])
             return True
+        if self.cell and do in ("set", "type", "key", "menu"):          # the table can have been sorted since
+            same = lambda: (window.rows.get(step.get("id")) or {}).get("label")
+            was = same()
+            window.read()
+            if self.astray(step, window.rows):
+                raise self.stop(f"that would be written into another row of the table than {json.dumps(self.cell, ensure_ascii=False)}, which you clicked. Nothing was changed yet. This is how it is now")
+            if same() != was or not in_table(self.cell, self.goal(), list(window.rows.values())):          # also when a box that opened has moved the numbers
+                raise self.stop("the table has changed since you clicked, so nothing was changed yet. This is how it is now")
+            rows, row = window.rows, window.rows.get(step.get("id")) if do == "set" else None
+            self.cell = "" if do in ("set", "type") else self.cell      # written into, and that alone can sort it anew
         if self.twins and do in ("click", "set", "menu", "key", "type"):        # the row is only selected so far, nothing is changed yet
             raise Which(f"Which one: {', or '.join(self.twins[:3])}?")
         if do == "set" and row:
@@ -359,6 +431,13 @@ class Guard:
             self.unsaved = ""
         return True
 
+    def astray(self, step, rows):
+        """Would this be written into another row of the table than the one that was clicked? It goes into the control with that number, or into the box that is open in a cell."""
+        line = {h + n: n for n, x in table(list(rows.values()))[1].items() for h in x}
+        inside = lambda r: rows.get(r.get("parent_index")) if r and r["role"] == "Edit" else None
+        to = rows.get(step.get("id")) if step["do"] == "set" else next((r for r in rows.values() if inside(r) and inside(r)["role"] == "DataItem"), None)
+        return line.get(((inside(to) or to) if to else {}).get("label"), line.get(self.cell)) != line.get(self.cell)
+
     def named(self, step, rows):
         """Does the control with this id have this name? If not, but exactly one other does, that is the one that was meant."""
         want, row = flat(step["name"]), rows.get(step.get("id"))
@@ -373,16 +452,21 @@ class Guard:
             there = ", ".join(f"{i} is {json.dumps(rows[i].get('label'), ensure_ascii=False)}" for i in (fits or [step.get("id")])[:4] if i in rows)
             self.back("name", f"{json.dumps(step['name'], ensure_ascii=False)} is not control {step.get('id')}{' (' + there + ')' if there else ''}. Copy name and id from the same line of the window", True)
 
-    def picks(self, label, role, rows):
+    def picks(self, label, role, window, id):
         """It clicks a row. Is another one still unsaved, and does what the user said fit this row, and only this one?"""
-        q = lambda text: json.dumps(text, ensure_ascii=False)
+        q, rows = lambda text: json.dumps(text, ensure_ascii=False), window.rows
         save = next((r["label"] for r in rows.values() if r["role"] == "Button" and SAVES.match(r.get("label") or "") and r.get("enabled") is not False), None)
         if self.unsaved and save and self.row != label:
             self.back("save", f"{q(self.unsaved)} is changed but not saved yet, and clicking another row can lose it. Click {q(save)} first, then the next row")
-        self.twins, self.unsaved, self.row, goal = [], "", label, self.goal()
+        self.twins, self.unsaved, self.row, self.cell, goal = [], "", label, "", self.goal()
         peers = [r for r in self.first if r["role"] == role and r.get("label")]
         if PICKS.search(goal) or label not in [r["label"] for r in peers if not r.get("selected")]:     # new since then, or already chosen by the user
             return
+        if in_table(label, goal, self.first):   # just the row of the table he spoke of, if that is still the one
+            self.fresh(window, id)
+            if in_table(label, goal, list(window.rows.values())):
+                self.cell = label
+                return
         said, more = stems(goal), stems(" ".join([goal, *self.talk]))
         has = {r["label"]: stems(r["label"]) for r in peers}        # each only once: a list can have thousands
         mine = said & has[label]
@@ -400,6 +484,10 @@ class Guard:
             else:
                 same = exact
         self.twins = same if mine and len(same) > 1 else []
+        name = titles(window.rows.values())
+        them = [name.get(x) for x in sorted(self.twins, key=lambda x: x != label)]       # the row it clicked comes first
+        if all(them) and len({x.casefold() for x in them}) == len(them):
+            self.twins = them
 
     def value(self, step, row, window, app):
         value, goal, name = step.get("value"), self.goal(), json.dumps(row.get("label") or "this field", ensure_ascii=False)
