@@ -2,6 +2,26 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.10
+
+What a first full run in real browsers and on a brand-new Windows found.
+
+### Fixed
+
+- **Alarms, timers and reminders ring on a new PC while TerpPilot is closed.** Windows silently drops every planned notification of a program that has never shown one. TerpPilot now shows Windows one that you neither see nor hear, before it plans the first.
+- **"Go to example.com" works in Opera and Vivaldi.** It did not find their address field.
+- **"Last request" shows what was done in Brave, Opera and Vivaldi.** It took every window of theirs for a private one and showed only "(private)".
+- **Opera's own list of files no longer stops an upload.** TerpPilot goes on from there to the window with all files.
+- **In Vivaldi it reads the page you see**, finds its tabs, closes them and goes back.
+- **VS Code can be read while it is still drawing itself.** TerpPilot gave up after a quarter of a second. Now it waits up to two and a half.
+- **A file window that has just come up can lose the first press of "Open" or "Save".** It is pressed again when the window is still there with the same name in it and asks nothing.
+- **Asking about Windows updates no longer switches the update service back on** if you have disabled it.
+
+### Known gaps
+
+- Firefox is still worked like an ordinary program, which is slower and finds less.
+- Not tried in these browsers: tabs in groups, pinned tabs and a split view.
+
 ## 0.4.9
 
 What more rounds of a long spoken demo turned up on the real YouTube and Wikipedia.

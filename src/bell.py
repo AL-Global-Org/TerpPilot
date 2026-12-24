@@ -22,6 +22,7 @@ TOASTS, ENTRY, XML = "Windows.UI.Notifications.ToastNotificationManager", "Windo
 MANAGER, MANAGER2, MAKER = "50ac103f-d235-4598-bbef-98fe4d1a3ad4", "7ab93c52-0e48-4750-ba9d-1a4113981847", "e7bed191-0bb9-4189-8394-31761b476fd7"
 XML_IO, XML_DOC, LABELS = "6cd0e74e-ee65-4489-9ebf-ca43e87ba637", "f7f3a506-1e87-42d6-bcfb-b8c809fa5494", "a66ea09c-31b4-43b0-b5dd-7a40e85363b1"
 HISTORY2, SHOWN = "3bc3d253-2f31-4092-9129-8ad5abf067da", "9dfb9fd1-143a-490e-90bf-b9fba7132de7"
+ONE, SHOW = "Windows.UI.Notifications.ToastNotification", "04124b20-82c6-4229-b109-fd9ed4662b53"
 
 
 class Visit:
@@ -128,10 +129,29 @@ class Bell:
             self.trouble = str(e)
             return otherwise
 
+    def greet(self, v, to):
+        """Windows drops every planned notification of a program that has never shown one itself, and says nothing about it. So there is one first that nobody sees: no window, no sound, and gone at once."""
+        try:
+            one = v.get(v.maker(ONE, SHOW), 6, v.document(looks("TerpPilot", "", False).replace("</toast>", '<audio silent="true"/></toast>')))
+            labels, name = v.a(one, SHOWN), v.text("first")
+            v.call(labels, 6, name)
+            v.call(labels, 8, name)
+            v.call(labels, 10, c.c_ubyte(1))
+            v.call(to, 6, one)
+            v.call(v.get(v.maker(TOASTS, MANAGER2), 6), 7, name, v.text(self.app))
+        except OSError as e:                    # the planned ones are tried all the same
+            self.trouble = str(e)
+
     def keep(self, rows):
         """Make Windows' list the same as this one: {name: (when, title, text, stay)}, stay as in looks(). A name stands for one moment, so another moment needs another name."""
         def do(v):
+            new = bool(rows) and not self.known
+            if new:
+                register()
             to = v.get(v.maker(TOASTS, MANAGER), 7, v.text(self.app))
+            if new:
+                self.greet(v, to)
+                self.known = True
             there = set()
             for entry in v.each(v.get(to, 11)):
                 labels = v.a(entry, LABELS)
@@ -141,9 +161,6 @@ class Bell:
             for name, (at, title, text, stay) in rows.items():
                 if name in there or at <= time.time() + 1:
                     continue
-                if not self.known:
-                    register()
-                    self.known = True
                 entry = v.get(v.maker(ENTRY, MAKER), 6, v.document(looks(title, text, stay)), c.c_int64(int((at + 11644473600) * 10 ** 7)))
                 labels = v.a(entry, LABELS)
                 v.call(labels, 6, v.text(name))

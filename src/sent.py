@@ -241,10 +241,30 @@ def veiled(hwnd):
         if not fox and not (page.modern(hwnd) and privacy.program(pid.value).casefold() in reflex.BROWSERS):
             return False
         root = a.ElementFromHandle(hwnd)
-        name = (root if fox else root.FindFirst(4, a.CreatePropertyCondition(30012, "BrowserRootView"))).CurrentName or ""         # 30012: the name of its class
-        return marked(name, PRIVATE)
+        return marked(root.CurrentName or "", PRIVATE) if fox else secret(a, root, hwnd, privacy.program(pid.value).casefold())
     except Exception:
         return True
+
+
+def secret(a, root, hwnd, app):
+    """The same for the browsers made from Chrome. Each one has the name that tells it in a part of its own, and Vivaldi has a badge beside its address field instead."""
+    import page
+    from reader import PRIVATE
+    kids = root.FindAll(2, a.CreateTrueCondition())
+    kids = {k.CurrentClassName or "": k.CurrentName or "" for k in map(kids.GetElement, range(kids.Length))}
+    if app == "vivaldi.exe":
+        for wait in (0, .1, .2, .4, .8):                # it describes itself only once somebody asks
+            time.sleep(wait)
+            if bar := page.field(hwnd):
+                break
+            page.wake(hwnd)
+        while bar and "toolbar-mainbar" not in (bar.CurrentClassName or ""):
+            bar = a.RawViewWalker.GetParentElement(bar)
+        found = bar.FindAllBuildCache(4, a.CreateTrueCondition(), a.raw)       # no bar at all: nobody knows, so it counts as one
+        return any("PrivateWindowIndicator" in (found.GetElement(i).CurrentClassName or "") for i in range(found.Length))
+    if app == "opera.exe":
+        return " - Opera" not in kids["RootView"] or marked(kids["RootView"], PRIVATE)
+    return marked(next((n for k, n in kids.items() if k.endswith("BrowserRootView")), None) or root.FindFirst(4, a.CreatePropertyCondition(30012, "BrowserRootView")).CurrentName or "", PRIVATE)         # 30012: the name of its class
 
 
 def marked(name, words):

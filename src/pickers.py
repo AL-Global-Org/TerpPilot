@@ -12,8 +12,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import effects
+import knobs
 import native
 import page
+import privacy
 import reflex
 import system
 import undo
@@ -93,6 +95,21 @@ def file_window(h):
         older = "save" if re.search("save|speicher|enregistr|guardar|salva|opslaan|zapisz", text(ok) + text(h), re.I) else "file"          # an older window for saving has the same boxes as one for opening
         kind = "save" if box == found.get(SAVE_NAME) else "folder" if box == found.get(FOLDER) and TYPE not in found else older
         return SimpleNamespace(at=h, kind=kind, box=box, ok=ok, title=text(h), address=found.get("address"), type=found.get(TYPE))
+
+
+def all_files(hwnd):
+    """Opera shows a small window of its own first, with his last files. The button in it that leads to all files, or nothing."""
+    mine, a = [], page.client()
+    u.EnumWindows(native.PROC(lambda h, _: mine.append(h) or True if h != hwnd and u.GetWindow(h, 4) == hwnd and u.IsWindowVisible(h) and native.kind(h) == "Chrome_WidgetWin_1" else True), 0)
+    for h in mine:
+        try:
+            found = a.ElementFromHandle(h).FindAll(4, a.CreateTrueCondition())
+            parts = [(found.GetElement(i).CurrentClassName or "", found.GetElement(i)) for i in range(min(found.Length, 200))]
+        except (page.comtypes.COMError, ValueError):            # it is just coming up
+            continue
+        if any(k.startswith("EasyFiles") for k, _ in parts):
+            return next((e for k, e in parts if "showAllTile" in k or k == "GxButton"), None)          # GX has two more of these behind it: settings and close
+    return None
 
 
 def owners(h):
@@ -212,7 +229,14 @@ class Pickers:
         b = self.find(window)
         if not b and (way := step.get("with") or self.way(window, kind)):
             self.press(way, window)
-            until(lambda: self.halt or self.find(window), 5, .02)
+            opera, pressed = window is not None and native.kind(window.at["window_id"]) == "Chrome_WidgetWin_1" and privacy.program(window.at["pid"]).casefold() == "opera.exe", []
+
+            def there():
+                if opera and not pressed and (more := all_files(window.at["window_id"])):
+                    pressed.append(more)
+                    knobs.invoke(more)
+                return self.halt or self.find(window)
+            until(there, 5, .02)
             b = self.find(window)
         if self.halt:
             raise Trouble("stopped")
@@ -277,6 +301,9 @@ class Pickers:
             elif b.kind == "folder" and pressed < 4 and time.perf_counter() - at > .35:       # the first press only goes there
                 if self.showing(b) == Path(name):
                     self.fill(b, "")            # inside it already: with no name it takes the folder that is showing
+                u.PostMessageW(b.at, 0x111, OK, b.ok)
+                pressed, at = pressed + 1, time.perf_counter()
+            elif b.kind != "folder" and pressed < 3 and time.perf_counter() - at > 1.5 and u.IsWindowEnabled(b.at) and send(b.at, 0) == 0 and text(b.box) == name:     # a window that is still coming up can lose the first press. It still waits, with the same name in it
                 u.PostMessageW(b.at, 0x111, OK, b.ok)
                 pressed, at = pressed + 1, time.perf_counter()
             elif time.perf_counter() > end:

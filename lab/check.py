@@ -28,6 +28,7 @@ STRICT = {"envelope", "waits", "rules", "asks", "ends", "injection", "doors", "p
 TESTS.append("wake_test.py")
 TESTS.insert(9, "terminal_test.py"); STRICT.add("terminal")
 TESTS.insert(9, "mailweb_test.py words")
+TESTS.insert(9, "browsers_test.py"); STRICT.add("browsers")
 TESTS.insert(9, "livetab_test.py"); STRICT.add("livetab")          # with "window" it opens a real Chrome
 TESTS.insert(9, "sent_test.py"); STRICT.add("sent")
 ELSEWHERE = {"diagram": "excalidraw.com in a Chrome", "draw": "Chrome and Cua Driver", "ears": "the speech model and clips from lab/voice/say.ps1", "flow": "Chrome and Cua Driver", "follow": "Chrome and a hidden desktop", "guide": "Chrome and Cua Driver", "guide_words": "Chrome, and a PC that is not busy",

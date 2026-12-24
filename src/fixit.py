@@ -314,11 +314,14 @@ class Pc:
     def updates(self):
         import psutil
         import win32com.client
+        state = self.service("wuauserv")
+        if state and state[1] == "disabled":    # Windows switches it on again by itself as soon as anybody asks for the updates, and that is his to decide
+            return dict(service=state, restart=False, past=[], free=psutil.disk_usage(folder()).free, paused=0)
         find = win32com.client.Dispatch("Microsoft.Update.Session").CreateUpdateSearcher()          # what Windows has written down on this PC, nothing is looked up
         n = find.GetTotalHistoryCount()
         past = [(calendar.timegm(h.Date.timetuple()), h.ResultCode, h.HResult & 0xFFFFFFFF, str(h.Title)) for h in (find.QueryHistory(0, min(n, 120)) if n else ()) if h.Operation == 1]        # the newest first
         end = str(value(r"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings", "PauseUpdatesExpiryTime") or "")[:19]
-        return dict(service=self.service("wuauserv"), restart=bool(win32com.client.Dispatch("Microsoft.Update.SystemInfo").RebootRequired), past=past, free=psutil.disk_usage(folder()).free,
+        return dict(service=state, restart=bool(win32com.client.Dispatch("Microsoft.Update.SystemInfo").RebootRequired), past=past, free=psutil.disk_usage(folder()).free,
                     paused=calendar.timegm(time.strptime(end, "%Y-%m-%dT%H:%M:%S")) if end > time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) else 0)
 
     def playing(self):

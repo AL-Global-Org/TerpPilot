@@ -338,8 +338,7 @@ class Box:
             return None
         try:
             if hwnd not in cls.bars:
-                a = page.client()
-                found = a.ElementFromHandle(hwnd).FindFirst(4, a.CreatePropertyCondition(page.CLASS, "OmniboxViewViews"))
+                found = page.field(hwnd)
                 if not found:
                     return None
                 cls.bars[hwnd] = found
