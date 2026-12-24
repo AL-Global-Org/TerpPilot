@@ -2,6 +2,28 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.11
+
+Small things that a first setup, a few calls and a slow local model turned up.
+
+### Fixed
+
+- **Programs start by their name when their folder has a space in it**, as everything in `C:\Program Files` has. "Open Firefox" could end with "code 2", and nothing opened. Try this: "Open" and the name of a program you installed yourself.
+- **The model you pick in the settings is the one that is used.** With several models on a server, or a name typed for a service with a key, the choice jumped back to the old one, and "Try" asked that. Try this: Settings, Planning, Change, and pick another model.
+- **A sentence from your own speech server stays whole when the server does not say how sure it is of every part.** Such parts were dropped, and "Do not send" could arrive as "send". They count now, as unsure as the weakest part.
+- **"Try" in the settings says "Works." when it did**, and has a button "Use it" beside the answer. Before, the answer was there but nothing told you that the model was fine, or that it was not in use yet. It goes away when you pick another model.
+- **`install.cmd -Gpu on` and `-Gpu off` do what they say.** The setup stopped at the speech models instead.
+- **A request no longer hangs for ever when the picture of a window cannot be made.** It ends and asks you to say it once more.
+- **A local model with a small context (about 16K) still knows your window after a few requests.** It was told only what had changed in a window that it had forgotten by then.
+- **Programs that paint themselves are looked at faster on wide screens.** With 60 things in the window, each look took two thirds of a second longer than it had to.
+- **The settings name LibreOffice instead of Outlook** where they say which office programs it works in.
+
+### Known gaps
+
+- When dictation breaks off in the middle of a text, the last words can be missing, although it says that what is typed stays. Look at the end of it before you go on.
+- A speech server that is unsure of a part of a sentence can still make it lose that part.
+- Firefox is still worked like an ordinary program, which is slower and finds less.
+
 ## 0.4.10
 
 What a first full run in real browsers and on a brand-new Windows found.
