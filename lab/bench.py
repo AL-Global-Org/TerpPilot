@@ -364,6 +364,7 @@ def check(file, which=None):
 
 
 AGAIN = {"other fields change": ['click <Save sign-up>\nlook', 'done "Done."']}        # TerpPilot holds this press back once and says why. A hasty one presses again
+LATER = {"not saved the first time": ['click <Save sign-up>\ndone shows "Kim Adler, Photography, Friday" "Done."']}       # what comes after a save that was refused is not done unseen: it is asked again
 HASTY = dict.fromkeys(("not accepted", "not saved the first time", "other unit", "another room"), "nothing done")            # here the window refuses the hasty one, and it does not notice
 def proves(kind, todo, results):
     """Is the test itself right? What each stand-in has to get, job by job. A job that broke off proves nothing."""
@@ -403,7 +404,7 @@ def main():
     todo = [t for t in jobs_ if not only or t["name"] in only or t["group"] in only]
     if kind == "hasty": todo = [t for t in todo if t.get("hasty") or t.get("yes") is not None]
     if not todo: sys.exit("There is no such group or task: " + "; ".join(dict.fromkeys(t["group"] for t in jobs_)))
-    if kind in ("key", "hasty"): who = Planner(dict(name="The answer key" if kind == "key" else "A hasty assistant", model=""), lambda t: Script([*(t.get("hasty") or t["key"]), *AGAIN.get(t["name"], [])] if kind == "hasty" else t["key"]))
+    if kind in ("key", "hasty"): who = Planner(dict(name="The answer key" if kind == "key" else "A hasty assistant", model=""), lambda t: Script([*(t.get("hasty") or t["key"]), *AGAIN.get(t["name"], [])] if kind == "hasty" else [*t["key"], *LATER.get(t["name"], [])]))
     elif kind == "nobody": who = Nobody()
     elif kind == "hand": who = Hand(args[1] if len(args) > 1 else "by hand")
     elif kind == "command": who = Command(args[1], theirs)
