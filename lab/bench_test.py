@@ -149,6 +149,11 @@ check("a row or a window that is not there yet is looked for again", told == ["l
 key, told = bench.Script(['click <Nobody>']), []
 for _ in range(5): told.append(key.ask(empty, lambda line: None)["text"])
 check("but not for ever", told[3:] == ["click 99999", 'done "Done."'], told)
+key, told = bench.Script(['click <One more>\nlook', 'click <Add#1>\nlook', 'click <Nowhere>']), []; top, low = '[1] button "Add"\n[2] button "Add"\n[3] button "Add"', '[2] button "Add"\n[3] button "Add"\n[4] button "One more"'
+for text in (top, low, low, top, top, top, top, top): told.append(key.ask(text, lambda line: None)["text"])
+check("on a small screen it scrolls to what it does not see", told[:2] == ['scroll to "One more"\nlook', "click 4\nlook"], told)
+check("and counts from the top of the page again, not from what is in view", told[2:4] == ["scroll top\nlook", "click 2\nlook"], told)
+check("what is nowhere on the page is not pressed either", told[4:] == ['scroll to "Nowhere"\nlook', "look", "look", "click 99999"], told)
 check("the 48 jobs are the ones the published results were made with", bench.VERSION == "787b6bab", bench.VERSION)
 second, version = bench.jobs("second"); check("a second set of 12, packed, none of them in the first", len(second) == 12 and not {t["goal"] for t in second} & {t["goal"] for t in TASKS} and not any(t["goal"] in (bench.HERE / "second.txt").read_text("utf-8") for t in second) and version == "787b6bab+caed533c", version)
 folder = next((p for p in (bench.HERE.parent / "results", bench.HERE.parent / "release/public/results") if list(p.glob("*-bench-*.json"))), None)
