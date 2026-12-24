@@ -71,6 +71,7 @@ TESTS.insert(3, "attacker_test.py"); STRICT.add("attacker"); ELSEWHERE["attacker
 TESTS.insert(20, "form_test.py")
 TESTS.insert(20, "pdfform_test.py"); STRICT.add("pdfform")
 TESTS.append("local_test.py")
+ELSEWHERE["paint"] = "Paint itself, which only Windows 11 has; GitHub opens it there when the drawing has changed"
 ELSEWHERE["explorer"] = "a File Explorer window; GitHub runs it as a step of its own"
 TESTS.insert(21, "monitors_test.py")
 

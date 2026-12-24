@@ -888,16 +888,36 @@ OVER = re.compile(r"\b(?:on|over|across) (?:the|my) (?:screen|desktop)\b", re.I)
 UNDO, REDO = 0xE12B, 0xE12C                                             # Edit, Undo and Redo, by Paint's own numbers
 
 
-def sheet_of(image, box):
-    """The page inside this part of the window, as (x0, y0, x1, y1). White says where it is, but not where it ends: a picture may fill it from edge to edge.
-    So on each side it goes on until Paint's own surroundings begin, or the view ends. Those are flat and nearly white, but not quite; in a dark Paint nearly black."""
+class Page(tuple):
+    """Where the page is in the window: x0, y0, x1, y1. over: Paint's own sliders, which lie on it when the window is small. What is behind them does not show."""
+    over = ()
+
+    def free(self):
+        """Which part of the page can be seen."""
+        x0, y0, x1, y1 = self
+        out = np.ones((y1 - y0, x1 - x0), bool)
+        for a, b, x, y in self.over:
+            out[max(0, b - y0):max(0, y - y0), max(0, a - x0):max(0, x - x0)] = False
+        return out
+
+
+def sheet_of(image, box, over=()):
+    """The page inside this part of the window. White says where it is, but not where it ends: a picture may fill it from edge to edge.
+    So on each side it goes on until Paint's own surroundings begin, or the view ends. Those are flat and nearly white, but not quite; in a dark Paint nearly black.
+    over: where its sliders are. They can hide the side of the page, and then it shows above and below them. Whatever is pasted goes to the real corner."""
     a, b, x, y = (max(0, round(v)) for v in box)
     part = image[b:y, a:x]
     white = (part > 252).all(2)
     if not white.any():
         raise Trouble("I do not see a white page in Paint")
-    rows, columns = white.mean(1), white.mean(0)
-    rows, columns = np.flatnonzero(rows > .5 * rows.max()), np.flatnonzero(columns > .5 * columns.max())
+    rows, beside = white.mean(1), np.ones(len(part), bool)
+    rows = np.flatnonzero(rows > .5 * rows.max())
+    for _, top, _, end in over:
+        beside[max(0, top - b):max(0, end - b)] = False
+    if np.count_nonzero(beside[rows[0]:rows[-1] + 1]) < 8:
+        beside[:] = True                        # they reach from top to bottom
+    columns = white[beside].mean(0)
+    columns = np.flatnonzero(columns > .5 * columns.max())
     x0, y0, x1, y1 = int(columns[0]), int(rows[0]), int(columns[-1]) + 1, int(rows[-1]) + 1
     rim = np.concatenate([lines.reshape(-1, 3) for lines in (part[3:4], part[-4:-3], part[:, 3:4], part[:, -4:-3])])
     tone, near = np.median(rim, 0), 8
@@ -911,8 +931,11 @@ def sheet_of(image, box):
         around = np.flatnonzero(flat & (middle.min(1) <= 252) & (np.abs(middle - tone).max(1) <= near) & (np.ptp(middle - tone, 1) <= 30))
         out = int(around[-1]) + 1 if len(around) else 0
         return out if len(lines) - out > 8 else len(lines)                  # a thin rim is Paint's too, and nothing is ever drawn that near to it
-    return (a + edge(part[y0:y1:3, :x0].swapaxes(0, 1)), b + edge(part[:y0, x0:x1:3]),
-            a + part.shape[1] - edge(part[y0:y1:3, :x1 - 1:-1].swapaxes(0, 1)), b + part.shape[0] - edge(part[:y1 - 1:-1, x0:x1:3]))
+    side = part[y0:y1][beside[y0:y1]][::3 if beside.all() else 1]
+    page = Page((a + edge(side[:, :x0].swapaxes(0, 1)), b + edge(part[:y0, x0:x1:3]),
+                 a + part.shape[1] - edge(side[:, :x1 - 1:-1].swapaxes(0, 1)), b + part.shape[0] - edge(part[:y1 - 1:-1, x0:x1:3])))
+    page.over = tuple(over)
+    return page
 
 
 def painted(groups, size):
@@ -1721,7 +1744,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                     if opened or not shapes:    # he may have drawn, scrolled or zoomed while the model was thinking
                         image, page, much, (x, y, wide, high) = self.place(window, wide / high)
                     first, size = image, (math.ceil(x + wide), math.ceil(y + high))
-                    bare = (image[page[1]:page[3], page[0]:page[2]] > 252).all(2).mean() > .995
+                    bare = (image[page[1]:page[3], page[0]:page[2]] > 252).all(2)[page.free()].mean() > .995
                     ink = scene.Scene(dict(screen=(x, y, wide, high)), 1.0, dict(screen=units))
                 groups = ink.place(more)
                 if any(p["k"] in ("ink", "text") for g_ in groups for p in g_["parts"]):
@@ -1799,7 +1822,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         x0, y0, x1, y1 = page
         if a.shape != b.shape:
             return 1e9
-        differs = np.abs(a[y0:y1, x0:x1].astype(np.int16) - b[y0:y1, x0:x1]).max(2) > least
+        differs = (np.abs(a[y0:y1, x0:x1].astype(np.int16) - b[y0:y1, x0:x1]).max(2) > least) & page.free()
         if but is not None:
             differs[:but.shape[0], :but.shape[1]] &= np.asarray(Image.fromarray(but).filter(ImageFilter.MaxFilter(9))) == 0
         return np.count_nonzero(differs)
@@ -1855,7 +1878,9 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                     raise Trouble("I do not see the page in Paint")
                 f = max(views, key=lambda f: f["w"] * f["h"])
                 image, (left, top) = picture(window.at["window_id"])
-                page = sheet_of(image, (f["x"] - left, f["y"] - top, f["x"] - left + f["w"], f["y"] - top + f["h"]))
+                bars = [r["frame"] for r in window.rows.values() if r["role"] == "Slider" and r.get("frame") and r["frame"]["h"] > 2 * r["frame"]["w"]]         # how thick, how strong. Each on a small panel with a sign above it
+                over = [[round(v) for v in (g["x"] - left - g["w"] / 2, g["y"] - top - 1.3 * g["w"], g["x"] - left + 1.5 * g["w"], g["y"] - top + g["h"] + g["w"] / 2)] for g in bars]
+                page = sheet_of(image, (f["x"] - left, f["y"] - top, f["x"] - left + f["w"], f["y"] - top + f["h"]), over)
                 zoom = [m for r in window.rows.values() if r["role"] == "Slider" and r.get("label") == "Zoom" and (m := re.match(r"\d+", str(r.get("value") or "")))]
                 return image, page, int(zoom[0][0]) / 100 if zoom else 1.0
             except (Trouble, Stop):
