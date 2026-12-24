@@ -239,7 +239,7 @@ More: a folder, several or found files, move a download.'''
                     pressed.append(more)
                     knobs.invoke(more)
                 return self.halt or self.find(window)
-            until(there, 5, .02)
+            until(there, 12, .02)               # the first one after Windows was started took more than five
             b = self.find(window)
         if self.halt:
             raise Trouble("stopped")

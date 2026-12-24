@@ -181,6 +181,41 @@ def javascript(job):
     return first + int(line[1]) - 1 if line else first, "does not compile: " + (why[0] if why else r.stderr[-200:])
 
 
+TESTS.insert(8, "broken_test.py"); STRICT.add("broken")
+
+
+def loaded(src):
+    """The parts (add-ons) that the program loads. Every name that host.py calls on all of them has to be a function there that takes what it is given, or not be there: door.CALLS has the list.
+    One kept a lock under the name busy, and that took everything down in the middle of a request."""
+    spec = importlib.util.spec_from_file_location("door", src / "door.py"); door = importlib.util.module_from_spec(spec); spec.loader.exec_module(door)
+    here, names, bad = src / "host.py", {}, []
+    for x in ast.parse(here.read_text("utf-8")).body:
+        to = x.targets[0] if isinstance(x, ast.Assign) else None
+        if getattr(getattr(to, "value", to), "id", "") == "ADDONS": exec(compile(ast.Module([x], []), str(here), "exec"), names)
+    for name, cls in names["ADDONS"].items():
+        at = src / f"{name}.py"
+        if not at.is_file(): bad.append((here, 0, f"the part {name} has no file")); continue
+        classes = {x.name: x for x in ast.parse(at.read_text("utf-8")).body if isinstance(x, ast.ClassDef)}
+        if cls not in classes: bad.append((at, 0, f"has no class {cls}, and host.py loads that")); continue
+        has, line, queue = {}, classes[cls].lineno, [classes[cls]]
+        while queue:
+            c = queue.pop(0); queue += [classes[b.id] for b in c.bases if getattr(b, "id", "") in classes]
+            for x in c.body:
+                for n in [x.name] if isinstance(x, ast.FunctionDef) else [n.id for t in getattr(x, "targets", ()) for n in ast.walk(t) if isinstance(n, ast.Name)]: has.setdefault(n, x if isinstance(x, ast.FunctionDef) else x.value)
+            for x in ast.walk(c):
+                if isinstance(x, ast.Attribute) and isinstance(x.ctx, ast.Store) and getattr(x.value, "id", "") == "self":
+                    if x.attr in door.CALLS: bad.append((at, x.lineno, f"self.{x.attr} is a value, and host.py calls {x.attr}() on every part. Give it another name"))
+                    has.setdefault(x.attr, None)
+        bad += [(at, line, f"{cls} has no {n}") for n in door.MUST if n not in has]
+        for n, takes in door.CALLS.items():
+            f = has.get(n); f = has.get(f.id, f) if isinstance(f, ast.Name) else f          # close = stop
+            if isinstance(f, (ast.FunctionDef, ast.Lambda)):
+                a = f.args; most = len(a.posonlyargs + a.args) - (not any(getattr(d, "id", "") == "staticmethod" for d in getattr(f, "decorator_list", ())))
+                if not most - len(a.defaults) <= takes <= (99 if a.vararg else most) or None in a.kw_defaults: bad.append((at, f.lineno, f"{n}() has to take {takes}, because host.py calls it like that on every part"))
+            elif isinstance(f, (ast.Constant, ast.Tuple, ast.List, ast.Dict, ast.Set)): bad.append((at, f.lineno, f"{n} is a value, and host.py calls {n}() on every part. Give it another name"))
+    return bad
+
+
 # The names go in without the folder they are under: PowerShell reads them in another alphabet, and somebody's folder may be called Müller.
 POWERSHELL = r"""foreach ($f in $input) { $bad = $null; [void][Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$bad)
 foreach ($b in $bad) { "$f|$($b.Extent.StartLineNumber)|$($b.Message -replace '\s+', ' ')" } }"""
@@ -376,7 +411,7 @@ def main(words):
     tmp = Path(tempfile.mkdtemp(prefix=".check-", dir=TOP)); (tmp / ".gitignore").write_text("*\n", "utf-8"); bad, failed = [], []      # next to the project: workers.py keeps out of AppData, where the usual one is
     try:
         if quick or not words:
-            paths = files(); bad = read(paths, tmp) + whole(); say(not bad, f"{len(paths)} files read", time.perf_counter() - start)
+            paths = files(); bad = read(paths, tmp) + whole() + loaded(SRC); say(not bad, f"{len(paths)} files read", time.perf_counter() - start)
             for p, line, what in bad:
                 at = p.relative_to(TOP).as_posix(); print(f"      {at}:{line}  {what}")
                 if CI: print(f"::error file={at},line={max(line, 1)}::{what}")

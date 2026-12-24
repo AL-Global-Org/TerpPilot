@@ -357,7 +357,7 @@ class Onair:
             if x.form and not whose:
                 def came():
                     self.check()
-                    self.signed(side.steady(), x)
+                    self.signed_in(side.steady(), x)
                     return (key(side.url) or ("", ""))[1]
                 whose = undo.until(came, 12)
                 if not whose:
@@ -373,7 +373,7 @@ class Onair:
             yield side, form
 
     @staticmethod
-    def signed(side, x):
+    def signed_in(side, x):
         if LOGIN.match(side.url or "") or handover.wall(side):
             raise Trouble(f"{x.called} wants you to sign in first. Do that in your browser, then ask me again")
 
@@ -382,7 +382,7 @@ class Onair:
         begun, last, since, pressed = time.perf_counter(), None, 0, 0
         while (now := time.perf_counter()) < begun + wait:
             self.check()
-            self.signed(side.steady(), x)
+            self.signed_in(side.steady(), x)
             if form := form_in(side.body):
                 seen = self.says(side, form)
                 if seen != last:

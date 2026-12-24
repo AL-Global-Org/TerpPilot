@@ -473,7 +473,8 @@ def title(name):
 
 def working(addon):
     """Is it in the middle of something that would be lost?"""
-    return any(getattr(x, "ended", 0) is None for x in getattr(addon, "all", None) or getattr(addon, "jobs", None) or [])
+    jobs = getattr(addon, "all", None) or getattr(addon, "jobs", None)
+    return isinstance(jobs, (list, tuple)) and any(getattr(x, "ended", 0) is None for x in jobs)         # a broken one can be switched off as well
 
 
 def empty(mind):

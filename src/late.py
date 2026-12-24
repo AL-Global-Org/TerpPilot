@@ -12,6 +12,7 @@ import threading
 import time
 from ctypes import wintypes as w
 
+import door
 import effects
 import native
 import pc
@@ -254,8 +255,8 @@ class Line:
         with s.jobs.mutex:
             jobs = [(getattr(j[3], "text", j[1]), j) for j in [*self.apart, *s.jobs.queue] if j[0] == s.epoch and j[1]        # not what is only being read ahead, or what he is still saying
                     and (j[3] in (None, "whole") or getattr(j[3], "sure", None) or hasattr(j[3], "leave") and not j[3].over)]
-        habits = getattr(s.host, "addons", {}).get("habits") if late else None
-        return [(r["ask"], r) for r in list(habits.late.rows if habits else ())] + jobs
+        rows = door.ask(s.host, "habits", "late.rows", other=(), right=lambda x: isinstance(x, list)) if late else ()
+        return [(r["ask"], r) for r in list(rows)] + jobs
 
     def show(self):
         """For the bar, a few times a second. What gets its turn within a moment never waited."""
@@ -280,7 +281,7 @@ class Line:
         """Out of the line. False if its turn has come."""
         s = self.s
         if isinstance(x, dict):
-            return s.host.habits.late.drop(x)
+            return door.ask(s.host, "habits", "late.drop", x)
         with s.jobs.mutex:
             here = next((n for n, j in enumerate(s.jobs.queue) if j is x), None)
             if here is not None:

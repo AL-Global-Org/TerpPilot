@@ -21,6 +21,7 @@ import tomllib
 import traceback
 from pathlib import Path
 
+import door
 import pc
 
 HERE = Path(__file__).resolve().parent
@@ -46,7 +47,6 @@ ACTS = {"add", "put", "pour", "chars", "choose", "seek", "loud", "travel", "leav
 HANDS = {"click", "tap", "set", "write", "chord", "key", "type", "press", "drag", "visit"}      # on a window these act without asking anybody
 SECRET = {"eval", "exec", "compile", "__import__", "globals", "vars", "breakpoint", "input"}
 PARTS = dict(serve=2, quick=2, told=1, around=0, busy=0, there=0, stop=0, close=0)         # what the app calls on an Addon, and with how many things
-SLIPS = (AttributeError, LookupError, NameError, TypeError, ArithmeticError, AssertionError, UnicodeError)        # a mistake in the code, never a sentence for the user
 
 
 class Bad(RuntimeError):
@@ -55,7 +55,7 @@ class Bad(RuntimeError):
 
 # ---- as it was when he switched it on -------------------------------------------
 READ = {}                                       # the Python files that may be loaded: {path: what is in them}
-ASKING = threading.local()                      # who: the add-on whose step this thread is doing
+ASKING = door.ASKING                            # who: the add-on whose step this thread is doing
 
 
 def prints(folder):
@@ -389,7 +389,7 @@ class Extra:
             self.host.private()
         try:
             return self.real.serve(dict(step), glass(window) if "windows" in self.about["may"] else None)
-        except SLIPS as e:                      # "'n'" out loud helps nobody
+        except door.SLIPS as e:                      # "'n'" out loud helps nobody
             raise RuntimeError(f"The add-on {self.name} has a mistake in it. {place(e, self.folder)}") from e
 
     def quick(self, text, window):

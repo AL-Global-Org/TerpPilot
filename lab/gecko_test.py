@@ -131,7 +131,7 @@ class El:
 
 def trees():
     rule = lambda p, v: {page.CLASS: lambda e: e.CurrentClassName == v, page.KIND: lambda e: e.CurrentControlType == v, gecko.ID: lambda e: e.id == v, gecko.OFF: lambda e: e.off == v}[p]
-    a = Fake(CreatePropertyCondition=rule, CreateAndCondition=lambda x, y: lambda e: x(e) and y(e), document=rule(page.KIND, 50030), tab=rule(page.KIND, 50019), edit=rule(page.KIND, 50004), CompareElements=lambda x, y: x is y, wanted=None, ControlViewWalker=Fake(GetParentElement=lambda e: e.up), RawViewWalker=Fake(GetParentElement=lambda e: e.up), CreateTrueCondition=lambda: lambda e: True, raw=None)
+    a = Fake(CreatePropertyCondition=rule, CreateAndCondition=lambda x, y: lambda e: x(e) and y(e), document=rule(page.KIND, 50030), tab=rule(page.KIND, 50019), edit=rule(page.KIND, 50004), CompareElements=lambda x, y: x is y, wanted=None, ControlViewWalker=Fake(GetParentElement=lambda e: e.up), RawViewWalker=Fake(GetParentElement=lambda e: e.up), CreateTrueCondition=lambda: lambda e: True, raw=None, showing=lambda e: True, visible=lambda e: True)
     doc = lambda name, url, *kids, **k: El(50030, name, kids, url, **k)
 
     def ask(root, call, fox=False, kind="Chrome_WidgetWin_1"):
@@ -151,6 +151,24 @@ def trees():
     check("Vivaldi: its page is not there yet, so there is none", ask(ui(row), lambda r: page.showing(r, 5)) is None)
     check("Vivaldi: its tabs are the browser's", ask(ui(row, deck_), tabs_of) is row and ask(ui(deck_, row), tabs_of) is row)
     check("Vivaldi: tabs on the page he reads are not", ask(ui(deck_), tabs_of) is None)
+    def slow(root):
+        """The first look comes before the window has described its tabs."""
+        page.rows_of = lambda found, *_: [dict(label=e.CurrentName, selected=False) for e in map(found.GetElement, range(found.Length))]
+        kids = root.kids[0].kids; tabs, root.kids[0].kids = kids[0], kids[1:]; one = page.tabs(5); root.kids[0].kids = kids; return one, [t["label"] for t in page.tabs(5)]
+    got = ask(ui(row, deck_), slow); check("Vivaldi: tabs that come up a moment later are found by the next look", got == ([], ["News", "Mail"]), got)
+    def read(root):
+        """A whole look at the window, as each request takes it."""
+        P = page.Page.__new__(page.Page); P.at = dict(window_id=5); P.allow = lambda *_: None; P.now = lambda: 0; P.paints_in = lambda _: False; P.choices, P.painted = lambda: [], {}
+        page.rows_of = lambda found, *_: [dict(id=i, role="Button", label=e.CurrentName, value="", focused=False, selected=False, at=(0, 0, 9, 9), el=e) for i, e in enumerate(map(found.GetElement, range(found.Length)))]
+        real, page.tidy, page.bubbles = (page.tidy, page.bubbles), lambda rows: rows, lambda _: []
+        try: P.once(); return P.url, [r["label"] for r in P.body]
+        finally: page.tidy, page.bubbles = real
+    note, panel = doc("Note", "https://note.test/", El(50000, "Milk")), doc("Search", "https://search.test/", *[El(50000, f"Hit {i}") for i in range(9)])
+    for x in (note, panel): x.CurrentBoundingRectangle = Fake(left=0, top=0, right=9, bottom=9)
+    got = ask(ui(row, panel, El(50030, "", [note], id="webview-container")), read); check("Vivaldi: a page with next to nothing on it is not swapped for a panel at its side", got == ("https://note.test/", ["Milk"]), got)
+    empty, full = doc("", "https://app.test/"), doc("Board", "https://app.test/board", *[El(50000, f"Card {i}") for i in range(9)])
+    for x in (empty, full): x.CurrentBoundingRectangle = Fake(left=0, top=0, right=9, bottom=9)
+    got = ask(El(50032, "Board", [empty, full]), read); check("an app that stacks its pages: the one with something on it", got[0] == "https://app.test/board" and len(got[1]) == 9, got)
     fake = El(50004, "Search", cls="UrlBar-UrlField Omnibox"); page_ = doc("News", "https://news.test/", fake)
     check("Vivaldi: its address field, and never a field on a page", ask(ui(deck_, at), lambda r: page.field(5)) is at and ask(ui(El(50030, "", [page_], id="webview-container")), lambda r: page.field(5)) is None)
     for name, cls in (("Opera", "AddressTextfieldView"), ("Brave", "BraveOmniboxViewViews"), ("Chrome", "OmniboxViewViews")):

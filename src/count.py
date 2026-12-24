@@ -551,7 +551,7 @@ class Count:
         self.phrases, self.done, self.doubts, self.lost = queue.Queue(), [], [], []         # done: each number that is in, as Bag(row, value, was, text)
         self.asking = self.last = self.at = self.col = self.old = None      # asking: the doubt he is being asked about, only at the end; last: the number or doubt that "no, sixteen" is about; at: the row that was filled last
         self.head, self.line, self.back = "", "", ""                        # line: what the bar shows; back: what is being said back
-        self.heard, self.rest = [], False               # names that are not in the list and had no number; rest: the one that waits now only came behind a number
+        self.strangers, self.rest = [], False               # names that are not in the list and had no number; rest: the one that waits now only came behind a number
         self.between, self.typed = False, False         # somebody said something else after the name that waits; he wrote this one, so its letters count
         self.waiting, self.unsaid, self.loud, self.over, self.ending, self.held, self.cut = [], {}, 0.0, False, False, False, False          # waiting: a row he named, whose number is still to come; unsaid: lines that were not heard to their end, because he talked (cut); held: he talks to somebody else
 
@@ -855,7 +855,7 @@ class Count:
             elif talk or had and not hits:                  # somebody asks him something. The row he named still waits, but the next number may be about anything
                 self.between = True
                 if x.value is None:
-                    self.heard.append(" ".join(name))
+                    self.strangers.append(" ".join(name))
                     return self.show("Not a row: " + words.shown(" ".join(name))[:60])
                 try:
                     return self.settle(name, hits, sure, x.value, x.add, talk=talk)
@@ -870,7 +870,7 @@ class Count:
             self.show(f"{hits[0].short if sure and len(hits) == 1 else ' '.join(name)} ...")
             return gone
         x.fix, self.waiting, self.between = x.fix and bool(before) and not (self.waiting and not x.name), [], False         # "red mugs ... no, thirteen" is about the red mugs
-        self.heard = [h for h in self.heard if h != " ".join(name)]
+        self.strangers = [h for h in self.strangers if h != " ".join(name)]
         if x.fix:
             if x.value is None:
                 x.value = before.value
@@ -898,7 +898,7 @@ class Count:
         hits, sure = self.rows.find(name, self.typed) if name else ([], False)
         row, said = hits[0] if sure and len(hits) == 1 else None, " ".join(name)
         if not hits:
-            name and not self.rest and self.heard.append(said)
+            name and not self.rest and self.strangers.append(said)
         if not hits or row and self.mine(row) or any(d.kind == "number" and d.fits == hits for d in self.doubts):
             return ""
         self.doubts.append(Bag(kind="number", name=name, said=said, fits=hits, row=row, sure=sure, value=None, add=False, tries=0))
@@ -1206,7 +1206,7 @@ class Count:
             self.kept = (self.heads, self.head), left
             what = lambda d: f"{d.row.short if d.row else d.said or 'no name'} {'/'.join(map(written, d.value)) if isinstance(d.value, list) else 'without a number' if d.value is None else written(d.value)}"
             line = f"{line.rstrip('.')}. Not in: {listed([what(d) for d in left[:4]] + ([f'{len(left) - 4} more'] if len(left) > 4 else []))}."
-        if heard := [x for x in dict.fromkeys(self.heard) if len(x.split()) < 4 and not any(x == d.said for d in left)]:           # more words than that were for somebody else
+        if heard := [x for x in dict.fromkeys(self.strangers) if len(x.split()) < 4 and not any(x == d.said for d in left)]:           # more words than that were for somebody else
             line = f"{line.rstrip('.')}. Not in this list, and without a number: {listed(heard[-3:])}."
         if self.done:
             state = self.list, self.rows, self.body, self.heads, self.names, self.col

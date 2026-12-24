@@ -183,7 +183,7 @@ class Inbox:
 
     def forget(self):
         """Nothing of it stays in memory either."""
-        self.heard, self.last, self.held = 0.0, (0.0, "", []), {}       # when he last asked what he missed; what was read out last, and when; what came in while somebody is waited for
+        self.asked_at, self.last, self.held = 0.0, (0.0, "", []), {}       # when he last asked what he missed; what was read out last, and when; what came in while somebody is waited for
         self.mark, self.stamp, self.read_at = None, None, -99.0
 
     # ---- what he chose -----------------------------------------------------
@@ -264,12 +264,12 @@ class Inbox:
         elif step.get("back"):
             since = now - min(step["back"], 7 * DAY)
             when = f"since {clock(since)}" if step["back"] < DAY else "since " + time.strftime("%A", time.localtime(since))
-        elif now - self.heard < BACK:
-            since, when = self.heard, f"since {clock(self.heard)}"
+        elif now - self.asked_at < BACK:
+            since, when = self.asked_at, f"since {clock(self.asked_at)}"
         else:
             since, when = now - BACK, "in the last eight hours"
         new, nameless = self.read(since)
-        self.heard = now
+        self.asked_at = now
         return summary(new, nameless, when), new
 
     def again(self, _):

@@ -588,7 +588,7 @@ class Teach:
         self.host, self.keys, self.lock = host, Keys, threading.RLock()
         self.watch = self.draft = self.fresh = self.armed = None         # what is going on; what has no name yet; the one saved last, for "the subject changes each time"; the step that is next
         self.line = ""
-        self.hwnd, self.typed, self.filled, self.sights, self.still, self.doing, self.rest = None, None, {}, {}, False, "", ()        # while a routine runs; filled: what it put in which box; rest: the steps still to come
+        self.hwnd, self.typed, self.filled, self.sights, self.still, self.at_step, self.rest = None, None, {}, {}, False, "", ()        # while a routine runs; filled: what it put in which box; rest: the steps still to come
 
     # ---- the host's side ---------------------------------------------------
     def quick(self, text, window=None):
@@ -645,7 +645,7 @@ class Teach:
 
     def told(self, step):
         """The bar shows this last, so it is what was said, with the question in it."""
-        return dict(watch="Watching you", drop="Forgot it", undo="Left that out", step=self.doing).get(step.get("act")) or self.line
+        return dict(watch="Watching you", drop="Forgot it", undo="Left that out", step=self.at_step).get(step.get("act")) or self.line
 
     def noted(self, request, result):
         """What he asked for in words while he showed the rest by hand is a step as well."""
@@ -847,7 +847,7 @@ class Teach:
 
     def step(self, _=None):
         """One step of a routine he showed."""
-        (self.doing, d), self.armed = self.armed or ("", None), None
+        (self.at_step, d), self.armed = self.armed or ("", None), None
         if not d:
             raise Trouble("there is no step to do")
         L = self.host.terppilot

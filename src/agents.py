@@ -863,7 +863,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         text = ("\n\n" if "\n" in text else " ").join(x for x in (text, lost) if x)
         conv = dict(app="", id="compare", title="The comparison")
         self.host.push(t="agent", do="answer", app=title, id="compare", name="The comparison", text=text, alone=True)
-        self.heard(conv, text, spoken(text.split("\n")[0]) if "\n" in text else brief(text, 600, 600))
+        self.arrived(conv, text, spoken(text.split("\n")[0]) if "\n" in text else brief(text, 600, 600))
 
     # ---- what is not finished ---------------------------------------------
     def save(self):
@@ -1231,7 +1231,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             return self.settle(mine["team"], key, text)
         if not text:
             return pc.news(self.host, f"{self.name(conv)} is done, but wrote nothing back.")
-        self.heard(conv, text, brief(text))
+        self.arrived(conv, text, brief(text))
         self.offer(conv, mine["since"])
 
     def offer(self, conv, since):
@@ -1265,7 +1265,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                     self.host.say(f"The check: {plain(e)}.")
         threading.Thread(target=go, daemon=True).start()
 
-    def heard(self, conv, text, start):
+    def arrived(self, conv, text, start):
         """Say the start of it and keep the rest for when he asks."""
         a = dict(conv=conv, text=text, at=time.time(), pos=0, heard=True, told=time.time())
         with self.lock:

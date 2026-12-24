@@ -7,6 +7,7 @@ import time
 from ctypes import wintypes as w
 from pathlib import Path
 
+import door
 import extras
 import gaming
 import pilot
@@ -122,7 +123,7 @@ class Mind:
 
     def ask(self, text, on_text=None, picture=None):
         with self.lock:
-            brain, self.who = self.ready(), threading.current_thread()
+            brain, self.who = self.ready(), door.me()
             self.sent += len(text) + 6000 * bool(picture)
             try:
                 answer = brain.ask(text + tongue.note(), on_text, picture)
@@ -189,6 +190,8 @@ class Host:
 
     def say(self, text, exact=False, of=None):
         """exact: word for word, for lines that something on the screen moves along with. of: the answer of an agent this tells; its "heard" becomes true once the voice really said it."""
+        if door.left():
+            return
         text = text if exact else text.replace("[read]", "").strip()       # only we decide what is read out word for word, not an agent's answer
         self.push(t="saying", text=text)        # so it is on screen too, and when no call is open
         said = "[read] " + text if exact else gaming.brief(self.s, text)
@@ -244,14 +247,30 @@ class Host:
 
     def clicked(self, d):
         """A button on an add-on's card in the UI. Only add-ons that want clicks have this."""
-        for a in self.addons.values():
-            if d.get("t") in getattr(a, "PAGE", ()):
+        for name, a in list(self.addons.items()):
+            if d.get("t") in (page if isinstance(page := getattr(a, "PAGE", ()), (set, frozenset, tuple, list, dict)) else ()):
                 try:
                     a.clicked(d)
                 except Exception as e:
-                    self.push(t="note", text=plain.failed(e))
+                    if not isinstance(e, door.SLIPS):
+                        self.push(t="note", text=plain.failed(e))
+                    elif not door.stumbled(self, name, "clicked", e):          # he knows that this part is broken, and what Python says about it helps nobody
+                        self.push(t="note", text="That did not work.")
 
     # ---- add-ons ----------------------------------------------------------
+    # Every question to them goes through door.py: whatever one of them does, the others are asked, and nobody waits for ever.
+    def title(self, name):
+        import choices                          # which needs this file
+        return f"The add-on {name}" if isinstance(self.addons.get(name), extras.Extra) else f'The part "{choices.part(name)[0]}"'
+
+    def broken(self, name, how):
+        self.note(f"{self.title(name)} {how}. Everything else works")
+
+    def note(self, text):
+        self.push(t="note", text=text)
+        if not getattr(self.s, "terppilot", None):
+            door.put_by(self, "unsaid", list).append(text)          # the bar is not ready and forgets this one, see Server.prepare
+
     def load(self, names=ADDONS):
         return self.fill(self.addons, names, parts.now())
 
@@ -261,25 +280,34 @@ class Host:
             if name in addons:
                 continue
             self.failed.pop(name, None)
+            door.put_by(self, "told", set).discard(name)
             try:
-                addons[name] = getattr(importlib.import_module(name), ADDONS[name])(self)
+                part = door.build(name, lambda: getattr(importlib.import_module(name), ADDONS[name])(self))
+                bad = door.misfits(part, False)
+                if must := [x for x in bad if x[0] in door.MUST]:
+                    raise TypeError(" ".join(must[0]))
+                addons[name] = part
+                if bad:                         # the rest of it can be used
+                    self.log("note", text=f"{name}: " + ", ".join(map(" ".join, bad))[:200])
+                    door.tell(self, name, "has a fault")
             except Exception as e:              # one broken part must not keep the rest from working
                 self.failed[name] = repr(e)[:200]
                 self.log("note", text=f"{name} did not load: {e!r}"[:300])
+                door.tell(self, name, "could not start")
         for name in setup["addons"].get("extra", []):          # what others wrote, and only what he listed
             if isinstance(addons.get(name), extras.Extra):
                 continue
             self.failed.pop(name, None)
             try:
-                addons[name] = extras.load(self, name, pilot.ACTIONS | pilot.MOVES | pilot.HOST | {"look", "done", "ask", "fail", "more"} |
-                                           {d for a in addons.values() for d in a.DO}, addons)
+                taken = pilot.ACTIONS | pilot.MOVES | pilot.HOST | {"look", "done", "ask", "fail", "more"} | {d for a in addons.values() for d in a.DO}
+                addons[name] = door.build(name, lambda: extras.load(self, name, taken, addons))
                 if name not in (extras.switched(self.data) or {}):      # he wrote its name into the file himself
                     extras.switch(self.data, name, addons[name].prints)
             except pc.Trouble as e:
                 self.log("note", text=f"{name}: {e}")
             except Exception as e:
                 self.failed[name] = str(e)[:200]
-                self.push(t="note", text=f"The add-on {name} was left out: {e}"[:200])
+                self.note(f"The add-on {name} was left out: {e}"[:200])
                 self.log("note", text=f"{name} did not load: {e!r}"[:300])
         return self
 
@@ -289,12 +317,12 @@ class Host:
     def prompt(self, addons=None, home=False):
         """What every request carries of the abilities. home: for a model at home, in short. One without a short form, such as somebody else's, is told in full."""
         addons = self.addons if addons is None else addons
-        told = [a for a in addons.values() if a.PROMPT]
+        told = [(name, a, inspect.cleandoc(text)) for name, a in list(addons.items()) if (text := door.ask(self, name, "PROMPT", part=a, right=door.text))]
         if not home:
             fits = ["- " + line for need, line in FITS if need in addons]
-            return "".join("\n\n" + p for p in [inspect.cleandoc(a.PROMPT) for a in told] + (["Which step fits:\n" + "\n".join(fits)] if fits else []))
-        short = [a.SHORT for a in told if getattr(a, "SHORT", "")]
-        return "".join("\n\n" + x for x in (["\n".join([MORE, *short])] if short else []) + [inspect.cleandoc(a.PROMPT) for a in told if not getattr(a, "SHORT", "")])
+            return "".join("\n\n" + p for p in [text for _, _, text in told] + (["Which step fits:\n" + "\n".join(fits)] if fits else []))
+        short = {name: door.ask(self, name, "SHORT", part=a, right=door.text, other="", broke="") for name, a, _ in told if hasattr(a, "SHORT")}
+        return "".join("\n\n" + x for x in (["\n".join([MORE, *filter(None, short.values())])] if any(short.values()) else []) + [text for name, _, text in told if not short.get(name)])
 
     def manual(self, name, guest=False):
         """The full instructions of one ability, by its own name or that of its step: (its name, the text). Nothing if there is none. guest: only what other programs may use."""
@@ -317,29 +345,16 @@ class Host:
                 fits.append((-fit, n))
         return [n for _, n in sorted(fits)[:2]]
 
-    def quick(self, text, window):
+    def quick(self, text, window, wait=None):
         """The step an add-on is certain about, without a model."""
-        self.asked = said = reflex.smooth(text); text = reflex.plain(said)
-        for name, a in self.addons.items():
-            try:
-                step = a.quick(said if getattr(a, "WHOLE", False) else text, window)
-            except Exception as e:
-                step = None
-                self.log("note", text=f"{name}.quick: {e!r}"[:200])
-            if step:
-                return step
-        return None
+        self.asked = said = reflex.smooth(text); plainly = reflex.plain(said)
+        steps = door.each(self, "quick", own=lambda a: (said if getattr(a, "WHOLE", False) else plainly, window), enough=bool, wait=wait or 2 * door.WAIT,
+                          right=lambda step: not step or isinstance(step, dict) and isinstance(step.get("do"), str))
+        return steps and steps[-1][1] or None
 
     def doing(self, text):
         """Is this only another way of asking for what an add-on is in the middle of?"""
-        text = reflex.plain(text)
-        for name, a in self.addons.items():
-            try:
-                if hears(a, "doing") and a.doing(text):
-                    return True
-            except Exception as e:          # one that trips over his words keeps no request from him
-                self.log("note", text=f"{name}.doing: {e!r}"[:200])
-        return False
+        return any(yes for _, yes in door.each(self, "doing", reflex.plain(text), enough=bool, wait=.5, also=lambda _, a: hears(a, "doing")))
 
     def awaits(self, text):
         """Is this said to a test that is going on, or to "The picture or the heading?"? "It's oxygen" is an answer then, and no remark about what was just done."""
@@ -354,68 +369,40 @@ class Host:
                 self.seen.clear()
             if window := self.desktop.current():
                 window.hasty = True             # his ears wait for this, and "stop" with them: nothing is read for it
-            step = self.quick(text, window)
+            step = self.quick(text, window, .5)
             self.seen[text] = now, bool(step) and not step.get("more") and step["do"] != "remember"          # "save it as budget" may go on: "in my documents". What he wants kept has no clear end either
         return self.seen[text][1]
 
     def around(self):
-        lines = []
-        for name, a in self.addons.items():
-            try:
-                hasattr(a, "around") and lines.append(a.around())          # not every one has something to say about now
-            except Exception as e:
-                self.log("note", text=f"{name}.around: {e!r}"[:200])
-        return "\n".join(x for x in lines if x)
+        return "\n".join(x for _, x in door.each(self, "around", right=lambda x: not x or isinstance(x, str)) if x)          # not every one has something to say about now
 
     def heard(self, text):
         """How far the voice has got, for whoever draws along with it."""
-        for a in self.addons.values():
-            if hears(a, "heard"):
-                try:
-                    a.heard(text)
-                except Exception as e:
-                    self.log("note", text=f"heard: {e!r}"[:200])
+        door.each(self, "heard", text, wait=.3, also=lambda _, a: hears(a, "heard"))
 
     def signed(self):
         """He is signed in to ChatGPT with another account now."""
-        for name, a in self.addons.items():
-            if hasattr(a, "signed"):
-                try:
-                    a.signed()
-                except Exception as e:
-                    self.log("note", text=f"{name}.signed: {e!r}"[:200])
+        door.each(self, "signed")
 
     def noted(self, goal, r):
         """A request is finished. Habits keeps the last ones, for "remember what I just did"."""
-        for a in self.addons.values():
-            if hasattr(a, "noted"):
-                try:
-                    a.noted(goal, r)
-                except Exception as e:
-                    self.log("note", text=f"noted: {e!r}"[:200])
+        door.each(self, "noted", goal, r)
 
     def busy(self):
-        """Is an add-on doing something in front of him that "stop" should end?"""
-        return any(a.busy() for name, a in self.addons.items() if name not in KEEPS and callable(getattr(a, "busy", None)))       # one may keep a value of its own under that name
+        """Is an add-on doing something in front of him that "stop" should end? One that cannot say may well be: a stop too many does no harm."""
+        some = [name for name, a in list(self.addons.items()) if name not in KEEPS and callable(getattr(a, "busy", None))]         # one may keep a value of its own under that name
+        said = dict(door.each(self, "busy", enough=bool, wait=.3, also=lambda name, _: name in some))
+        return any(said.values()) or any(name not in said for name in some)
 
     def stop(self, only=None, spare=()):
         """only: just this one, if it is one that "stop" ends. spare: these go on."""
-        for name, a in self.addons.items():
-            if name not in KEEPS and only in (None, a) and a not in spare and hasattr(a, "stop"):       # one that does each thing at once has nothing to stop
-                try:
-                    a.stop()
-                except Exception as e:
-                    self.log("note", text=f"{name}.stop: {e!r}"[:200])
+        door.each(self, "stop", wait=1, also=lambda name, a: name not in KEEPS and only in (None, a) and a not in spare)       # one that does each thing at once has nothing to stop
         fast = getattr(self, "minds", {}).get("fast")
         who, real = getattr(fast, "who", None), getattr(fast, "real", None)
         if who and real and who is getattr(self.s, "worker", None):         # a step of his request waits for that answer. What others ask it goes on
             real.drop()
 
     def close(self):
-        for a in self.addons.values():
-            try:
-                a.close()
-            except Exception:
-                pass
+        door.each(self, "close", wait=door.END)
         for m in self.minds.values():
             m.close()

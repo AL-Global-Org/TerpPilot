@@ -17,6 +17,7 @@ import threading
 import time
 
 import chatgpt
+import door
 import meter
 import parts
 import sent
@@ -248,7 +249,7 @@ class Voice:
     def post(self, method, params, wait=True):
         """Like rpc, but what reacts to an event must not wait: the answer comes in on that same thread. It once froze a call for 25 s.
         And whoever holds a lock that thread needs must not either, so nobody waits when only a fact is passed on."""
-        if wait and threading.current_thread() is not self.reader:
+        if wait and door.me() is not self.reader:
             return self.rpc(method, params)
         with self.lock:
             self.n += 1

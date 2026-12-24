@@ -398,7 +398,10 @@ After these, end with done and no expect.'''
     # ---- the file ----------------------------------------------------------
     def load(self):
         try:
-            self.state.update(json.loads(self.path.read_text("utf-8")))
+            kept = json.loads(self.path.read_text("utf-8"))
+            if odd := [k for k, v in self.state.items() if type(kept.get(k, v)) is not type(v)] if isinstance(kept, dict) else ["all of it"]:
+                raise ValueError(f"not what belongs there: {', '.join(odd)}")
+            self.state.update(kept)
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError) as e:   # never write over something he may still want to repair

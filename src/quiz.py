@@ -15,6 +15,7 @@ import time
 
 import page                                 # first: it decides how COM runs in this program
 import comtypes
+import door
 import gaming
 import likely
 import pc
@@ -232,7 +233,7 @@ class Quiz:
             return dict(do="quiz", act="say", said=text)
         if (not here or known or self.host.terppilot.open or len(said.split()) > 6 or words.is_nod(text) or words.only_answer(text) or reflex.LEVEL.fullmatch(text) or reflex.PACE.fullmatch(text) or reflex.AIM.fullmatch(text) or reflex.clock(text) or when.asked(text)):
             return None
-        if any(a.quick(self.host.asked if getattr(a, "WHOLE", False) else text, window) for a in list(self.host.addons.values()) if a is not self):       # "circle that", "will it rain": somebody else's
+        if any(yes for _, yes in door.each(self.host, "quick", own=lambda a: (self.host.asked if getattr(a, "WHOLE", False) else text, window), enough=bool, wait=.5, also=lambda _, a: a is not self)):       # "circle that", "will it rain": somebody else's
             return None
         return dict(do="quiz", act="say", said=text, more=any(bare(x).startswith(bare(text) + " ") for x in (t.now.word, *t.now.also)))      # "carbon": he may be about to say dioxide
 

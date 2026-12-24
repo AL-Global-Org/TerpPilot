@@ -328,8 +328,9 @@ def tour(t, name, line, private, tools=None):
     t.private(True)
     if tools:
         t.start("a window with the developer tools open", [*tools, t.page("Tools")], title="Practice Tools"); t.saw("the page has come up", "(.* and )?Tools: shown")
+        t.do("gives the tools a moment: Firefox moves the page about while they come up", "Start-Sleep 3; 'done'")
+        t.ask("which page is this and what does it say", steps=told); t.knew("Tools")
         t.ask("press Order", steps=does(dict(do="click", id="Order"))); t.saw("the page beside the tools", "Tools: pressed Order")
-        t.ask("which page is this and what does it say", steps=told); t.knew("Tools")        # after the press: Firefox moves the page about for a second when the tools come up
     t.untried("tabs in a group", "pinned tabs", "tabs that are asleep", "a split view", "an address in a new tab, because this browser is not the usual one of that machine")
 
 

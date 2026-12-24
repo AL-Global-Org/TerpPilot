@@ -288,6 +288,30 @@ def registry(path, *names):
         return [""] * len(names)
 
 
+def its_parts(s):
+    """Every part that is switched on: can it be loaded, and has it what the program asks of it? None is started here."""
+    import importlib
+    try:
+        import choices
+        import door
+        import host
+        import parts
+        names, bad = parts.addons(host.ADDONS, s), []
+    except Exception as e:
+        return row("Its parts", False, repr(e)[:160], AGAIN)
+    for name in names:
+        try:
+            wrong = "; ".join(map(" ".join, within(30, lambda: door.misfits(getattr(importlib.import_module(name), host.ADDONS[name])))))
+        except TimeoutError:
+            wrong = "it does not finish loading"
+        except Exception as e:
+            wrong = repr(e)
+        if wrong:
+            bad.append(name)
+            row(f'The part "{choices.title(name)}" ({name}.py)', False, wrong[:200], AGAIN + ". Until then it is left out, and everything else works. You can switch it off in the settings, under Add-ons", needed=False)
+    return bad or row("Its parts", True, f"all {len(names)} can be loaded")
+
+
 def screens():
     """How many, how big and how much enlarged: what looks wrong on one PC only often comes from that."""
     out, u, w = [], ctypes.windll.user32, ctypes.wintypes
@@ -368,6 +392,7 @@ def main():
                 signed_in(use)
             for r, m in minds.values():
                 mind(r, m, ARGS.ask)
+            its_parts(s)
             microphone(s)
             ears(s)
             if s["voice"]["use"] == "local":

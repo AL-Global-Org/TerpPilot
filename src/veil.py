@@ -140,6 +140,12 @@ class Veil:
     def quick(self, text, window=None):
         return None
 
+    def serve(self, step, window):
+        raise ValueError("there is no step for this")
+
+    def told(self, step):
+        return ""
+
     def around(self):
         return "Others see his screen and hear you now. Say nothing private about him that he did not ask for in this request." if self.why else ""
 

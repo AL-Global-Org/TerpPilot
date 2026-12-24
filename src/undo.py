@@ -13,6 +13,7 @@ from types import SimpleNamespace as Deed
 
 import win32gui
 
+import door
 import knobs
 import native
 import pc
@@ -111,8 +112,7 @@ def until(test, wait):
 
 def routine(host):
     """The routine that is running, if one is."""
-    habits = (getattr(host, "addons", None) or {}).get("habits")
-    return habits and habits.busy() and habits.runs
+    return door.ask(host, "habits", "busy") and door.ask(host, "habits", "runs")
 
 
 class Past:
@@ -305,7 +305,7 @@ def by_addon(me, step, window, do, act):
     elif do == "sketch":
         add("drawing", "Took my drawing off the board.", again(do="drag", act="undo", mine=True), do=do)
     elif do == "drag" and not step.get("select"):
-        canvas = me.host.owner("drag").quick("undo", window)
+        canvas = door.ask(me.host, "strokes", "quick", "undo", window, part=me.host.owner("drag"))
         add("drawing", "what I dragged", again(**canvas), do=do) if canvas else add("click", "I held something down there" if act == "hold" else "I dragged something there")
     elif do == "media" and act == "rename":
         add("files", "the old file names", again(do="media", act="undo"), do=do)
@@ -318,8 +318,8 @@ def by_addon(me, step, window, do, act):
     elif do == "feedback":
         add("note", "That is written down for whoever builds me, and stays there.")
     elif do != "drag":
-        extra = me.host and me.host.owner(do)
-        add("other", flat(extra.told(step)).rstrip(".") if extra else f"I did that ({do})")
+        said = door.told(me.host, step)
+        add("other", flat(said).rstrip(".") if said else f"I did that ({do})")
 
 
 def on_pc(me, act, window, was):

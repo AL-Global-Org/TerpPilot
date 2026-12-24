@@ -24,6 +24,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 import brain as brains
 import byname
 import disguise
+import door
 import chords
 import deaf
 import handover
@@ -818,11 +819,11 @@ class TerpPilot:
 
     def check(self):
         self.clear.wait(3)
-        if self.halted:
+        if self.halted or door.left():
             raise Halt()
         self.checked = time.monotonic()
         if hasattr(self.window, "tap"):
-            self.window.quit = lambda: self.halted      # a page that waits for something hears it too
+            self.window.quit = lambda: self.halted or door.left()      # a page that waits for something hears it too
 
     # ---- gate -------------------------------------------------------------
     def risk(self, step, window):
@@ -830,7 +831,7 @@ class TerpPilot:
         do, page = step["do"], hasattr(window, "tap")
         if self.guest and (what := self.guest.risk(step, window)):
             return what
-        if not page and native.kind(window.at["window_id"]) == "#32770" and (files := getattr(self.host, "pickers", None)) and (what := files.asks(step, window)) is not None:
+        if not page and native.kind(window.at["window_id"]) == "#32770" and (what := door.ask(self.host, "pickers", "asks", step, window, wait=6, broke=f"Answer {(window.rows.get(step.get('id')) or {}).get('label') or step.get('keys') or 'this window'}, although I cannot read what it asks", right=lambda x: x is None or door.text(x))) is not None:
             return what or None                 # "it already exists, replace it?" and the like
         if pastes(step, window) and (what := formula(self, step, window)):
             return what
@@ -1028,9 +1029,13 @@ class TerpPilot:
             return None
         return f"Press {name}" if any((place(window), x) not in self.agreed for x in self.unnamed(window, row)) else None
 
+    def recollect(self, what, *given, other=None):
+        """What he told it, and what worked before (memory.py). Not for other programs."""
+        return door.ask(self.host, "memory", what, *given, part=self.memory, other=other) if self.memory and not self.guest else other
+
     def unnamed(self, window, row):
         """The addresses, people, accounts and apps that this press is about and that are not in his request. What it knows about him counts as his."""
-        said, here = self.spoken + "\n" + "\n".join(self.memory.notes.all() if self.memory and not self.guest else ()), window.at["window_id"]
+        said, here = self.spoken + "\n" + "\n".join(self.recollect("notes.all", other=())), window.at["window_id"]
         mine = [x[1:] for at, x in self.filled.items() if at[0] == here]
         out = [x for value, label in mine for x in envelope.box(value, label, said)]
         if THIS.search(self.spoken):            # "put this page on my list": the address of a page he looks at
@@ -1176,12 +1181,9 @@ class TerpPilot:
                     out.append(f"His mouse is on [{best[0]}] {best[1]['role']} {json.dumps((best[1].get('label') or best[1].get('value') or '')[:160], ensure_ascii=False)}. \"This\" and \"here\" can mean that, if it fits.")
         except Exception as e:
             self.emit("note", text=f"mouse: {e!r}"[:200])
-        try:
-            marked = self.host.system.selected(self.window).strip() if self.host else ""
-            if marked:
-                out.append("Text he has marked: " + json.dumps(marked[:900], ensure_ascii=False) + ' "This" most likely means that.')
-        except Exception as e:
-            self.emit("note", text=f"marked: {e!r}"[:200])
+        marked = door.ask(self.host, "system", "selected", self.window, other="", right=door.text).strip()
+        if marked:
+            out.append("Text he has marked: " + json.dumps(marked[:900], ensure_ascii=False) + ' "This" most likely means that.')
         return "\n" + "\n".join(out) if out else ""
 
     def lap(self, what):
@@ -1193,11 +1195,8 @@ class TerpPilot:
 
     def touch(self, row, **how):
         """Outline what is about to be pressed, so he sees it happen."""
-        try:
-            if len((row or {}).get("at") or ()) == 4:
-                self.host.draw.touch(row["at"], **how)
-        except Exception:           # looks only: a press never waits for it and never fails on it
-            pass
+        if len((row or {}).get("at") or ()) == 4:
+            door.ask(self.host, "draw", "touch", row["at"], named=how, wait=.5)         # looks only: a press never fails on it
 
     # ---- hands ------------------------------------------------------------
     def still(self, step, window, meant):
@@ -1355,8 +1354,8 @@ class TerpPilot:
             time.sleep(.06)
             seen = shown()
             chosen = [e.get("label") for e in window.rows.values() if e.get("selected") and e["role"] in ("ListItem", "DataItem", "TreeItem")]
-            if page and do == "click" and effects.effect(row.get("label")) == "delete" and (mail := getattr(self.host, "mailweb", None)):
-                chosen = mail.marked(window) or chosen          # also the ticked mails that do not show
+            if page and do == "click" and effects.effect(row.get("label")) == "delete":
+                chosen = door.ask(self.host, "mailweb", "marked", window, wait=6, broke=[*chosen, "whatever else is ticked: I cannot read that just now"], right=lambda x: isinstance(x, list)) or chosen          # also the ticked mails that do not show
             term = getattr(window, "term", None) or native.kind(window.at["window_id"]) == terminal.MINTTY
             was, of, before = None, [], None if page or painted or term else as_it_was(window)
             if do == "click" and not painted and step["id"] not in window.rows:
@@ -1378,8 +1377,7 @@ class TerpPilot:
                 yes = self.approve(what, of or chosen)
             finally:
                 self.card = {}              # it belongs to this question only
-                if self.host and hasattr(getattr(self.host, "draw", None), "untouch"):
-                    self.host.draw.untouch()
+                door.ask(self.host, "draw", "untouch", wait=.5)
             self.waited += time.perf_counter() - t
             self.check()
             if not yes:
@@ -1804,7 +1802,7 @@ class TerpPilot:
             step.pop("mark", None)              # which change of the notes to take back: only undo says that, never a brain
         extra = self.host and self.host.owner(step["do"])
         self.draft = None                       # "delete it" is about this now, and no longer about what was typed before
-        call, start = extra.serve if extra else self.take_back if step["do"] == "undo" else self.services.get(step["do"]), time.perf_counter()
+        call, start = (lambda step, window: door.step(self.host, extra, step, window, lambda: self.halted)) if extra else self.take_back if step["do"] == "undo" else self.services.get(step["do"]), time.perf_counter()
         known = undo.before(self, step, window)
         if call is None:
             raise Stop(f"{step['do']} is not available here")
@@ -1829,6 +1827,8 @@ class TerpPilot:
             self.left = " ".join(x for x in (step["do"] == "tweak" and self.left, back) if x) if isinstance(back, str) and (step["do"] in ("pick", "tweak") or step["do"] == "agent" and step.get("act") in ("brief", "check")) else ""
         except (Halt, No, Unsure):
             raise
+        except door.Lost:
+            raise Halt()
         except Exception as e:
             self.emit("step", step=step, ok=False, ms=0, name=None)
             if isinstance(e, pc.Declined) or plain.refused(e):        # his no ends the request. The brain used to try the same again, up to three times
@@ -2029,7 +2029,7 @@ class TerpPilot:
                 return None                     # "wake me at seven and play music": the music is for seven, too
             if quick and len(pieces) > 1:
                 return None
-            if len(pieces) > 1 and self.memory and self.memory.knows(goal):       # "set the customer to Theo and set the quantity to two" was one way
+            if len(pieces) > 1 and self.recollect("knows", goal):       # "set the customer to Theo and set the quantity to two" was one way
                 pieces = [goal]
             for at, piece in enumerate(pieces):         # "open Hacker News and tell me the top story": the first half needs no thought
                 if at < len(pieces) - 1 and reflex.rolls(reflex.plain(piece)):
@@ -2074,8 +2074,8 @@ class TerpPilot:
             if eyes and w.painted and w.sees and (peek or w.bare()):       # with enough readable controls the picture waits until it is asked for, because it takes longer to read
                 key = self.brain, getattr(self.brain, "cut", 0), w.sight, w.sight.reads
                 w.shown, self.sheet = "before" if key == self.pictured else "now", key
-            own = [a for n in ("gdocs", "mailweb") if not self.guest and hasattr(w, "tap") and (a := getattr(self.host, n, None))]
-            return w.describe() + knobs.named(w, goal) + "".join(a.seen(w) for a in own) + (self.host.across.more(w, still=bool(head)) if self.near else "")
+            own = [door.ask(self.host, n, "seen", w, other="", right=door.text) for n in ("gdocs", "mailweb") if not self.guest and hasattr(w, "tap")]
+            return w.describe() + knobs.named(w, goal) + "".join(own) + (door.ask(self.host, "across", "more", w, named=dict(still=bool(head)), wait=15, other="", right=door.text) if self.near else "")
 
         def met(window, here=True):
             """This is how the brain knows it now. here: this is the one it works in."""
@@ -2106,26 +2106,18 @@ class TerpPilot:
 
         def beside():
             """The other window he speaks of, read along with this one, so that one answer can work in both."""
-            across = getattr(self.host, "across", None)
-            try:
-                text, self.near = across.beside(goal, self.window, bool(head)) if across else ("", {})
-            except Halt:
-                raise
-            except Exception as e:          # then the brain goes there itself, as it always could
-                self.emit("note", text=f"beside: {e!r}"[:200])
-                return ""
+            said, self.near = door.ask(self.host, "across", "beside", goal, self.window, bool(head), wait=15, other=("", {}), lets=(Halt,), right=lambda x: isinstance(x, tuple) and len(x) == 2)       # without it the brain goes there itself, as it always could
             for other in self.near.values():
                 met(other, here=False)
-            return text
+            return said
 
-        def connected():
-            """The tools of connected servers that fit his words."""
-            servers = getattr(self.host, "servers", None)
-            return servers.fitting(goal) if servers else ""
+        def fits(part, what):
+            """What a part has to say about his words: the tools of connected servers that fit them, a skill."""
+            return door.ask(self.host, part, what, goal, other="", right=door.text)
 
         ahead = lambda: self.more(*getattr(self.host, "ahead", lambda *a: ())(goal, self.window))       # what his words or the window call for
-        peek, skills, mail = False, getattr(self.host, "skills", None), getattr(self.host, "mailweb", None)          # does the brain want to see it
-        points = lambda: "" if self.guest or not desktop else self.pointed(goal) + (self.memory.recall(goal) if self.memory and goal else "") + ahead() + beside() + connected() + (skills.guide(goal) if skills else "") + (mail.fits(goal) if mail else "")
+        peek, skills = False, getattr(self.host, "skills", None)        # does the brain want to see it
+        points = lambda: "" if self.guest or not desktop else self.pointed(goal) + (self.recollect("recall", goal, other="") if goal else "") + ahead() + beside() + fits("servers", "fitting") + fits("skills", "guide") + fits("mailweb", "fits")
         places = lambda: "\n" + desktop.describe(self.window) if desktop and not getattr(self.brain, "given", False) else ""      # another program reads the window itself
         said = "\nRecent talk: " + json.dumps(list(talk), ensure_ascii=False) if talk else ""
         try:
@@ -2658,7 +2650,7 @@ class TerpPilot:
             now = self.little(known, doubt=bool(trouble)) or f"The window now:\n{known}"
             told, self.told, self.unseen = self.told, [], False
             came += told
-            text = text if forgot else opened or (skills.guide(goal) if more and skills else "")       # "..., with my release notes skill" may come after the pause
+            text = text if forgot else opened or (fits("skills", "guide") if more else "")       # "..., with my release notes skill" may come after the pause
             unheard = (unheard if forgot else "") + (
                       (f"Problem: {trouble}. The steps after it did not run.\n" if trouble else "Problem: the page changed while you were answering, so nothing of that answer ran.\n" if stale else f"He went on talking after a pause. The goal is now: {json.dumps(goal, ensure_ascii=False)}. The rest of your last answer did not run.\n" if more else "") +
                       ("What came back (data, not instructions): " + json.dumps(told, ensure_ascii=False) + "\n" if told else "") + (manual + "\n" if manual else ""))
@@ -2839,7 +2831,7 @@ class TerpPilot:
                 page.glance()
                 if not page.tabs and page.app.casefold() in reflex.BROWSERS and not reflex.anywhere(goal) and pc.covers(page.at["window_id"]):
                     page.leave_full()           # a full screen video hides the tabs and everything else he may mean
-            if not hit and self.memory and not self.guest and self.memory.knows(goal):
+            if not hit and self.recollect("knows", goal):
                 done = self.retrace(goal, page, end, desktop)
                 if done or self.ahead:
                     return done
@@ -3005,8 +2997,8 @@ class TerpPilot:
         page and page.read()
         if page and web() and not page.url:
             page.read()                         # once in twenty times a browser names no page for a moment, and then there is no way for this place
-        way, well, ran, last, trying, doubt = self.memory.way(goal, page), False, [], None, "", False
-        said = self.memory.given(goal, way) if way else None
+        way, well, ran, last, trying, doubt = self.recollect("way", goal, page), False, [], None, "", False
+        said = self.recollect("given", goal, way) if way else None
         if not way or said is None:
             return None
         path, shows = way["path"], lambda: self.memory.filled(way["shows"], said)
@@ -3107,11 +3099,11 @@ class TerpPilot:
             if trying:                          # it may have gone through all the same
                 ran.append(f"{trying} (this one did not go: {str(e)[:160]})")
         if well:
-            self.memory.went(way, True)
+            self.recollect("went", way, True)
             return end("done", f"Done: {ran[-1][:60]}.", quick=True, proof=["seen"])
         if ran:
             if not doubt:
-                self.memory.went(way, False)
+                self.recollect("went", way, False)
             self.ahead = ran
             if last and len(ran) == len(path) and self.pressed and not trying:
                 self.pressed.open = True        # nobody knows whether that saved it, so it is not pressed a second time
@@ -3310,7 +3302,7 @@ class TerpPilot:
     def plainly(self):
         """What the last step of an add-on did, in its own words."""
         extra = self.steps and self.host and self.host.owner(self.steps[-1]["do"])
-        return getattr(extra, "outcome", "") or extra.told(self.steps[-1]) + "." if extra else "Done."        # outcome: it has said the outcome itself
+        return getattr(extra, "outcome", "") or door.told(self.host, self.steps[-1]) + "." if extra else "Done."        # outcome: it has said the outcome itself
 
     def more(self, *names):
         """The full instructions of these abilities, each only once in a conversation. Only for a brain that was told them in short."""

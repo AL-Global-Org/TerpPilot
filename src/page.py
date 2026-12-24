@@ -380,6 +380,9 @@ def tabs(window_id):
                     found = root.FindAll(4, a.tab)
                     first = next((e for e in (found.GetElement(i) for i in range(found.Length - 1, -1, -1)) if re.search("Tab|^tab-wrapper", e.CurrentClassName or "") and not drawn(e, root)), None)
             known.looked, known.frame = True, frame
+            if not first and native.kind(window_id) == MODERN + "1":
+                doc = root.FindFirst(4, a.document)
+                known.looked = bool(doc) and not address_of(doc).startswith(VIVALDI)       # it has not described itself yet, or only its frame: the next look finds them
             if fox:
                 known.strip = gecko.called(a, root, "tabbrowser-tabs") or None         # a window of its own has none, such as that of the bookmarks
             elif first:
@@ -915,9 +918,12 @@ class Page(Window):
             body = look(self.doc) if self.doc and not known.layers else []
             if self.doc and len(body) < 2 and not self.fox:             # there the one that can be seen is known, and another would be a sidebar. Some apps stack several pages, and the first can be an empty one
                 docs = root.FindAll(4, a.document)
+                pile = [docs.GetElement(i) for i in range(min(docs.Length, 12))]
+                if pile and address_of(pile[0]).startswith(VIVALDI):
+                    pile = []                   # there the one he sees is known, however little is on it, and another would be a panel at its side
                 area = lambda d: (lambda b: (b.right - b.left) * (b.bottom - b.top))(d.CurrentBoundingRectangle)
-                for doc in sorted([docs.GetElement(i) for i in range(min(docs.Length, 12))], key=area, reverse=True):
-                    rows = look(doc) if not address_of(doc).startswith(VIVALDI) else ()
+                for doc in sorted(pile, key=area, reverse=True):
+                    rows = look(doc)
                     if len(rows) > len(body):
                         self.doc, body, known.layers = doc, rows, docs.Length > 1
                     if len(body) > 20:
