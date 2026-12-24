@@ -142,7 +142,7 @@ def app():
         try: r = go("file it under the green ones"); check("the app: an accident after a step, and he is not told to ask for all of it again", r[0] == "error" and "after 1 step," in r[1] and "once more" not in r[1], r)
         finally: pilot.TerpPilot.run = run
         r = go("file it under the red ones"); check("the app: and it goes on after that", r[0] == "unverified", r)
-    finally: s.close(); [q.kill() for q in soak.psutil.Process().children(recursive=True)]; shutil.rmtree(soak.OUT, True)
+    finally: s.close(); soak.clear_up(); shutil.rmtree(soak.OUT, True)
 
 
 def window():

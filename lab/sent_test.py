@@ -220,7 +220,6 @@ if __name__ == "__main__":
     try: dict(rules=rules, window=window, copy=copy, inner=inner)[part]()
     except Exception: import traceback; traceback.print_exc(); check(f"{part} ran", False)
     if "soak_test" in sys.modules:
-        import psutil
-        for p in psutil.Process().children(recursive=True): p.kill()
+        sys.modules["soak_test"].clear_up()
         shutil.rmtree(sys.modules["soak_test"].OUT, ignore_errors=True)
     print(f"{good} good, {bad} bad", flush=True); os._exit(bool(bad))

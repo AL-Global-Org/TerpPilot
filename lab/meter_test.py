@@ -260,5 +260,7 @@ if __name__ == "__main__":
         try: ALL[name]()
         except Exception as e: import traceback; traceback.print_exc(); check(f"{name} ran", False, repr(e))
     import psutil, shutil
-    for p in psutil.Process().children(recursive=True): p.kill()
+    for p in psutil.Process().children(recursive=True):
+        try: p.kill()
+        except psutil.NoSuchProcess: pass
     shutil.rmtree(OUT, ignore_errors=True); print(f"FAILED: {', '.join(failed)}" if failed else "meter: all good", flush=True); os._exit(bool(failed))

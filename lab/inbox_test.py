@@ -189,5 +189,5 @@ if __name__ == "__main__":
     for part in sys.argv[1:] or ["words", "list", "session"]: print("----", part); dict(words=words, list=list_, session=session, windows=windows, page=page)[part]()
     if soak.died: check("no thread died", False, soak.died)
     print(f"{len(soak.failed)} failed", *soak.failed, sep="\n  "); sys.stdout.flush()
-    for p in soak.psutil.Process().children(recursive=True): p.kill()
+    soak.clear_up()
     os._exit(bool(soak.failed))

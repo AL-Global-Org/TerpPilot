@@ -194,5 +194,5 @@ except Exception:
     import traceback; traceback.print_exc(); failed.append("it broke off")
 finally:
     S.close(); F.close(); sweep(); [winreg.CloseKey(x) for x in (USER, MACHINE)]; adv.RegCloseKey(hive); os.path.isdir(D / "Desktop/loop") and os.rmdir(D / "Desktop/loop"); shutil.rmtree(ROOT, True)
-    if "soak_test" in sys.modules: [q.kill() for q in soak.psutil.Process().children(recursive=True)]; shutil.rmtree(soak.OUT, True)
+    if "soak_test" in sys.modules: soak.clear_up(); shutil.rmtree(soak.OUT, True)
 print(f"{len(failed)} failed: {'; '.join(failed)}" if failed else "all good"); sys.stdout.flush(); os._exit(bool(failed))

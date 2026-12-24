@@ -49,6 +49,12 @@ def begins():
     """How long a small program needs to start: 0.05 s on a quiet PC, a second and more on a full one."""
     t = time.time(); real([sys.executable, "-c", ""]).wait(); return time.time() - t
 SLOW = min(5, max(1, sorted(begins() for _ in range(3))[1] / .15))         # what waits for a program waits longer on a full PC
+def clear_up():
+    """Ends what this test still has running. One that ended by itself just now is fine as well."""
+    for p in psutil.Process().children(recursive=True):
+        try: p.kill()
+        except psutil.NoSuchProcess: pass
+
 def until(test, wait=10):
     end = time.time() + wait * SLOW
     while not (r := test()) and time.time() < end: time.sleep(.02)
