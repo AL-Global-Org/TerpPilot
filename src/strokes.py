@@ -901,6 +901,7 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
 
     def __init__(self, host):
         self.host, self.halt, self.drew = host, False, ""
+        self.writing, self.closed = None, False         # set to end what the model is writing for a drawing in Paint
         self.pages = []                         # the last drawings in Paint: the window, how many pastes, where its page is, and how it looked before and after
         self.mine = []                          # the last drawings: which window, what they are called on the board, and where they were put
         self.last = None                        # the last diagram: what was asked, its script and its title
@@ -1176,12 +1177,14 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
         wide, x = (1.5 * high, x + (wide - 1.5 * high) / 2) if wide > 1.5 * high else (wide, x)
         units, size = (1000, 1000 if shapes else round(1000 * high / wide)), (math.ceil(x + wide), math.ceil(y + high))
         ink, coming = scene.Scene(dict(screen=(x, y, wide, high)), 1.0, dict(screen=units)), queue.Queue()
+        over = threading.Event()
         if shapes:
             coming.put(self.even(shapes, wide, high))
             coming.put(None)
         else:
             ask = scene.PICTURE % dict(what=json.dumps(what, ensure_ascii=False), W=units[0], H=units[1]) + PAPER
-            threading.Thread(target=self.write_picture, args=(ask, coming), daemon=True).start()
+            self.writing = over
+            threading.Thread(target=self.write_picture, args=(ask, coming, over), daemon=True).start()
         first, drawn = image, 0
         try:
             while True:
@@ -1193,6 +1196,7 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
                 if more is None:
                     break
                 if isinstance(more, Exception):
+                    self.going()                # a model that was stopped ends like one that broke
                     self.host.log("note", text=f"the picture ended early: {more!r}"[:200])
                     if drawn:
                         break
@@ -1203,6 +1207,7 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
                     image = self.lay(h, painted(groups, size), image, page)
                     drawn += 1
         finally:
+            self.quiet()                        # whatever ended it, nobody reads on
             if drawn:                           # also when he said stop: what is there can still be taken back
                 self.let_go(window)
                 self.pages = self.pages[-9:] + [(window, drawn, page, first, self.still(h, page))]
@@ -1295,13 +1300,21 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
                     return now
         raise Trouble("Paint did not take the drawing")
 
-    def write_picture(self, ask, coming):
-        """The model's lines as shapes, one step of the drawing at a time."""
-        held = ""
+    def quiet(self):
+        """Nobody waits for the rest of this drawing any more. The model may think for a long time, and it answers one question at a time: the next picture must not wait for it."""
+        over, self.writing = self.writing, None
+        if over:
+            over.set()
+            getattr(self.host.brain("art"), "drop", int)()
+
+    def write_picture(self, ask, coming, over):
+        """The model's lines as shapes, one step of the drawing at a time. over: set when they are no longer wanted, for this drawing only."""
+        held, mind = "", self.host.brain("art")
 
         def feed(more):
             nonlocal held
-            if self.halt:
+            if over.is_set():
+                getattr(mind, "close", int)()
                 raise InterruptedError("stopped")
             held += more
             while "\n" in held:
@@ -1311,12 +1324,20 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
                         coming.put(shapes)
                 except (ValueError, AttributeError):        # one garbled step; the others still count
                     pass
+        end = None
         try:
-            self.host.brain("art").ask(ask, feed)
+            mind.ask(ask, feed)
             feed("\n")
-            coming.put(None)
         except Exception as e:
-            coming.put(e)
+            end = e
+        if self.writing is over:
+            self.writing = None
+        coming.put(end)
+        if over.is_set() and not self.closed:                   # stopped: ready for the next one, unless the whole program is closing
+            try:
+                getattr(mind, "warm", int)()
+            except Exception:
+                pass
 
     # ---- canvases
     def canvas(self, window):
@@ -1780,9 +1801,11 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
 
     def stop(self):
         self.halt = True
+        self.quiet()
 
     def close(self):
-        self.halt = True
+        self.halt = self.closed = True
+        self.quiet()
 
 
 SHAPED = {"box", "note", "ellipse", "cloud", "diamond", "cylinder"}
