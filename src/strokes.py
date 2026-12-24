@@ -34,7 +34,7 @@ import scene
 import system
 import undo
 import words
-from borrow import Clip
+from borrow import Clip, QUIET
 from brain import Refused
 from pilot import HIS, RIGHT, RISKY_KEYS, RISKY_LINK, Stop, called, in_view, risky, runs, secret, whole
 from native import k, kind, popups, stretch, u, untouched, w
@@ -2116,7 +2116,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 raise Trouble("the page in Paint was moved or drawn on while I was drawing, so I stopped there")
         lost = None
         with Clip() as clip:
-            clip.fill([(u.RegisterClipboardFormatW("PNG"), png)] + [(u.RegisterClipboardFormatW(n), v) for n, v in Clip.QUIET.items()])
+            clip.fill([(u.RegisterClipboardFormatW("PNG"), png)] + QUIET)
             u.PostMessageW(w.HWND(h), 0x111, 0xE125, 0)             # Edit, Paste
             end = time.perf_counter() + 3
             while time.perf_counter() < end:
