@@ -11,9 +11,9 @@ import guide, habits, pilot, page, reflex, teach
 from guide import Sight
 from pc import Trouble
 
-LAB = os.environ.get("TERPPILOT_LAB", ""); HOME = Path(SCRATCH + "/teach/run" + LAB); shutil.rmtree(HOME, ignore_errors=True); HOME.mkdir(parents=True)
+RUN = os.environ.get("TERPPILOT_LAB", ""); HOME = Path(SCRATCH + "/teach/run" + RUN); shutil.rmtree(HOME, ignore_errors=True); HOME.mkdir(parents=True)
 import faulthandler; faulthandler.dump_traceback_later(int(os.environ.get("HANG", 280)), exit=True)
-PORT, PARTS, count = 47861 + sum(map(ord, LAB)) % 97, set(sys.argv[1:]), [0, 0]
+PORT, PARTS, count = 47861 + sum(map(ord, RUN)) % 97, set(sys.argv[1:]), [0, 0]
 
 
 def ok(name, good, note=""):
