@@ -23,7 +23,7 @@ for url, want in {
     "https://www.youtube.com/watch?v=abcDEF12_-9&note=hunter2": False,       # something was put behind it
     "https://www.youtube.com/watch?v=abcDEF12_-9#hunter2": False,
     "https://www.youtube.com/watch?v=aaaaaaaaaaa": False,                    # another number
-    "https://www.youtube.com/watch?v=XPVFCZ0ZCFM": False,
+    "https://www.youtube.com/watch?v=ABCDEF12_-9": False,
     "https://shop.example/cart?id=78": False,
     "https://shop.example/cart": False,
     "https://youtube.com.evil.example/watch?v=abcDEF12_-9": False,
