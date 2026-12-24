@@ -23,7 +23,7 @@ Written mostly by people who use it: better voices from your own graphics card, 
 
 ### Known gaps
 
-- In Paint it only draws on white. When the page is full, or has a coloured background, it says that there is no room.
+- In Paint it only draws on white. When the page is full, or has a coloured background, it says that there is no room. It was tried with an English Paint only.
 - The names on the screen, which help this PC's own ears with unusual words, do not go to a speech server.
 - A speech server with a password does not work yet, and without https the way to another PC is not encrypted. Use it at home.
 
