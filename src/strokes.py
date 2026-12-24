@@ -1164,20 +1164,17 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
     def paint(self, window, what="", shapes=None):
         """A real thing, or plain shapes, on the page in Paint, one step after the other while the model still writes it. Today's Paint ignores posted strokes,
         but it takes a paste in the background and keeps what is clear in it clear. So nothing on the page is covered, and his mouse stays his."""
-        if window is None or native.kind(window.at["window_id"]) != PAINT:
+        self.halt = False                       # draw may have come here on its own. Before Paint opens, because that takes a while and he may say stop
+        if opened := window is None or native.kind(window.at["window_id"]) != PAINT:
             window = self.host.desktop.open("Paint")
-        self.halt = False                       # draw may have come here on its own
+            if native.kind(window.at["window_id"]) != PAINT:            # a folder can be called that too
+                raise Trouble("what opened is not Paint, so I drew nothing")
+            self.going()
         self.host.shown, h = time.time() + 20, window.at["window_id"]
-        image, page, much = self.sheet(window)
-        x0, y0, x1, y1 = page
-        spot = next(filter(None, (empty(image[y0:y1, x0:x1], (part * (x1 - x0), part * (y1 - y0)), white=True) for part in (.3, .2, .12))), None)       # beside a big drawing, a small one
-        if not spot:
-            raise Trouble("there is no room left on this page in Paint, and I draw over nothing; he can clear it or open a new one")
-        x, y, wide, high = ((v + n) / much for v, n in zip(spot, (12, 12, -24, -24)))          # in the picture's own pixels: he may have zoomed
-        wide, x = (1.5 * high, x + (wide - 1.5 * high) / 2) if wide > 1.5 * high else (wide, x)
-        units, size = (1000, 1000 if shapes else round(1000 * high / wide)), (math.ceil(x + wide), math.ceil(y + high))
-        ink, coming = scene.Scene(dict(screen=(x, y, wide, high)), 1.0, dict(screen=units)), queue.Queue()
-        over = threading.Event()
+        image, page, much, (x, y, wide, high) = self.place(window)
+        if opened:
+            self.still(h, page)                 # its sliders are still coming up
+        units, coming, over = (1000, 1000 if shapes else round(1000 * high / wide)), queue.Queue(), threading.Event()
         if shapes:
             coming.put(self.even(shapes, wide, high))
             coming.put(None)
@@ -1185,7 +1182,7 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
             ask = scene.PICTURE % dict(what=json.dumps(what, ensure_ascii=False), W=units[0], H=units[1]) + PAPER
             self.writing = over
             threading.Thread(target=self.write_picture, args=(ask, coming, over), daemon=True).start()
-        first, drawn = image, 0
+        first, drawn, home, ours = None, 0, True, None
         try:
             while True:
                 try:
@@ -1202,18 +1199,44 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
                         break
                     raise Trouble(str(more) if isinstance(more, Refused) else "I could not think of a way to draw that")
                 self.going()
+                if first is None:
+                    if opened or not shapes:    # he may have drawn, scrolled or zoomed while the model was thinking
+                        image, page, much, (x, y, wide, high) = self.place(window, wide / high)
+                    first, size = image, (math.ceil(x + wide), math.ceil(y + high))
+                    bare = (image[page[1]:page[3], page[0]:page[2]] > 252).all(2).mean() > .995
+                    ink = scene.Scene(dict(screen=(x, y, wide, high)), 1.0, dict(screen=units))
                 groups = ink.place(more)
                 if any(p["k"] in ("ink", "text") for g_ in groups for p in g_["parts"]):
-                    image = self.lay(h, painted(groups, size), image, page)
-                    drawn += 1
+                    png = painted(groups, size)
+                    image, home = self.lay(h, png, image, page, much, ours if home else None)
+                    drawn, ink_ = drawn + 1, self.shown(png, page, much)[..., 3]
+                    ours = ink_ if ours is None else np.maximum(ours, ink_)
+                    if not (home or bare):
+                        break
         finally:
             self.quiet()                        # whatever ended it, nobody reads on
             if drawn:                           # also when he said stop: what is there can still be taken back
                 self.let_go(window)
                 self.pages = self.pages[-9:] + [(window, drawn, page, first, self.still(h, page))]
+        if not (home or bare):
+            self.unpaint(len(self.pages) - 1)
+            raise Trouble("Paint did not put my drawing in the empty place, so I took it back")
         if not drawn:
             raise Trouble("I could not make a drawing out of that")
         self.drew = ""
+
+    def place(self, window, shape=None):
+        """How the window looks, where its page is, how much it is enlarged, and where on the page there is room, in the picture's own pixels: he may have zoomed.
+        shape: how much wider than high the room has to be, when the drawing has already been begun for that."""
+        image, page, much = self.sheet(window)
+        x0, y0, x1, y1 = page
+        spot = next(filter(None, (empty(image[y0:y1, x0:x1], (part * (x1 - x0), part * (y1 - y0)), white=True) for part in (.3, .2, .12))), None)       # beside a big drawing, a small one
+        if not spot:
+            raise Trouble("there is no room left on this page in Paint, and I draw over nothing; he can clear it or open a new one")
+        x, y, wide, high = ((v + n) / much for v, n in zip(spot, (12, 12, -24, -24)))
+        most = (shape or 1.5) * high
+        wide, x = (most, x + (wide - most) / 2) if wide > most else (wide, x)
+        return image, page, much, (x, y, wide, wide / shape if shape else high)
 
     @staticmethod
     def let_go(window):
@@ -1240,6 +1263,13 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
         """How many pixels of the page differ between these two looks at the window."""
         x0, y0, x1, y1 = page
         return np.count_nonzero(np.abs(a[y0:y1, x0:x1].astype(np.int16) - b[y0:y1, x0:x1]).max(2) > 60) if a.shape == b.shape else 1e9
+
+    @staticmethod
+    def shown(png, page, much):
+        """This picture as the window shows it: enlarged like the page, and no further than the page can be seen."""
+        from PIL import Image
+        image = Image.open(io.BytesIO(png))
+        return np.asarray(image.resize([max(1, round(much * v)) for v in image.size], Image.BOX))[:page[3] - page[1], :page[2] - page[0]]
 
     def unpaint(self, n):
         """Takes the last drawing off the page in Paint. Only if nothing was done there since: Paint takes its steps back in order, and his own come first."""
@@ -1284,9 +1314,29 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
                     raise
                 time.sleep(.15)
 
-    def lay(self, h, png, before, page):
-        """Pastes one picture into Paint and waits until it is there. His clipboard is only borrowed for that moment."""
+    def lay(self, h, png, before, page, much, ours=None):
+        """Pastes one picture into Paint and waits until it is there. His clipboard is only borrowed for that moment. ours: the ink of this drawing that is there already.
+        Gives how the window looks then, and whether the lines are where they were meant to be: where a picture goes is up to Paint."""
+        if not u.IsWindowEnabled(w.HWND(h)):
+            raise Trouble("Paint is asking something right now; that has to be answered first")
         x0, y0, x1, y1 = page
+        pens = np.array([[int(v[n:n + 2], 16) for n in (5, 3, 1)] for v in INK.values()])
+        inked = lambda some: (np.abs(some[:, None].astype(np.int16) - pens) <= 24).all(2).any(1)           # which of these pixels have the colour of a pen
+        dark = lambda image: np.pad(image[y0:y1, x0:x1].min(2) < 200, 2)
+        seen = self.shown(png, page, much)
+        ys, xs = np.nonzero(seen[..., 3] > 200)
+        mine = inked(seen[ys, xs, 2::-1])
+        ys, xs = ys[mine], xs[mine]
+
+        def home(now):
+            there, few = dark(now), slice(None, None, len(ys) // 3000 + 1)
+            return not len(ys) or max(there[ys[few] + down, xs[few] + right].mean() for down in range(5) for right in range(5)) > .5
+        if ours is not None and (now := picture(h)[0]).shape == before.shape:
+            was, there = (dark(image)[2:-2, 2:-2][:ours.shape[0], :ours.shape[1]] for image in (before, now))
+            was &= ours > 0
+            if (was & there).sum() < .5 * was.sum() or (there[ys, xs] & (ours[ys, xs] == 0)).sum() > .1 * len(ys):       # my ink is not where it was, or something else is where the next goes
+                raise Trouble("the page in Paint was moved or drawn on while I was drawing, so I stopped there")
+        lost = None
         with Clip() as clip:
             clip.fill([(u.RegisterClipboardFormatW("PNG"), png)] + [(u.RegisterClipboardFormatW(n), v) for n, v in Clip.QUIET.items()])
             u.PostMessageW(w.HWND(h), 0x111, 0xE125, 0)             # Edit, Paste
@@ -1296,8 +1346,16 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
                 now = picture(h)[0]
                 if now.shape != before.shape:
                     raise Trouble("Paint's window changed its size while I was drawing")
-                if np.count_nonzero(np.abs(now[y0:y1, x0:x1].astype(np.int16) - before[y0:y1, x0:x1]).max(2) > 60) > 40:
-                    return now
+                if self.other(now, before, page) > 40:          # not all that moves is the drawing, and his things may be back on the clipboard only when Paint has taken it
+                    if home(now):
+                        return now, True
+                    fresh = np.abs(now[y0:y1, x0:x1].astype(np.int16) - before[y0:y1, x0:x1]).max(2) > 60
+                    if inked(now[y0:y1, x0:x1][fresh]).sum() > .3 * len(ys):
+                        lost = lost or time.perf_counter()
+                        if time.perf_counter() - lost > .3:
+                            return now, False
+            if home(now):                       # the same step twice: taken, but there is nothing new to see
+                return now, True
         raise Trouble("Paint did not take the drawing")
 
     def quiet(self):
