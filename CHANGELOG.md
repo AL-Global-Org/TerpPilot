@@ -4,15 +4,27 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.14
 
+Model servers at any port are found by themselves, and shortcuts of one letter work on more pages.
+
 ### New
 
 - **"Look again" finds every model server on this PC, not only at the usual ports.** With llama.cpp on port 8081, for example, Settings said "Not running here: llama.cpp" and you had to know the address yourself. Now it asks each program on your PC that takes connections whether it has models, and shows those that do, also speech servers. Try this: "Open the settings", then Change under Planning, and Look again.
+- **Scores for three more models at home:** Qwen4 35B, Muse-Glimmer 1.5 and Mistral 5 Nano, on the 48 jobs, the 12 that nobody tuned for and the order program. They are in [docs/MODELS.md](docs/MODELS.md), with what each gets wrong. Try this: "Which model are you using?"
+
+### Fixed
+
+- A shortcut of one letter, such as "press e", did nothing on pages that wait for the letter and not for the key. Since 0.4.9 they got only the key. Now they get both, as from a keyboard.
+- "Do the rest" stopped with "another page is showing now" on a slow PC, when the form was there and its address came a moment later. It waits for that now, up to eight seconds.
 
 ### Known gaps
 
 - Only the button looks everywhere. Opening the settings looks at the usual ports, as before.
 - A server that wants a password, and one that has no list of its models, is not found.
 - "Look again" cannot tell whether a program on your PC passes what it gets on to another PC, as a gateway or a tunnel does. The settings say so next to it.
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) sent in both: the search at every port, with its tests, and the scores of the three models.
 
 ## 0.4.13
 
