@@ -181,7 +181,7 @@ def javascript(job):
     return first + int(line[1]) - 1 if line else first, "does not compile: " + (why[0] if why else r.stderr[-200:])
 
 
-TESTS.insert(8, "broken_test.py"); STRICT.add("broken")
+TESTS[8:8] = ["broken_test.py " + x for x in ("raises stumbles", "hangs", "nonsense values dead", "slow empty odd", "safe start files doctor speed")]; STRICT.add("broken")
 
 
 def loaded(src):

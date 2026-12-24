@@ -42,6 +42,23 @@ def names():
 
 
 # ---- did the address come up, in a browser that does not tell its tabs --------------
+def filling():
+    """What the real one did on 24 December 2026: the parts of a fresh page were named at once, and their places came one after the other within half a second, unannounced."""
+    row = lambda i, at: dict(id=i, role="Text", label=f"Line {i}", value="", focused=False, selected=None, at=at)
+    here = (0, 0, 9, 9); looks = []
+    def reads(steps):
+        P, left = page.Page.__new__(page.Page), list(steps); P.at, P.tabs, P.asks, P.doc, P.canvas, P.title, P.url, P.begun, P.blind = dict(window_id=77), [dict(id=1, selected=True)], "", 1, False, "News", "https://n.test/", (0,), False; P.keep = lambda _: None
+        def steady(): body = left.pop(0) if len(left) > 1 else left[0]; looks.append(1); P.unplaced = sum(r["at"] == (0, 0, 0, 0) for r in body); P.body = page.tidy(body)
+        P.steady = steady; return P
+    was = page.gecko.ours, page.u.IsWindow, page.native.kind; page.gecko.ours, page.u.IsWindow, page.native.kind = lambda _: True, lambda _: 1, lambda _: "MozillaWindowClass"; page.Known.windows.pop(77, None)
+    try:
+        nowhere = (0, 0, 0, 0); P = reads([[row(1, nowhere), row(2, nowhere)] + [row(i, here) for i in range(3, 9)], [row(1, nowhere)] + [row(i, here) for i in range(2, 9)], [row(i, here) for i in range(1, 9)]])
+        t = time.perf_counter(); P.read(); check("a page that is still being filled: the headline is waited for", [r["id"] for r in P.body] == list(range(1, 9)) and time.perf_counter() - t < .5, [r["id"] for r in P.body])
+        P = reads([[row(1, nowhere)] + [row(i, here) for i in range(2, 9)]]); t = time.perf_counter(); P.read(); first = time.perf_counter() - t; t = time.perf_counter(); P.read()
+        check("  a part that never gets a place is waited for once, not each time", 1.4 < first < 2.2 and time.perf_counter() - t < .1, (first, time.perf_counter() - t))
+    finally: page.gecko.ours, page.u.IsWindow, page.native.kind = was; page.Known.windows.pop(77, None)
+
+
 def came():
     from urllib.parse import urlsplit
     came, want = desktop.Desktop.came, urlsplit("https://news.example.com/a")
@@ -315,5 +332,5 @@ def window():
 
 
 if "window" in sys.argv: window()
-else: names(); came(); patience(); first(); ways(); trees()
+else: names(); filling(); came(); patience(); first(); ways(); trees()
 print(f"{len(bad)} wrong: {bad}" if bad else "gecko: all good"); sys.stdout.flush(); os._exit(bool(bad))

@@ -19,7 +19,7 @@ Say what you want done, not where to click. TerpPilot reads the window in front,
 
 | | |
 |---|---|
-| Websites | In Chrome, Edge, Brave, Vivaldi, Opera and Arc, in the tabs you have open and signed in. Firefox 143 and newer is built, but nobody has tried it in the real one yet. [Which browser is tried how](#which-browser-is-tried-how) |
+| Websites | In Chrome, Edge, Brave, Vivaldi, Opera and Arc, in the tabs you have open and signed in, and in Firefox 143 and newer. [Which browser is tried how](#which-browser-is-tried-how) |
 | Modern apps, such as Discord, Claude and ChatGPT | The same way as websites |
 | Ordinary Windows programs | By the names of their buttons, fields and menus |
 | Spreadsheets and documents | LibreOffice Calc and Writer: cells, totals, sorting, bold, headings. The same is built for Excel and Word, but nobody has tried it in the real programs yet |
@@ -29,12 +29,9 @@ Say what you want done, not where to click. TerpPilot reads the window in front,
 
 | | |
 |---|---|
-| Chrome | On practice pages, many times |
-| Edge | On practice pages |
-| Brave | Not tried in the real one. A fault that somebody found there was rebuilt with stand-ins and repaired |
-| Vivaldi, Opera | Not tried in the real ones. Vivaldi draws its own tabs, so TerpPilot reads the page in front but cannot switch tabs by name |
+| Chrome, Edge | On practice pages, many times |
+| Brave, Vivaldi, Opera, Firefox 143 and newer | In the real ones, each with a new profile on a fresh Windows: tabs, reading, pressing, typing, drop-downs, scrolling, going back, choosing a file, two windows, a private one, and with the developer tools open. Firefox also with its tabs on the side |
 | Arc | Not tried |
-| Firefox 143 and newer | Not tried in the real one. A practice window built after Mozilla's source can be read, filled in, scrolled and switched to another tab, in the background. It needs the description that Firefox gives Windows itself, which Mozilla planned to switch on with version 143 |
 | Older Firefox | As an ordinary Windows program: it knows neither the tabs nor the address |
 | Zen, LibreWolf, Waterfox, Floorp | Made from Firefox and treated the same. Not tried |
 

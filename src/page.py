@@ -164,6 +164,7 @@ class Known(Kept):
         self.trails = {}                        # what was seen of its long lists, see Trail
         self.bare = False                       # it does not describe itself, however long one waits
         self.over = []                          # Firefox: the questions that lie over the page
+        self.unplaced = None                    # Firefox: the page and how many parts of it stay without a place
         self.full = None                        # the tab that was last read with something on it
         self.lively = -1e9                      # when it last changed although nothing was done here
         self.thin, self.counting = None, threading.Lock()      # a page that really has next to nothing on it; one reader at a time
@@ -818,6 +819,13 @@ class Page(Window):
                     break
                 time.sleep(.07)
                 self.steady()
+            end = time.perf_counter() + 1.5
+            while self.fox and self.unplaced and known.unplaced != (self.url, self.unplaced) and u.IsWindow(w.HWND(self.at["window_id"])):
+                if time.perf_counter() > end:
+                    known.unplaced = (self.url, self.unplaced)
+                    break
+                time.sleep(.04)
+                self.steady()
             if self.blind and not self.tabs:
                 self.unveil(known)
             if len(self.body) >= THIN:
@@ -945,6 +953,7 @@ class Page(Window):
             raise Stop(f"cannot read the window ({e.hresult & 0xFFFFFFFF:#x})")
         self.app = getattr(self, "app", "") or ""
         self.canvas = self.paints_in(body)
+        self.unplaced = sum(r["at"] == (0, 0, 0, 0) for r in body)      # Firefox names the parts of a page before it says where they are, and announces neither
         self.body = tidy(body)
         if spins := [r for r in self.body if r["role"] == "Spinner"]:
             for r in self.body:

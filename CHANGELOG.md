@@ -39,6 +39,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - **Programs that ignore keys sent in the background now hear many of them.** The others come to the front for a moment. You are told why the first time, and you are put back where you were.
 - **It uses what stands anywhere on a long page,** not only the part you see, and finds something far up in a long chat several times faster. If it runs out of time, it says how far back it looked.
 - **With a model on your own PC the first answer after a start comes in about half the time.**
+- **One broken part no longer takes anything else down.** It costs its own answer only. You are told once which part it is, and `doctor.py` names it with what is wrong.
 - **It can stay open for days.** After your PC slept it comes back by itself, and a question that was open is asked again.
 - Undo brings back deleted files also when you have deleted a lot since, and while another program is using the Recycle Bin.
 - The e-mail address of your Claude account is only typed or passed on after your yes.
@@ -53,7 +54,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 
 - It asks a little more often than before, above all while something else is speaking on the PC. A voice much like yours, as loud as you, can still pass for you.
 - No native speaker has checked the five languages yet, and most words on the bar and in Settings stay English.
-- Firefox was tried in a practice window built after its source, not in a real one. Please [tell us](https://github.com/OnlyTerp/TerpPilot/issues) how it does in yours. The same goes for Brave, Vivaldi, Opera, Zen and Arc.
+- Firefox, Brave, Vivaldi and Opera were tried in their newest versions, each with a new profile on a fresh Windows. Not tried: tabs in groups, pinned tabs, a split view, Zen and Arc. Please [tell us](https://github.com/OnlyTerp/TerpPilot/issues) how it does in yours.
 - Windows Terminal was tried with a stand-in. Git Bash is read from its picture, so a letter can be wrong.
 - Screen sharing was tried for real in Chrome only. Zoom, Teams, Discord and Firefox are recognised by their windows, and it takes about two seconds.
 - Counting cannot tell voices apart: what somebody else in the room says clearly is counted too.
@@ -64,6 +65,27 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - "Test me" leaves out words that stand in more than 8 places on the page, and on long pages the first question can take several seconds.
 - A change of mind is noticed between steps, not in the middle of a long one such as a drawing.
 - Missed plans and long sleeps were tried with a made-up clock and Windows' own messages, not with a PC that really slept.
+
+## 0.4.10
+
+What a first full run in real browsers and on a brand-new Windows found.
+
+### Fixed
+
+- **Alarms, timers and reminders ring on a new PC while TerpPilot is closed.** Windows silently drops every planned notification of a program that has never shown one. TerpPilot now shows Windows one that you neither see nor hear, before it plans the first.
+- **"Go to example.com" works in Opera and Vivaldi.** It did not find their address field.
+- **"Last request" shows what was done in Brave, Opera and Vivaldi.** It took every window of theirs for a private one and showed only "(private)".
+- **Opera's own list of files no longer stops an upload.** TerpPilot goes on from there to the window with all files.
+- **In Vivaldi it reads the page you see**, finds its tabs, closes them and goes back.
+- **VS Code can be read while it is still drawing itself.** TerpPilot gave up after a quarter of a second. Now it waits up to two and a half.
+- **A file window that has just come up can lose the first press of "Open" or "Save".** It is pressed again when the window is still there with the same name in it and asks nothing.
+- **The first file window after Windows has started** can take more than five seconds to come up. TerpPilot waits up to twelve.
+- **Asking about Windows updates no longer switches the update service back on** if you have disabled it.
+
+### Known gaps
+
+- Firefox is still worked like an ordinary program, which is slower and finds less.
+- Not tried in these browsers: tabs in groups, pinned tabs and a split view.
 
 ## 0.4.9
 
