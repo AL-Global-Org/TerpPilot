@@ -264,6 +264,9 @@ WHOLE = re.compile(r"^\W*(?:(?:hey|ok|okay|terp|can you|could you|please|also|an
 AFTER_SEARCH = {"tell", "open", "click", "play", "read", "scroll", "what", "summarize", "explain", "give", "pick", "choose", "select"}
 
 
+QUOTED = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d')
+
+
 def parts(text):
     """"Open Hacker News and tell me the top story" is two requests, "search for salt and pepper" is one."""
     if WHOLE.match(text):
@@ -271,9 +274,9 @@ def parts(text):
     said = [p for p in re.split(r"(?<=[.!?\u2026])\s+", text.strip()) if words.clean(p)]
     if len(said) > 1 and all(words.has_order(p) or shaped(p) for p in said) and not any(CORRECTS.match(" ".join(words.clean(p))) for p in said[1:]):
         return [p for s in said for p in parts(s)]          # "Open Discord. Click general." is two as well
-    out, at, hunting = [], 0, bool(HUNT.match(plain(text)))
+    out, at, hunting, quoted = [], 0, bool(HUNT.match(plain(text))), [m.span() for m in QUOTED.finditer(text)]
     for m in THEN.finditer(text):
-        if m.start() > at and not (hunting and not out and m[1].casefold() not in AFTER_SEARCH):
+        if m.start() > at and not any(a < m.start() < b for a, b in quoted) and not (hunting and not out and m[1].casefold() not in AFTER_SEARCH):
             out.append(text[at:m.start()])
             at, hunting = m.end(), bool(HUNT.match(plain(text[m.end():])))
     return [p for p in out + [text[at:]] if plain(p)]
@@ -466,7 +469,7 @@ def far_from(site, page, desktop):
 
 def hunt(text, page, look, tabs, recent, desktop):
     """Search where he is, in the page's own box, or on the site he named."""
-    said = re.sub(r"^search (?:(?:in|on|into) (?:the |that |this )?search (?:bar|box|field)(?= \w)|(?:bar|box|field)(?= for ))", "search", plain(text))      # "search in the search bar for ..."
+    said = re.sub(r"^search (?:(?:in|on|into) (?:the |that |this )?search (?:bar|box|field)(?= \w)|(?:(?:the |that |this )?search )?(?:bar|box|field)(?= for ))", "search", plain(text))      # "search in the search bar for ..."
     said = re.sub(r"(?<=\w) (?:in|on|into) (?:the |that |this )?search (?:bar|box|field)$", "", said)
     m = HUNT.fullmatch(said)
     if not m or ODD.search(text) or len(parts(text)) > 1:

@@ -20,7 +20,7 @@ TITLE = re.compile(r".\s-\sYouTube(?:\s-\s|$)")            # while a page is dra
 PLAIN = re.compile(r"(?i)(play|pause)(?: video| \(k\)| \(space\))?")       # a site's own button, when it has just the one
 WINDOWS = "windows"
 TEST = os.path.basename(os.path.dirname(os.path.abspath(sys.argv[0]))) == "lab"      # a test never presses anything in a browser window that is not its own
-last = None, None                               # what was done last, play or pause, and by whom: Windows, or these videos. "Play" goes on with what "pause" stopped
+last = None, None, False                               # what was done last, play or pause, by whom (Windows, or these videos), and whether they were in windows further back. "Play" goes on with what "pause" stopped
 
 
 class Deck(listen.Player):
@@ -82,9 +82,11 @@ def others(window):
     for hwnd, _, _ in [] if TEST else native.titles():
         if window is not None and hwnd == window.at["window_id"] or not page.modern(hwnd) or native.u.IsIconic(hwnd) or page.privacy.names.shut(hwnd):
             continue
+        url = page.address(hwnd)                # a private site may show in the address alone
+        if page.privacy.names.shut(hwnd, url) if url else page.privacy.names.all():
+            continue
         try:
-            root = page.client().ElementFromHandle(hwnd)
-            doc = root.FindFirst(4, page.client().CreatePropertyCondition(page.KIND, 50030))
+            doc = page.showing(page.client().ElementFromHandle(hwnd), hwnd)
         except comtypes.COMError:
             continue
         if doc and (d := Deck(type("Seen", (), dict(at=dict(window_id=hwnd), doc=doc))()).look()):
@@ -128,25 +130,29 @@ def skip(d, act):
     raise pc.Trouble(f"I pressed {act}, and the video did not change")       # not a second time some other way: that would skip two
 
 
-def press(videos, play):
+def where(d):
+    return page.address(d.window.at["window_id"])
+
+
+def press(videos, play, far=False):
     """All of these, and seen to have done so."""
     global last
     done = [d for d in videos if d.playing == play or d.press(play)]
     if done:
-        last = "play" if play else "pause", [(d, getattr(d.window, "url", None)) for d in done]
+        last = "play" if play else "pause", [(d, where(d)) for d in done], far
     return len(done) == len(videos) > 0
 
 
 def stopped():
     """The videos that the last pause stopped, as far as they are still there and still stand."""
-    return [d for d, url in last[1] if getattr(d.window, "url", None) == url and d.look() and not d.playing] if last[0] == "pause" and last[1] != WINDOWS else []
+    return [d for d, url in last[1] if where(d) == url and d.look() and not d.playing] if last[0] == "pause" and last[1] != WINDOWS else []
 
 
 def windows(act):
     global last
     pc.media(act)
     if act not in SKIP:
-        last = act, WINDOWS
+        last = act, WINDOWS, False
 
 
 def media(act, window=None):
@@ -162,12 +168,14 @@ def media(act, window=None):
                 return
             raise
     play = act == "play"
-    if play and last == ("pause", WINDOWS):     # the music was stopped, not the video that happens to be in front
+    if play and last[:2] == ("pause", WINDOWS):     # the music was stopped, not the video that happens to be in front
         try:
             return windows(act)
         except pc.Trouble:
             pass
-    if d and d.playing != play and press([d], play) or play and (d and d.playing or not d and press(stopped(), True)):
+    if play and not (d and d.playing) and (last[2] or not d) and press(stopped(), True):       # not the one in front, when that stood still before
+        return
+    if d and (d.playing != play and press([d], play) or play and d.playing):
         return
     try:
         return windows(act)
@@ -176,7 +184,7 @@ def media(act, window=None):
         if d and d.playing != play and press([d], play):
             return
         on = [] if play else [x for x in others(window) if x.playing]
-        if on and press(on, False) or not on and d and d.playing == play:
+        if on and press(on, False, True) or not on and d and d.playing == play:
             return
         raise
 
@@ -184,7 +192,7 @@ def media(act, window=None):
 def playing(window):
     """Does it play, what was started or stopped last? None: that cannot be seen."""
     if last[1] and last[1] != WINDOWS:
-        now = [d.playing for d, url in last[1] if getattr(d.window, "url", None) == url and d.look()]
+        now = [d.playing for d, url in last[1] if where(d) == url and d.look()]
         return any(now) if now else None
     d = None if last[1] else deck(window)
     return d.playing if d else pc.playing().get("playing")

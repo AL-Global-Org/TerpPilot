@@ -7,7 +7,7 @@ from here import LAB, ROOT, SCRATCH
 import os, sys
 sys.path.insert(0, str(ROOT)); sys.dont_write_bytecode = True; sys.stdout.reconfigure(encoding="utf-8")
 import deck, pc
-good, log, real = [], [], (deck.deck, deck.others, deck.skip, pc.media, pc.playing)
+good, log, real = [], [], (deck.deck, deck.others, deck.skip, pc.media, pc.playing, deck.where)
 SILENT = "Windows' media controls did not answer"
 
 
@@ -41,7 +41,7 @@ def scene(front=None, far=(), music=None, skips=True):
     def skip(d, act):
         if skips: log.append((d.name, act))
         return skips
-    deck.deck, deck.others, deck.skip = lambda w: front, lambda w: iter(far), skip
+    deck.deck, deck.others, deck.skip, deck.where = lambda w: front, lambda w: iter(far), skip, lambda d: d.window.url
     m = Music(music); pc.media, pc.playing = m.media, m.now
     return m
 
@@ -52,7 +52,7 @@ def say(act):
     except pc.Trouble as e: return str(e)
 
 
-def new(): deck.last = None, None
+def new(): deck.last = None, None, False
 
 
 def plain():
@@ -71,6 +71,8 @@ def plain():
     new(); far = Video("far", True); scene(None, [far]); check("another window in front: the video that plays elsewhere stops", not say("pause") and log == [("far", "pause")], log)
     check("and that one goes on", not say("play") and log == [("far", "play")] and far.playing, log)
     new(); far = Video("far", True); scene(Video("video", False), [far]); check("the video in front stands already, another one plays: that one stops", not say("pause") and log == [("far", "pause")], log)
+    check("and play is for that one again, not for the one in front", not say("play") and log == [("far", "play")], log)
+    new(); far, v = Video("far", True), Video("video", True); scene(v, [far]); say("pause"); scene(other := Video("other", False)); check("the one in front was stopped, and by now another one is in front: play is for that", not say("play") and log == [("other", "play")], log)
     new(); some = [Video("one", True), Video("two", True), Video("three", False)]; scene(None, some); check("two play: both stop, the third is left alone", not say("pause") and log == [("one", "pause"), ("two", "pause")], log)
     new(); far = Video("far", True); scene(None, [far]); say("pause"); far.there = False; check("its page is gone: play says that it cannot", say("play") == SILENT and not log, log)
     new(); far = Video("far", True); scene(None, [far]); say("pause"); far.window.url = "https://other.example/"; check("another page is open there by now: nothing is pressed on it", say("play") == SILENT and not log, log)
@@ -99,7 +101,7 @@ def on_a_page():
     import http.server, shutil, threading, time
     import guide_test as gt, lab_chrome as lc, page
     from hands import Hands
-    deck.deck, deck.others, deck.skip, _, pc.playing = real; new(); deck.TEST = False           # below it only gets this test's own window
+    deck.deck, deck.others, deck.skip, _, pc.playing, deck.where = real; new(); deck.TEST = False           # below it only gets this test's own window
     def silent(act): raise pc.Trouble(SILENT)
     pc.media = silent
     class Web(http.server.BaseHTTPRequestHandler):
@@ -122,6 +124,11 @@ def on_a_page():
         js("S.set(true);document.querySelector('input').focus()"); why, note = do("next", w); check("next by its key, with the cursor in the search box: no letter lands there", not why and js("document.title") == "Two - YouTube" and not js("S.keys"), note)
         web.go(base + "/watch?v=one&list=1", 1); why, note = do("next", w); check("next by its link, once", not why and js("document.title") == "Two - YouTube" and js("S.log.filter(x=>x=='next').length") == 1, note)
         deck.others = lambda w: iter(others(w)) if w else (x for x in others(w) if x.window.at["window_id"] == web.hwnd)
+        class Private:
+            def all(s): return ["a site"]
+            def shut(s, hwnd, url=None): return "a site" if url else None
+        names, page.privacy.names = page.privacy.names, Private(); new(); why, note = do("pause", None); check("a page that is private, which only its address says: not touched", why == SILENT and js("S.plays()") is True, note)
+        page.privacy.names = names
         new(); why, note = do("pause", None); check("another window in front: found and stopped", not why and js("S.plays()") is False, note)
         why, note = do("play", None); check("and it goes on", not why and js("S.plays()") is True, note)
     except Exception:
