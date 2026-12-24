@@ -58,6 +58,11 @@ def after(said, source="here"):
 for said, want in (("I'm back, open the calculator.", ["open the calculator."]), ("Okay, I'm back. So what is on my calendar?", ["what is on my calendar?"]), ("Hey Terp, open the calculator", ["open the calculator"]), ("I'm back, go back.", ["go back."]), ("I'm back, louder", ["louder"]), ("I'm back.", []), ("I'm back, sorry about that.", []), ("Terp?", [])):
     check(f"back, and nothing he said is lost: {said}", after(said) == (True, "", want), after(said))
 check("he still talks to somebody else: nothing is passed on", after("open the window please, it is hot in here") == (True, "hold", []), after("open the window please, it is hot in here"))
+for said in ("Back when I was a kid we had no phones.", "Back in 2019 we went to the coast.", "Back to you, Marlo.", "Go ahead and take it, I don't need it.", "Go ahead.", "Go on, tell me what she said.", "Continue.", "You there?",
+             "I'm here, what do you need?", "I'm back at work on Monday, so we can talk about the car then.", "We're back in town next week.", "You can talk to him again.", "Talk to me.", "You can talk."):
+    check(f"said to somebody else, so it stays on hold: {said}", not words.returns(said))
+for said in ("I'm back.", "Okay, I'm back, sorry about that.", "I'm back can you open the settings", "Okay back.", "We're back!", "You can talk again.", "Where were we?", "Hey Terp", "I'm back now, thanks"):
+    check(f"he is back: {said}", words.returns(said))
 check("the voice service heard it as well: it passes the rest on itself", after("I'm back, open the calculator.", "voice") == (True, "", []))
 for said in ("Turb, I'm back.", "Terb?", "hey turb"): check(f"the name, misheard: {said}", words.names(said).casefold().startswith(("terp", "hey terp")) and after(words.names(said))[1] == "", words.names(said))
 check("a tarp and the turf stay what they are", words.names("Put the tarp on the turf.") == "Put the tarp on the turf.")

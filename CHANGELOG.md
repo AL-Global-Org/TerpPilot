@@ -25,7 +25,7 @@ Videos you can move by voice, ears that know the names on your screen, and a "do
 - **New ears chosen in the settings know the names on your screen at once.** Until now they learned them only after a restart.
 - **A PC that is set up for the processor can use other ears too.** "Auto" looked for a speech model that this setup never downloads, and TerpPilot then heard nothing on this PC.
 - **Errors of Windows are no longer read out as they are.**
-- **"Hold on a second" shuts out OpenAI too.** In a call with the ChatGPT voice, what you then said to somebody else was ignored but still sent. Now the voice gets silence, and this PC alone waits for "I'm back". If its own ears are off, only mute does that. "I'm back, open the calculator" works in one breath.
+- **"Hold on a second" shuts out OpenAI too.** In a call with the ChatGPT voice, what you then said to somebody else was ignored but still sent. Now the voice gets silence, and this PC alone waits for "I'm back". Words you may say to that person, like "go ahead" or "back when I was a kid", do not bring it back. If its own ears are off, only mute does that. "I'm back, open the calculator" works in one breath.
 - **Notepad++ is not Notepad.** With both open, "close Notepad++" could close the other one, and "don't look at Notepad++" did not keep it private.
 - **Undo brings back the file you mean from the Recycle Bin,** never an older one from the same place, and also when another program takes something out at that moment.
 - **"Scroll to the comments" on a YouTube video** works at once, without a model.

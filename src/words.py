@@ -242,9 +242,24 @@ def mode(text):
 
 SCRATCH = re.compile(r"^(?:(?:um|uh|no|wait|okay|oh|actually) )*(?:scratch|delete|erase|undo|remove|forget) (?:that|the last (?:one|bit|part|sentence|line)|that last (?:one|bit|part|sentence|line))$")
 
-def returns(text):
-    """Is he back from talking to somebody else? "I'm back", "you can talk again", or the name."""
-    return mode(text) in ("back", "loud") or bool(re.match(r"(?:(?:hey|okay|ok|yo) )?(?:terp|terp ?pilot|terp)\b", " ".join(clean(text))))
+NAMED = re.compile(r"(?:(?:hey|okay|ok|yo) )?(?:terp|terp ?pilot|terp)\b")
+RETURNED = re.compile(START + r"(?:i'm|i am|we're|we are) back\b")
+
+def returns(text, short=lambda more: False):
+    """Is he back from talking to somebody else? Until then nobody but this PC hears him, so words that he may say to that person do not count: "go ahead", "back when I was a kid", "I'm back at work on Monday".
+    "I'm back" counts alone, at the end of a clause, and in front of an order or a question; "back" and "you can talk again" only alone; the name always."""
+    said = " ".join(clean(tongue.en(text)))
+    if NAMED.match(said):
+        return True
+    m = RETURNED.match(said)
+    rule = m or re.match(START + r"(?:back|where were we)\b", said) or LOUD.match(said)
+    if not rule or CALLS.search(said) or re.search(r"\b(?:you can|start|to me)\b", said[:rule.end()]) and "again" not in said:
+        return False
+    left = said[rule.end():].strip()
+    if re.fullmatch(r"(?:(?:now|again|please|bro|man|dude|then|thanks|thank you|sorry|okay|ok|terp|terp ?pilot|terp)(?: |$))*", left):
+        return True
+    head = text[:len(text) - len(tail(text, len(left.split())))].rstrip()
+    return bool(m) and (head.endswith((",", ".", "!", "?", ";", ":", "\u2026", "\u2014", "-")) or bool(since(text, short)))
 
 
 def since(text, short=lambda more: False):

@@ -954,12 +954,14 @@ class Session:
                 self.dictation.add(text)
             return True
         if self.mode == "hold":
-            if words.returns(text):
+            short = lambda more: reflex.shaped(reflex.gist(more))
+            left = self.narrate.rest(text) if self.narrate else ""      # "go on" can be meant for somebody else, unless it was in the middle of telling him something
+            if words.returns(text, short) or left or source == "typed" and ask in ("back", "loud"):
                 self.set_mode("", "Listening")
-                if ask == "back" and self.narrate and (rest := self.narrate.rest(text)):      # "okay, go on": with what it was saying when he asked for a moment
+                if left:                        # with what it was saying when he asked for a moment
                     self.rest = None
-                    self.speak(rest)
-                elif source == "here" and (more := words.since(text, lambda more: reflex.shaped(reflex.gist(more)))):       # the voice service was cut off and heard none of it
+                    self.speak(left)
+                elif source == "here" and (more := words.since(text, short)):       # the voice service was cut off and heard none of it
                     threading.Thread(target=self.written, args=(more,), daemon=True).start()
             return True
         if ask == "hold" and (self.active or self.pending or self.terppilot.roll.on or held.on()):
