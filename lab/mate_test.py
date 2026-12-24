@@ -84,6 +84,11 @@ mate.real.link.leave(3); check("it is gone: three minutes again", silent(200, 20
 
 # ---- hanging up, and closing the program
 send(); s.stop(quiet=True); check("the call is over: the teammate stands still", not goal()); send(); p = link.thread; t = time.time(); s.close(); p.join(3); check("the program closes: the body is gone within two seconds", not p.is_alive() and time.time() - t < 6, round(time.time() - t, 1))
-bad = [p.cmdline() for p in S.psutil.Process().children(recursive=True) if "main.js" in " ".join(p.cmdline())]; check("no body is left over", not bad, bad); check("no thread died", not S.died, S.died)
-for p in S.psutil.Process().children(recursive=True): p.kill()
+def line(p):
+    try: return p.cmdline()
+    except S.psutil.Error: return []            # it ended while it was looked at
+bad = [x for x in map(line, S.psutil.Process().children(recursive=True)) if "main.js" in " ".join(x)]; check("no body is left over", not bad, bad); check("no thread died", not S.died, S.died)
+for p in S.psutil.Process().children(recursive=True):
+    try: p.kill()
+    except S.psutil.Error: pass
 print("FAILED: " + ", ".join(S.failed) if S.failed else "mate: all good", flush=True); os._exit(bool(S.failed))

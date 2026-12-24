@@ -40,6 +40,8 @@ def looked(window):
 
 
 class Desktop:
+    behind = None                   # the window that kept the keyboard when Windows refused to bring another one to the front
+
     def __init__(self, hands, memory=None, eyes=None, mine=lambda pid: False, only=None):
         self.hands, self.memory, self.eyes, self.mine = hands, memory, eyes, mine
         self.only = only            # tests: the only processes that may be seen or touched
@@ -68,7 +70,9 @@ class Desktop:
 
     def look(self):
         hwnd = native.u.GetForegroundWindow()
-        if hwnd and hwnd != self.front:
+        if self.behind and hwnd and (hwnd != self.behind or not native.above(self.front, hwnd)):
+            self.behind = None                  # he has gone to another window since, or clicked that one
+        if hwnd and hwnd not in (self.front, self.behind):
             pid = native.w.DWORD()
             native.u.GetWindowThreadProcessId(hwnd, native.c.byref(pid))
             if self.allowed(pid.value):
@@ -160,9 +164,12 @@ class Desktop:
 
     def front_of(self, x):
         r = self.hands.call("bring_to_front", pid=x["pid"], window_id=x["window_id"]) or {}
-        if not r.get("ok", True) and not native.uncover(x["window_id"]):          # Windows may refuse, and then he sees nothing of it: that is not done
-            raise Stop(f"Windows kept another window in front of {x.get('app_name') or 'it'}")
-        self.front = x["window_id"]
+        behind = None
+        if not r.get("ok", True):               # Windows may refuse, and then he sees nothing of it: that is not done
+            if not native.uncover(x["window_id"]):
+                raise Stop(f"Windows kept another window in front of {x.get('app_name') or 'it'}")
+            behind = native.u.GetForegroundWindow()         # it still has the keyboard, but "this window" is the one he asked for
+        self.front, self.behind = x["window_id"], behind
         return self.at(x)
 
     def current(self):
