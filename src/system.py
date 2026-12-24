@@ -853,7 +853,7 @@ def bin_notes(drive, most=100, but=()):
     found = {}
     for e in reversed(notes):                   # the newest wins
         try:
-            found[came_from(e.path)] = Path(e.path)
+            found[patient(lambda: came_from(e.path), .2)] = Path(e.path)
         except FileNotFoundError:               # another program took this one out just now: the others are still there
             pass
         except OSError:                         # held by another program: an older file from the same place may not pass for it
@@ -861,26 +861,41 @@ def bin_notes(drive, most=100, but=()):
     return found
 
 
+def patient(do, wait=1.0):
+    """File Explorer or a virus scanner can have a file open for a moment, above all one that has just moved. Then it is tried again."""
+    end = time.monotonic() + wait
+    while True:
+        try:
+            return do()
+        except PermissionError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(.03)
+
+
 def binned(path, name=None, since=0, notes=None):
     """Is this in his Recycle Bin? Gives its note. name: what recycle() said its note is called, because other files from the same place can be in there too.
-    Without one it is the last from there, if that was put in at this time or later."""
+    Without one it is the last from there, if that was put in at this time or later. PermissionError: it is in there, and another program does not let go of it."""
     try:
         if name:
             note = Path(bin_folder(os.path.splitdrive(path)[0]), name)
-            return note if came_from(note) == path.casefold() else None
+            return note if patient(lambda: came_from(note)) == path.casefold() else None
         note = (bin_notes(os.path.splitdrive(path)[0]) if notes is None else notes).get(path.casefold())
         return note if note and note.stat().st_mtime >= since else None
-    except OSError:
+    except OSError as e:
+        if name and isinstance(e, PermissionError):
+            raise
         return None
 
 
 def unbin(path, note):
     """Back from the Recycle Bin to where it was, by its note. False when it is not in there any more, or something else has its place now."""
-    if note is None or os.path.lexists(path) or not (thing := note.with_name("$R" + note.name[2:])).exists():
+    if note is None or os.path.lexists(path) or not os.path.lexists(thing := note.with_name("$R" + note.name[2:])):
         return False
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    os.rename(thing, path)
-    note.unlink(True)
+    patient(lambda: os.rename(thing, path))
+    with contextlib.suppress(OSError):          # it is back. A note without its thing shows nowhere
+        patient(lambda: note.unlink(True), .3)
     shell.SHUpdateRecycleBinIcon()
     return True
 
@@ -1869,7 +1884,8 @@ class System:
                     os.makedirs(os.path.dirname(a), exist_ok=True)
                     ok and self.carry(b[0], a, True)
             except (OSError, Trouble) as e:
-                ok, no = False, f"{name(a if kind == 'bin' else row[-1])} stays where it is: {str(e).rstrip('.')[:120]}."
+                ok, no = False, f"{name(a)} is still in the Recycle Bin. Windows did not let me take it out." if kind == "bin" and isinstance(e, PermissionError) else \
+                    f"{name(a if kind == 'bin' else row[-1])} stays where it is: {str(e).rstrip('.')[:120]}."
             count += 1
             if not ok:
                 lost.append(a)

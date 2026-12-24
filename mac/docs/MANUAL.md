@@ -98,7 +98,7 @@ its own history on your Mac, in `~/.gemini`, with the text of the window in it. 
 your own are never touched. The last ones before you quit go when Terp starts again.
 
 For your own model, enter the address, such as `http://127.0.0.1:11434/v1`, and press **Find models**. A machine in your network works too. Use its
-name or IP address; a name that only `ssh` knows does not count, but Terp tries it with `.local` as well. Plain http works only inside your own network; to any other machine Terp sends nothing without https.
+name or IP address; a name that only `ssh` knows does not count, but Terp tries it with `.local` as well. Plain http works only inside your own network, and Terp looks where the name leads before it sends anything; to any other machine it sends nothing without https.
 
 What goes to a brain that is not on your Mac: your request and the talk before it, the text and controls of the window in front, what you have
 selected in it, the titles of your other windows, your notes, routines and timers. What a terminal command prints goes there as well, after you said yes to the command. Short commands send nothing.

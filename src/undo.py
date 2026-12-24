@@ -57,6 +57,10 @@ class Left(Exception):
     """It is not as it was left, so it stays. The message says why."""
 
 
+class Held(Left):
+    """Another program does not let go of it. "Undo that" once more tries it again."""
+
+
 class Gone(Exception):
     """There is nothing to put back any more. With a message if he should hear that."""
 
@@ -229,6 +233,9 @@ def take(me, step):
                 raise
             except Gone as e:
                 bad += [str(e)] if str(e) else []
+            except Held as e:
+                bad.append(str(e))
+                continue
             except Left as e:
                 bad += [] if away else [str(e)]         # it was on the page that he has just left again
             except PermissionError:
@@ -773,18 +780,22 @@ def recycled(host, paths, **more):
 
     def back():
         his_order(host, f"Take {said} out of the Recycle Bin")
-        bad = []
+        bad, held, count = [], [], len(paths)
         for path in paths:
-            info, name = system.binned(path, notes.get(path), at), os.path.basename(path)
-            if not info:
-                bad.append(f"{name} is not in the Recycle Bin any more.")
-            elif os.path.exists(path):
-                bad.append(f"There is another {name} there now. The old one is still in the Recycle Bin.")
-            else:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                os.rename(os.path.join(os.path.dirname(info), "$R" + os.path.basename(info)[2:]), path)
-                os.remove(info)
+            name = os.path.basename(path)
+            try:
+                info = system.binned(path, notes.get(path), at)
+                if info and os.path.lexists(path):
+                    bad.append(f"There is another {name} there now. The old one is still in the Recycle Bin.")
+                elif not system.unbin(path, info):
+                    bad.append(f"{name} is not in the Recycle Bin any more.")
+            except OSError:                         # the others come back all the same
+                bad.append(f"{name} is still in the Recycle Bin. Windows did not let me take it out.")
+                held.append(path)
         known(host, {}, {os.path.dirname(p) for p in paths})
+        if held:
+            paths[:] = held                         # only these are left to do
+            raise Held((f"Put back {count - len(bad)} of {count} files. " if len(bad) < count else "") + " ".join(bad[:3]))
         if len(bad) == len(paths):
             raise Left(" ".join(bad[:3]))
         return bad

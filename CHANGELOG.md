@@ -22,7 +22,7 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.7
 
-A TerpPilot for the Mac, and two repairs for Windows.
+A TerpPilot for the Mac, and three repairs for Windows.
 
 ### New
 
@@ -32,6 +32,7 @@ A TerpPilot for the Mac, and two repairs for Windows.
 
 - **While OBS is live or you are in a call, "say that again" is instant and a call that a held key began closes after 45 quiet seconds,** on Windows. TerpPilot took the stream or the call for work of its own, so it always thought that something was still running.
 - **"I'm back, this Saturday" keeps the hold.** It is a plan you tell somebody, so the ChatGPT voice goes on hearing nothing.
+- **A site you make private while it is open is private at once.** With ElevenLabs as ears, names read there a moment before could still go along as spelling hints.
 
 ### Known gaps
 

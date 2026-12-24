@@ -112,12 +112,26 @@ try:
         if p == which: raise PermissionError(13, "in use", str(p))
         return real(p)
     Path.read_bytes = held; x_ = system.binned(str(twice)); y_ = F.returned(row_); Path.read_bytes = real
-    check("while the newer one is held, the older does not come back instead of it", x_ is None and y_[0] == [str(twice)] and not twice.exists(), (x_, y_))
+    check("while the newer one is held, the older does not come back instead of it", x_ is None and y_[0] == [str(twice)] and not twice.exists() and "still in the Recycle Bin" in y_[1][0], (x_, y_))
     thing = which.with_name("$R" + which.name[2:]); aside = [p.with_name("x" + p.name) for p in (which, thing)]; os.rename(which, aside[0]); os.rename(thing, aside[1])
     y_ = F.returned(row_); check("the newer one is gone from the bin: the draft does not come back instead of it", y_[0] == [str(twice)] and not twice.exists(), y_)
     legacy = dict(row_, at=then_ + 100, did=[["bin", str(twice)]]); y_ = F.returned(legacy); check("written down by an earlier version, without its note: one that lay there before is not it", y_[0] == [str(twice)] and not twice.exists(), y_)
     os.rename(aside[0], which); os.rename(aside[1], thing); y_ = F.returned(row_); check("there again: it is the good one that comes back", not y_[0] and twice.read_bytes() == b"the good one", y_); twice.unlink()
-    which = system.binned(str(twice), first_[str(twice)]); check("and the draft is still in there", which is not None); which.with_name("$R" + which.name[2:]).unlink(True); which.unlink(True)
+    three = [put(f"Documents/held {i}.txt", b"%d" % i) for i in range(3)]; system.recycle(*map(str, three)); mine_, H.terppilot.past = H.terppilot.past, undo.Past(); undo.recycled(H, three); shut, move = [str(three[1])], os.rename
+    def holds(a, b):                        # one of the three stays open in another program
+        if str(b) in shut: raise PermissionError(13, "in use", str(a))
+        return move(a, b)
+    me_, os.rename = types.SimpleNamespace(past=H.terppilot.past, check=lambda: None), holds; a_ = undo.take(me_, {}); there_ = [p.exists() for p in three]; shut.clear(); b_ = undo.take(me_, {}); os.rename, H.terppilot.past = move, mine_
+    check("one of three is held: the others are back, and undo once more brings that one", there_ == [True, False, True] and not a_[0] and "2 of 3" in a_[1] and "held 1.txt is still in the Recycle Bin" in a_[1] and b_[0] and all(p.exists() for p in three), (a_, there_, b_))
+    for p in three: p.unlink(True)
+    which = system.binned(str(twice), first_[str(twice)]); check("and the draft is still in there", which is not None)
+    seen_, move = [], os.rename
+    def moment(do, *a):                     # File Explorer or a virus scanner looks into it for a moment
+        if str(which.name)[2:] in str(a[0]) and len(seen_) < 6: seen_.append(a); raise PermissionError(13, "in use", str(a[0]))
+        return do(*a)
+    Path.read_bytes, os.rename = lambda p: (len(seen_) < 3 and moment(real, p)) or real(p), lambda *a: moment(move, *a); y_ = F.returned(dict(row_, did=[["bin", str(twice), which.name]])); Path.read_bytes, os.rename = real, move
+    check("one that is held only for a moment comes back all the same", not y_[0] and len(seen_) == 6 and twice.read_bytes() == b"the draft", (y_, len(seen_))); twice.unlink(True)
+    which.with_name("$R" + which.name[2:]).unlink(True); which.unlink(True)
     check("the words are told as they are, by voice as well", H.terppilot.report == said and step["aloud"] and step.get("book"))
     back(); check("one undo: 40 of 40 are back, byte for byte", tree() == was)
     check("the second look says there is nothing", (ask("find duplicate pictures"), "none is there twice" in ask("find duplicate pictures")[0])[1]); back(); check("and that comes back as well", tree() == was)

@@ -29,9 +29,31 @@ public final class WebBrain: Brain, @unchecked Sendable {
         guard let h = URL(string: address)?.host?.lowercased() else { return false }
         if !h.contains("."), !h.contains(":") || h == "::1" { return true }
         if [".local", ".lan", ".home.arpa", ".internal", ".ts.net"].contains(where: h.hasSuffix) { return true }
-        let n = h.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) ?? -1 }
+        return isPrivate(h)
+    }
+    /// An address that only exists inside a network.
+    static func isPrivate(_ ip: String) -> Bool {
+        if ip.contains(":") { let a = ip.lowercased(); return a == "::1" || ["fc", "fd", "fe8", "fe9", "fea", "feb"].contains(where: a.hasPrefix) }
+        let n = ip.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) ?? -1 }
         guard n.count == 4, n.allSatisfy({ (0...255).contains($0) }) else { return false }
-        return n[0] == 127 || n[0] == 10 || n[0] == 192 && n[1] == 168 || n[0] == 172 && (16...31).contains(n[1]) || n[0] == 100 && (64...127).contains(n[1])
+        return n[0] == 127 || n[0] == 10 || n[0] == 169 && n[1] == 254 || n[0] == 192 && n[1] == 168 || n[0] == 172 && (16...31).contains(n[1]) || n[0] == 100 && (64...127).contains(n[1])
+    }
+    /// The addresses a name stands for in this network. None if nobody knows it.
+    static func stands(for host: String) -> [String] {
+        var all: UnsafeMutablePointer<addrinfo>?, only = addrinfo(); only.ai_socktype = SOCK_STREAM
+        guard getaddrinfo(host, nil, &only, &all) == 0, let first = all else { return [] }
+        defer { freeaddrinfo(first) }
+        return sequence(first: first, next: { $0.pointee.ai_next }).compactMap { p in
+            var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(p.pointee.ai_addr, p.pointee.ai_addrlen, &name, socklen_t(name.count), nil, 0, NI_NUMERICHOST) == 0 else { return nil }
+            return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        }
+    }
+    /// A name such as bigbox.local says "at home", but the network decides where it leads.
+    /// A machine at home may have a public IPv6 address as well, so that one counts only when there is no other.
+    static func leadsAway(_ found: [String]) -> Bool {
+        let four = found.filter { !$0.contains(":") }
+        return four.isEmpty ? !found.isEmpty && !found.contains(where: isPrivate) : !four.allSatisfy(isPrivate)
     }
     static func why(_ e: URLError, _ who: String, _ model: String) -> String {
         switch e.code {
@@ -72,6 +94,7 @@ public final class WebBrain: Brain, @unchecked Sendable {
         guard let url = URL(string: address + (maker == .anthropic ? "/v1/messages" : "/chat/completions")), let h = url.host else { throw Down("That is not a working address for a model.") }
         // What is in the windows goes in the clear only to this Mac and to the user's own network. A key goes to no other machine at all like that.
         if url.scheme != "https" && !Self.isHome(address) { throw Down("I will not send what is in your windows to \(h) without https.") }
+        if url.scheme != "https", !local, Self.leadsAway(Self.stands(for: h)) { throw Down("In this network, \(h) leads to a machine outside of it, so I will not send what is in your windows there without https.") }
         if url.scheme != "https" && !local && !key.isEmpty { throw Down("I will not send your key to \(h) without https.") }
         var r = URLRequest(url: url, timeoutInterval: 180)
         r.httpMethod = "POST"
