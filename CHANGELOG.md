@@ -4,12 +4,11 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.14
 
-What goes into a table stays there, model servers are found at any port, and shortcuts of one letter work on more pages.
+What goes into a table stays there, model servers are found at any port, and shortcuts of one letter work on more pages. There are scores for three more models at home as well, with what each gets wrong: Qwen4 35B, Muse-Glimmer 1.5 and Mistral 5 Nano, in [docs/MODELS.md](docs/MODELS.md).
 
 ### New
 
 - **"Look again" finds every model server on this PC, not only at the usual ports.** With llama.cpp on port 8081, for example, Settings said "Not running here: llama.cpp" and you had to know the address yourself. Now it asks each program on your PC that takes connections whether it has models, and shows those that do, also speech servers. Try this: "Open the settings", then Change under Planning, and Look again.
-- **Scores for three more models at home:** Qwen4 35B, Muse-Glimmer 1.5 and Mistral 5 Nano, on the 48 jobs, the 12 that nobody tuned for and the order program. They are in [docs/MODELS.md](docs/MODELS.md), with what each gets wrong. Try this: "Which model are you using?"
 
 ### Fixed
 
