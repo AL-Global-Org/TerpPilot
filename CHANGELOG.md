@@ -19,14 +19,17 @@ Videos you can move by voice, ears that know the names on your screen, and a "do
 - **It says "done" only of what it saw happen.** If a request ended after a page had opened, it could take that for the whole request. Every press now has to show its own result, and an opened page proves only that it was opened.
 - **It doubts itself less.** "The window does not show it, though" is no longer added when TerpPilot saw every step work, and being at the top or the bottom of a page already is not a failure.
 - **"Scroll to the top and hit play" does both.** "Go all the way down" needs no model any more.
-- **"Look up" searches on the site in front** when that is YouTube or Wikipedia. Wikipedia's search box takes the words now.
+- **"Look up" searches on the site in front** when that is YouTube or Wikipedia, from any place on the page. Wikipedia's search box takes the words now.
 - **Shortcuts of a page that are one letter reach the page** when the cursor is in no text box.
 - **An address you had open in this call is opened again without a question.** With anything added to it, TerpPilot still asks.
 - **New ears chosen in the settings know the names on your screen at once.** Until now they learned them only after a restart.
 - **A PC that is set up for the processor can use other ears too.** "Auto" looked for a speech model that this setup never downloads, and TerpPilot then heard nothing on this PC.
 - **Errors of Windows are no longer read out as they are.**
-- **Notepad++ is not Notepad.** With both open, "close Notepad++" could close the other one.
-- **Undo brings files back from the Recycle Bin** also when another program takes something out of it at that moment.
+- **"Hold on a second" shuts out OpenAI too.** In a call with the ChatGPT voice, what you then said to somebody else was ignored but still sent. Now the voice gets silence, and this PC alone waits for "I'm back". If its own ears are off, only mute does that. "I'm back, open the calculator" works in one breath.
+- **Notepad++ is not Notepad.** With both open, "close Notepad++" could close the other one, and "don't look at Notepad++" did not keep it private.
+- **Undo brings back the file you mean from the Recycle Bin,** never an older one from the same place, and also when another program takes something out at that moment.
+- **"Scroll to the comments" on a YouTube video** works at once, without a model.
+- **"Play this" right after "go back" plays.** The page could still be going back, and TerpPilot said the song was on.
 
 ### Known gaps
 

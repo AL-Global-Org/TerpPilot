@@ -71,6 +71,18 @@ class Wiki(Page):
 for page_, name in ((Page, "YouTube"), (Wiki, "Wikipedia")):
     got = at_once("Look up Alan Turing.", page_); check("look up searches on " + name, got[0] and got[0] == ("search", "results for alan turing"), got)
 for text in ("Look up Alan Turing.", "look up what a tide is"): check("elsewhere it can be a question: " + text, at_once(text, Elsewhere) == [None], at_once(text, Elsewhere))
+class Results(Page):
+    tabs = [tab(20, "Wikipedia - Google Search", True), tab(22, "YouTube tips")]; url = "https://www.google.com/search?q=wikipedia"
+class Fan(Results):
+    tabs = [tab(20, "How I left YouTube", True), tab(22, "Home / X")]; url = "https://youtube.com.example.org/a"
+for page_ in (Results, Fan): check("a tab that only has the word in its name is not that site: " + page_.tabs[0]["label"], at_once("Look up Alan Turing.", page_) == [None], at_once("Look up Alan Turing.", page_))
+class Low(Wiki): body = [row(2, "Hyperlink", "Purring", "https://en.wikipedia.org/wiki/Purr")]
+got = reflex.find("Look up Alan Turing.", Low(), desktop=Desktop()); check("far down an article, where its search box is out of sight", got and got.kind == "search" and got.value == (None, "alan turing", "https://en.wikipedia.org/w/index.php?search=alan+turing"), got)
+for text in ("Scroll to the comments.", "scroll down so I can see the comments", "Show me the comments", "go down to the comment section"): check("the comments of a video: " + text, at_once(text) == [("down to", "Comments")], at_once(text))
+check("elsewhere the model looks for them", at_once("Scroll to the comments.", Elsewhere) == [None], at_once("Scroll to the comments.", Elsewhere))
+class Tags(Page):
+    body = [row(1, "Hyperlink", "C++", "https://a.example/cpp"), row(2, "Hyperlink", "C", "https://a.example/c"), row(3, "Hyperlink", "C#", "https://a.example/cs"), row(4, "Button", "Notepad++ (free)")]
+for text, name in (("Click C++.", "C++"), ("click on C plus plus", "C++"), ("click Notepad++", "Notepad++ (free)")): check("names with a plus on a page: " + text, at_once(text, Tags) == [("click", name)], at_once(text, Tags))
 for text in ("look up what a tide is", "look it up"): check("no search on YouTube: " + text, at_once(text) == [None], at_once(text))
 for text in ("Skip.", "skip it", "Skip this", "skip that one"): check("on a video an advert goes first: " + text, at_once(text) == [("pc", "skipped")], at_once(text))
 check("skip the ad", at_once("Skip the ad.") == [("pc", "skipped the ad")], at_once("Skip the ad."))
@@ -97,7 +109,7 @@ LOOSE = {
     ("pc", "pause"): ["pause that for a second", "can you put the video on pause", "stop the music for me", "hit pause real quick", "just pause whatever's playing", "stop playing that please", "kill the music", "would you mind pausing it for a sec"],
     ("page", "reload"): ["give the page a quick refresh", "can you refresh this thing one more time", "just refresh my page real fast", "hit refresh for me", "reload the whole page again please", "you can reload it now"]}
 # ---- and what only sounds like it --------------------------------------------------------------
-ALIKE = ["get rid of the second row", "scroll through the reasons why", "scroll down to the comments", "scroll until you see a cat", "scroll the list on the left", "scroll down and up", "scroll down two pages", "don't scroll down", "why did you scroll down",
+ALIKE = ["get rid of the second row", "scroll through the reasons why", "scroll down to the reviews", "scroll until you see a cat", "scroll the list on the left", "scroll down and up", "scroll down two pages", "don't scroll down", "why did you scroll down",
          "what happens when I scroll down", "scroll back", "scroll way down", "get rid of the second drawing", "get rid of the ads", "take that down in my notes", "take the trash out", "clear my schedule", "clear the table", "close the account",
          "remove the picture", "remove my drawing", "hide the taskbar", "make that bigger", "take it easy", "take it home", "get that done", "wipe the slate clean", "make it up", "make it out", "clean this up", "take it up", "I'm done with the report", "erase the second paragraph",
          "pause the download", "pause my subscription", "put it on my calendar", "stop the recording", "stop the timer", "cut the video in half", "kill the process", "turn off the video", "stop sharing my screen", "pause and think about it", "keep playing with the numbers",

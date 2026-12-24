@@ -15,7 +15,7 @@ AGAINST = {"no", "nope", "nah", "not", "don't", "dont", "stop", "cancel", "never
 NAMES = [(re.compile(p, re.I), n) for p, n in (
     (r"\b(?:(?:ex|x)[ -]?)?(?:c|k|sc|sk|g)ali?(?:e|i)?[ -]?draw\b|\b(?:a )?scal[ae] ?draw\b|\bexcal(?:i|a|e)?[ -]?(?:draw|dra|drawl)\b|\bex(?:tra)? cali ?draw\b", "Excalidraw"),
     (r"\bgr(?:o|ou|aw)(?:k|ck|g|c)[ -]?(?:bot|bott|but|bought)\b", "Grokbot"), (r"\banti[ -]gravity\b", "Antigravity"),
-    (r"\bco(?:dex|decs|decks|dacks|-dex)\b|\bcode ?x\b", "Codex"), (r"\b(?:terp|turp|turb|terb|tirp|tirb|tarp) ?pilot\b", "TerpPilot"), (r"\bhey,? (?:turp|tarp|derp|turf|terb)\b", "Hey Terp"),
+    (r"\bco(?:dex|decs|decks|dacks|-dex)\b|\bcode ?x\b", "Codex"), (r"\b(?:terp|turp|turb|terb|tirp|tirb|tarp) ?pilot\b", "TerpPilot"), (r"\bhey,? (?:tarp|derp|turf)\b", "Hey Terp"), (r"\b(?:turp|turb|terb|tirp|tirb)\b", "Terp"),
     (r"(?<=play )(?:some )?(?:x+ ?x+ ?|x )(?:extension|tentacion|tentation)\b|\bx+ ?tentac?t?ion\b", "XXXTentacion"), (r"\bskydrive\b(?= (?:can|does|is|did|has))", "Skydive"), (r"\bo ?b ?s\b", "OBS"))]
 
 
@@ -242,6 +242,15 @@ def mode(text):
 
 SCRATCH = re.compile(r"^(?:(?:um|uh|no|wait|okay|oh|actually) )*(?:scratch|delete|erase|undo|remove|forget) (?:that|the last (?:one|bit|part|sentence|line)|that last (?:one|bit|part|sentence|line))$")
 
+def since(text):
+    """What he wants in the same breath as "I'm back" or the name. Nothing, if that is no order and no question."""
+    said = " ".join(clean(text))
+    m = BACK.match(said) or re.match(r"(?:(?:hey|okay|ok|yo) )?(?:terp ?pilot|terp)\b", said)
+    more = tail(text, len(said[m.end():].split())) if m else ""
+    more = re.sub(r"^[\W_]*(?:(?:and|so|now|then|okay|ok)\b[\W_]*)*", "", more, flags=re.I)
+    return more if has_order(more) or QUESTION.match(" ".join(clean(more))) else ""
+
+
 def behind(text):
     """What he already says in the same breath as "type what I say". "Until I say done" is not part of it."""
     said = " ".join(clean(text))
@@ -357,7 +366,7 @@ def pluses(text):
 
 
 def clean(text):
-    text = text.casefold().replace("’", "'")
+    text = pluses(text.casefold().replace("’", "'"))
     if not text.isascii():                  # letters of every script stay, and the marks that belong to them
         return "".join(c if c == "'" or c.isdecimal() or unicodedata.category(c)[0] in "LM" else " " for c in unicodedata.normalize("NFC", text)).split()
     return re.sub(r"[^a-z0-9' ]+", " ", text).split()

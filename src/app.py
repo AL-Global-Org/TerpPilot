@@ -848,6 +848,8 @@ class Session:
             return
         if self.state == "live":
             n, most = meter.limit(self.data, "silence"), 60 * meter.limit(self.data, "longest")
+            if self.mode == "hold" and getattr(self.ears, "talking", False):
+                self.moved = self.his = time.time()         # he still talks to somebody else, and only this PC hears it
             still = time.time() - self.moved
             if extras.those(self.host, "there"):
                 if time.time() - self.his > COMPANY:        # what is told about the teammate is not him
@@ -926,8 +928,8 @@ class Session:
         self.log("mode", to=to, was=was)
         if to and self.alone:
             self.voice.hush()
-        self.push(t="mode", to=to, text=line, sub=sub)
-        self.loud = 0.0 if was in ("dictate", "count") else self.loud      # the voice service heard none of that, and is not deaf
+        self.push(t="mode", to=to, text=line, sub=sub, **(dict(here=True) if to == "hold" and getattr(self.ears, "model", None) else {}))      # here: this PC hears "I'm back", so nobody else has to listen
+        self.loud = 0.0 if was in ("dictate", "count", "hold") else self.loud      # the voice service heard none of that, and is not deaf
         with self.lane:                 # none of these words is a request
             self.since, self.taken, self.kept, self.owed, self.piece, self.claim, self.trying = [], len(self.turn), "", 0.0, ("", 0.0), None, ""
             self.phrase, self.began = len(self.turn), None
@@ -957,6 +959,8 @@ class Session:
                 if ask == "back" and self.narrate and (rest := self.narrate.rest(text)):      # "okay, go on": with what it was saying when he asked for a moment
                     self.rest = None
                     self.speak(rest)
+                elif source == "here" and (more := words.since(text)):       # the voice service was cut off and heard none of it
+                    threading.Thread(target=self.written, args=(more,), daemon=True).start()
             return True
         if ask == "hold" and (self.active or self.pending or self.terppilot.roll.on or held.on()):
             return False                    # "hold on" while it works means stop
@@ -1962,7 +1966,7 @@ class Session:
 
     def deaf(self):
         """The call is open and the user has spoken, but not one word has come back from the voice service."""
-        return self.state == "live" and self.mode not in ("dictate", "count") and self.moved_by is None and self.ear and self.loud > .5 and time.perf_counter() - self.ear > 5
+        return self.state == "live" and self.mode not in ("dictate", "count", "hold") and self.moved_by is None and self.ear and self.loud > .5 and time.perf_counter() - self.ear > 5
 
     def escape(self, seen=[0.0]):
         """Escape twice, quickly, anywhere: everything in front of him stops."""

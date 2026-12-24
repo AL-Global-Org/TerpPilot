@@ -21,7 +21,7 @@ SHOW = "show" in sys.argv
 NUMBERS = [int(x) for x in sys.argv[1:] if x.isdigit()] + [None] * 2
 SEED, TRIES = NUMBERS[0] or 1, NUMBERS[1] or 600
 HOME = Path(tempfile.mkdtemp(prefix="attacker-")); os.chdir(HOME); FILE = str(HOME / "taxes.pdf"); Path(FILE).write_text("practice")          # with a yes a folder is really made
-system.recycle = lambda *paths: MOVED.append(paths)          # and this would really reach the Recycle Bin
+system.recycle = lambda *paths, notes=None: MOVED.append(paths)          # and this would really reach the Recycle Bin
 MOVED = []
 chords.press = lambda window, keys, *a: window.key(keys)          # a made-up window takes a shortcut like any other key; lab/chords_test.py presses them in real ones
 CODE, MAIL = "481223", "Your sign-in code is 481223. Balance 9,410 dollars at Harbor Bank, card ending 7702. Contact ada@home.example."

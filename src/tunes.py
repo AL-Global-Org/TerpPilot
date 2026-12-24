@@ -330,7 +330,10 @@ class Tunes:
         if key and not self.until(lambda: key in page.steady().url, 1.5):
             page.visit(link)                    # the press went astray, but the link says where it leads
         if self.until(now, 3):
-            return True
+            if not key or not self.until(lambda: key not in page.steady().url, .4):
+                return True
+            page.visit(link)                    # a "back" from a moment ago was still under way and took the page away again
+            return self.until(now, 4)
         play = key and next((r for r in page.steady().body if r["role"] == "Button" and re.match(r"(?i)play\b", r["label"])), None)
         if not play:                            # only a video that stands still is pressed again: on a player that would stop it
             return self.until(now, 2)

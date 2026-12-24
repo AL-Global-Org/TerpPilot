@@ -290,6 +290,12 @@ def bar():
         real.ears = Fake(model=None, up=threading.Event()); real.ears.up.set(); real.key_held(True); check("no ears: he is told, and no microphone", (real.dictation.on, js("!!mic"), until(lambda: "ears are off" in js("text[0]"))), (False, False, True)); real.key_held(False)
         # in a call: the voice service gets silence, the microphone stays, and afterwards it hears him again
         js("window.track=1;mic=pretend();pc={getSenders:()=>[{replaceTrack:async t=>{window.track=t}}],close(){}};mood='listening';1"); server.push(t="mode", to="dictate", text="Dictating"); time.sleep(.2); a = js("[window.track===null,!!mic]"); server.push(t="mode", to="", text=""); time.sleep(.2); check("in a call: silence for the voice service only while it lasts", (a, js("[window.track===mic.getAudioTracks()[0],!!mic]")), ([True, True], [True, True]))
+        silent = lambda: js("window.track===null"); got = []
+        for m in (dict(to="hold", here=True), dict(to=""), dict(to="hold"), dict(to=""), dict(to="hold", here=True), "a question", dict(to="")):
+            if m == "a question": server.push(t="hold", what="Send it", item=""); time.sleep(.2); server.push(t="held", yes=False)
+            else: server.push(t="mode", text="", **m)
+            time.sleep(.2); got.append(silent())
+        check("on hold: the voice service gets silence when this PC's ears wait for him, also after a question, and hears him again when he is back", got, [True, False, False, False, True, True, False])
         js("pc=null;mic=null;way='';1"); server.push(t="hold", what='Send "I will come" in Chat', item=""); time.sleep(.2); asks = js("text[0]"); server.push(t="mode", to="dictate", text="send it yes please"); time.sleep(.2); server.push(t="mode", to="", text="Done"); time.sleep(.2)
         check("a question is never covered by his words", ("Send" in asks, js("[text[0],holding]")), (True, [asks, True])); server.push(t="held", yes=False)
         server.push(t="mode", to="", text="Changed", sub='Say "undo that" for the old text'); time.sleep(.3); check("a changed text: the bar says how it comes back", js("[text[0],text[1]]"), ["Changed", 'Say "undo that" for the old text']); shot("changed")

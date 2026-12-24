@@ -198,7 +198,7 @@ HOST = {"pc", "timer", "remember", "forget", "feedback", "undo"}        # done a
 FRAME = {"TitleBar", "MenuBar"}
 REFUSES = re.compile(r"\W*(?:no|not now|cancel|close|abort|keep|back|nein|abbrechen)\b", re.I)       # answers to a message box that leave everything as it is
 BOXES = {"Pane", "Window", "Group", "Custom", "Image", "Document", "ScrollBar", "Thumb", "Separator"}       # say nothing about what is in them
-LATER = {"item", "erase", "full", "unfull", "app on", "move", "close", "close tab", "site", "search", "roll", "pace"}      # reflexes with more than one press, or about whole windows
+LATER = {"item", "erase", "full", "unfull", "app on", "move", "close", "close tab", "site", "search", "roll", "pace", "down to"}      # reflexes with more than one press, or about whole windows
 PLAYER = re.compile(r"(?i)\b(?:youtube|youtu|twitch|netflix|vimeo|spotify|disneyplus|primevideo)\.")       # letters are play, mute and full screen there
 NUMBER = re.compile(r"(?i)\b(?:numbers?|codes?|id|orders?|reference|tracking|phone|e-?mails?|address(?:es)?|invoices?)\b")
 PRESSES = re.compile(r"(?i)\b(?:keys?|keyboard|(?:hot|short)cuts?|hotkeys?|type|letter|hold)\b")      # "hit play" and "tap the first mail" are about a button, and "press e" names the letter
@@ -2385,7 +2385,7 @@ class TerpPilot:
 
     def only_goes(self, goal):
         """Is all that is left of his request to be somewhere, or to have something open? "Dark mode is on" is not proven by the settings page."""
-        return all(GOES.match(en := tongue.en(x)) and not MORE.search(en) and not words.wants_words(en) for x in tongue.parts(goal)[self.sound[2]:])
+        return all(GOES.match(en := tongue.en(x)) and not MORE.search(en) and not words.wants_words(re.sub(r"(?i)\blook up\b", "open", en)) for x in tongue.parts(goal)[self.sound[2]:])
 
     def honest(self):
         """What can be said about the last press when nobody knows whether it worked."""
@@ -2766,6 +2766,11 @@ class TerpPilot:
                 if page.value_of(row):
                     raise Stop("the text is still there")
                 text = "Erased " + self.draft[2][:60]
+            elif kind == "down to":
+                step = dict(do="scroll", to=value)
+                if not page.find(value, self.check, 5):
+                    return None
+                pressed, text = True, f"Scrolled to {name}"
             elif kind == "roll":
                 step, pressed = dict(do="scroll", way=value[0], on=True), True
                 self.roll.start(page, *value)

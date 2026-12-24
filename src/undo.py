@@ -766,14 +766,16 @@ def folder(host, path):
 def recycled(host, paths, **more):
     """Put into the Recycle Bin, and out of it again."""
     paths = [str(p) for p in paths]
-    said = os.path.basename(paths[0]) if len(paths) == 1 else f"{len(paths)} files"
+    said, at = os.path.basename(paths[0]) if len(paths) == 1 else f"{len(paths)} files", time.time() - 60
+    import system                               # which ones they are is looked up now: later there can be others from the same place
+    now = {d: system.bin_notes(d, 100 + len(paths)) for d in {os.path.splitdrive(p)[0] for p in paths}}
+    notes = {p: n.name for p in paths if (n := now[os.path.splitdrive(p)[0]].get(p.casefold()))}
 
     def back():
-        import system
         his_order(host, f"Take {said} out of the Recycle Bin")
         bad = []
         for path in paths:
-            info, name = system.binned(path), os.path.basename(path)
+            info, name = system.binned(path, notes.get(path), at), os.path.basename(path)
             if not info:
                 bad.append(f"{name} is not in the Recycle Bin any more.")
             elif os.path.exists(path):

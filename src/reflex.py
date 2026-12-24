@@ -6,7 +6,7 @@ that are visible right now. Anything longer, unclear or risky gives nothing here
 import difflib
 import re
 from collections import namedtuple
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 import effects
 import monitors
@@ -510,13 +510,18 @@ def held(text):
     return text, None
 
 
+COMMENTS = re.compile(r"(?:(?:scroll|go)(?: (?:all the way|right|on))?(?: down)?(?: (?:to|until i (?:can )?see|(?:so (?:that )?)?i can (?:see|read)|so we can (?:see|read)|and show me))|show me|let me see|let's (?:see|read)) the comments?(?: section)?")
+
+
 def hunt(text, page, look, tabs, recent, desktop):
     """Search where he is, in the page's own box, or on the site he named."""
     text, exact = held(text)
     said = re.sub(r"^search (?:(?:in|on|into) (?:the |that |this )?search (?:bar|box|field)(?= \w)|(?:(?:the |that |this )?search )?(?:bar|box|field)(?= for ))", "search", plain(text))      # "search in the search bar for ..."
     said = re.sub(r"(?<=\w) (?:in|on|into) (?:the |that |this )?search (?:bar|box|field)$", "", said)
-    if said.startswith("look up ") and re.search(r"\b(?:YouTube|Wikipedia)\b", next((t["label"] for t in tabs if t["selected"]), "")) and not re.search(rf" (?:on|in) (?:{WHERE}|the web|the internet)$", said):
-        said = "search " + said[8:]             # on these two that is what it means. Elsewhere it can be a question to answer
+    if said.startswith("look up ") and re.search(r"YouTube|Wikip", next((t["label"] for t in tabs if t["selected"]), "")) and not re.search(rf" (?:on|in) (?:{WHERE}|the web|the internet)$", said):
+        look()                                  # the name of a tab is anybody's words. Which site it is, its address says
+        if re.search(r"(?:^|\.)(?:youtube\.com|wikipedia\.org)$", urlsplit(getattr(page, "url", "") or "").hostname or ""):
+            said = "search " + said[8:]         # on these two that is what it means. Elsewhere it can be a question to answer
     m = HUNT.fullmatch(said)
     if not m or ODD.search(text) or len(parts(text)) > 1:
         return None
@@ -533,6 +538,8 @@ def hunt(text, page, look, tabs, recent, desktop):
     if site and not (tab and tab["selected"]):
         return Reflex("site", (tab, address, None if tab else far_from(site, page, desktop)), f"{site} results for {what}")
     box = box_of(look()) if tabs else None
+    if not box and not address and (wiki := re.match(r"https://[\w-]+\.(?:m\.)?wikipedia\.org/", getattr(page, "url", "") or "")):
+        address = f"{wiki[0]}w/index.php?search={quote_plus(what)}"      # further down an article its search box is out of sight
     return Reflex("search", (box, what, address), f"results for {what}") if box or address else None
 
 
@@ -577,6 +584,8 @@ def find(text, page, look=None, desktop=None):
         return re.search(r"youtube\.com/(?:watch|live/)", getattr(page, "url", "") or "")
     if web and (skips := SKIP_IT.fullmatch(said)) and filming():       # before the key for the next song: "skip" means the advert while one runs
         return Reflex("pc", dict(act="next", skips="ad" if skips["ad"] else "any"), "skipped the ad" if skips["ad"] else "skipped")
+    if web and COMMENTS.fullmatch(said) and filming():
+        return Reflex("down to", "Comments", "the comments")
     for rule, kind, value in FIXED:
         if rule.fullmatch(said):
             if kind == "next tab":

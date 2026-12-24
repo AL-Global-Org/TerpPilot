@@ -104,6 +104,20 @@ try:
         return real(p)
     Path.read_bytes = vanishes; left = [p for p in system.bin_notes(ROOT.drive, 5000) if p.startswith(str(D).casefold())]; Path.read_bytes = real
     check("one that leaves the bin at this moment hides none of the others", len(left) >= 39 and gone, len(left))
+    first_, second_ = {}, {}; twice = put("Documents/twice.txt", b"the draft"); system.recycle(str(twice), notes=first_); put("Documents/twice.txt", b"the good one"); then_ = time.time()
+    with F.noting({}, "deleted") as did: system.recycle(str(twice), notes=second_); did.append(["bin", str(twice), second_[str(twice)]])
+    H.terppilot.past.drop(H.terppilot.past.done[-1])
+    row_ = F.kept["done"][-1]; which = system.binned(str(twice), second_[str(twice)]); check("two from one place in the bin: each has a note of its own", first_ and second_ and first_ != second_ and which and which.name == second_[str(twice)], (first_, second_))
+    def held(p):                            # the newer one's note is open in another program
+        if p == which: raise PermissionError(13, "in use", str(p))
+        return real(p)
+    Path.read_bytes = held; x_ = system.binned(str(twice)); y_ = F.returned(row_); Path.read_bytes = real
+    check("while the newer one is held, the older does not come back instead of it", x_ is None and y_[0] == [str(twice)] and not twice.exists(), (x_, y_))
+    thing = which.with_name("$R" + which.name[2:]); aside = [p.with_name("x" + p.name) for p in (which, thing)]; os.rename(which, aside[0]); os.rename(thing, aside[1])
+    y_ = F.returned(row_); check("the newer one is gone from the bin: the draft does not come back instead of it", y_[0] == [str(twice)] and not twice.exists(), y_)
+    legacy = dict(row_, at=then_ + 100, did=[["bin", str(twice)]]); y_ = F.returned(legacy); check("written down by an earlier version, without its note: one that lay there before is not it", y_[0] == [str(twice)] and not twice.exists(), y_)
+    os.rename(aside[0], which); os.rename(aside[1], thing); y_ = F.returned(row_); check("there again: it is the good one that comes back", not y_[0] and twice.read_bytes() == b"the good one", y_); twice.unlink()
+    which = system.binned(str(twice), first_[str(twice)]); check("and the draft is still in there", which is not None); which.with_name("$R" + which.name[2:]).unlink(True); which.unlink(True)
     check("the words are told as they are, by voice as well", H.terppilot.report == said and step["aloud"] and step.get("book"))
     back(); check("one undo: 40 of 40 are back, byte for byte", tree() == was)
     check("the second look says there is nothing", (ask("find duplicate pictures"), "none is there twice" in ask("find duplicate pictures")[0])[1]); back(); check("and that comes back as well", tree() == was)

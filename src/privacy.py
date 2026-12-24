@@ -18,6 +18,7 @@ import meter
 import parts
 import pc
 import reflex
+import words
 from native import k, u
 from pc import Trouble
 
@@ -88,7 +89,7 @@ MANAGERS = re.compile(r"1password|bitwarden|keepass|lastpass|dashlane|proton ?pa
 VAULTS = re.compile(r"(?i)^(?:chrome|edge|brave)://(?:password-manager|settings/(?:passwords|payments))|//(?:[\w-]+\.)*(?:1password\.(?:com|ca|eu)|vault\.bitwarden\.(?:com|eu)|app\.dashlane\.com|pass\.proton\.me|passwords\.google\.com|lastpass\.com/vault)\b")
 u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
 BROWSER = re.compile(r" [-\u2013\u2014] (?:Google Chrome|Microsoft\W+Edge|Brave|Vivaldi|Opera|Chromium)$")
-flat = lambda text: " ".join(re.sub(r"[^\w]+", " ", re.sub(r"(?i)\.exe$", "", str(text or ""))).casefold().split())
+flat = lambda text: " ".join(re.sub(r"[^\w]+", " ", words.pluses(re.sub(r"(?i)\.exe$", "", str(text or "")))).casefold().split())
 
 
 class Names:
@@ -326,7 +327,7 @@ class Privacy:
         if (m := SHOW.fullmatch(text)) and (names.hides(m["a"] or m["b"], m["a"] or m["b"])):
             return dict(do="privacy", act="show", name=m["a"] or m["b"])
         if m := HIDE.fullmatch(text):
-            name = re.sub(r" (?:dot )?(com|org|net|io|ai|gg|dev|tv|co|app|edu|gov)$", r".\1", m["name"])
+            name = re.sub(r" (?:dot )?(com|org|net|io|ai|gg|dev|tv|co|app|edu|gov)$", r".\1", re.sub(r"(?<=\w) plus plus$", "++", m["name"]))
             if "." in name or name in reflex.HOMES or self.host.desktop.has(name):      # "don't look at my handwriting" is no app
                 return dict(do="privacy", act="hide", name=name)
         return None

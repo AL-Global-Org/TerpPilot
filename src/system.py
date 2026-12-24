@@ -824,32 +824,58 @@ class Files:
             k.CancelIoEx(int(h), None)
 
 
-def bin_notes(drive, most=100):
-    """{where it came from, without case: its note} of what was put in the Recycle Bin last. Each thing in there has a small file beside it that says where it came from."""
+def bin_folder(drive):
+    """His part of the Recycle Bin on that drive."""
     import win32api
     import win32security as s
     me = s.ConvertSidToStringSid(s.GetTokenInformation(s.OpenProcessToken(win32api.GetCurrentProcess(), 8), s.TokenUser)[0])
+    return os.path.join(drive + "\\", "$Recycle.Bin", me)
+
+
+def note_names(drive):
+    with contextlib.suppress(OSError):
+        return {n for n in os.listdir(bin_folder(drive)) if n.startswith("$I")}
+    return set()
+
+
+def came_from(note):
+    """Where the thing with this note was, without case."""
+    return Path(note).read_bytes()[28:].decode("utf-16-le", "replace").split("\0")[0].casefold()
+
+
+def bin_notes(drive, most=100, but=()):
+    """{where it came from, without case: its note} of what was put in the Recycle Bin last. Each thing in there has a small file beside it that says where it came from.
+    but: names of notes that do not count."""
     try:
-        notes = sorted((e for e in os.scandir(os.path.join(drive + "\\", "$Recycle.Bin", me)) if e.name.startswith("$I")), key=lambda e: -e.stat().st_mtime)[:most]
+        notes = sorted((e for e in os.scandir(bin_folder(drive)) if e.name.startswith("$I") and e.name not in but), key=lambda e: -e.stat().st_mtime)[:most]
     except OSError:
         return {}
     found = {}
     for e in reversed(notes):                   # the newest wins
         try:
-            found[Path(e.path).read_bytes()[28:].decode("utf-16-le", "replace").split("\0")[0].casefold()] = Path(e.path)
-        except OSError:                         # another program took this one out just now: the others are still there
+            found[came_from(e.path)] = Path(e.path)
+        except FileNotFoundError:               # another program took this one out just now: the others are still there
             pass
+        except OSError:                         # held by another program: an older file from the same place may not pass for it
+            found.clear()
     return found
 
 
-def binned(path):
-    """Is this in his Recycle Bin? Gives its note."""
-    return bin_notes(os.path.splitdrive(path)[0]).get(path.casefold())
+def binned(path, name=None, since=0, notes=None):
+    """Is this in his Recycle Bin? Gives its note. name: what recycle() said its note is called, because other files from the same place can be in there too.
+    Without one it is the last from there, if that was put in at this time or later."""
+    try:
+        if name:
+            note = Path(bin_folder(os.path.splitdrive(path)[0]), name)
+            return note if came_from(note) == path.casefold() else None
+        note = (bin_notes(os.path.splitdrive(path)[0]) if notes is None else notes).get(path.casefold())
+        return note if note and note.stat().st_mtime >= since else None
+    except OSError:
+        return None
 
 
-def unbin(path, notes=None):
-    """Back from the Recycle Bin to where it was. False when it is not in there any more, or something else has its place now."""
-    note = (notes if notes is not None else bin_notes(os.path.splitdrive(path)[0], 5000)).get(path.casefold())
+def unbin(path, note):
+    """Back from the Recycle Bin to where it was, by its note. False when it is not in there any more, or something else has its place now."""
     if note is None or os.path.lexists(path) or not (thing := note.with_name("$R" + note.name[2:])).exists():
         return False
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -859,19 +885,25 @@ def unbin(path, notes=None):
     return True
 
 
-def recycle(*paths):
-    """Into the Recycle Bin, never past it. A drive without one is refused, and afterwards the bin itself is asked."""
+def recycle(*paths, notes=None):
+    """Into the Recycle Bin, never past it. A drive without one is refused, and afterwards the bin itself is asked. notes gets the name of each one's note, also when only some of them went."""
     drive = os.path.splitdrive(paths[0])[0] + "\\"
     if k.GetDriveTypeW(drive) != 3:
         raise Trouble(f"{drive} has no Recycle Bin, so it would be gone for good. I left it")
 
     class Op(c.Structure):
         _fields_ = [("hwnd", H), ("func", w.UINT), ("src", P), ("dst", P), ("flags", w.WORD), ("aborted", w.BOOL), ("map", P), ("title", P)]
-    names = c.create_unicode_buffer("\0".join(paths) + "\0")
+    names, before, notes = c.create_unicode_buffer("\0".join(paths) + "\0"), note_names(drive[:2]), {} if notes is None else notes
+
+    def there():
+        now = bin_notes(drive[:2], 100 + len(paths), before)
+        notes.update({p: now[p.casefold()].name for p in paths if p.casefold() in now})
+        return len(notes) == len(set(paths))
     op = Op(None, 3, c.addressof(names), None, 0x40 | 0x10 | 0x4 | 0x4000, False, None, None)      # keep it, no question, no window, but warn before really destroying
     if shell.SHFileOperationW(c.byref(op)) or op.aborted or any(map(os.path.exists, paths)):
+        there()
         raise Trouble("Windows did not move it to the Recycle Bin")
-    if not until(lambda: {p.casefold() for p in paths} <= bin_notes(drive[:2], 100 + len(paths)).keys(), 1 + len(paths) / 100, .05):
+    if not until(there, 1 + len(paths) / 100, .05):
         raise Trouble("it left its folder, but I cannot see it in the Recycle Bin")
 
 
@@ -1623,11 +1655,11 @@ class System:
                 raise Declined("the user said no, so nothing was deleted")
             with self.noting(step, "deleted") as did:
                 for drive in {os.path.splitdrive(p)[0] for p in paths}:
-                    part = [p for p in paths if os.path.splitdrive(p)[0] == drive]
+                    part, notes = [p for p in paths if os.path.splitdrive(p)[0] == drive], {}
                     try:
-                        recycle(*part)
+                        recycle(*part, notes=notes)
                     finally:
-                        did += [["bin", p] for p in part if not os.path.exists(p)]
+                        did += [["bin", p, notes.get(p)] for p in part if not os.path.exists(p)]
             return None
         if how == "rename" and (len(paths) > 1 or step.get("swap") or "{" in to):
             return self.rename(step, tidy.names(paths, to, step.get("swap")))
@@ -1766,11 +1798,12 @@ class System:
                 part = mine[i:i + 50] if not stopped() else []
                 for few in [part] + [[p] for p in part]:            # one that is open somewhere holds up all of them: then one by one
                     if few := [p for p in few if os.path.exists(p)]:
+                        notes = {}
                         try:
-                            recycle(*few)
+                            recycle(*few, notes=notes)
                         except Trouble:
                             stayed += len(few) == 1
-                        did += [["bin", p] for p in few if not os.path.exists(p)]
+                        did += [["bin", p, notes.get(p)] for p in few if not os.path.exists(p)]
         return stayed
 
     def do_put_back(self, step, window):
@@ -1807,7 +1840,7 @@ class System:
         """Takes back what is written down there. Gives what had to stay where it is, why, and how many it was about."""
         every, name, place = self.kept["done"], os.path.basename, lambda p: os.path.basename(os.path.dirname(p)) or p
         lost, why, stay, notes, count, todo, self.halt = [], [], [], {}, 0, one["did"][:], False
-        if one["what"] == "renamed" and len(todo) > 1:          # 1 may have become 2 and 2 become 1, so all at once where that works
+        if one["what"] == "renamed" and len(todo) > 1 and all(x[0] == "move" for x in todo):          # 1 may have become 2 and 2 become 1, so all at once where that works
             try:
                 tidy.rename([(b, a) for _, a, b in todo])
                 count, todo = len(todo), []
@@ -1819,11 +1852,15 @@ class System:
             try:
                 if kind == "bin":
                     drive = os.path.splitdrive(a)[0]
-                    notes[drive] = notes.get(drive) or bin_notes(drive, 5000)
-                    if os.path.lexists(a) and a.casefold() not in notes[drive]:
+                    if b and b[0]:
+                        note = binned(a, b[0])
+                    else:                       # only planned, or written down by an earlier version
+                        notes[drive] = notes.get(drive) or bin_notes(drive, 5000)
+                        note = binned(a, None, one["at"] - 2, notes[drive])
+                    if os.path.lexists(a) and note is None:
                         continue                # it was planned, and the PC went off before it was done
                     no = f"There is another {name(a)} there now. The old one is still in the Recycle Bin." if os.path.lexists(a) else f"{name(a)} is not in the Recycle Bin any more."
-                    ok = unbin(a, notes[drive])
+                    ok = unbin(a, note)
                 else:
                     if os.path.lexists(a) and not os.path.lexists(b[0]):
                         continue
@@ -1832,7 +1869,7 @@ class System:
                     os.makedirs(os.path.dirname(a), exist_ok=True)
                     ok and self.carry(b[0], a, True)
             except (OSError, Trouble) as e:
-                ok, no = False, f"{name(row[-1])} stays where it is: {str(e).rstrip('.')[:120]}."
+                ok, no = False, f"{name(a if kind == 'bin' else row[-1])} stays where it is: {str(e).rstrip('.')[:120]}."
             count += 1
             if not ok:
                 lost.append(a)
@@ -1859,9 +1896,10 @@ class System:
         if os.path.exists(b) and not same:
             if not self.host.approve(f"Replace {os.path.basename(b)} in {os.path.basename(os.path.dirname(b))}", "The old one goes to the Recycle Bin"):
                 raise Declined(f"{os.path.basename(b)} already exists there, so I left both as they are")
-            recycle(b)
+            notes = {}
+            recycle(b, notes=notes)
             if move and did is not None:
-                did.append(["bin", b])
+                did.append(["bin", b, notes.get(b)])
             else:
                 undo.recycled(self.host, [b])
         size_, far = os.path.getsize(a), os.path.splitdrive(a)[0].casefold() != os.path.splitdrive(b)[0].casefold()

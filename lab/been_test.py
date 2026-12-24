@@ -37,13 +37,46 @@ page = NS(blind=False, canvas=None, cursor=lambda: None, url="https://mail.examp
 for said, key, free in (("hit play", "e", False), ("tap the first mail", "e", False), ("press e", "e", True), ("use the shortcut to archive it", "e", True), ("open the next mail", "j", True), ("open the next mail", "e", False)):
     L.order = L.spoken = said; check(f"{said!r}: the letter {key} is {'pressed' if free else 'asked about'}, because on a mail page it can put one away", bool(L.letter(key, page)) is not free)
 
-GO = ("open the first result", "play drum and bass", "open Romeo and Juliet", "search Marlo and pick a song", "hey pull up youtube and play moonrise", "no play River's End instead", "scroll to the top and click on the second video", "take me to my subscriptions",
+GO = ("look up Marie Curie", "open Wikipedia and look up tides", "open the first result", "play drum and bass", "open Romeo and Juliet", "search Marlo and pick a song", "hey pull up youtube and play moonrise", "no play River's End instead", "scroll to the top and click on the second video", "take me to my subscriptions",
       "show me the trending page", "play Love and Theft", "okay go back and open the third video", "put on Stand and Deliver", "watch Pride and Prejudice", "Open YouTube, search lofi and play the first one", "play Simon and Garfunkel")
 DO = ("open his channel and subscribe", "open the settings and turn on dark mode", "open YouTube and like the video", "like this and go to the next one", "follow this channel", "start following him", "open settings and dark mode on", "open the video, then subscribe",
       "open the shop and add the lamp to my cart", "open this and share it with Sam", "open that mail and archive it", "open the site and tell me the price", "go to my profile and change the picture", "open his page and unfollow him", "open the page, dislike it",
       "open the first video and leave a like", "turn on dark mode", "go to settings and switch it off", "open the group and join", "open the form and fill it in")
 for goal in GO: check(f"an address can prove it: {goal}", L.only_goes(goal))
 for goal in DO: check(f"an address cannot: {goal}", not L.only_goes(goal))
+
+
+# ---- "I'm back, open the calculator": on hold only this PC hears him, so the rest of the sentence has to come from here
+import app, time, words
+class Call(app.Session):
+    narrate = None
+    def __init__(s): s.mode, s.alone, s.rest, s.did, s.ears = "hold", False, None, [], NS(model=1)
+    def set_mode(s, to, line="", sub=None): s.mode = to
+    def written(s, text): s.did.append(text)
+def after(said, source="here"):
+    c = Call(); done = c.moded(said, source); time.sleep(.05); return done, c.mode, c.did
+for said, want in (("I'm back, open the calculator.", ["open the calculator."]), ("Okay, I'm back. So what is on my calendar?", ["what is on my calendar?"]), ("Hey Terp, open the calculator", ["open the calculator"]), ("I'm back.", []), ("I'm back, sorry about that.", []), ("Terp?", [])):
+    check(f"back, and nothing he said is lost: {said}", after(said) == (True, "", want), after(said))
+check("he still talks to somebody else: nothing is passed on", after("open the window please, it is hot in here") == (True, "hold", []), after("open the window please, it is hot in here"))
+check("the voice service heard it as well: it passes the rest on itself", after("I'm back, open the calculator.", "voice") == (True, "", []))
+for said in ("Turb, I'm back.", "Terb?", "hey turb"): check(f"the name, misheard: {said}", words.names(said).casefold().startswith(("terp", "hey terp")) and after(words.names(said))[1] == "", words.names(said))
+check("a tarp and the turf stay what they are", words.names("Put the tarp on the turf.") == "Put the tarp on the turf.")
+
+
+# ---- "Go back" and then "play this one": the going back was still under way, took the page away again, and it said the song was playing
+import tunes
+SONG = "https://www.youtube.com/watch?v=abcDEF12_-9"
+class Site:
+    """A page that is on the song. leaves: when an earlier "back" takes it away again, in seconds."""
+    def __init__(s, leaves=None, returns=True): s.tabs, s.body, s.visits, s.until_, s.returns = [1], [], [], leaves is not None and time.perf_counter() + leaves, returns
+    def steady(s): return s
+    def sounding(s): return "watch" in s.url
+    def visit(s, link): s.visits.append(link); s.until_ = False if s.returns else 0
+    url = property(lambda s: SONG if s.until_ is False or time.perf_counter() < s.until_ else "https://www.youtube.com/results?search_query=x")
+class Player(tunes.Tunes): check = lambda s: None
+def plays(site): return Player.__new__(Player).plays(site, dict(role="Hyperlink", value=SONG), "Kubek", {}, False, False)
+quiet = Site(); check("a song that stays is playing, and nothing is opened twice", plays(quiet) and not quiet.visits)
+back = Site(.15); check("taken away again by a late \"back\": it is opened again, and then it plays", plays(back) and back.visits == [SONG], back.visits)
 
 
 # ---- Notepad++ is not Notepad: with both open, "close Notepad++" closed the other one
@@ -54,6 +87,10 @@ closes = lambda said: (r := reflex.find(said, NS(at=dict(window_id=9), url="", t
 for said, want in (("close Notepad++", 2), ("close Notepad", 1), ("Close notepad plus plus.", 2)): check(f"{said} closes window {want}", closes(said) == want, closes(said))
 now[:] = both[:1]; check("close Notepad++ with only Notepad open: nothing is closed", not closes("close Notepad++"), closes("close Notepad++"))
 now[:] = both[1:]; check("and the other way round", not closes("close Notepad"), closes("close Notepad"))
+import privacy
+kept = privacy.Names(); kept.list, kept.tests = ["Notepad++"], [("Notepad++", *kept.test("Notepad++"))]; kept.all = lambda: kept.list
+check("private: Notepad++, by its program and by its title, and not Notepad", kept.hides("notepad++.exe") and kept.hides(title="new 1 - Notepad++") and not kept.hides("notepad.exe", "new 1 - Notepad"), kept.tests)
+kept.list, kept.tests = ["notepad plus plus"], [("notepad plus plus", *kept.test("notepad plus plus"))]; check("also when it was written down the way he says it", kept.hides("notepad++.exe") and not kept.hides("notepad.exe"))
 check("both are apps of their own", len(D.apps) == 3 and D.has("Notepad++") and D.has("notepad plus plus") and D.has("notepad")); native.titles = titles
 
 

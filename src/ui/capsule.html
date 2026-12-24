@@ -269,7 +269,7 @@ function on(m){switch(m.t){
  case'onekey':if(m.of!==of_||!holding)break;if(m.lost){const why=A.press+' belongs to another program. Click, or press '+(writeKey||'the keyboard button on the bar')+', then Alt + Y or Alt + N';mark(null);aim(keys,why);if(A.mode)tellReader(why,true)}else pick();break;
  case'said':if(m.text&&!holding)say(m.text,'','it',busy&&time,!m.final);else if(m.text&&m.final&&A.mode==='text')tellReader(m.text);break;
  case'saying':if((!live()||way||m.quiet)&&!holding)say(m.text,'','it');break;
- case'mode':way=m.to;if(!take(way==='dictate'||way==='count'&&!!(pc&&pc.getSenders),m))break;hear();B.dataset.way=way;if(way==='hold')say('On hold','Say \u201cI\u2019m back\u201d','quiet');else if(m.text)say(m.text,m.sub??'','','',way==='count'&&A.mode==='text');else if(!holding)rest();break;      // the count comes as a sentence of its own, and the reader need not have both
+ case'mode':way=m.to;if(apart!==(way==='hold'&&!!m.here)){apart=!apart;voiced()}if(!take(way==='dictate'||way==='count'&&!!(pc&&pc.getSenders),m))break;hear();B.dataset.way=way;if(way==='hold')say('On hold','Say \u201cI\u2019m back\u201d','quiet');else if(m.text)say(m.text,m.sub??'','','',way==='count'&&A.mode==='text');else if(!holding)rest();break;      // the count comes as a sentence of its own, and the reader need not have both
  case'job':blip();flash='';if(!busy)wanted=m.text;mine=m.text===wrote;if(live())keepIt(m.text);      // also what he said: a misheard one is quicker to mend than to say again
   if(!busy){busy='working';since=now()}from=turn;asked={text:plain(m.text),at:now()};say(m.text);break;
  case'working':wanted=m.text;busy='working';since=now();say(m.text);break;
@@ -294,7 +294,7 @@ function on(m){switch(m.t){
   of_=m.of;$('yes').firstChild.nodeValue=m.yes||'Yes, do it';$('no').firstChild.nodeValue=m.no||'No, leave it';big=h.length<=90;
   say(h,'');holding=true;aim(here||!!m.again);mark();lay=mouse;rested();if(A.mode&&!keys&&!(live()&&!way&&A.mode==='voice'))tellReader(spokenCard(),'card');$('line').scrollTop=$('item').scrollTop=0;more()}break;
  case'press':if(holding){hand=true;aim(keys)}break;
- case'held':if(!holding)break;holding=false;mark();if(ringer)asking=now();{const k=keys;keys=false;if(way==='hold')on({t:'mode',to:way});else if(next)say(...next);else if(m.yes)say(text[0].replace(/\?$/,''),'',busy?'':'quiet',busy&&time),A.mode&&clearTimeout(reading);else say(m.gone?'Answered over there':'Left it','','quiet');if(k)typing?$('box').focus():back()}break;
+ case'held':if(!holding)break;holding=false;mark();if(ringer)asking=now();{const k=keys;keys=false;if(way==='hold')on({t:'mode',to:way,here:apart});else if(next)say(...next);else if(m.yes)say(text[0].replace(/\?$/,''),'',busy?'':'quiet',busy&&time),A.mode&&clearTimeout(reading);else say(m.gone?'Answered over there':'Left it','','quiet');if(k)typing?$('box').focus():back()}break;
  case'result':busy='';from=turn;answer={ask:wanted,text:m.text.replace(/^Done: /,''),at:now()};{const s=(m.ms/1000).toFixed(1)+' s';flash=m.status==='stopped'?'stopped':'';if(flash)setTimeout(()=>{flash='';paint()},1800);
   if(m.status==='done'&&/^Done: /.test(m.text))say(cap(m.text.slice(6)),'','quiet',s);else if(m.status==='turn')rest();else if(!live()||m.status==='stopped')say(m.text,m.status==='ask'&&!live()&&writeKey?writeKey+' to answer':m.by||'','it');else{time=s;last=now();paint()}}if(eyes)watch();break;
  case'ended':if(m.why)hang(m.why,m.kept);break;
@@ -455,8 +455,9 @@ async function call(){if(pc||opening||own||!ready)return;if(how==='none')return 
 const deafWhy=e=>e.name==='NotAllowedError'?'Windows blocked the microphone. Allow it in Settings, then try again.':e.name==='NotFoundError'?'No microphone found. Plug one in, then try again.':e.name==='NotReadableError'?'Another program holds the microphone. Close it, then try again.':String(e.message||e);
 /* Dictation. In a call the voice service gets silence meanwhile; without one the microphone opens for just as long, for this PC's own ears alone. False while it is still opening. */
 let aside=false,newest={};
+let apart=false;      // "hold on a second": he talks to somebody else, and this PC's own ears wait for "I'm back"
 /* What the voice service hears: the microphone, or silence while the words are for this PC alone. */
-function voiced(){const s=pc&&pc.getSenders&&pc.getSenders()[0];if(s&&mic)s.replaceTrack(aside||catching?null:mic.getAudioTracks()[0]).catch(none)}
+function voiced(){const s=pc&&pc.getSenders&&pc.getSenders()[0];if(s&&mic)s.replaceTrack(aside||apart||catching?null:mic.getAudioTracks()[0]).catch(none)}
 /* Waiting for his start phrase (wake.py): the microphone goes to this PC's own ears alone, and a call or a dictation takes over the one that is open. */
 let phrase='',waiting=false,arming=false,catching=false,quietly=false;      // quietly: he had muted it when the PC was locked
 async function arm(){if(!phrase||!ready||mic||pc||own||opening||arming)return;arming=true;
@@ -487,14 +488,14 @@ const chosen=async()=>{const d=(await navigator.mediaDevices.enumerateDevices())
 let using='',plugs,shy=false;    // shy: he was muted when the call dropped, so the microphone does not open by itself
 const known=async()=>{if(!mic)return;hear();mic.getAudioTracks()[0].onended=changed;using=await chosen()};
 function changed(){clearTimeout(plugs);plugs=setTimeout(async()=>{if(!mic)return arm();if(opening||mic.getAudioTracks()[0].readyState!=='ended'&&await chosen()===using)return;const me=pc;
- try{const s=await mike(),t=s.getAudioTracks()[0];if(me!==pc||!mic)return t.stop();t.enabled=!muted&&!A.shut;if(pc&&pc.getSenders&&!aside)await pc.getSenders()[0].replaceTrack(t);
+ try{const s=await mike(),t=s.getAudioTracks()[0];if(me!==pc||!mic)return t.stop();t.enabled=!muted&&!A.shut;if(pc&&pc.getSenders&&!aside&&!apart)await pc.getSenders()[0].replaceTrack(t);
   mic.getTracks().forEach(x=>x.stop());near.close();mic=s;near=tap(s);known();if(waiting)return;ear=meter(s);pass('Using the other microphone')}
  catch{if(waiting)return unwait(true);if(me===pc&&mic)pass('The microphone is gone. Plug one in')}},700)}
 if(navigator.mediaDevices)navigator.mediaDevices.addEventListener('devicechange',changed);
 function end(){send({t:'end'});hang()}
 function recall(...how){const k=keyed;hang(...how);keyed=k;call()}      // somebody who holds the key does not find the microphone open afterwards
 function hang(why,kept){if(!kept){busy='';holding=keys=false}if(pc)shy=muted||keyed;if(muted)host.muted(false);muted=keyed=waiting=catching=false;flash='';way='';from=turn=0;B.dataset.way='';$('mute').setAttribute('aria-pressed','false');$('slash').setAttribute('visibility','hidden');
- shut();own=aside=false;if(pc){pc.sound&&(pc.sound.srcObject=null);const p=pc;pc=null;p.close()}mouth=null;mood=ready?'idle':'warming';if(!kept||why||!busy&&!holding)say(why||(ready?calmed='Terp':'Waking up'),'',why?'':'quiet');else paint();setTimeout(arm)}
+ shut();own=aside=apart=false;if(pc){pc.sound&&(pc.sound.srcObject=null);const p=pc;pc=null;p.close()}mouth=null;mood=ready?'idle':'warming';if(!kept||why||!busy&&!holding)say(why||(ready?calmed='Terp':'Waking up'),'',why?'':'quiet');else paint();setTimeout(arm)}
 /* speech made on this PC, one sentence after the other. The moment you talk it is quiet; if that was only a cough, it goes on from a little before */
 let how='',out=null,line=Promise.resolve(),round=0,play=null,held=false,wake=.04,fooled=0;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));

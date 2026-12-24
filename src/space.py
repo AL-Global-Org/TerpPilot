@@ -599,7 +599,7 @@ class Space:
         with s.noting(step, "deleted copies", plan=[["bin", p] for p in go]) as did:
             s.bin(go, did, lambda: self.halt)
         s.files.dirty |= {os.path.dirname(p) for p in go}
-        went = {p for _, p in did}
+        went = {x[1] for x in did}
         if not went:
             raise Trouble("nothing was moved: " + ("stopped" if self.halt else "the files are open, or have changed since I looked"))
         stay = len(plan) - len(went)
