@@ -219,10 +219,23 @@ def second():
     for step in (put(8, "14"), dict(do="type", text="14"), dict(do="key", keys="delete")):
         try: got = G.step(dict(step), w)
         except pilot.Stop as e: got = str(e)
-        check(f"  also when it is sorted between the click and this: {step['do']}", "have changed" in str(got), got)
+        check(f"  also when it is sorted between the click and this: {step['do']}", "has changed" in str(got), got)
     w = SimpleWin(*shop); G = small.Guard(lambda: honey, stop=pilot.Stop); Win.now = {}; G.step(click(8), w); G.step(put(8, "14"), w); Win.now = moved; got = G.step(dict(do="key", keys="ctrl+s"), w); check("  but saving what was written goes on when that alone has sorted it", got is True, got); Win.now = {}
     teas = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Tea", "B1", "24"), ("Tea set", "C2", "17"), ("Rice", "D1", "31")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
     got = looked("Set the stock of the tea to 14", click(8), put(8, "14"), window=SimpleWin(*teas)); check('the word "set" does not make the tea a tea set', str(got[1]).startswith("ask: "), got)
+    coke = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Coke", "B1", "24"), ("Coke Zero", "C2", "17"), ("Fanta", "D1", "31")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
+    got = looked("We have zero bottles of coke in stock. Update it please", click(8), put(8, "0"), window=SimpleWin(*coke)); check('and "zero bottles of coke" no Coke Zero', str(got[-1]).startswith("ask: "), got)
+    two = [("Header", "Item", None), ("Header", "Code", None), ("DataItem", "Item Row 1", "Honey"), ("DataItem", "Code Row 1", "H1"), ("DataItem", "Item Row 2", "Rice"), ("DataItem", "Code Row 2", "R1"), ("Header", "Article", None), ("Header", "In stock", None), ("DataItem", "Article Row 1", "R1"), ("DataItem", "In stock Row 1", "31"), ("DataItem", "Article Row 2", "H1"), ("DataItem", "In stock Row 2", "17")]
+    got = looked(honey, click(9), put(9, "14"), window=SimpleWin(*two)); check("nor are two tables taken for one that have other headings", str(got[-1]).startswith("ask: "), got)
+    w = SimpleWin(*shop); G = small.Guard(lambda: honey, stop=pilot.Stop); Win.now = {}; G.step(click(8), w); was = list(w.rows.values()); w.read = lambda: setattr(w, "rows", dict(enumerate([dict(role="Button", label="Undo"), dict(role="Button", label="Hide"), dict(role="Button", label="Why?"), *was])))
+    try: got = G.step(put(8, "14"), w)
+    except pilot.Stop as e: got = str(e)
+    check("controls that come up above the table move its numbers: nothing is written into the row that has that number now", "has changed" in str(got), got)
+    for at, want in ((8, True), (5, False)):
+        w = SimpleWin(*shop); w.rows[99] = dict(role="Edit", label="Editing Control", value="17", parent_index=at); G = small.Guard(lambda: honey, stop=pilot.Stop); G.step(click(8), w)
+        try: got = G.step(put(99, "14"), w)
+        except pilot.Stop as e: got = str(e)
+        check(f"the box that opened in a cell: {'in that one it is filled' if want else 'when it stands in another one by now, nothing is written'}", (got is True) == want, got)
     for i in (5, 11):
         got = looked(honey, click(i), put(i, "14"), window=SimpleWin(*table[:3], *[("DataItem", f"{x} Row {n}", v) for both in ((("Rice", "D1", "31"), ("Tea", "B1", "24")), (("Honey", "C2", "17"), ("Cocoa", "B1", "24"))) for n, line in enumerate(both, 1) for x, v in zip(("Item", "Shelf", "In stock"), line)])); check(f"two tables with the same headings are not mixed up: {i}", str(got[1]).startswith("ask: "), got)
     got = looked("Item 3 has honey and its stock is 14", click(8), window=SimpleWin(*shop)); check("a number behind another heading is a row, and it is told so", got[0].startswith("stop: ") and "Row 3" in got[0], got)

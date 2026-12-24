@@ -313,8 +313,11 @@ INTO = re.compile(r"(?i)\b(?:to|into|as|with|by|says?|reads?|called)\b|[=:\u2192
 
 def table(rows):
     """The cells of a table, whose names are only their column and the number of their row, "In stock Row 3": the headings, and for each row what is in it. The names of its cells begin with a heading.
-    Nothing is known of them when two are called the same: those are two tables."""
+    Nothing is known of them when two are called the same, or when a heading comes after cells: those are two tables."""
     heads, lines = [r["label"] for r in rows if r["role"] == "Header" and r.get("label")], {}
+    first = next((i for i, r in enumerate(rows) if r["role"] != "Header" and any((r.get("label") or "").startswith(h) for h in heads)), len(rows))
+    if any(r["role"] == "Header" and r.get("label") and any((x.get("label") or "").startswith(r["label"]) for x in rows[i + 1:]) for i, r in enumerate(rows) if i > first):
+        return heads, {}
     for r in rows:
         for h in heads if r["role"] != "Header" else ():
             if hit := re.fullmatch(re.escape(h) + r"(\W+[^\W\d]+\W+\d+)", r.get("label") or ""):
@@ -352,7 +355,7 @@ def in_table(label, goal, rows):
         elif word in ("like", "or", "up", "no", "about") or not stems(word) <= PLAIN | tops | name:
             return False
         last = word
-    if name & PLAIN or not any(x.isalpha() for x in name) or not name <= first:       # in "set the stock of the tea", "set" does not make it the tea set
+    if name & PLAIN or any(x.isdigit() or x in NUMBERS for x in name) or not name or not name <= first:         # in "set the stock of the tea", "set" does not make it the tea set, nor "zero cokes" a Coke Zero
         return False
     told = {x for x in stems(goal) - tops - PLAIN if not x.isdigit() or x in first}
     fits = lambda h, v: {x for x in stems(v) & told if h != head or not re.search(r"\d", x)}         # that another one has 14 in this column, or is on shelf A3 already, says nothing
@@ -366,6 +369,9 @@ def stems(text):
 
 PLAIN = stems("set change make put take move update add remove raise lower increase decrease reduce correct edit enter write adjust sell sold buy bought order ordered use used need needs give gave have has had got came "
               "arrived please just them off more less only so and today again somebody someone they their you your our jar bag box pack packet bottle piece tin kilo kilogram gram litre liter ve ll")
+
+
+NUMBERS = {x for w in words.DIGITS for x in stems(w)}
 
 
 class Guard:
@@ -401,9 +407,11 @@ class Guard:
             self.picks(row.get("label") or "", row["role"], window, step["id"])
             return True
         if self.cell and do in ("set", "type", "key", "menu"):          # the table can have been sorted since
+            same = lambda: (window.rows.get(step.get("id")) or {}).get("label")
+            was = same()
             window.read()
-            if not in_table(self.cell, self.goal(), list(window.rows.values())):
-                raise self.stop("the rows of the table have changed since you clicked, so nothing was changed. This is how it is now")
+            if same() != was or do == "set" and (at := window.rows.get((window.rows.get(step.get("id")) or {}).get("parent_index"))) and at["role"] == "DataItem" and at.get("label") != self.cell or not in_table(self.cell, self.goal(), list(window.rows.values())):          # also when a box that opened has moved the numbers
+                raise self.stop("the table has changed since you clicked, so nothing was changed yet. This is how it is now")
             rows, row = window.rows, window.rows.get(step.get("id")) if do == "set" else None
             self.cell = "" if do in ("set", "type") else self.cell      # written into, and that alone can sort it anew
         if self.twins and do in ("click", "set", "menu", "key", "type"):        # the row is only selected so far, nothing is changed yet
