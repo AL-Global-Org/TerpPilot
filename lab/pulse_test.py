@@ -109,7 +109,8 @@ def plain():
     check("or the one he names", p.error("other", True) == "Other crashed 15 minutes ago.", p.error("other", True))
 
     # ---- the real thing, with a process and a folder of its own
-    burn = subprocess.Popen([sys.executable, "-c", "while 1: pass"], creationflags=0x08000000); pulse.JOBS["python"] = "rendering"; q = made(0, {}); mine = os.getpid()
+    burn = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", "while 1: pass"], creationflags=0x08000000)         # in a .venv, python.exe only starts another one
+    pulse.JOBS["python"] = "rendering"; q = made(0, {}); mine = os.getpid()
     q.programs = lambda: {pid: x for pid, x in pulse.Pulse.programs().items() if pid in (0, burn.pid, mine)}; q.drives, q.net = pulse.drives, pulse.net
     try:
         x = until(lambda: (lambda g: g["who"].get("python.exe", {}).get("cpu", 0) > 15 and g)(q.load(.4))); check("a real process at work is seen, and this program under its own name", x and "TerpPilot" in x["who"] and x["who"]["python.exe"]["pids"] == {burn.pid}, x)

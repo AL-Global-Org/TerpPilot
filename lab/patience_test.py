@@ -9,6 +9,7 @@ from soak_test import app, ask, check, how, later, until
 import draw, pilot, native, pc, reflex, when
 from types import SimpleNamespace as Fake
 steps = lambda: soak.texts("step"); done = dict(do="done", say="ok")
+asked = lambda: [m["what"] for m in soak.got("claude") if not m["what"].startswith("Warm up")][-1]       # another one may start up behind it, and then the last line is not his
 
 
 def said():
@@ -18,8 +19,8 @@ def said():
     r = ask(s, "set a timer for 10 minutes for the pasta"); check("a timer as before", r[1] == "Okay, 10 minutes, for the pasta." or r[1] == "Okay, 10 minutes, for pasta.", r)
     how(steps=[dict(do="timer", minutes=20), done]); ask(s, "tell me when the wash is through, that takes twenty"); check("a timer without a name is shown with its length", steps()[-1] == "Set a timer for 20 minutes", steps()[-1:])
     b = when.brief; r = b(dict(do="timer", at="06:30", alarm=True)), b(dict(do="timer", at="18:00", **{"for": "to call"})), b(dict(do="timer", every=60)), b(dict(do="timer", seconds=90)); check("and one for a time on the clock with that time", r == ("Set an alarm for 06:30", "Set a reminder for 18:00", "Set a reminder every 60 minutes", "Set a timer for 1 minute 30 seconds"), r)
-    pc.media = lambda act: time.sleep(1); how(steps=[dict(do="pc", act="next"), done]); s.recent = []; r = later(s, "cocoa price 6"); until(lambda: s.terppilot.serving is None and s.active and soak.got("claude")[-1]["what"].count("cocoa")); time.sleep(.3); s.stop(); r(20); how()
-    talk = s.recent; ask(s, "ok do it after all"); check("what was stopped is known to the next request", [who for who, _ in talk] == ["user", "assistant"] and "Stopped" in talk[1][1] and "Stopped" in soak.got("claude")[-1]["what"], talk)
+    pc.media = lambda act: time.sleep(1); how(steps=[dict(do="pc", act="next"), done]); s.recent = []; r = later(s, "cocoa price 6"); until(lambda: s.terppilot.serving is None and s.active and asked().count("cocoa")); time.sleep(.3); s.stop(); r(20); how()
+    talk = s.recent; ask(s, "ok do it after all"); check("what was stopped is known to the next request", [who for who, _ in talk] == ["user", "assistant"] and "Stopped" in talk[1][1] and "Stopped" in asked(), talk)
 
 
 def lesson():
