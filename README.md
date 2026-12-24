@@ -11,6 +11,8 @@
 
 TerpPilot is an open source voice assistant for Windows that uses your PC with you. Say what you want: it answers, presses the real buttons in the apps and tabs you have open, draws on your screen, and passes work on to your other AI agents. It does this in the background, so your mouse stays yours.
 
+**On a Mac?** There is a native app in [mac/](mac/README.md). It is new and does less.
+
 <p align="center"><img src="docs/media/demo.gif" alt="Asking TerpPilot out loud for a diagram of how a rocket gets to orbit, and it draws one" width="860"></p>
 <p align="center"><sub>"Draw me a diagram of how a rocket gets to orbit." While it plans, the clip runs 8 times faster. The rest is real speed.</sub></p>
 

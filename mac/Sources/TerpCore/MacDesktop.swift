@@ -1,0 +1,276 @@
+import AppKit
+import ApplicationServices
+
+/// The apps and windows of this Mac.
+public final class MacDesktop: Desktop, @unchecked Sendable {
+    private let lock = NSRecursiveLock(), brief = NSLock()         // `brief` is never held while another app is asked something: the main thread needs it, too
+    private var numbers: [AXUIElement: Int] = [:], made: [Int: AXScreen] = [:], next = 1
+    private var front: pid_t?, watch: NSObjectProtocol?
+    private var apps: [String: URL]?, scanned = Date.distantPast
+    private var stopped: () -> Bool = { false }
+    private let closed: Closed
+    private let only: pid_t?            // for the practice window: nothing but that app is ever looked at
+
+    public init(only: pid_t? = nil, closed: Closed = Closed()) {
+        self.only = only; self.closed = closed
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)          // for every element, not only the ones below. macOS would wait 6 s for an app that hangs
+        front = only ?? Self.others(NSWorkspace.shared.frontmostApplication)?.processIdentifier
+        watch = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { [weak self] n in
+            guard let self, self.only == nil, let a = Self.others(n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication) else { return }
+            self.brief.withLock { self.front = a.processIdentifier }
+        }
+    }
+    deinit { if let watch { NSWorkspace.shared.notificationCenter.removeObserver(watch) } }
+
+    /// Never Terp itself, and never the windows in which macOS asks for a password or a permission.
+    static let never: Set<String> = ["com.apple.SecurityAgent", "com.apple.UserNotificationCenter", "com.apple.coreservices.uiagent", "com.apple.loginwindow", "com.apple.LocalAuthentication.UIAgent", "com.apple.accessibility.universalAccessAuthWarn"]
+    /// Never pictured, and never pressed in.
+    public static func offLimits(_ bundle: String) -> Bool { never.contains(bundle) || AXScreen.vaults.contains(bundle) }
+    public static func isBrowser(_ bundle: String) -> Bool { AXScreen.browsers.contains(bundle) }
+    private static func others(_ a: NSRunningApplication?) -> NSRunningApplication? {
+        guard let a, a.processIdentifier != getpid(), a.activationPolicy == .regular || a.bundleIdentifier == "com.apple.finder", !never.contains(a.bundleIdentifier ?? "") else { return nil }
+        return a
+    }
+
+    private func screen(_ pid: pid_t, _ w: AXUIElement) -> AXScreen {
+        lock.lock(); defer { lock.unlock() }
+        let n = numbers[w] ?? { let n = next; next += 1; numbers[w] = n; return n }()
+        if let s = made[n] { return s }
+        if made.count > 300 { for (k, v) in made where AX.string(v.window, kAXRoleAttribute) == nil { made[k] = nil; numbers[v.window] = nil } }      // windows closed long ago
+        let s = AXScreen(pid: pid, window: w, key: n, closed: closed)
+        s.stopped = { [weak self] in guard let self else { return true }; return self.brief.withLock { self.stopped }() }
+        made[n] = s
+        return s
+    }
+
+    public func until(_ stop: @escaping () -> Bool) { brief.withLock { stopped = stop } }
+    private func check() throws { if brief.withLock({ stopped })() { throw Halt() } }
+    private func hold(_ gate: DispatchSemaphore, _ most: Double, _ late: String) throws {
+        let end = Date().addingTimeInterval(most)
+        while gate.wait(timeout: .now() + 0.1) == .timedOut { try check(); if Date() > end { throw Trouble(late) } }
+    }
+
+    /// Names of apps, for the ears.
+    public func names() -> [String] { running().compactMap(\.localizedName) + installed().values.map { $0.deletingPathExtension().lastPathComponent } }
+
+    /// While the screen is locked, macOS names the app itself as its window.
+    private static func isWindow(_ w: AXUIElement) -> Bool { AX.string(w, kAXRoleAttribute) != kAXApplicationRole }
+    private func listed(_ pid: pid_t) -> [AXUIElement] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.35)           // an app that hangs must not hang this
+        return AX.elements(app, kAXWindowsAttribute).filter { w in
+            let sub = AX.string(w, kAXSubroleAttribute) ?? ""
+            return Self.isWindow(w) && sub != "AXUnknown" && !(AX.frame(w).map { $0.width < 60 || $0.height < 40 } ?? false)
+        }
+    }
+
+    private func running() -> [NSRunningApplication] {
+        if let only { return NSRunningApplication(processIdentifier: only).map { [$0] } ?? [] }
+        return NSWorkspace.shared.runningApplications.compactMap(Self.others).filter { !$0.isHidden }
+    }
+
+    public func current() -> Screen? {
+        let pid = brief.withLock { front }
+        // While macOS asks for a password, there is no window for Terp, not even the one behind it.
+        if only == nil, Self.never.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") { return nil }
+        guard let pid = only ?? Self.others(NSWorkspace.shared.frontmostApplication)?.processIdentifier ?? pid else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.8)
+        let w = [kAXFocusedWindowAttribute, kAXMainWindowAttribute].lazy.compactMap { AX.element(app, $0) }.first(where: Self.isWindow) ?? listed(pid).first
+        if let w { return screen(pid, w) }
+        // A game may show a window and tell accessibility nothing about it.
+        guard let a = NSRunningApplication(processIdentifier: pid) else { return nil }
+        let b = bare(a)
+        return b.frame.width > 1 ? b : nil
+    }
+
+    private func bare(_ a: NSRunningApplication) -> Bare { let b = Bare(a, closed); b.stopped = { [weak self] in guard let self else { return true }; return self.brief.withLock { self.stopped }() }; return b }
+    public func whole(_ number: Int) throws -> Screen {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 8), n = UInt32(0)
+        guard only == nil, CGGetActiveDisplayList(8, &ids, &n) == .success, number > 0, number <= Int(n) else { throw Trouble("there is no screen \(number)") }
+        guard AXIsProcessTrusted() else { throw Trouble("Terp needs Accessibility access to use the mouse") }
+        let w = Display(number, CGDisplayBounds(ids[number - 1]), closed); w.stopped = { [weak self] in guard let self else { return true }; return self.brief.withLock { self.stopped }() }
+        return w
+    }
+
+    public func windows() -> [WindowInfo] {
+        let here = (current() as? AXScreen)?.key
+        var out: [WindowInfo] = []
+        let mine = only.map { [$0] } ?? running().map(\.processIdentifier)
+        for pid in mine where out.count < 40 {
+            if AXScreen.vaults.contains(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "") { continue }          // the titles name accounts
+            for w in listed(pid).prefix(12) {
+                let s = screen(pid, w), title = (AX.string(w, kAXTitleAttribute) ?? "").flat
+                if title.isEmpty && s.key != here { continue }
+                out.append(WindowInfo(number: s.key, app: s.app, title: s.isClosed ? Closed.title : title, current: s.key == here))
+            }
+        }
+        return out.sorted { $0.current && !$1.current }
+    }
+
+    public func view(_ number: Int) throws -> Screen {
+        guard let s = lock.withLock({ made[number] }), AX.string(s.window, kAXRoleAttribute) != nil else { throw Trouble("there is no window \(number)") }
+        s.raise()
+        brief.withLock { front = s.pid }
+        if !s.isClosed { try s.read() }             // it may be brought up, but not read
+        return s
+    }
+
+    /// Where the windows are that nobody may picture.
+    public func hidden() -> [(pid: pid_t, at: CGRect)] {
+        guard !closed.isEmpty else { return [] }
+        return running().flatMap { a in listed(a.processIdentifier).filter { closed.covers($0, a.processIdentifier) }.compactMap { w in AX.frame(w).map { (a.processIdentifier, $0) } } }
+    }
+    /// The app with exactly this name.
+    public func named(_ name: String) -> (name: String, bundle: String)? {
+        let want = Self.plain(name)
+        if let a = running().first(where: { Words.joined($0.localizedName ?? "") == want }), let b = a.bundleIdentifier { return (a.localizedName ?? name, b) }
+        guard only == nil, let u = installed()[want], let b = Bundle(url: u)?.bundleIdentifier else { return nil }
+        return (u.deletingPathExtension().lastPathComponent, b)
+    }
+
+    // MARK: apps
+
+    private static let folders: [String: FileManager.SearchPathDirectory] = ["downloads": .downloadsDirectory, "documents": .documentDirectory, "desktop": .desktopDirectory, "pictures": .picturesDirectory, "movies": .moviesDirectory, "music folder": .musicDirectory, "applications": .applicationDirectory]
+    private static let nicknames: [String: String] = ["settings": "system settings", "system preferences": "system settings", "chrome": "google chrome", "vs code": "visual studio code", "vscode": "visual studio code", "code": "visual studio code", "word": "microsoft word", "excel": "microsoft excel",
+                                                      "powerpoint": "microsoft powerpoint", "outlook": "microsoft outlook", "teams": "microsoft teams", "zoom": "zoom us", "brave": "brave browser", "edge": "microsoft edge", "browser": "", "my browser": ""]
+
+    /// Installed apps by the name people say.
+    private func installed() -> [String: URL] {
+        lock.lock(); defer { lock.unlock() }
+        if let apps, Date().timeIntervalSince(scanned) < 300 { return apps }
+        var found: [String: URL] = [:]
+        let fm = FileManager.default, home = fm.homeDirectoryForCurrentUser.path
+        func scan(_ dir: String, _ depth: Int) {
+            for name in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where !name.hasPrefix(".") {
+                let path = dir + "/" + name
+                if name.hasSuffix(".app") { let k = Words.joined(String(name.dropLast(4))); if !k.isEmpty && found[k] == nil { found[k] = URL(fileURLWithPath: path) } }
+                else if depth > 0 { var d: ObjCBool = false; if fm.fileExists(atPath: path, isDirectory: &d), d.boolValue { scan(path, depth - 1) } }
+            }
+        }
+        for d in ["/Applications", "\(home)/Applications", "/System/Applications", "/System/Cryptexes/App/System/Applications"] { scan(d, 1) }
+        found["finder"] = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
+        apps = found; scanned = Date()
+        return found
+    }
+
+    private static func plain(_ name: String) -> String {
+        var w = Words.joined(name)
+        if w.hasSuffix("music folder") { return "music folder" }
+        for p in ["the ", "my "] where w.hasPrefix(p) { w = String(w.dropFirst(p.count)) }
+        for p in [" app", " folder"] where w.hasSuffix(p) { w = String(w.dropLast(p.count)) }
+        return nicknames[w].flatMap { $0.isEmpty ? nil : $0 } ?? w
+    }
+
+    /// Is each word the beginning of the word there?
+    static func half(_ said: String, _ name: String) -> Bool {
+        let a = said.split(separator: " "), b = name.split(separator: " ")
+        return a.count > 1 && a.count == b.count && said.count > 4 && zip(a, b).allSatisfy { $1.hasPrefix($0) }
+    }
+    private func match(_ name: String) -> (String, URL)? {
+        let want = Self.plain(name), all = installed()
+        if want.isEmpty { return nil }
+        if let u = all[want] ?? all[want.replacingOccurrences(of: " ", with: "")] { return (want, u) }
+        let ends = all.filter { $0.key.hasSuffix(" " + want) || $0.key.hasPrefix(want + " ") }
+        if ends.count == 1 { return ends.first.map { ($0.key, $0.value) } }
+        let close = all.filter { min($0.key.count, want.count) > 3 && $0.key.first == want.first && alike($0.key, want) >= 0.84 }
+        if close.count == 1 { return close.first.map { ($0.key, $0.value) } }
+        // "B Brows": half heard. It counts for an app that is open.
+        let half = running().compactMap { a in a.localizedName.map(Words.joined).flatMap { n in all[n].map { (n, $0) } } }.filter { Self.half(want, $0.0) }
+        return half.count == 1 ? half[0] : nil
+    }
+
+    public func has(_ app: String) -> Bool { only == nil && (["browser", "my browser"].contains(Words.joined(app)) || Self.folders[Self.plain(app)] != nil || match(app) != nil) }
+
+    private func found(_ name: String) -> NSRunningApplication? {
+        let want = Self.plain(name)
+        return running().first { Words.joined($0.localizedName ?? "") == want } ?? match(name).flatMap { m in running().first { $0.bundleURL?.resolvingSymlinksInPath().path == m.1.resolvingSymlinksInPath().path } }
+    }
+    public func isRunning(_ app: String) -> Bool { only == nil && found(app) != nil }
+
+    public func quit(_ app: String) throws {
+        guard only == nil, let a = found(app) else { throw Trouble("\(app) is not open") }
+        guard a.bundleIdentifier != "com.apple.finder" else { throw Trouble("the Finder stays open") }
+        a.terminate()                                       // politely: an app with unsaved work still asks
+        let end = Date().addingTimeInterval(3)
+        while !a.isTerminated && Date() < end {
+            try check(); Thread.sleep(forTimeInterval: 0.05) }
+        if !a.isTerminated { throw Trouble("\(a.localizedName ?? app) is still open. It may be asking about unsaved work") }
+    }
+
+    public func open(_ name: String) throws -> Screen {
+        guard only == nil else { throw Trouble("opening apps is not possible here") }
+        guard !name.contains("/"), !name.contains(":"), !Words.clean(name).isEmpty else { throw Trouble("that is not the name of an app") }
+        let want = Self.plain(name)
+        let url: URL
+        if let f = Self.folders[want] {
+            url = want == "applications" ? URL(fileURLWithPath: "/Applications") : FileManager.default.urls(for: f, in: .userDomainMask)[0]
+            NSWorkspace.shared.open(url)
+            return try wait("com.apple.finder", 6)
+        } else if ["browser", "my browser"].contains(Words.joined(name)) {
+            guard let b = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!) else { throw Trouble("there is no browser") }
+            url = b
+        } else if let m = match(name) { url = m.1 }
+        else { throw Trouble("no installed app is called \(name.json)") }
+        let c = NSWorkspace.OpenConfiguration(); c.activates = true
+        let gate = DispatchSemaphore(value: 0)
+        var bad: Error?
+        NSWorkspace.shared.openApplication(at: url, configuration: c) { _, e in bad = e; gate.signal() }
+        try hold(gate, 12, "\(name) is taking too long to open")
+        if let bad { throw Trouble("\(name) could not be opened: \(bad.localizedDescription.cut(120))") }
+        return try wait(Bundle(url: url)?.bundleIdentifier ?? "", 10)
+    }
+
+    public func window(of name: String) throws -> Screen {
+        if only == nil, let a = found(name), let w = listed(a.processIdentifier).first(where: { AX.get($0, kAXMinimizedAttribute) as? Bool != true }) { return screen(a.processIdentifier, w) }
+        return try open(name)
+    }
+
+    /// Until that app is in front and has a window.
+    private func wait(_ bundle: String, _ most: Double) throws -> Screen {
+        let end = Date().addingTimeInterval(most)
+        while Date() < end {
+            try check()
+            if let a = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first {
+                brief.withLock { front = a.processIdentifier }
+                let app = AXUIElementCreateApplication(a.processIdentifier)
+                AXUIElementSetMessagingTimeout(app, 0.5)
+                if let w = AX.element(app, kAXFocusedWindowAttribute) ?? AX.element(app, kAXMainWindowAttribute) ?? listed(a.processIdentifier).first { return screen(a.processIdentifier, w) }
+                // It runs, but without access its windows cannot be seen. Opening it still worked.
+                if !AXIsProcessTrusted(), a.isFinishedLaunching { return bare(a) }
+            }
+            Thread.sleep(forTimeInterval: 0.08)
+        }
+        if let a = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { return bare(a) }
+        throw Trouble("it was started, but did not come up")
+    }
+
+    // MARK: the web
+
+    public func go(_ url: String, from: Screen?) throws -> Screen {
+        guard only == nil, let u = Gate.address(url) else { throw Trouble("that is not a web address I can open") }
+        let here = (from as? AXScreen).flatMap { $0.isBrowser ? NSRunningApplication(processIdentifier: $0.pid)?.bundleURL : nil }
+        guard let browser = here ?? NSWorkspace.shared.urlForApplication(toOpen: u) else { throw Trouble("there is no browser") }
+        let c = NSWorkspace.OpenConfiguration(); c.activates = true
+        let gate = DispatchSemaphore(value: 0)
+        var bad: Error?
+        NSWorkspace.shared.open([u], withApplicationAt: browser, configuration: c) { _, e in bad = e; gate.signal() }
+        try hold(gate, 12, "the browser did not answer")
+        if let bad { throw Trouble("the page could not be opened: \(bad.localizedDescription.cut(120))") }
+        let s = try wait(Bundle(url: browser)?.bundleIdentifier ?? "", 8)
+        guard s is AXScreen else { return s }
+        let want = Self.site(u.host), end = Date().addingTimeInterval(8)
+        while Date() < end {
+            try check()                                     // the address appears once the site has answered
+            let now = current() ?? s
+            try? now.read()
+            if Self.same(Self.site(URL(string: (now as? AXScreen)?.site ?? now.url)?.host), want), now.rows.count > 3 || now.isClosed { return now }
+            Thread.sleep(forTimeInterval: 0.12)
+        }
+        // A site may send its visitors elsewhere, so what the browser shows now is what counts. But only the browser: the user may be in another app by now.
+        if let now = current() as? AXScreen, now.pid == (s as? AXScreen)?.pid { return now }
+        return s
+    }
+    private static func site(_ h: String?) -> String { let a = (h ?? "").lowercased().replacingOccurrences(of: "twitter.com", with: "x.com"); return a.hasPrefix("www.") ? String(a.dropFirst(4)) : a }
+    private static func same(_ a: String, _ b: String) -> Bool { !a.isEmpty && !b.isEmpty && (a == b || a.hasSuffix("." + b) || b.hasSuffix("." + a)) }
+}

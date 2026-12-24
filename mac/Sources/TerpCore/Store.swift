@@ -1,0 +1,47 @@
+import Foundation
+
+/// What is kept between starts. Plain JSON files in the user's own Library, readable by the user only.
+public struct Store: Sendable {
+    public let folder: URL
+    public init(folder: URL? = nil) {
+        self.folder = folder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TerpPilot", isDirectory: true)
+        try? FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: self.folder.path)         // also if it was there before
+    }
+    private static var writer: JSONEncoder { let j = JSONEncoder(); j.dateEncodingStrategy = .iso8601; j.outputFormatting = [.prettyPrinted, .sortedKeys]; return j }
+    public func load<T: Codable>(_ name: String, _ or: T) -> T {
+        guard var d = try? Data(contentsOf: folder.appendingPathComponent(name + ".json")) else { return or }
+        let j = JSONDecoder(); j.dateDecodingStrategy = .iso8601
+        // A newer version may know settings the file does not have yet. Those get their default; the rest is kept.
+        if let kept = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let base = try? Self.writer.encode(or), let all = try? JSONSerialization.jsonObject(with: base) as? [String: Any],
+           let both = try? JSONSerialization.data(withJSONObject: all.merging(kept) { $1 }) { d = both }
+        if let v = try? j.decode(T.self, from: d) { return v }
+        // Not readable. It is put aside, not written over: it may hold years of notes.
+        let file = folder.appendingPathComponent(name + ".json"), first = folder.appendingPathComponent("\(name).unreadable.json")
+        let aside = FileManager.default.fileExists(atPath: first.path) ? folder.appendingPathComponent("\(name).unreadable-\(Int(Date().timeIntervalSince1970)).json") : first
+        try? FileManager.default.moveItem(at: file, to: aside)
+        return or
+    }
+    /// False if it could not be written, such as on a full disk.
+    @discardableResult public func save<T: Encodable>(_ name: String, _ value: T) -> Bool {
+        let file = folder.appendingPathComponent(name + ".json")
+        guard let d = try? Self.writer.encode(value), (try? d.write(to: file, options: .atomic)) != nil else { return false }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        return true
+    }
+}
+
+public struct Record: Codable, Identifiable, Sendable, Equatable {
+    public var id = UUID(), at: Date, goal: String, say: String, status: Pilot.Status, steps: [String], ms: Int, usedModel: Bool, app: String
+    public init(at: Date = Date(), goal: String, say: String, status: Pilot.Status, steps: [String], ms: Int, usedModel: Bool, app: String) {
+        self.at = at; self.goal = goal; self.say = say; self.status = status; self.steps = steps; self.ms = ms; self.usedModel = usedModel; self.app = app
+    }
+}
+public struct Alarm: Codable, Identifiable, Sendable, Equatable {
+    public var id = UUID(), at: Date, what: String
+    public init(at: Date, what: String) { self.at = at; self.what = what }
+}
+public struct Routine: Codable, Identifiable, Sendable, Equatable {
+    public var id = UUID(), name: String, goals: [String]
+    public init(name: String, goals: [String]) { self.name = name; self.goals = goals }
+}

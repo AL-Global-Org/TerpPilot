@@ -1,0 +1,65 @@
+import Foundation
+
+/// The official `claude` program, as the user signed it in. One long-lived process per conversation, all tools removed.
+public final class ClaudeBrain: Brain, @unchecked Sendable {
+    public let name: String, room = 48_000, sees = true
+    private let rules: String, tools: String
+    private let lock = NSRecursiveLock()            // getting ready and the first question may come at the same moment, and need the same one
+    private var p: Program?, spare: Program?, told = 0
+    /// It uses the plan it is signed in with, never a key that is billed, and nothing of a Claude Code that Terp may have been started from.
+    static func drop(_ names: some Sequence<String>) -> [String] { names.filter { ($0.hasPrefix("CLAUDE") || $0.hasPrefix("ANTHROPIC")) && !["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"].contains($0) } }
+    private static var drop: [String] { drop(ProcessInfo.processInfo.environment.keys) }
+
+    public init(model: String, rules: String, web: Bool = false) { name = model; self.rules = rules; tools = web ? "WebSearch" : "" }
+    public static let login = Login(find: { Program.claude() }, check: ["auth", "status"], start: ["auth", "login"], drop: { drop })
+    public static var installed: Bool { login.installed }
+
+    private func start() throws -> Program {
+        lock.lock(); defer { lock.unlock() }
+        if let p, p.running { return p }
+        told = 0
+        let made = try spare.flatMap { $0.running ? $0 : nil } ?? make()
+        spare = nil; p = made
+        return made
+    }
+    private func make() throws -> Program {
+        guard let exe = Program.claude() else { throw Down("Claude Code is not installed on this Mac.") }
+        return try Program(exe, ["-p", "--model", name, "--effort", "low", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", tools]
+            + (tools.isEmpty ? [] : ["--allowedTools", tools]) + ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--system-prompt", rules], drop: Self.drop, add: ["MAX_THINKING_TOKENS": "0"])
+    }
+
+    public func warm() async throws { _ = try start() }
+    /// What one window said must not work on in the next request, so each gets a conversation of its own. The next one was started while the last was answering.
+    public func fresh() { lock.withLock { if told > 0 { p?.kill(); p = nil } } }
+
+    public func ask(_ text: String, picture: Data?, onText: @escaping @Sendable (String) -> Void) async throws -> String {
+        let p = try lock.withLock { () -> Program in
+            let p = try start()
+            told += text.count
+            if spare?.running != true { spare = try? make() }
+            return p
+        }
+        var content: [[String: Any]] = [["type": "text", "text": text]]
+        if let picture { content.insert(["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": picture.base64EncodedString()]], at: 0) }
+        try p.send(["type": "user", "message": ["role": "user", "content": content]])
+        while true {
+            let e: [String: Any]
+            do { e = try await p.json() } catch { throw Self.down(p.said) }
+            if e["type"] as? String == "stream_event", let d = (e["event"] as? [String: Any])?["delta"] as? [String: Any], d["type"] as? String == "text_delta" {
+                onText(d["text"] as? String ?? "")
+            } else if e["type"] as? String == "result" {
+                let text = e["result"] as? String ?? ""
+                if e["is_error"] as? Bool == true { throw Self.down(text) }
+                return text
+            }
+        }
+    }
+    static func down(_ why: String) -> Down {
+        if Rule(#"/login|not logged in|oauth token|authentication_error|invalid api key"#, .caseInsensitive).has(why) { return Down("Claude Code is signed out on this Mac. Press Sign in under Settings, Brain, then ask me again.") }
+        if let m = Rule(#"(?:you've hit|you have hit|usage limit|limit reached)[^\n]{0,90}"#, .caseInsensitive).find(why)?[0] { return Down(m.capital) }
+        return Down("Claude stopped working on that. Ask me once more.")
+    }
+    /// It has no way to be interrupted that keeps the conversation, so the process ends and the next question starts another.
+    public func stop() { lock.withLock { p?.kill(); p = nil } }
+    public func close() { stop(); lock.withLock { spare?.kill(); spare = nil } }
+}

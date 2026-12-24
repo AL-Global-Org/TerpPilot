@@ -1,0 +1,186 @@
+import Foundation
+import CoreGraphics
+
+public enum Kind: String, Sendable {
+    case button, link, field, text, checkbox, radio, tab, popup, row, slider, image, area, menu, progress, other
+    /// Things a name can press.
+    var pressable: Bool { [.button, .link, .tab, .radio, .checkbox, .row, .menu, .popup].contains(self) }
+    public var holdsText: Bool { self == .field || self == .area }
+}
+
+/// One control in a window, as the brain sees it.
+public struct Row: Sendable, Equatable {
+    public var id: Int
+    public var kind: Kind
+    public var label: String
+    public var value: String
+    public var hint: String
+    public var selected: Bool?
+    public var enabled: Bool
+    public var frame: CGRect            // in points, origin at the top left of the main screen
+    public var url: String
+    public var web: Bool
+
+    public init(id: Int, kind: Kind, label: String, value: String = "", hint: String = "", selected: Bool? = nil, enabled: Bool = true, frame: CGRect = .zero, url: String = "", web: Bool = false) {
+        self.id = id; self.kind = kind; self.label = label; self.value = value; self.hint = hint
+        self.selected = selected; self.enabled = enabled; self.frame = frame; self.url = url; self.web = web
+    }
+
+    public var name: String { !label.isEmpty ? label : !hint.isEmpty ? hint : value.cut(60) }
+
+    private static let digits = Rule(#"\d+"#)
+    /// A button's words without its numbers: a like count may move on, "Save draft" may not turn into "Publish".
+    var wording: String { kind.rawValue + "|" + Row.plain(label) }
+    static func plain(_ s: String) -> String { digits.replace(s, "") }
+    /// How it looks, to tell afterwards whether anything changed.
+    var looks: String { kind == .progress ? label : "\(label)|\(value)|\(selected.map(String.init) ?? "-")|\(enabled)" }
+
+    /// `more`: how much of a text box is shown.
+    func line(_ more: Int = 300) -> String {
+        var s = "[\(id)] \(kind.rawValue) \(label.cut(160).json)"
+        if !value.isEmpty { s += " = " + value.cut(kind == .area ? more : 300).json }
+        else if !hint.isEmpty && hint != label { s += " hint " + hint.cut(80).json }
+        if selected == true { s += kind == .checkbox ? " (on)" : " (selected)" } else if selected == false && kind == .checkbox { s += " (off)" }
+        if !enabled { s += " (disabled)" }
+        return s
+    }
+}
+
+/// A step did not run. The text goes back to the brain once, then to the user.
+public struct Trouble: Error, CustomStringConvertible {
+    public let description: String
+    public init(_ why: String) { description = why }
+}
+/// It may have been done, or not. Nobody should do it a second time without looking.
+public struct Unsure: Error, CustomStringConvertible {
+    public let description: String
+    public init(_ what: String) { description = what }
+}
+/// The user said stop.
+public struct Halt: Error {}
+/// The user said no.
+struct Declined: Error { let what: String }
+
+/// One window. The real one reads macOS accessibility; the tests have one made of plain values.
+public protocol Screen: AnyObject {
+    var app: String { get }
+    var bundle: String { get }
+    var title: String { get }
+    var url: String { get }
+    var key: Int { get }
+    var rows: [Row] { get }
+    var isBrowser: Bool { get }
+    func read() throws
+    func press(_ row: Row) throws
+    func set(_ row: Row, _ value: String, add: Bool) throws
+    func type(_ text: String) throws
+    func key(_ combo: String) throws
+    /// Puts the cursor on it, without pressing it.
+    func focus(_ row: Row) throws
+    func scroll(_ way: String) throws
+    func menu(_ path: [String]) throws
+    func menuCommands() -> [[String]]
+    func focused() -> Row?
+    /// All of the text in it. A row holds only the beginning of a long one.
+    func whole(_ row: Row) -> String
+    /// The menu command behind a shortcut, with its whole path.
+    func command(_ c: Chord) -> [String]?
+    /// The words of a dialog that is open here, or nothing.
+    var dialog: [String]? { get }
+    /// There was more than could be read in time, so what is missing in `rows` may still be there.
+    var partial: Bool { get }
+    /// The same as `read`, but with more patience: for what a yes depends on.
+    func readAll() throws
+    /// Is it a whole display, and no window?
+    var display: Bool { get }
+    /// What the user said to stay out of, if this window is part of it.
+    var cover: Shut? { get }
+    /// Where the window stands now, and moving it.
+    var place: CGRect? { get }
+    func move(to r: CGRect) throws
+    func window(_ act: String) throws
+    var frame: CGRect { get }
+    /// What the user has selected, or nothing.
+    var selection: String? { get }
+    /// Puts this in its place. Gives the way back.
+    func replace(_ text: String) throws -> () throws -> Void
+    /// The shortcut of a menu command, as it is written in the menu.
+    func shortcut(_ path: [String]) -> String?
+    /// Where the next step to that menu command is on the screen right now: the menu itself, and the command once the menu is open.
+    func spot(_ path: [String]) -> (at: CGRect, name: String, last: Bool)?
+    func raise()
+    /// The real mouse and keys, for places that no control stands for.
+    func touch(_ t: Touch) throws
+    /// What is called so under that place, if anything is.
+    func called(_ at: CGPoint) -> String?
+    /// Takes away what was just written, if it stands right before the cursor.
+    func retract(_ text: String) throws
+    /// The same window, read apart from this one.
+    func twin() -> Screen
+}
+
+public extension Screen {
+    func whole(_ row: Row) -> String { row.value }
+    func focus(_ row: Row) throws { throw Trouble("\(row.name.json) does not take the cursor") }
+    var selection: String? { nil }
+    func replace(_ text: String) throws -> () throws -> Void { throw Trouble("nothing is selected") }
+    func shortcut(_ path: [String]) -> String? { nil }
+    func spot(_ path: [String]) -> (at: CGRect, name: String, last: Bool)? { nil }
+    func raise() {}
+    func touch(_ t: Touch) throws { throw Trouble("I can't use the mouse here") }
+    /// The smallest control there.
+    func called(_ at: CGPoint) -> String? { rows.filter { ($0.kind.pressable || $0.kind.holdsText) && $0.frame.contains(at) }.min { $0.frame.size.area < $1.frame.size.area }?.name }
+    func twin() -> Screen { self }
+    func command(_ c: Chord) -> [String]? { nil }
+    func retract(_ text: String) throws { throw Trouble("I can't take that back here") }
+    var dialog: [String]? { nil }
+    var partial: Bool { false }
+    var display: Bool { false }
+    var cover: Shut? { nil }
+    var isClosed: Bool { cover != nil }
+    func readAll() throws { try read() }
+    var place: CGRect? { nil }
+    func move(to r: CGRect) throws { throw Trouble("that window does not let itself be moved") }
+    func row(_ id: Int?) -> Row? { id.flatMap { i in rows.first { $0.id == i } } }
+    var tabs: [Row] { rows.filter { $0.kind == .tab && !$0.web } }
+    var text: String { rows.map { $0.label + "\n" + $0.value }.joined(separator: "\n") }
+}
+
+public struct WindowInfo: Sendable {
+    public let number: Int, app: String, title: String, current: Bool
+    public init(number: Int, app: String, title: String, current: Bool) { self.number = number; self.app = app; self.title = title; self.current = current }
+}
+
+/// Everything beyond the window in front.
+public protocol Desktop: AnyObject {
+    func current() -> Screen?
+    func windows() -> [WindowInfo]
+    func view(_ number: Int) throws -> Screen
+    func open(_ app: String) throws -> Screen
+    func go(_ url: String, from: Screen?) throws -> Screen
+    func has(_ app: String) -> Bool
+    func isRunning(_ app: String) -> Bool
+    func quit(_ app: String) throws
+    /// Opening something can take a while. It is given up as soon as this says so.
+    func until(_ stop: @escaping () -> Bool)
+    /// The front window of an app, which is started if it has none.
+    func window(of app: String) throws -> Screen
+    /// A whole display, the first or another one.
+    func whole(_ number: Int) throws -> Screen
+}
+public extension Desktop {
+    func until(_ stop: @escaping () -> Bool) {}
+    func window(of app: String) throws -> Screen { try open(app) }
+    func whole(_ number: Int) throws -> Screen { throw Trouble("I can only see windows here") }
+}
+
+/// Sound, timers, memory and the like. Each call reads back what it did, and throws if it did not take.
+public protocol Services: AnyObject {
+    /// Gives words worth telling, or "".
+    func serve(_ step: Step, _ screen: Screen?) throws -> String
+    /// Facts for the brain: timers, notes, the time.
+    func facts() -> String
+    /// Is this on the list of what the user keeps private? "This" is about the window.
+    func isPrivate(_ name: String, _ screen: Screen?) -> Bool
+}
+public extension Services { func isPrivate(_ name: String, _ screen: Screen?) -> Bool { false } }
