@@ -1584,7 +1584,7 @@ class Page(Window):
             raise Stop(f"there is no page to go {way} to")
 
     def visit(self, url):
-        """Go to an address in the tab that is showing."""
+        """Go to an address in the tab that is showing. True if it led to the very page he was on: then nothing on it will change any more."""
         a = client()
         bars = [e for e in (lambda f: [f.GetElement(i) for i in range(f.Length)])(a.ElementFromHandle(self.at["window_id"]).FindAll(4, a.edit)) if "Omnibox" in (e.CurrentClassName or "")]
         if not bars:
@@ -1623,7 +1623,7 @@ class Page(Window):
             except comtypes.COMError:
                 pass
             if came and not on and (self.url, self.title) == was and urlsplit(self.url).netloc == urlsplit(url if "//" in url else "//" + url).netloc:
-                return                          # it came, and it is the page he was on already: a search for it leads there again
+                return True                     # it came, and it is the page he was on already: a search for it leads there again
         raise Stop("the page is taking too long to load")
 
     def leave_full(self, settle=True):

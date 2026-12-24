@@ -204,6 +204,7 @@ class Tunes:
             import deck
             his = deck.deck(page)
             if his and his.playing and his.press(False):        # two songs at once are none, and Windows' media controls do not always answer
+                deck.settled(his)               # one that had only begun starts by itself once more
                 self.stilled = his
             return None
         return page if tail(page.url) == tail(address) else spot.visit(page, address)      # the same page again does not count as loaded

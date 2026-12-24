@@ -211,6 +211,17 @@ ROWS = {"ListItem", "DataItem", "TreeItem"}
 CAPTION = {"System", "Minimize", "Maximize", "Restore", "Close"}
 
 
+OPENS = re.compile(r"(?i)(?:^|(?<=[.!?:]))\W*(?:the|this|that|these|those|it|its|there|here|they|their|he|she|his|her|and|but|so|yes|now|about|around|roughly|nearly|almost|over|according|currently|as|in|on|at)\b")        # begin a sentence and are no name
+WHOLE = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]\w{2,}")
+
+
+def backed(say, there):
+    """Do all the names and numbers of this answer stand in that text, and are there at least two? Whole ones: 8,210 is not in 48,210."""
+    whole = lambda x: WHOLE.findall(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", x or ""))
+    said = {x.casefold() for x in whole(OPENS.sub(" ", say or "")) if not x[0].islower()}
+    return len(said) > 1 and said <= {x.casefold() for x in whole(there)}
+
+
 class Stop(Exception):
     """A step did not run. The message goes back to the brain once, then to the user."""
 
@@ -2403,9 +2414,8 @@ class TerpPilot:
     def reads(self, goal, say):
         """He wanted to be told something from where he went, and all the names and numbers in the answer stand in the window."""
         left = [x for x in tongue.parts(goal)[self.sound[2]:] if not (GOES.match(tongue.en(x)) and not MORE.search(tongue.en(x)))]
-        facts = re.findall(r"\d+(?:[.,]\d+)*|(?<=[^\W\d_] )[^\W\d_a-z]\w{2,}", say or "")
-        there = self.window.text.casefold() if self.window and hasattr(self.window, "url") else ""
-        return bool(left) and all(words.wants_words(x) and not MORE.search(tongue.en(x)) for x in left) and len(facts) > 1 and all(f.casefold() in there for f in facts)
+        there = self.window.text if self.window and hasattr(self.window, "url") else ""
+        return bool(left) and all(words.wants_words(x) and not MORE.search(tongue.en(x)) for x in left) and backed(say, there)
 
     def honest(self):
         """What can be said about the last press when nobody knows whether it worked."""
@@ -2866,12 +2876,11 @@ class TerpPilot:
                     show(tab) if tab else None
                     self.check()
                     before = page.steady().links()
-                    page.visit(address)
-                    page.arrived(before)
+                    page.visit(address) or page.arrived(before)
                 else:
                     self.window = desktop.go(address, False, page if getattr(page, "tabs", None) else None)
             else:                               # search
-                box, what, address = value
+                (box, what, address), same = value, False
                 step, was, before = dict(do="set", id=box and box["id"], value=what), (page.read().url, page.title), page.links()
                 pressed = True
                 found = lambda: page.steady() and (page.url, page.title) != was
@@ -2881,8 +2890,8 @@ class TerpPilot:
                 if not (took and until(found, 2.5)):
                     if not address:
                         raise Stop("the search box did not react")
-                    page.visit(address)
-                page.arrived(before)
+                    same = page.visit(address)
+                same or page.arrived(before)
             if known:
                 undo.after(self, step, self.window, known)
             elif kind in ("item", "site", "search"):

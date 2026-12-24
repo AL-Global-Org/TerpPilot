@@ -105,27 +105,35 @@ slow = Site(); t = time.perf_counter(); check("a tab that never gets the name: i
 # ---- he is looking at a video and asks for a song: his video stops first, and goes on if no song came of it
 import contextlib, deck
 class Mine:
-    playing = True
+    playing, again, window, looks = True, 0, None, 0
     def press(s, play): s.playing = play; return True
+    def look(s, *_):
+        s.looks += 1
+        if s.again and s.looks == 3: s.playing, s.again = True, 0         # it had only begun, and starts by itself once more
+        return s
 class Tabs:
     front, tabs, up = 1, {}, False
     def show(s, x, t): return NS(url=SONG, steady=lambda: NS(url=SONG), tap=None)
     def fresh(s, address): return "a new tab"
     def back(s): pass
-def asks_for(comes, mine=None):
+def asks_for(comes, mine=None, begun=0):
     """Gives whether his video plays afterwards, and what was said to have happened."""
-    his, spot, box = Mine(), Tabs(), Player.__new__(Player); spot.tabs = {}; kept = deck.deck, tunes.Spot, native.lit; deck.deck, tunes.Spot, native.lit = lambda w: his, lambda *a: spot, contextlib.nullcontext
+    his, spot, box = Mine(), Tabs(), Player.__new__(Player); his.again = begun; spot.tabs = {}; kept = deck.deck, tunes.Spot, native.lit; deck.deck, tunes.Spot, native.lit = lambda w: his, lambda *a: spot, contextlib.nullcontext
     box.last, box.host = mine, NS(desktop=None, asked="", approve=lambda *a: True, terppilot=NS(halted=False, spoken="", carries=lambda *a: ""))
     box.places = lambda on, sp: iter([("youtube", lambda address: box.goes((dict(window_id=1), dict(id=5, selected=True)), address, sp) or sp.fresh(address))])
-    def start(name, get, *a): said.append((get("https://www.youtube.com/results?search_query=x"), his.playing)); comes or miss()
+    def start(name, get, *a):
+        tab = get("https://www.youtube.com/results?search_query=x")
+        if his.again: his.playing = True        # nobody looked, and by now it plays again
+        said.append((tab, his.playing)); comes or miss()
     def miss(): raise tunes.Miss("nothing there")
-    said, box.start = [], start
+    said, box.start = [], start; clock, deck.listen.Player = deck.listen.Player, lambda w: NS(look=lambda: NS(at=2 if begun else 90))
     try: box.serve(dict(what="Moonrise"), None); how = "plays"
     except tunes.Trouble as e: how = str(e)
-    finally: deck.deck, tunes.Spot, native.lit = kept
+    finally: deck.deck, tunes.Spot, native.lit = kept; deck.listen.Player = clock
     return his.playing, how, said
 import native
 check("his video stops before the song starts in a tab of its own", asks_for(True) == (False, "plays", [("a new tab", False)]), asks_for(True))
+check("one that had only begun starts by itself again: it is stopped once more, before the song", asks_for(True, begun=1) == (False, "plays", [("a new tab", False)]), asks_for(True, begun=1))
 check("no song was found: his video goes on", asks_for(False) == (True, "nothing there", [("a new tab", False)]), asks_for(False))
 
 
@@ -194,6 +202,9 @@ for name, want, *how in (
     ("what he wanted to know stands there", "done", "open the next one and tell me how many people live there", [B], "Rivertown has 48,210 people in the county of Marlow."),
     ("a number that does not stand there", "unproven", "open the next one and tell me how many people live there", [B], "Rivertown has 84,210 people in the county of Marlow."),
     ("nothing that could be compared", "unproven", "open the next one and tell me how many people live there", [B], "Quite a lot."),
+    ("half of a number", "unproven", "open the next one and tell me how many people live there", [B], "Rivertown has 8,210 people in the county of Marlow."),
+    ("a name at the beginning that does not stand there", "unproven", "open the next one and tell me how many people live there", [B], "Atlantis has 48,210 people in the county of Marlow."),
+    ("a number written another way", "done", "open the next one and tell me how many people live there", [B], "The town has 48210 people, and it lies in Marlow."),
     ("he also wanted something done", "unproven", "open the next one, tell me how many people live there and save the page", [B], "Rivertown has 48,210 people in the county of Marlow."),
     ("the page was read before it had changed", "done", "open the next one", [B, None], "Here it is.", 0, True)):
     got = run(*how); check(f"{name}: {want}", got[0] == want, got)
@@ -211,13 +222,27 @@ def visits(url, loads=(), after=None, title_after=None):
         if k == "enter": bar.text = "en.wiki.example/wiki/Cat"; after and p.__dict__.update(url=after, title=title_after)
     p.key, p.steady = key, lambda: p
     kept, pages.client = pages.client, lambda: NS(edit=1, ElementFromHandle=lambda h: NS(FindAll=lambda *a: NS(Length=1, GetElement=lambda i: bar))); t = time.perf_counter()
-    try: p.visit(url); how = "there"
+    try: how = "the same" if p.visit(url) else "there"
     except pages.Stop as e: how = str(e)
     finally: pages.client = kept
     return how, time.perf_counter() - t
 again = "https://en.wiki.example/w/index.php?search=cat"
-how, took = visits(again, [False, True, True]); check("a search that leads to the page he is on: done as soon as it has loaded", how == "there" and took < 1, (how, took))
-how, took = visits(again); check("the same, so fast that nobody saw it load", how == "there" and took < 2.5, (how, took))
+how, took = visits(again, [False, True, True]); check("a search that leads to the page he is on: done as soon as it has loaded", how == "the same" and took < 1, (how, took))
+how, took = visits(again); check("the same, so fast that nobody saw it load", how == "the same" and took < 2.5, (how, took))
 how, took = visits(again, after="https://en.wiki.example/wiki/Catfish", title_after="Catfish"); check("another page: done at once", how == "there" and took < 1, (how, took))
 how, took = visits("https://other.example/", [True, True]); check("another site that does not come is still told", "too long" in how, (how, took))
+class Found:
+    """A page he looks something up on. same: the search leads to the page he is on."""
+    title, url, tabs, at = "Cat", "https://en.wiki.example/wiki/Cat", [1], dict(window_id=1)
+    def __init__(s, same): s.same, s.waited = same, 0
+    def visit(s, address): return s.same
+    def arrived(s, before): s.waited += 1
+    def links(s): return ("a",)
+    read = steady = lambda s: s
+for same, waits in ((True, 0), (False, 1)):
+    site = Found(same); me = pilot.TerpPilot.__new__(pilot.TerpPilot); me.__dict__.update(first=None, window=site, halted=False, steps=[], host=NS(), past=NS(count=0), emit=lambda *a, **k: None); me.check = lambda: None
+    kept, pilot.undo.went, pilot.undo.spot = (pilot.undo.went, pilot.undo.spot), lambda *a: None, lambda *a: None
+    try: me.later(("search", (None, "cat", again), "results for cat"), site, None, lambda how, *a, **k: how, lambda: 1)
+    finally: pilot.undo.went, pilot.undo.spot = kept
+    check(f"looking something up waits for {'nothing when it is the page he is on' if same else 'the new page to be drawn'}", site.waited == waits, site.waited)
 print(f"{good} of {good + bad}"); sys.exit(bool(bad))
