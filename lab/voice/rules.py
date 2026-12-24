@@ -320,7 +320,7 @@ def heard_twice_but_said_once():        # the voice service's words were faster,
 def chatter_in_front():
     s, ran = tried(True); here(s, "Thank you. Can you close the calculator for me?"); time.sleep(.2); return ran == [("Thank you. Can you close the calculator for me?", True)]
 def chatter_before_it_as_a_phrase_of_its_own():         # the voice service already has the beginning of the order, behind words that ask for nothing
-    s, ran = tried(True); s.terppilot.roll.on = True; here(s, "Stop."); part(s, "Stop . Gotcha . We are going to fix that"); here(s, "Gotcha."); here(s, "We are going to fix that."); s.piece = ("", 0.0); part(s, "Stop . Gotcha . We are going to fix that. Close the Wiki")       # two seconds between them
+    s, ran = tried(True); s.terppilot.roll.on = True; here(s, "Stop."); part(s, "Stop . Gotcha . We are going to fix that"); here(s, "Gotcha."); here(s, "We are going to fix that."); soon(s.jobs.empty); s.piece = ("", 0.0); part(s, "Stop . Gotcha . We are going to fix that. Close the Wiki")       # two seconds between them
     here(s, "Close the Wikipedia tab."); time.sleep(.2); one = [g for g, _ in ran] == ["Close the Wikipedia tab."]; text = "Stop . Gotcha . We are going to fix that. Close the Wikipedia tab"; part(s, text); hand(s, text); hear(s, text); s.ear = time.perf_counter(); time.sleep(.5)
     here(s, "Go to home."); time.sleep(.2); text = "Go to home"; hear(s, text); hand(s, text); time.sleep(.3); return one and [g for g, _ in ran][1:] == ["Go to home."] and not s.unsaid()
 def second_hearing(late=0.0, second="Open the calculator and then tell me what 47 times 12 is", first="Open the calculator and then tell me what 40 sounds 12 is."):
@@ -390,7 +390,7 @@ def soon(there, most=8.0):
     while not there() and time.perf_counter() < end: time.sleep(.02)
 def advice_goes_to_the_thinker():       # the live voice likes to answer these itself; on 2026-12-22 it did so four times out of four
     s, ran = tried(True); s.voice.kind, facts = "chatgpt", []; s.voice.know = facts.append
-    here(s, "I never have time to edit my videos."); here(s, "Should I hire an editor?", 1.0); soon(lambda: facts); early = not ran and len(facts) == 1; here(s, "or build an AI pipeline first.", 1.0); soon(lambda: ran); time.sleep(.3)        # not a fixed wait: on a busy PC that is too short for one and too long for the other
+    here(s, "I never have time to edit my videos."); soon(s.jobs.empty); here(s, "Should I hire an editor?", 1.0); soon(lambda: facts); early = not ran and len(facts) == 1; here(s, "or build an AI pipeline first.", 1.0); soon(lambda: ran); time.sleep(.3)        # not a fixed wait: on a busy PC that is too short for one and too long for the other
     small = tried(True)[0]; small.voice.kind, other = "chatgpt", []; small.voice.know = other.append; here(small, "How is it going with you today?")
     return early and len(facts) == 1 and [g for g, _ in ran] == ["I never have time to edit my videos. Should I hire an editor? or build an AI pipeline first."] and not other
 def a_fact_for_the_voice_never_waits():     # it once waited for an answer that only the thread it held up could read: 25 s of nothing
@@ -400,7 +400,7 @@ def a_fact_for_the_voice_never_waits():     # it once waited for an answer that 
     v.send = closed; v.know("another"); return quick
 
 def two_things():        # the first of the two was taken for chatter, and only the second was done
-    s, ran = tried(True); here(s, "Two things. One, go mute the radio."); here(s, "And then open my notes.", .4); time.sleep(.9)
+    s, ran = tried(True); here(s, "Two things. One, go mute the radio."); soon(s.jobs.empty); here(s, "And then open my notes.", .4); time.sleep(.9)
     return [g for g, _ in ran] == ["Two things. One, go mute the radio. And then open my notes."]
 def the_rest_is_still_to_come():        # "search in the search box for some..." searched for "box for some"
     s, ran = tried(True); here(s, "Can you search in the search box for some..."); time.sleep(.8); return not ran and s.jobs.empty()
