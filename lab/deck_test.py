@@ -8,6 +8,7 @@ import os, sys
 sys.path.insert(0, str(ROOT)); sys.dont_write_bytecode = True; sys.stdout.reconfigure(encoding="utf-8")
 import deck, listen, pc
 good, log, real = [], [], (deck.deck, deck.others, deck.skip, pc.media, pc.playing, deck.where, deck.ad, listen.invoke)
+settled, deck.settled = deck.settled, lambda d: None        # tried by itself below: it looks at the clock of a real page
 SILENT = "Windows' media controls did not answer"
 
 
@@ -121,6 +122,21 @@ def plain():
     new(); scene(); check("nothing can be seen", deck.playing(object()) is None)
 
 
+def begun():
+    """A video that has only just begun starts by itself once more after it was stopped."""
+    class Starts(Video):
+        def __init__(self, at): super().__init__("video", False); self.at, self.end = at, deck.time.perf_counter() + .3
+        def look(self, fully=True):
+            if self.end and deck.time.perf_counter() > self.end: self.playing, self.end = True, None
+            return self
+    kept = listen.Player
+    try:
+        for at, again in ((2, True), (None, True), (60, False)):
+            v = Starts(at); log.clear(); listen.Player = lambda w: type("Clock", (), dict(look=lambda s: at is not None and type("At", (), dict(at=at))()))(); t = deck.time.perf_counter(); settled(v); took = deck.time.perf_counter() - t
+            check(f"stopped at {'an unknown moment' if at is None else f'{at} seconds'}: {'it is stopped again when it starts once more' if again else 'nobody waits'}", log == ([("video", "pause")] if again else []) and not v.playing and (took > 1 if again else took < .2), (log, took))
+    finally: listen.Player = kept
+
+
 PAGE = """<!doctype html><meta charset=utf-8><title>One - YouTube</title><input aria-label=Search><div id=p class="html5-video-player playing-mode"></div><p>text</p>
 <script>const $=i=>document.getElementById(i);let n=1,plays=true,ads=false;window.S={log:[],keys:0};
 function draw(){$('p').innerHTML='<button id=play class="ytp-play-button ytp-button"></button>'+(location.search.includes('list')?'<a href="#n" id=next class="ytp-next-button ytp-button" aria-label="Next (SHIFT+n)">n</a>':'');name()}
@@ -174,7 +190,7 @@ def on_a_page():
         lc.stop(); hands.close(); server.shutdown(); time.sleep(1); shutil.rmtree(lc.HOME, ignore_errors=True)
 
 
-plain(); adverts()
+plain(); adverts(); begun()
 if "plain" not in sys.argv and os.environ.get("TERPPILOT_LAB"): on_a_page()
 elif "plain" not in sys.argv: print("The rest needs: python lab/aside.py lab/deck_test.py")
 print(f"{sum(good)} of {len(good)}" + ("" if all(good) else ", NOT GOOD")); sys.stdout.flush(); os._exit(not all(good))

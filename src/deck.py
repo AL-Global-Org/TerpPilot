@@ -134,10 +134,22 @@ def where(d):
     return page.address(d.window.at["window_id"])
 
 
+def settled(d):
+    """It was just stopped. A video that has only begun starts by itself once more, so for a moment somebody has to look."""
+    clock = listen.Player(d.window).look()
+    end = time.perf_counter() + (1.2 if not clock or clock.at < 6 else 0)
+    while time.perf_counter() < end:
+        time.sleep(.05)
+        if d.look(False) and d.playing:
+            d.press(False)
+
+
 def press(videos, play, far=False):
     """All of these, and seen to have done so."""
     global last
     done = [d for d in videos if d.playing == play or d.press(play)]
+    for d in done if not play else ():
+        settled(d)
     if done:
         last = "play" if play else "pause", [(d, where(d)) for d in done], far
     return len(done) == len(videos) > 0

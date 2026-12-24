@@ -2,6 +2,24 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.9
+
+What more rounds of a long spoken demo turned up on the real YouTube and Wikipedia.
+
+### Fixed
+
+- **"Pause" right after a song has started holds.** YouTube starts a video that has only just begun once more by itself, and the song went on. TerpPilot now watches it for a moment longer and stops it again.
+- **"Go back" and then "Play Moonrise" no longer leaves the old video playing under the new song.** When you are looking at a video, it stops before the song starts. If no song is found, your video goes on.
+- **"Look up Alan Turing on Wikipedia" opens the article** when Wikipedia is in front. It searched for "Alan Turing on Wikipedia" before. From any other page it goes to Wikipedia first.
+- **A search that leads to the page you are on already is done as soon as it has loaded.** It waited ten seconds and then said that the page was taking too long.
+- **"Go back up and play it" also plays when the page is at the top already.**
+- **It doubts itself less.** "The window does not show it, though" is no longer added after "close this tab and go back", or when the names and numbers it tells you all stand on the page.
+
+### Known gaps
+
+- An ad that YouTube does not let anybody skip has to run to its end. The video cannot be moved until then, and TerpPilot says so.
+- Now and then it still adds that doubt to something that is right.
+
 ## 0.4.8
 
 ### New

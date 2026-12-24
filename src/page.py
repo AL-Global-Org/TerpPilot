@@ -14,6 +14,7 @@ import re
 import sys
 import threading
 import time
+from urllib.parse import urlsplit
 
 sys.coinit_flags = 0        # one shared COM apartment, so any thread may use what another one found
 import comtypes                                                         # noqa: E402
@@ -1602,7 +1603,7 @@ class Page(Window):
             raise Stop("the address bar did not take the address")
         self.key("delete")                      # drop what the browser would like to add to it
         self.key("enter")
-        began = time.perf_counter()
+        began, came = time.perf_counter(), False
         while time.perf_counter() < began + 10 or time.perf_counter() < began + 25 and not self.quit() and self.loading():
             time.sleep(.05)
             try:
@@ -1615,6 +1616,14 @@ class Page(Window):
                 return
             if self.url.startswith("chrome-error"):
                 raise Stop("the page did not load")
+            on = self.loading()
+            came = came or on
+            try:
+                came = came or time.perf_counter() > began + 1.5 and not there()        # it came so fast that nobody saw it: the bar shows the page's own address again
+            except comtypes.COMError:
+                pass
+            if came and not on and (self.url, self.title) == was and urlsplit(self.url).netloc == urlsplit(url if "//" in url else "//" + url).netloc:
+                return                          # it came, and it is the page he was on already: a search for it leads there again
         raise Stop("the page is taking too long to load")
 
     def leave_full(self, settle=True):

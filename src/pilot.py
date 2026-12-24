@@ -186,6 +186,9 @@ THERE = re.compile(r"(?:\W*(?:okay|ok|hey|so|now|please|can you|could you|would 
 OPENS_ONE = re.compile(r"\W*(?:(?:okay|ok|hey|yo|so|now|nah|no|actually|please|can you|could you|would you|just|go to \w+ and|open \w+ and|pull up \w+ and)\b\W*)*(?:open|play|put on|start|watch|click|throw on)\b(?!.*\b(?:search|results?|find|look)\b)", re.I)
 # He wants to be somewhere, or to have something opened, played or looked up: whether that came can be told by the address. For "follow him" or "turn on dark mode" it cannot
 GOES = re.compile(r"\W*(?:(?:okay|ok|hey|yo|so|now|nah|no|then|and|actually|please|can you|could you|would you|will you|just|go ahead and|i want to|i'd like to|let's|let me)\b\W*)*(?:open|go|show|switch|bring|take me|pull up|jump|return|back|play|put on|throw on|start(?! \w+ing\b)|watch|click|pick|choose|select|scroll|search|look up|find)\b", re.I)
+# He wanted a tab gone, and one is gone
+SHUTS = re.compile(r"\W*(?:(?:okay|ok|hey|yo|so|now|then|and|please|can you|could you|just)\b\W*)*(?:close|shut|get rid of) (?:that|this|it|(?:that|this|the) (?:tab|page|site))\W*", re.I)
+shuts = lambda step: step.get("do") == "pc" and str(step.get("act")).replace("_", " ") == "close tab"
 # ... and what is more than that, also where nothing takes the two apart: "open his channel and subscribe", "open that mail and archive it". "Drum and bass" is a name
 MORE = re.compile(r"(?:\b(?:and|then|also|plus)\b|[,;.&])\W*(?:(?:then|also|please|just|quickly|go ahead and)\b\W*)*(?:(?:un|re|dis)?(?:subscribe|follow|like|share|block|mute|pin|star|friend|save|mark|check|enable|connect|install|post|send)|"
                   r"archive|delete|remove|erase|clear|cancel|add|buy|order|book|rent|bid|pay|donate|reply|answer|comment|write|type|fill|sign|log|join|leave|accept|decline|approve|reject|confirm|submit|report|rate|review|vote|download|upload|print|copy|paste|"
@@ -2309,7 +2312,7 @@ class TerpPilot:
                 if expect and not missing and (fresh or right or len(self.steps) == len(self.ahead)) and not no and (right or not idle):
                     return finish("done", ending.get("say", ""), proof=expect)
                 if self.steps and not missing and unproven and not no:      # asked once already; do not pretend
-                    if self.arrived() and self.only_goes(goal) and not self.honest():
+                    if self.arrived() and (self.only_goes(goal) or self.reads(goal, ending.get("say", ""))) and not self.honest():
                         return finish("done", ending.get("say", ""), proof=["read back"])
                     return finish("unproven", self.honest() or plain.unshown(ending.get("say", "")))
                 if missing and tried == len(self.steps) and not no:         # nothing was done since, so a third way to say it proves no more
@@ -2374,7 +2377,16 @@ class TerpPilot:
 
     def landed(self):
         """Did the latest press lead to another address, and not to a sign-in or an error? Asked before the next step, so that each press answers for itself."""
-        if self.leads and self.window and hasattr(self.window, "url") and self.leads.went(self.window):
+        if not self.leads or not self.window or not hasattr(self.window, "url"):
+            return
+        if not self.leads.went(self.window):
+            try:
+                self.window.steady()            # it was read before the page had changed
+            except Halt:
+                raise
+            except Exception:                   # it is gone, or just being built: then nobody has seen it
+                return
+        if self.leads.went(self.window):
             self.opened, self.leads = self.opened + 1, None
 
     def arrived(self):
@@ -2385,7 +2397,15 @@ class TerpPilot:
 
     def only_goes(self, goal):
         """Is all that is left of his request to be somewhere, or to have something open? "Dark mode is on" is not proven by the settings page."""
-        return all(GOES.match(en := tongue.en(x)) and not MORE.search(en) and not words.wants_words(re.sub(r"(?i)\blook up\b", "open", en)) for x in tongue.parts(goal)[self.sound[2]:])
+        gone = any(shuts(s) for s in self.steps)
+        return all(gone and SHUTS.fullmatch(tongue.en(x)) or GOES.match(en := tongue.en(x)) and not MORE.search(en) and not words.wants_words(re.sub(r"(?i)\blook up\b", "open", en)) for x in tongue.parts(goal)[self.sound[2]:])
+
+    def reads(self, goal, say):
+        """He wanted to be told something from where he went, and all the names and numbers in the answer stand in the window."""
+        left = [x for x in tongue.parts(goal)[self.sound[2]:] if not (GOES.match(tongue.en(x)) and not MORE.search(tongue.en(x)))]
+        facts = re.findall(r"\d+(?:[.,]\d+)*|(?<=[^\W\d_] )[^\W\d_a-z]\w{2,}", say or "")
+        there = self.window.text.casefold() if self.window and hasattr(self.window, "url") else ""
+        return bool(left) and all(words.wants_words(x) and not MORE.search(tongue.en(x)) for x in left) and len(facts) > 1 and all(f.casefold() in there for f in facts)
 
     def honest(self):
         """What can be said about the last press when nobody knows whether it worked."""
@@ -2571,7 +2591,13 @@ class TerpPilot:
             elif hit.kind == "far tab":
                 self.window = desktop.tab(*hit.value, page, stay=False)
             elif hit.kind == "scroll" and web:
-                page.scroll(hit.value)
+                try:
+                    page.scroll(hit.value)
+                except Stop as e:
+                    if str(e) != "this is already the top":
+                        raise
+                    self.first = self.first or spent()      # "go back up and play it": it is up there, so the rest can follow
+                    return end("done", "This is already the top.", quick=True, proof=["seen"])
             elif hit.kind == "scroll":
                 self.act(step, page)
                 self.steps.pop()
