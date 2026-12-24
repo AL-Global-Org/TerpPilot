@@ -95,7 +95,9 @@ class No(RuntimeError):
 
 # ---- what is there ----------------------------------------------------------
 def get(url, send=None, wait=2, key=""):
-    ask = urllib.request.Request(url, json.dumps(send).encode() if send is not None else None, {"Content-Type": "application/json", **({"Authorization": "Bearer " + os.environ[key]} if key else {})})
+    ask = urllib.request.Request(url, json.dumps(send).encode() if send is not None else None, {"Content-Type": "application/json"})
+    if key:
+        ask.add_unredirected_header("Authorization", "Bearer " + os.environ[key])          # a redirect to somewhere else does not take the key along
     way = [urllib.request.ProxyHandler({})] if not key or parts.at_home(dict(address=url)) else []       # what is on this PC or one nearby never goes through a proxy
     with urllib.request.build_opener(*way).open(ask, timeout=wait) as r:
         return json.loads(r.read() or b"{}")
