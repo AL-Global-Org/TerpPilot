@@ -795,7 +795,7 @@ def recycled(host, paths, **more):
         known(host, {}, {os.path.dirname(p) for p in paths})
         if held:
             paths[:] = held                         # only these are left to do
-            raise Held((f"Put back {count - len(bad)} of {count} files. " if len(bad) < count else "") + " ".join(bad[:3]) + " Say undo once more in a moment.")
+            raise Held((f"Put back {count - len(bad)} of {count} files. " if len(bad) < count else "") + " ".join(bad[:3]) + " Ask me the same way again in a moment.")
         if len(bad) == len(paths):
             raise Left(" ".join(bad[:3]))
         return bad
