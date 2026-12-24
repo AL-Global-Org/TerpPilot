@@ -46,7 +46,7 @@ Lists, forms and copying between windows have been tried on practice pages, not 
 
 ## Dictation
 
-Hold **Ctrl+Alt+D**, speak, let go. Your words are typed where the cursor is. No call is needed, and your voice stays on this PC. In a call, "type everything I say" does the same until you say "done". With the live voice, OpenAI hears that as well.
+Hold **Ctrl+Alt+D**, speak, let go. Your words are typed where the cursor is. No call is needed, and your voice stays on this PC, unless you chose ears on another one. In a call, "type everything I say" does the same until you say "done". With the live voice, OpenAI hears that as well.
 
 On the way: "new line", "new paragraph", "scratch that", "no, make that Thursday". If there is no box to type in, the text waits on the clipboard. Names it always gets wrong go into Settings, "Your words". Dictation is English only, and it never goes into a terminal, because there every line can run.
 

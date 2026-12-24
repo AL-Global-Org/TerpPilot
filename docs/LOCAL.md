@@ -18,7 +18,7 @@ TerpPilot reads the names of the buttons and fields in a window and writes short
 - **12 to 16 GB:** a 12B to 14B model with thinking **on**. Gemma 4 12B needs about 10 GB with a 32k context. It gets most things right, and you wait for it.
 - **Less than that:** nobody has measured it yet. Short commands such as "scroll down" or "open Discord" need no model and are quick on any PC.
 
-Leave room for speech recognition: about 2.5 GB on the card, or use `-Gpu off` to hear on the processor.
+Leave room for speech recognition: about 2.5 GB on the card, or use `-Gpu off` to hear on the processor. A [better voice](#4-give-it-a-better-voice-or-other-ears) wants 1 to 3 GB more. The settings page says what is free.
 
 **Thinking on or off?** It depends on the model, so measure it. With Qwen 3.8 27B, off is quicker and was at least as accurate, so the installer turns it off for Qwen 3 models of 27B to 32B. With Gemma 12B, off made it change the wrong thing far too often. It is one line in `data/setup.toml`: `effort = "none"`. Hard questions still get thought about either way.
 
@@ -81,6 +81,32 @@ The text of your windows then travels over your network without encryption, and 
 
 It sends your model a request as long as a real one and checks that it saw the beginning. That catches the usual problem: a context that is too short.
 
+## 4. Give it a better voice, or other ears
+
+Windows' own voice needs nothing and is quick, but plain. A voice model on your graphics card sounds better, and the small ones fit beside the model that plans. It runs in a program of its own, a speech server. TerpPilot looks for one on this PC and shows it in **Settings** under **Voice** and **Ears**. Press **Hear it** or **Try**, then click the row.
+
+**KoboldCpp** is one file for Windows and needs no installation. Download `koboldcpp.exe` from [its releases](https://github.com/LostRuins/koboldcpp/releases) (`koboldcpp-nocuda.exe` for cards that are not NVIDIA's) and a voice from [its collection](https://huggingface.co/koboldcpp/tts/tree/main). Then:
+
+```powershell
+.\koboldcpp.exe --skiplauncher --quiet --host 127.0.0.1 --usecuda 0 --ttsgpu --ttsmodel supertonic-3-q8_0.gguf
+```
+
+Three voices from that collection on an RTX 5090, six sentences twice each, after the first one:
+
+| Voice | One sentence is ready after | Room on the card |
+|---|---|---|
+| Supertonic 3 (`supertonic-3-q8_0.gguf`) | 0.11 s (0.08 to 0.16) | 1.2 GB |
+| Chatterbox Turbo (`chatterbox-turbo-q8_0.gguf`) | 0.53 s (0.36 to 0.63) | 2.8 GB |
+| Qwen3-TTS 0.6B (`qwen3-tts-0.6b-q8_0.gguf`, with `--ttswavtokenizer qwen3-tts-tokenizer-q8_0.gguf`) | 1.45 s (0.48 to 1.92) | 3.0 GB |
+
+Without `--quiet` it writes all it is given into its window. The first sentence after the server starts can take 20 seconds. `--whispermodel` with a model from [this collection](https://huggingface.co/koboldcpp/whisper/tree/main) gives the same program ears, and `--model` a model that plans.
+
+**Others that were tried:** [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) (voices, port 8880) and [Speaches](https://github.com/speaches-ai/speaches) (voices and ears, port 8000), both in Docker. Anything else that answers like OpenAI's `/v1/audio/speech` or `/v1/audio/transcriptions` should work, if it can send the voice as WAV.
+
+**On another PC:** start it there so that your network can reach it, type its address on the settings page and press **Find**. What you say or hear then travels over your network without encryption, unless the address begins with https. A server that wants a password does not work yet.
+
+**When it is off,** this PC's own voice and ears take over with that very sentence, and TerpPilot tells you once. It looks every 20 seconds whether the server is back.
+
 ## Fine-tuning the settings
 
 Everything is in `data/setup.toml`:
@@ -104,9 +130,11 @@ model = "a-bigger-one"
 [voice]
 use = "local"                   # or "none" for typing only
 name = "Zira"                   # any voice from Windows Settings, Time and language, Speech
+# engine = "server"             # or a voice on a speech server: address, and model and speaker if it has several
+# address = "http://127.0.0.1:5001/v1"
 
 [ears]
-use = "auto"                    # "large" is the most accurate, "small" and "tiny" are lighter
+use = "auto"                    # "large" is the most accurate, "small" and "tiny" are lighter. "server" with an address: a speech server
 device = "auto"                 # "gpu" or "cpu"
 ```
 
@@ -121,12 +149,15 @@ You can mix. A local brain with ChatGPT's live voice sounds better and keeps you
 | Ten seconds before anything happens | The model thinks first, or part of it is on the processor. Check `ollama ps`, try `effort = "low"`, or use a smaller model |
 | It says done, but it is not | Too small a model, or thinking is off and yours needs it. Delete the `effort` line, or go one size up |
 | It mishears you | `install.cmd -Keep -Gpu on` with an NVIDIA card, or `use = "large"` under `[ears]` |
+| "Your speech server ... does not work" | The rest of that sentence says why. This PC does it meanwhile, and nothing is lost. Start the server again, and it goes back by itself |
+| The graphics card holds this PC's speech model as well | The start phrase, and "tell me when they say my name", listen all the time. That is always done here and never sent to a server |
+| Your speech server is not on the settings page | Only the usual ports on this PC are looked at. Type its address there and press **Find** |
 | It starts in the middle of your sentence | When the brain is ready, a good third of a second of quiet after a whole sentence is enough, otherwise it is half a second. When something is missing ("send the invoice") or more is likely to come it waits longer, up to three seconds, and after two long pauses it waits longer for you in general. Just go on: what you add counts as a change |
 | Diagrams come out empty or odd | They are the hardest thing it does. Give `[thinker]` a bigger model |
 
 ## What you do without
 
-Compared with Claude and the live voice: the voice is plainer, it cannot search the web by itself, background agents are off (they are Claude's own), and diagrams depend a lot on the model.
+Compared with Claude and the live voice: Windows' own voice is plainer (you can [give it a better one](#4-give-it-a-better-voice-or-other-ears)), it cannot search the web by itself, background agents are off (they are Claude's own), and diagrams depend a lot on the model.
 
 ## Add your model to the table
 

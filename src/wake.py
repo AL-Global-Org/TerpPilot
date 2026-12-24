@@ -105,12 +105,15 @@ class Wake:
 
     def look(self):
         """Should it wait for the phrase now? Asked every two seconds; the bar opens and closes the microphone."""
-        want = self.phrase if self.phrase and getattr(self.s.ears, "model", None) and not native.locked() else ""
+        model = getattr(self.s.ears, "model", None)
+        want = self.phrase if self.phrase and model and not getattr(model, "lacks", False) and not native.locked() else ""
         if not want and not self.mode:
             self.judge = None                   # it holds on to the model, and with it to the memory on the graphics card
         if want != self.told:
             self.told = want
             self.s.push(t="wait", phrase=want, on=bool(self.phrase))
+            if want:
+                self.sound.put("ready")
 
     def listens(self):
         return bool(self.mode or self.told)
@@ -170,6 +173,10 @@ class Wake:
         self.s.push(t="catch", on=False)
 
     def take(self, x):
+        if x == "ready":                        # with a speech server as his ears, this PC's own model is loaded only now
+            if self.s.ears.model and not ears.own(self.s.ears.model):
+                self.s.push(t="note", text="The start phrase needs a speech model on this PC, and there is none")
+            return
         if x == "press":
             return self.fresh()
         if x in ("release", "tap"):
@@ -251,7 +258,7 @@ class Wake:
         return self.spare > 0 or bool(self.levels) and ears.usual(self.levels) > 1.5 * self.usual
 
     def hears(self, sound):
-        model, start = self.s.ears.model, time.process_time()
+        model, start = ears.own(self.s.ears.model), time.process_time()
         if not model:
             return False
         judge = self.judge

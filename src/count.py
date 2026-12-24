@@ -522,6 +522,8 @@ class Count:
             self.host.s.stilled = time.perf_counter()
         elif kind == "note":
             self.host.log("note", text=data)
+        elif kind == "served":
+            self.host.s.served(*data)
 
     def name_by(self):
         """Which columns say what a row is called: the one with the most words, and with a first and a last name both."""

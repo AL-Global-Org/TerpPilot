@@ -168,7 +168,7 @@ def windows():
 def page():
     import app_test, bar_test, choices_test as ct; soak.how()         # the stand-in for the driver waits for this
     app, out = ct.app, Path(app_test.OUT).parent / "inbox-test"; out.mkdir(parents=True, exist_ok=True); model, at = ct.serve("Anna", "small-one"); model.plan.update(say=['{"do":"ask","say":"Anna here"}'])
-    ct.choices.SERVERS = {at: "Ollama"}; ct.accounts.state, ct.accounts.used = lambda who: "in", lambda s=None: []; ct.write(f'[brain]\nuse = "local"\naddress = "{at}"\nmodel = "small-one"\n[voice]\nuse = "none"\n[ears]\nuse = "off"\n[addons]\nuse = ["inbox"]\n')
+    ct.choices.SERVERS, ct.choices.SPEECH = {at: "Ollama"}, []; ct.accounts.state, ct.accounts.used = lambda who: "in", lambda s=None: []; ct.write(f'[brain]\nuse = "local"\naddress = "{at}"\nmodel = "small-one"\n[voice]\nuse = "none"\n[ears]\nuse = "off"\n[addons]\nuse = ["inbox"]\n')
     data = ct.HOME / "data"; server = app.Server(port=47643, logs=data / "calls"); app.DATA = data; kept = lambda: json.loads((data / "settings.json").read_text("utf-8")) if (data / "settings.json").exists() else {}
 
     def ready(server):

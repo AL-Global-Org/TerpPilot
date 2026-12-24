@@ -67,7 +67,7 @@ class Stub(speech.Reader):
 
 asked, real = [], speech.choose
 def voice(engine, plays=True):
-    speech.choose, sent, told = lambda tell=None: engine, [], []
+    speech.choose, sent, told = lambda *_: engine, [], []
     def push(**m):
         sent.append(m)
         if plays and m.get("wav"): v.spoke(m["n"], False); v.spoke(m["n"], True)
