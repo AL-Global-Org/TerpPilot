@@ -12,7 +12,7 @@ import privacy
 import reflex
 import undo
 import words
-from pc import Trouble, keep
+from pc import Declined, Trouble, keep
 
 NEAR, AGAIN = 600, 60           # seconds that "the list" means the one just spoken of; that "add bread" alone does
 SHOPPING, TODO, NOTES = "shopping", "to-do", "notes"
@@ -408,7 +408,7 @@ class Lists:
         if sure or about and (how.search(said) and all(map(named, items)) if both else how.search(said) or not any(words.strange(x, said)[0] for x in items)):
             return
         if not self.host.approve(what, ", ".join(items)):
-            raise Trouble("he said no, so nothing was changed")
+            raise Declined("he said no, so nothing was changed")
 
     def add(self, step, name, items, sure):
         if not items:

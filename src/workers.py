@@ -1419,7 +1419,7 @@ After a start say in a few words that an agent is on it, never that the job is d
         touchy = touchy or far - {"file", "files", "folder", "folders", "everything", "all", "every", "any"} or far and not MINE.search(mine)        # "sort my downloads": the files in there
         other = envelope.outside(ask, said, getattr(getattr(getattr(self.host, "terppilot", None), "window", None), "text", ""))
         if said and (touchy or other or count - len(new) < 2 and not WANTS.search(now)) and not self.host.approve(what, whole(ask, 500)):
-            raise pc.Trouble("he did not say yes, so no agent was told that")
+            raise pc.Declined("he did not say yes, so no agent was told that")
 
     def open(self, x):
         if x.state in BUSY + ("queued",):

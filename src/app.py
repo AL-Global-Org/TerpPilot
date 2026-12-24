@@ -1455,8 +1455,12 @@ class Session:
                 self.pending.update(at=now, again=True)
                 return self.speak(self.pending["question"])
             if not (self.wants_else(text) and not self.speaking and began > self.stilled + .3):
-                return self.settled(text, began)    # an answer to the question, or nothing at all
-            self.answer(False, "later")         # nobody of his own work waits for this one, and what he wants himself comes first
+                p = self.pending
+                self.settled(text, began)       # an answer to the question, or nothing at all
+                if not p["done"].is_set() or p["yes"] or not words.instead(text):
+                    return                      # "No, just open the folder" is a no and a new request
+            else:
+                self.answer(False, "later")         # nobody of his own work waits for this one, and what he wants himself comes first
         if earlier and began - until < (8 if words.trails(earlier) else 2.5):
             if not words.trails(earlier) and not words.lacks(earlier):
                 self.breaths.append(began - until)

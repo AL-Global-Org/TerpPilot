@@ -18,7 +18,7 @@ import pc
 import reflex
 import tongue
 import words
-from pc import Trouble
+from pc import Declined, Trouble
 from privacy import Privacy, Sure
 
 STEP, WINDOW, BACK_TO = 1.0, 5.5, 30                 # while somebody talks on and on it looks this often, at so much of the end
@@ -265,9 +265,9 @@ class Hearsay:
         said = f"{self.host.order or ''} {self.host.asked or ''}".casefold()
         strange = [x for x in want if x.casefold() not in said and not (x == mine and re.search(r"\bmy (?:own )?name\b|\b(?:mentions?|calls?|says?|for|to) me\b", said))]        # a page may have put it there
         if (strange or not part.on()) and not self.on and not self.host.approve(f"Listen to what this PC plays, {what}", "Other people on a call are heard too. It stays in memory, and is gone when you stop it. While you talk with me, the voice you use gets the sentence with that word"):
-            raise Trouble("he said no, so I am not listening")
+            raise Declined("he said no, so I am not listening")
         if strange and self.on and not self.host.approve(f"Listen {what} as well"):
-            raise Trouble("he said no, so nothing changed")
+            raise Declined("he said no, so nothing changed")
         with self.lock:
             old, new = self.job, not self.on
             both = list(dict.fromkeys([*(old.words if old else []), *want]))[-5:]

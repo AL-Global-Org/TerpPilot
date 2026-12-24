@@ -32,7 +32,7 @@ import words
 from brain import Refused
 from pilot import HIS, RIGHT, RISKY_KEYS, RISKY_LINK, Stop, called, in_view, risky, runs, secret, whole
 from native import k, kind, popups, stretch, u, untouched, w
-from pc import Trouble
+from pc import Declined, Trouble
 
 BUTTONS = dict(left=(0x201, 0x202, 1), right=(0x204, 0x205, 2), middle=(0x207, 0x208, 16))
 HOLD = dict(shift=(16, 4), ctrl=(17, 8), control=(17, 8), alt=(18, 0))
@@ -876,7 +876,7 @@ class Strokes:
 {"do":"drag","file":1,"to":"Drop files here"}  drop a file on this window, or "to" an open folder. file: a found number, a list, "all", "selected", or a name in an open folder window
 {"do":"drag","points":[[x,y],...]}  press, follow this line, release
 {"do":"drag","select":"exact words"}  mark this text on the page
-{"do":"drag","act":"double","at":5}  also right, middle, hover (shows what appears), hold: "seconds":2, or none until he says stop. "key":"space" instead of at: a key
+{"do":"drag","act":"double","at":5}  opens what File Explorer shows, folders too. Also right, middle, hover (shows what appears), hold: "seconds":2, or none until he says stop. "key":"space" instead of at: a key
 {"do":"drag","act":"pick","rows":[3,5,9]}  picks just these. "hold":"shift": a range, "ctrl": adds or drops
 {"do":"drag","act":"pan","way":"right"}  look further right, left, up or down on a canvas or map; "blank" goes to an empty part of the board. {"do":"drag","act":"zoom","way":"in"} in, out or fit. {"do":"drag","act":"undo"} or redo on a canvas
 {"do":"sketch","diagram":"how DNS works, for a beginner"}  a finished diagram inside Excalidraw: anything with a topic. Say what it is about in his own words, with every fact, name and number he gave or that is on the screen and belongs in it: the designer sees neither the screen nor this talk. Never say how it should look unless he did
@@ -1000,7 +1000,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         finally:
             L.card = {}
         if not yes:
-            raise Trouble("he did not say yes, so nothing was moved or pressed")
+            raise Declined("he did not say yes, so nothing was moved or pressed")
         time.sleep(.1)                          # a browser tells a moment later what just changed on its page
         if (self.meant(window.read(), start, end), self.held(window, start)) != asked:
             raise Trouble("the window changed while he was asked, so nothing was moved or pressed")
@@ -1069,7 +1069,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             raise Trouble("the window changed while he was asked, so nothing was moved or pressed")
         if step.get("real"):
             if not MINE.search(self.host.said or "") and not self.ask("Move your own mouse for this"):
-                raise Trouble("I left your mouse alone")
+                raise Declined("I left your mouse alone")
             gaming.keys_free()                  # it may lie over the window this is meant for
             return Real().stroke(points, 400, step.get("button") or "left", self.going)
         if not page:
@@ -1172,7 +1172,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         names, url = ", ".join(os.path.basename(p) for p in paths), getattr(window, "url", "")
         on = next((r["label"] for r in [row or {}] + self.under(window, place) if r.get("label")), "")
         if not self.host.approve(f"Drop {names if len(paths) < 4 else f'{len(paths)} files'} on {on[:60] or 'the page'} in {getattr(window, 'title', '') or window.app}", names[:500]):
-            raise Trouble("the user said no, so no file was dropped")
+            raise Declined("the user said no, so no file was dropped")
         place, same = self.find(window, to)[0], self.unchanged(window)      # it can have moved while he was asked
         if getattr(window, "url", "") != url:
             raise Trouble("another page is showing now, so no file was dropped")
@@ -1234,7 +1234,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if here:
             s.allowed("move", what)
         elif not self.host.approve(what):       # he may have meant a place on the page
-            raise Trouble("the user said no, so nothing was moved")
+            raise Declined("the user said no, so nothing was moved")
         for p in paths:
             self.going()
             s.carry(p, os.path.join(folder, os.path.basename(p)), move)
@@ -1373,7 +1373,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         asked, what = act != "hover" and self.asked(window, spot, spot), None
         if act == "double" and not asked and (what := self.opens(window, there)):
             if not self.ask(what, "A double click opens it"):
-                raise Trouble("he did not say yes, so nothing was opened")
+                raise Declined("he did not say yes, so nothing was opened")
             asked = what
         if asked and (self.aim(window, at, row if isinstance(at, int) else None)[0] != spot or asked is what and self.opens(window, self.under(window, spot)) != what):
             raise Trouble("the window changed while he was asked, so nothing was moved or pressed")
@@ -1385,7 +1385,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         return spot, row, pen
 
     def opens(self, window, rows):
-        """A double click in a list of files opens one, and a program then runs: that is asked about, as when it is opened by its name, and so is a folder. A folder window can hide the ending, so the file itself counts there."""
+        """A double click in a list of files opens one, and a program then runs: that is asked about, as when it is opened by its name. A folder window can hide the ending, so the file itself counts there."""
         if hasattr(window, "tap"):
             return None                         # a page cannot start one
         names = [r["label"] for r in rows if r["role"] in ("ListItem", "DataItem", "Text") and r.get("label")]
@@ -1400,6 +1400,12 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 return f"{'Run' if any(map(os.path.isfile, files)) else 'Open'} {name}"
 
     def poke(self, window, act, at, step):
+        if act == "double" and kind(window.at["window_id"]) == "CabinetWClass" and (row := self.find(window, at)[1]) and row.get("label"):
+            went = self.host.system.enter(window, row["label"])         # File Explorer takes no double click from the background
+            if went is True:
+                return None
+            if went and os.path.isfile(went) and "$recycle.bin" not in went.casefold():
+                return self.host.system.open(went)                      # with the same question before a program as anywhere else
         if act in ("right", "hover"):
             self.background(window)
         (x, y), row, pen = self.gate(window, at, act)
@@ -1502,7 +1508,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         need = asks()
         if need[0]:
             if not self.ask(f"Hold {name} down {f'for {seconds:g} s' if seconds else 'until you say stop'}, which presses it again and again", need[0]):
-                raise Trouble("he did not say yes, so nothing was pressed")
+                raise Declined("he did not say yes, so nothing was pressed")
             if asks() != need:
                 raise Trouble("the window changed while he was asked, so nothing was pressed")
         hwnd = window.at["window_id"]

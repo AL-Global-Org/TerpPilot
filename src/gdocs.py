@@ -24,7 +24,7 @@ from across import COLUMN, GRID, ITEM, ROW, Across, Table, alike, flat
 from listen import whole
 from pilot import Stop
 from office import MANY, boxed, called, cut, letters, number
-from pc import Trouble
+from pc import Declined, Trouble
 
 U, client = page.U, page.client
 HOST = "https://docs.google.com"
@@ -552,7 +552,7 @@ For a question about the text use page."""
         what += [f"replace {filled(lost)}"] * (len(lost) > (0 if what else MANY))        # once he is asked, he hears all of it
         if what:
             if not self.host.approve(undo.big(", and ".join(what)), cut(", ".join(map(flat, far + empty + lost)))):
-                raise Trouble("the user said no, so nothing was changed")
+                raise Declined("the user said no, so nothing was changed")
             self.here(window, key)
             if any(x != was[c] for c, x in self.walk(window, new).items()):
                 raise Trouble("it changed while the question was open, so nothing was done")

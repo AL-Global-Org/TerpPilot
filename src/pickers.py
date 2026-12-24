@@ -19,7 +19,7 @@ import system
 import undo
 import words
 from habits import ASKED, PARTIAL, written_to
-from pc import Trouble
+from pc import Declined, Trouble
 from system import CALLED, KINDS, listed, until
 
 u = c.WinDLL("user32")                      # handles of its own, so the types set here change nothing for the other parts
@@ -246,7 +246,7 @@ class Pickers:
         except pilot.Stop as e:
             raise Trouble(str(e))
         except PermissionError:
-            raise Trouble("the user said no, so it was not opened")
+            raise Declined("the user said no, so it was not opened")
 
     def fill(self, b, name):
         """Put a name in its box the way typing does. Set any other way, the Save window shows the new name and then saves under the old one."""
@@ -303,7 +303,7 @@ class Pickers:
         sure = sure and re.search(r"exist|replace|overwrite", said, re.I)       # his yes was for that and for nothing else
         if not sure and not self.host.approve(f"Replace {os.path.basename(name)}" if b.kind == "save" else f"Answer yes in {b.title}", said):
             press(box, NO)
-            raise Trouble("the user said no, so nothing was replaced. The file window is still open for another name")
+            raise Declined("the user said no, so nothing was replaced. The file window is still open for another name")
         if self.halt or question(box)[0] != said:
             raise Trouble("the question changed before it was answered, so I left it")
         press(box, YES)
@@ -376,7 +376,7 @@ class Pickers:
         names = listed(os.path.basename(p) for p in paths)
         if not all(self.his(step, p) for p in paths) and not self.host.approve(f"Choose {names[:200]} for {self.place(b)}", "; ".join(paths)[:500]):
             press(b.at, CANCEL)
-            raise Trouble("the user said no, so no file was chosen")
+            raise Declined("the user said no, so no file was chosen")
         self.confirm(b, paths[0] if len(paths) == 1 else " ".join(f'"{p}"' for p in paths))
         self.did = f"Chose {names[:200]}"
 
@@ -397,7 +397,7 @@ class Pickers:
         b, said = self.open(step, window, "folder"), set(words.clean(self.host.said or ""))
         if not any(x and said.issuperset(x) for x in (words.clean(to.name), words.clean(str(step.get("in"))))) and not self.host.approve(f"Choose the folder {to.name} for {self.place(b)}", str(to)):
             press(b.at, CANCEL)                 # some pages take everything that is in it
-            raise Trouble("the user said no, so no folder was chosen")
+            raise Declined("the user said no, so no folder was chosen")
         self.confirm(b, str(to))
         self.did = f"Chose the folder {to.name}"
 
@@ -432,11 +432,11 @@ class Pickers:
         same = lambda f: f == low or f in [low + x for x in ends] or not ends and f.startswith(low + ".")
         old = [f.name for f in os.scandir(at) if f.is_file() and same(f.name.casefold())] if at else []
         if old and not self.host.approve(f"Replace {old[0]} in {at.name}" if end or ends else f"Save it as {name} in {at.name}", f"{listed(old)} is already there and would be replaced" if end or ends else f"{listed(old)} is already there and may be replaced"):
-            raise Trouble("the user said no, so nothing was replaced. The file window is still open for another name")
+            raise Declined("the user said no, so nothing was replaced. The file window is still open for another name")
         if not at and not self.host.approve(f"Save it as {name}", "I cannot see which folder this is, so an older file of that name could be replaced"):
-            raise Trouble("the user said no, so nothing was saved. Ask him for the folder")
+            raise Declined("the user said no, so nothing was saved. Ask him for the folder")
         if end and (end[0].casefold() in system.RUNS or c.WinDLL("shlwapi").AssocIsDangerous(w.LPCWSTR(end[0]))) and not self.host.approve(f"Save {name}", "A file of this kind is a program"):
-            raise Trouble("the user said no, so it was not saved")
+            raise Declined("the user said no, so it was not saved")
         self.confirm(b, str(at / name) if at else name, bool(old))      # the whole path: what he was asked about is what gets written
         new = lambda: next((f.name for f in os.scandir(at) if f.name.casefold().startswith(low) and max(f.stat().st_mtime, f.stat().st_ctime) > began - 2), None)
         if at and not until(new, 3, .02):

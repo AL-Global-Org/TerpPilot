@@ -17,7 +17,7 @@ from pathlib import Path
 import pc
 import reflex
 import undo
-from pc import Trouble
+from pc import Declined, Trouble
 
 BRANCH = ""                                 # the tests put a branch of their own in front of every path, so that nothing of his is touched
 NOW = "Software\\Microsoft\\Windows\\CurrentVersion\\"
@@ -315,7 +315,7 @@ class Tweaks:
         show = [f"{undo.big(SET[i]['title'])}: {word(i, a)} now, then {word(i, b)}" + (" (after signing out and in)" if SET[i]["when"] == LATER else "") for i, (_, _, a, b) in plan.items()]
         what = "Change this Windows setting" if len(show) == 1 else f"Change {len(show)} Windows settings"
         if not (self.host.approve(what, many=show) if len(show) > 3 else self.host.approve(what, "\n".join(show))):
-            raise Trouble("the user said no, so nothing was changed")
+            raise Declined("the user said no, so nothing was changed")
         if any(values(state(i)) != values(now) for i, (now, *_) in plan.items()):
             raise Trouble("something else changed those settings while I asked, so I left them")
         first = {i: now for i, (now, *_) in plan.items() if i not in self.kept}

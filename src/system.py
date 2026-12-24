@@ -38,7 +38,7 @@ import tidy
 import undo
 import words
 from pilot import formula, runs, whole
-from pc import Trouble
+from pc import Declined, Trouble
 
 # handles of its own, so the types set here change nothing for the other parts
 u, k, g, dwm, shell = c.WinDLL("user32"), c.WinDLL("kernel32"), c.WinDLL("gdi32"), c.WinDLL("dwmapi"), c.WinDLL("shell32")
@@ -67,7 +67,7 @@ KEEP = {"csrss", "wininit", "winlogon", "lsass", "services", "smss", "dwm", "sys
 KINDS = {"video": "mp4 mkv mov avi webm m4v flv wmv", "picture": "png jpg jpeg jfif webp gif heic heif bmp tif tiff svg avif dng nef cr2 arw", "pdf": "pdf", "document": "docx doc pdf txt md rtf odt", "spreadsheet": "xlsx xls csv ods", "presentation": "pptx ppt key odp",
          "audio": "mp3 wav flac m4a ogg aac opus", "archive": "zip rar 7z tar gz", "app": "exe msi msix", "folder": "", "file": ""}
 KINDS = {name: set(x.split()) for name, x in KINDS.items()}
-CALLED = {"photo": "picture", "image": "picture", "screenshot": "picture", "recording": "video", "clip": "video", "movie": "video", "doc": "document", "word doc": "document", "text file": "document", "sheet": "spreadsheet", "song": "audio",
+CALLED = {"photo": "picture", "image": "picture", "screenshot": "picture", "recording": "video", "clip": "video", "movie": "video", "doc": "document", "word doc": "document", "text file": "document", "text": "document", "note": "document", "sheet": "spreadsheet", "song": "audio",
           "zip": "archive", "zip file": "archive", "slide": "presentation", "powerpoint": "presentation", "download": "file", "installer": "app", "pdf file": "pdf", "video file": "video"}
 SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv", "site-packages", "$recycle.bin", "appdata"}
 GLUE = str.maketrans("", "", " -_.,;()[]{}&+#'!@~=")                     # what stands between the words of a file name
@@ -113,9 +113,9 @@ def nice(exe):
 
 
 def starts(path):
-    """Does opening this run something? A name is enough. What has no ending, such as a folder, counts as well."""
+    """Does opening this run something? A name is enough, and one without an ending counts as well. A folder only opens, unless its own name makes something else of it."""
     ext = os.path.splitext(path)[1].casefold()
-    return ext in RUNS or bool(c.WinDLL("shlwapi").AssocIsDangerous(w.LPCWSTR(ext)))
+    return not (os.path.isdir(path) and not ext.startswith(".{")) and (ext in RUNS or bool(c.WinDLL("shlwapi").AssocIsDangerous(w.LPCWSTR(ext))))
 
 
 def simple(name):
@@ -747,7 +747,7 @@ class Files:
                         if n and ext in tidy.READS:
                             may.append((t, n, d, name))
                         continue
-                    found[os.path.join(d, name)] = (100 + sum(hits) + (len(want) > 1 and "".join(want) in flat), t, n)
+                    found[os.path.join(d, name)] = (100 + sum(hits) + (len(want) > 1 and "".join(want) in flat) + (ext == "folder" and "".join(want) == flat), t, n)     # "the harbor folder" is Harbor, not a newer harbor_old
                 else:
                     found[os.path.join(d, name)] = (100, t, n)
         see((d, *r) for d, rows in there for r in rows)
@@ -938,7 +938,7 @@ BRIGHT = re.compile(r"(?:(?:set|turn|put) )?(?:the |my )?(?:screen |monitor )?br
 SETTING = re.compile(r"(?:(?:open|go to|show me|show|take me to|bring up|pull up) )?(?:up )?(?:the |my )?(windows )?(.+?) settings?(?: (?:page|menu))?")
 SEEK = re.compile(rf"(find|open|show me|pull up|bring up|where(?:'s| is)|play|look for)(?: me)? (?:the |that |my |a |an )*?(?:(last|latest|newest|most recent|recent) )?({THINGS})s?(?: (?:that )?(?:i|we)(?: (?:just|have|had))? (recorded|downloaded|made|took|saved|got|edited|worked on|exported|had))?"
                   rf"(?: (?:from|in|on) (?:the |my )?(downloads|documents|desktop|pictures|videos|recordings)(?: folder)?)?(?: (?:from |on )?({WHEN}))?")
-AGAIN = re.compile(r"(open|play|show|copy|unzip|unpack|extract) (?:it|that|that one|(?:the )?(first|second|third|fourth)(?: one)?)|(show) (?:it|me|that|me where it is)(?: in (?:the|its) folder)")
+AGAIN = re.compile(r"(open|play|show|copy|unzip|unpack|extract) (?:it|that|that one|(?:the )?(first|second|third|fourth)(?: one)?|(?:that|this|the) (?P<kind>file|folder|picture|photo|image|screenshot|recording|video|document|pdf))|(show) (?:it|me|that|me where it is)(?: in (?:the|its) folder)")
 HOLDS = r"(?:setup|layout|windows|window layout|window setup|arrangement)"
 KEEP_AS = re.compile(rf"(?:save|remember|keep|store) (?:(?:this|my|the|these|current|how my) )*{HOLDS}(?: are)? (?:as|under|called|and call it) (?:my |the )?(.+?)(?: {HOLDS})?|(?:save this as|call this|make this) my (.+?) {HOLDS}")
 PUT_UP = re.compile(rf"(?:(?:open|load|use|put up|put|show me|show|start|set up|switch to|go to|bring up|restore|get) )?(?:up )?(?:the |my )?(.+?) {HOLDS}(?: (?:back|up))?")
@@ -1197,7 +1197,7 @@ class System:
             raise Trouble(f"there is no layout called {name}; " + (f"there is {listed(every)}" if every else f"put the windows where you want them and say: save this layout as {name}"))
         if to == "forget":
             if not self.host.approve(f"Forget the window layout {had}"):
-                raise Trouble("the user said no, so I kept it")
+                raise Declined("the user said no, so I kept it")
             del every[had]
             return self.save()
         rows, at, failed = every[had], pc.screens(), []
@@ -1239,7 +1239,7 @@ class System:
             raise Trouble("there are no open windows to remember")
         apps, screens = listed(dict.fromkeys(nice(r["app"]) for r in rows)), len({r["n"] for r in rows})
         if had and not self.host.approve(f"Replace the window layout {had}", f"It becomes {apps}"):
-            raise Trouble("the user said no, so I kept the old one")
+            raise Declined("the user said no, so I kept the old one")
         self.kept["layouts"][had or name] = rows
         self.save()
         return f"Saved {had or name}: {apps}" + (f", on {screens} screens." if screens > 1 else ".")
@@ -1438,7 +1438,7 @@ class System:
             if hasattr(self.host, "private"):
                 self.host.private()             # what is copied stands on the card, and must not get into the logs
             if not self.host.approve(what, text if kind == "text" else ""):
-                raise Trouble("the user said no, so nothing was pasted")
+                raise Declined("the user said no, so nothing was pasted")
             time.sleep(.12 * web)               # a browser tells us a moment late what just changed on its page
             window.read()
             L.check()                           # "yes", and "stop" right after it
@@ -1484,6 +1484,12 @@ class System:
         want = "|".join(map(re.escape, tidy.wanted(step.get("words"))))         # right before what he looks for: his earlier sentences are in there as well
         deep = bool(want and re.search(rf"\b(?:about|mention\w*|says?|talks?|words? in)\b(?:\W+\w+){{0,4}}?\W+(?:{want})", self.host.said or "", re.I))
         hits, n, behind = self.files.find(step.get("words"), kind, where, step.get("when"), deep and not step.get("open"))
+        if not kind and not deep and step.get("words") and (not hits or self.files.how):        # no file is called that: perhaps a folder is
+            guess, dirs = self.files.how, self.files.find(step.get("words"), "folder", where, step.get("when"))
+            if dirs[0] and (not hits or not self.files.how):
+                hits, n, behind = dirs
+            else:
+                self.files.how = guess
         self.every, self.fresh = [p for p, *_ in hits], time.time()
         self.found, how = self.every[:8], self.files.how
         late = f" I am still looking through {listed(os.path.basename(b) for b in behind)}." if behind else ""
@@ -1508,13 +1514,66 @@ class System:
             start = fits[0][1]
         if starts(path):
             if not self.host.approve(f"Run {os.path.basename(path)}", "This file is a program"):
-                raise Trouble("the user said no, so it was not opened")
+                raise Declined("the user said no, so it was not opened")
         before, stem = {x[0]: x[3] for x in self.windows()}, os.path.splitext(os.path.basename(path))[0].casefold()[:30]
         start()
         new = lambda: next((x[0] for x in self.windows() if x[0] not in before or before[x[0]] != x[3] and stem in x[3].casefold()), None)
         if not until(new, 6, .04):
-            return f"Windows took {os.path.basename(path)}, but no window has come up for it yet."
+            return f"Windows took {os.path.basename(path)}, but no window has come up for it yet. Do not open it again: that would open it twice."
         self.front(new())
+
+    def enter(self, window, label):
+        """A double click for File Explorer: goes into the folder that is shown there under this name. True when it is in there, the path when it is a file, and nothing when that is not certain."""
+        import pythoncom                        # the first one that needs it loads it, and two threads doing so at once can wait for each other
+        out = []
+
+        def go():                               # Explorer only says which tab is showing to a thread of the old kind, and the others here are not
+            pythoncom.CoInitialize()
+            try:
+                out.append(self.step_in(window.at["window_id"], label))
+            except Exception as e:
+                out.append(e)
+            finally:
+                pythoncom.CoUninitialize()
+        t = threading.Thread(target=go, daemon=True)
+        t.start()
+        t.join(12)
+        if not out:
+            raise Trouble("File Explorer does not answer")
+        if isinstance(out[0], Trouble):
+            raise out[0]
+        return None if isinstance(out[0], Exception) else out[0]
+
+    @staticmethod
+    def step_in(h, label):
+        import pythoncom
+        import win32com.client
+        from win32com.shell import shell as com
+        name, top = label.casefold(), pythoncom.MakeIID("{4C96BE40-915C-11CF-99D3-00AA004AE837}")
+        front = native.u.FindWindowExW(w.HWND(h), None, "ShellTabWindowClass", None)      # the tab that is showing comes first. Before Windows 11 there are none
+        x = None
+        for one in win32com.client.Dispatch("Shell.Application").Windows():       # each tab counts as a window of its own here
+            try:
+                if int(one.HWND) == h and (not front or one._oleobj_.QueryInterface(pythoncom.IID_IServiceProvider).QueryService(top, com.IID_IShellBrowser).GetWindow() == front):
+                    x = one
+            except (pythoncom.com_error, AttributeError):       # one that is just closing
+                continue
+        hits = [i for i in x.Document.Folder.Items() if name and name in (str(i.Name).casefold(), os.path.basename(str(i.Path)).casefold())] if x else []
+        if len(hits) != 1:
+            return None
+        path = str(hits[0].Path)
+        if not hits[0].IsFolder or os.path.isfile(path):        # Windows counts a zip as a folder
+            return path
+        x.Navigate2(path)
+
+        def arrived():
+            try:
+                return os.path.normcase(str(x.Document.Folder.Self.Path)) == os.path.normcase(path)
+            except (pythoncom.com_error, AttributeError):       # between two folders
+                return False
+        if not until(arrived, 4, .05):
+            raise Trouble(f"{label} did not open")
+        return True
 
     def allowed(self, how, what, to=""):
         """His own words were clear, or he says yes now. That includes where to: a file's name or a page can ask for that as well.
@@ -1523,7 +1582,7 @@ class System:
         now = getattr(self.host, "order", "") or said
         clear = disguise.ordered(rule, now) or to and not words.strange(to, now)[0] and rule.search(said) and not words.has_order(now) and not disguise.ASKS.search(" ".join(words.clean(now)))
         if (not clear or words.strange(to, said)[0]) and not self.host.approve(what):
-            raise Trouble("the user said no, so nothing was changed")
+            raise Declined("the user said no, so nothing was changed")
 
     def do_file(self, step, window):
         n, how, to = step.get("n") or 1, str(step.get("how") or "open"), str(step.get("to") or "").strip()
@@ -1551,7 +1610,7 @@ class System:
             return self.clip.files(paths)
         if how == "delete":
             if not self.host.approve(f"Move {len(paths)} things to the Recycle Bin" if len(paths) > 1 else f"Move {names} to the Recycle Bin", [os.path.basename(p) for p in paths]):
-                raise Trouble("the user said no, so nothing was deleted")
+                raise Declined("the user said no, so nothing was deleted")
             with self.noting(step, "deleted") as did:
                 for drive in {os.path.splitdrive(p)[0] for p in paths}:
                     part = [p for p in paths if os.path.splitdrive(p)[0] == drive]
@@ -1581,7 +1640,7 @@ class System:
         usual = any(folder == p for ps in self.files.places.values() for p in ps)
         if len(paths) > 8 or out or not usual and envelope.away(folder, self.host.said or "", [p for ps in self.files.places.values() for p in ps]) or not usual and tidy.windows_own(folder) and path(to) not in path(self.host.said or ""):         # more than he has seen in the list; or "windows" was a word of his and the folder is Windows' own
             if not self.host.approve(f"{how.capitalize()} {f'{len(paths)} things' if len(paths) > 1 else whole(names, 200)} to {folder if out else folder.name or folder}", [os.path.basename(p) for p in paths]):
-                raise Trouble("the user said no, so nothing was changed")
+                raise Declined("the user said no, so nothing was changed")
         elif how == "move" or not usual:        # a copy in his own usual folders does no harm
             self.allowed(how, f"{how.capitalize()} {whole(names, 200)} to {folder.name}", to if re.match(r"[a-zA-Z]:", to) else re.split(r"[\\/]", to)[0])       # "documents/2026": a new folder in one he named
         if not folder.is_dir():
@@ -1600,7 +1659,7 @@ class System:
                             raise Trouble("stopped")
                         self.carry(p, str(folder / os.path.basename(p)), how == "move", did, new)
                     except Trouble as e:
-                        raise Trouble(f"{e}. {i} of {len(paths)} were done by then" + ("; \"put the files back\" undoes that" if did else "")) if i else e
+                        raise type(e)(f"{e}. {i} of {len(paths)} were done by then" + ("; \"put the files back\" undoes that" if did else "")) if i else e
         finally:
             new and undo.made(self.host, new, "the copy" if len(new) == 1 else "the copies")
 
@@ -1628,7 +1687,7 @@ class System:
         """Many names at once. He sees all of them first."""
         show = [f"{os.path.basename(a)} becomes {os.path.basename(b)}" for a, b in pairs]
         if not self.host.approve(f"Rename {len(pairs)} file{'s' * (len(pairs) != 1)}", "\n".join(show)):
-            raise Trouble("the user said no, so nothing was renamed")
+            raise Declined("the user said no, so nothing was renamed")
         with self.noting(step, "renamed") as did:
             tidy.rename(pairs)
             did += [["move", a, b] for a, b in pairs]
@@ -1667,7 +1726,7 @@ class System:
         what = [f"move {some(len(moves))} into folders"] * bool(moves) + [f"put {len(out)} in the Recycle Bin"] * bool(out)
         plan = [tidy.counted(into)] * bool(moves) + [f"Recycle Bin {len(out)}, {listed(dict.fromkeys(x for _, x in out))}: " + listed(os.path.basename(p) for p, _ in out)] * bool(out)
         if not self.host.approve(f"Tidy {folder.name}: {listed(what)}", "\n".join(plan)):
-            raise Trouble("the user said no, so nothing was moved")
+            raise Declined("the user said no, so nothing was moved")
         busy, made = 0, [str(folder / x) for x in dict.fromkeys(into) if not (folder / x).exists()]
         with self.noting(step, f"tidied {folder.name}", made, [["move", a, b] for a, b in moves] + [["bin", p] for p, _ in out]) as did:
             for a, b in moves:
@@ -1789,7 +1848,7 @@ class System:
         same = os.path.normcase(a) == os.path.normcase(b)
         if os.path.exists(b) and not same:
             if not self.host.approve(f"Replace {os.path.basename(b)} in {os.path.basename(os.path.dirname(b))}", "The old one goes to the Recycle Bin"):
-                raise Trouble(f"{os.path.basename(b)} already exists there, so I left both as they are")
+                raise Declined(f"{os.path.basename(b)} already exists there, so I left both as they are")
             recycle(b)
             if move and did is not None:
                 did.append(["bin", b])
@@ -2188,7 +2247,7 @@ class System:
         for _ in range(4):
             mine |= {p[0] for p in every if p[4] in mine and simple(p[1]) not in KEEP and p[0] != os.getpid()}
         if not self.host.approve(f"Force {nice(exe)} to close", "It is not responding" if u.IsHungAppWindow(h) else "Anything unsaved in it is lost"):
-            raise Trouble("the user said no, so it was left alone")
+            raise Declined("the user said no, so it was left alone")
         for p in mine:
             if x := k.OpenProcess(1, False, p):
                 k.TerminateProcess(x, 1)
@@ -2201,7 +2260,7 @@ class System:
         to = dict(shutdown="shut down", reboot="restart").get(to, to)
         if to in ("restart", "shut down"):
             if not self.host.approve("Restart the PC" if to == "restart" else "Shut the PC down", "Open apps are asked to close first"):
-                raise Trouble("the user said no, so the PC stays on")
+                raise Declined("the user said no, so the PC stays on")
             ok = self.power.down(to == "restart")
             if ok:
                 self.down = time.time()
@@ -2297,8 +2356,8 @@ class System:
             where = m[5] or ("downloads" if m[4] == "downloaded" or m[3] == "download" else "recordings" if m[4] == "recorded" and m[3] in ("video", "clip", "file") else None)
             step = dict(do="sys", act="find", kind=m[3], **({"in": where} if where and (where in self.files.places) else {}), **(dict(when=m[6]) if m[6] else {}))
             return dict(step, open=True) if m[1] in ("open", "play", "pull up", "bring up", "show me") and (m[2] or m[6]) else step
-        if self.found and time.time() - self.fresh < 45 and (m := AGAIN.fullmatch(t)) and (n := reflex.FIRSTS.get(m[2], 0)) < len(self.found):
-            how = "show" if m[3] or t.startswith("show it in") else dict(play="open", show="open", unpack="unzip", extract="unzip").get(m[1], m[1])
+        if self.found and time.time() - self.fresh < 45 and (m := AGAIN.fullmatch(t)) and (n := reflex.FIRSTS.get(m[2], 0)) < len(self.found) and (not m["kind"] or (m["kind"] == "folder") == os.path.isdir(self.found[n])):
+            how = "show" if m[4] or t.startswith("show it in") else dict(play="open", show="open", unpack="unzip", extract="unzip").get(m[1], m[1])
             return dict(do="sys", act="file", n=n + 1, how=how)
         if re.fullmatch(r"(?:cancel|abort|stop) (?:the )?(?:shut ?down|restart|reboot)", t):
             return dict(do="sys", act="power", to="cancel")

@@ -34,7 +34,7 @@ import undo
 import when
 import words
 from native import u
-from pc import Alarm, Trouble, clock, held, news
+from pc import Alarm, Declined, Trouble, clock, held, news
 
 k = c.WinDLL("kernel32", use_last_error=True)
 for f, args, out in ((k.CreateEventW, [c.c_void_p, w.BOOL, w.BOOL, w.LPCWSTR], w.HANDLE), (k.SetEvent, [w.HANDLE], w.BOOL), (k.CloseHandle, [w.HANDLE], w.BOOL),
@@ -604,7 +604,7 @@ After these, end with done and no expect.'''
             raise Trouble("he did not ask for this himself, so it was not done")
         now = key(getattr(self.host, "order", "") or said)             # "tell me when the pasta is done" was about the pasta
         if (not ASKED[kind].search(now) or any(foreign(t, said) for t in texts)) and not self.host.approve(what, "; ".join(texts)):
-            raise Trouble("he said no, so nothing was saved")
+            raise Declined("he said no, so nothing was saved")
 
     # ---- routines ----------------------------------------------------------
     def steps(self, name):
@@ -638,7 +638,7 @@ After these, end with done and no expect.'''
     def replaces(self, name, steps):
         old = self.state["routines"].get(self.names.get(key(name)), {}).get("steps")
         if old and old != steps and not self.host.approve(f"Replace {one(name)}", "; ".join(old)):
-            raise Trouble("he kept the old one")
+            raise Declined("he said no, so the old one stays")
 
     def routine(self, step, _):
         steps, name = step.get("steps"), one(step.get("name"))
@@ -668,7 +668,7 @@ After these, end with done and no expect.'''
         name = self.find(step.get("name"))
         self.his("routine", "")
         if not self.host.approve(f"Delete the routine {name}", "; ".join(self.steps(name))):
-            raise Trouble("he wants to keep it")
+            raise Declined("he wants to keep it")
         self.change({name: None})
 
     def keep(self, step, _):
@@ -696,7 +696,7 @@ After these, end with done and no expect.'''
         said = getattr(self.host, "order", None) or self.host.said or ""
         named = bool(foreign(name, "")) or f" {key(name)} " in f" {key(said)} "
         if (foreign(f"{name} {text}", said) or not named) and not self.host.approve(f"Start {name}{': ' * bool(text)}{text}", [x.replace("{it}", text or "...") for x in self.steps(name)]):
-            raise Trouble("he said no")
+            raise Declined("he said no")
         self.begin(name, what)
 
     def begin(self, name, what=""):
@@ -768,7 +768,7 @@ After these, end with done and no expect.'''
             if not step.get("cancel"):
                 return self.timers.said(mine)
             if (back := [t for t in mine if when.often(t)]) and not self.host.approve("Take this off the schedule" + (f", {when.at_times(mine[0])}" if len(mine) == 1 else ""), "; ".join(t["what"] + (f", {when.at_times(t)}" if when.often(t) else "") for t in mine)):
-                raise Trouble("he wants to keep it" if len(back) == 1 else "he wants to keep them")
+                raise Declined("he wants to keep it" if len(back) == 1 else "he wants to keep them")
             mine = [t for t in mine if self.timers.drop(t)]
             if not mine:
                 raise Trouble("it has rung already")
@@ -870,7 +870,7 @@ After these, end with done and no expect.'''
         self.his("schedule", "")
         x = self.pick(self.state["schedules"], "request", step, "scheduled")
         if (x.get("days") or x.get("every")) and not self.host.approve(f"Take this off the schedule, {self.when(x)}", x["request"]):
-            raise Trouble("he wants to keep it")
+            raise Declined("he wants to keep it")
         self.note("schedules", self.take("schedules", [x], True), False)
         k.SetEvent(self.wake)                   # so that it is off Windows' list at once
         self.show()

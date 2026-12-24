@@ -23,7 +23,7 @@ import privacy
 import tidy
 import words
 from listen import sentences
-from pc import Trouble
+from pc import Declined, Trouble
 from reader import NOTHING, ORDER, STOPS, Read, Reader, pick
 
 LOOSE = {"txt", "md", "csv", "tsv", "html", "htm"}      # inside a program's folder these are not his papers
@@ -672,7 +672,7 @@ class Papers(Reader):
         his, names = {root(x) for x in tokens(said)}, lambda text: {root(x) for x in tokens(text) if len(x) > 2 and x not in VAGUE and x not in KINDS}
         spoke = names(asked) <= his and names(asked) or names(stem(path)) & his if asked else FOUND.search(said) and time.time() - self.host.system.fresh < 600         # one word of a longer name could be about something else
         if not spoke and not self.host.approve(f"Read {name}"):
-            raise Trouble("the user said no, so it was not read")
+            raise Declined("the user said no, so it was not read")
         text, share = pick(self.load(path), said, "", TEXT)
         return name + (f", the parts that fit, about {max(1, round(100 * share))} percent of it" if share < 1 else ", all of it") + f":\n{text}"
 

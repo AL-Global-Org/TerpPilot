@@ -24,3 +24,7 @@ jobs:
           cache: pip
       - run: pip install -r lab/requirements.txt
       - run: python lab/check.py
+      - name: File Explorer itself
+        if: always()
+        timeout-minutes: 5
+        run: python lab/explorer_test.py

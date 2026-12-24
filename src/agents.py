@@ -577,7 +577,7 @@ class Agents:
             return False
         turn = self.turn
         if not self.approve(text, title, app) or turn != self.turn:
-            raise pc.Trouble("he did not say yes, so nothing was sent")
+            raise pc.Declined("he did not say yes, so nothing was sent")
         return True
 
     def approve(self, text, title, app):

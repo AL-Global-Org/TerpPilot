@@ -27,7 +27,7 @@ import native
 import page                                 # noqa: F401  it sets up COM the same way for every part
 import reflex
 import undo
-from pc import Trouble
+from pc import Declined, Trouble
 
 import pythoncom                            # noqa: E402
 import pywintypes                           # noqa: E402
@@ -990,7 +990,7 @@ They are checked here, so end with done and no checks. Answer questions about th
             if yes:
                 raise Trouble("it changed while the question was open, so nothing was done")
             if not self.host.approve(got.what, cut(got.item)):
-                raise Trouble("the user said no, so nothing was changed")
+                raise Declined("the user said no, so nothing was changed")
             yes = got
         self.last = got if act != "read" else ""
         return None if step.get("quiet") else got

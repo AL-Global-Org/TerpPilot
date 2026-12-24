@@ -1652,6 +1652,8 @@ class TerpPilot:
             raise
         except Exception as e:
             self.emit("step", step=step, ok=False, ms=0, name=None)
+            if isinstance(e, pc.Declined) or plain.refused(e):        # his no ends the request. The brain used to try the same again, up to three times
+                raise No(str(e)) from e
             raise Stop(str(e)[:200])
         finally:
             self.serving = None
@@ -1706,7 +1708,10 @@ class TerpPilot:
             if isinstance(x, dict) and "changed" in x:      # the control itself looks different, or went away
                 now = looks(window.rows.get(x["changed"]))
                 old = [r for r in (before and looks(before.rows.get(x.get("was", x["changed"]))), self.prior.get(x.get("was", x["changed"]))) if r]
-                return (page or bool(getattr(window, "painted", None))) and any(r != now for r in old)
+                if not page and not getattr(window, "painted", None):      # here the numbers are counted anew with each look, so the control is found by its name
+                    was = before and before.rows.get(x["changed"])
+                    return bool(was and was.get("label")) and looks(was) not in [looks(r) for r in window.rows.values() if (r["role"], r.get("label")) == (was["role"], was["label"])]
+                return any(r != now for r in old)
             return window.holds(x)
         while True:
             lost = False
@@ -2257,7 +2262,7 @@ class TerpPilot:
                         return finish("stopped", "")
                     if closed or expect and not missing or not (closed := self.onward(desktop, .5 if not expect and CLOSES.match(tongue.en(goal)) else 0)):
                         break                   # else what the brain wants to see stands in the window behind it
-                if closed and not expect and self.pressed and self.pressed.window == here.at["window_id"] and not getattr(here, "home", None) and CLOSES.match(tongue.en(goal)):        # that it is gone is what he wanted
+                if all(isinstance(x, dict) and "gone" in x for x in missing) and self.pressed and here and self.pressed.window == here.at["window_id"] and (closed or not native.u.IsWindow(here.at["window_id"])) and not getattr(here, "home", None) and CLOSES.match(tongue.en(goal)):        # that it is gone is what he wanted, also when nothing else is open
                     return finish("done", ending.get("say", ""), proof=["closed"])
                 failed = failed or bool(missing)
                 if fresh and missing:
@@ -2347,6 +2352,8 @@ class TerpPilot:
 
     def sorry(self, e):
         """How it ended when a step did not go and no brain looks at it: whether he said no to it, and what he is told."""
+        if isinstance(e.__cause__, pc.Declined) and not plain.refused(e):       # it says itself what became of it
+            return "declined", f"Okay, {str(e).rstrip('.')}."
         if isinstance(e, PermissionError) and not e.errno and not plain.refused(e):        # what he was asked
             return "declined", "Nobody answered, so " * isinstance(e, Unheard) + plain.declined(e, self.before or any(s["do"] not in GOING | {"look", "scroll"} for s in self.steps))
         return "declined" if plain.refused(e) else "fail", plain.failed(e)

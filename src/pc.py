@@ -30,6 +30,10 @@ class Trouble(Exception):
     pass
 
 
+class Declined(Trouble):
+    """He was asked and said no. That ends the request: the brain does not get to try the same thing again."""
+
+
 def keep(path, text):
     """Writes a small file as a whole or not at all: the old one stays until the new one is complete."""
     new = path.with_name(path.name + ".new")

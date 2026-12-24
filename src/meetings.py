@@ -374,7 +374,7 @@ class Meetings:
         """Asks him, and the yes is for this very call: while he thought about it, its window may have come to show another one."""
         at = page.address(call.hwnd) if call.web else ""
         if not self.host.approve(what):
-            raise pc.Trouble("the user said no, so nothing was changed")
+            raise pc.Declined("the user said no, so nothing was changed")
         if not call.look().parts or call.web and page.address(call.hwnd) != at:
             raise pc.Trouble("the call changed while I asked, so I pressed nothing")
 

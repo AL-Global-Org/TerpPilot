@@ -31,7 +31,7 @@ from draw import Draw, Glue, corners, exact, frame
 from habits import EVENT, Eye, foreign, hook, k, key, one, owner, peek, root_of, short, title_of, unhook, wait_any
 from memory import AGAINST
 from native import u
-from pc import Trouble
+from pc import Declined, Trouble
 from privacy import Sure
 from strokes import picture
 
@@ -250,7 +250,7 @@ class Pins:
         other = [n for n in words.numbers(x["note"]) if re.search(r"\d", n) and n not in words.numbers(said)] or envelope.outside(x["note"], said)          # nearly the same word is a slip, nearly the same number or address is another one
         mine = ASKED.search(said) and not other and not foreign(x["note"], said) and bool(AGAINST.search(x["note"])) == bool(AGAINST.search(said))
         if not (mine and (step.get("this") or not foreign(x["on"], said))) and not self.host.approve(f"Put a note on {x['on']}", x["note"]):
-            raise Trouble("he said no, so there is no note")
+            raise Declined("he said no, so there is no note")
 
     def pointed(self, what, kind, window):
         """"This": the page in front, or the words he marked, or the ones under his mouse."""

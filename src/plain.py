@@ -8,7 +8,7 @@ import tongue
 
 # It may have gone through all the same, so he is not told that it did not
 LATE = re.compile(r"(?i)\btime(?:d[ -]?)?[ -]?out\b|\bthe window did not react\b")
-NO = re.compile(r"(?s)(?:the user|he|you) (?:said no|did not say yes)\b(?:, so (.+))?")
+NO = re.compile(r"(?s)(?:the user|he|you) (?:said no|did not say yes|wants? to keep (?:it|them))\b(?:, so (.+))?")
 # Orders to the brain. They stand behind the trouble itself, so all of it goes from there on. What he has to do himself ("tick Enable, then ask again") stays.
 ORDERS = re.compile(r"""(?isx)(?:[;.,]\s | ,?\s and\s | ,?\s so\s | ^) (?:(?:so|or|then|else)\s)? (?:
     put\sback\swhat\b | use\s(?:set|click|type|find|point|close|its|one|words|the\s(?:number|controls|name)|a\s(?:number|name))\b | give\s(?:its|it|that|the|a|more|words)\b | look\s(?:first|again|before|for)\b | go\sthere\b | search\swith\b
