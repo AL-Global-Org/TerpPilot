@@ -13,6 +13,7 @@ Repairs. The bar could stop taking clicks, and many requests waited 13 seconds f
 - **"Switched to it" is only said when you can see it.** Windows sometimes refuses to bring a window to the front. TerpPilot now lifts it over the others, and says so if that did not work either.
 - **Your own words are yours, also with Elgato's Wave Link.** Wave Link plays your microphone to a device that calls and recordings listen to. TerpPilot heard that as somebody else on this PC: a spoken yes needed a click, and some things you said were taken for a video and ignored. What only Wave Link plays now counts as you, and a video that plays as well is still known as one.
 - **Questions about your own documents work with the first releases of Python 3.11.** They come with an older SQLite, and every such question ended in an error. What you delete or change still leaves nothing in the copy.
+- **The log keeps every line.** Requests you type while no call is on are written down by several parts of TerpPilot at once, and now and then one line was written over another.
 
 ### Known gaps
 

@@ -55,10 +55,10 @@ def until(test, wait=10):
     return r
 def push(**m): seen.append(m)
 def texts(kind): return [m.get("text") or m.get("why") or "" for m in seen if m["t"] == kind]
-def line(p):
+def command(p):
     try: return p.cmdline()
     except psutil.Error: return []              # it ended while it was looked at
-def kids(kind): return [p for p in psutil.Process().children() if kind in " ".join(line(p)[-2:-1])]
+def kids(kind): return [p for p in psutil.Process().children() if kind in " ".join(command(p)[-2:-1])]
 def got(kind):
     for left in range(50, -1, -1):
         try: return [m for l in open(f"{MODE}.log", encoding="utf-8") if (m := json.loads(l))["kind"] == kind]

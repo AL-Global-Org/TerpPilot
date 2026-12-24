@@ -610,6 +610,8 @@ class Session:
         said = words.clean(text)
         return any(said and time.time() - at < within and sum(w in there for w in said) > .7 * len(said) for at, there in self.secrets)
 
+    PEN = threading.Lock()              # one line of the log at a time, whoever writes
+
     def log(self, kind, **f):
         sent.BOOK.note(kind, f)
         if kind in ("result", "said", "tell", "quiet", "hold") and (self.hush or self.secrets and self.secret(f.get("text") or f.get("say") or "")):        # what is on his clipboard is nobody's business, not even a log's
@@ -620,13 +622,14 @@ class Session:
             f["text"] = "(not kept)"                    # he talks to somebody else
         line = json.dumps(dict(at=round(time.time(), 2), kind=kind, **privacy.clean(f)), ensure_ascii=False, default=str) + "\n"
         try:
-            self.file.write(line)
-            self.file.flush()
+            with self.PEN:
+                self.file.write(line)
+                self.file.flush()
         except (AttributeError, ValueError):        # no call, or it just ended: requests he typed go to a file per day
             if kind in ("step", "answer", "result", "trace", "hold", "quick"):
                 try:
                     self.logs.mkdir(parents=True, exist_ok=True)
-                    with open(self.logs / time.strftime("%Y-%m-%d_typed.jsonl"), "a", encoding="utf-8") as out:
+                    with self.PEN, open(self.logs / time.strftime("%Y-%m-%d_typed.jsonl"), "a", encoding="utf-8") as out:       # two at once would write over each other: Windows looks for the end first, and then writes
                         out.write(line)
                 except OSError as e:
                     self.full(e)
