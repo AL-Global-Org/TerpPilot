@@ -295,7 +295,7 @@ if ($uses -contains 'ears') {
         if ($card) { Note 'done' } else { Warn $Why; Note 'Until then the processor does the hearing. install.cmd -Keep -Gpu on tries again.' }
     }
     Say 'Speech recognition models (from Hugging Face)'
-    $more = if ($Gpu -ne 'auto') { , '--device' } else { @() }          # said outright, so it goes into the settings too
+    $more = @(if ($Gpu -ne 'auto') { '--device' })          # said outright, so it goes into the settings too
     & $Py $configure --ears $(if ($card) { 'gpu' } else { 'cpu' }) @more
 }
 

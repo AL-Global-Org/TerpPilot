@@ -750,7 +750,7 @@ class TerpPilot:
         self.names = None                   # the same window, for steps that give a name instead, see byname.py
         self.lines = None                   # what the brain is writing right now, step by step
         self.meant = None                   # what a yes was asked for that no longer counts, and what was selected then
-        self.shown = self.telling = None    # the window as the brain knows it: which brain, how much it had forgotten, how much it had been told by then, the text, and how often only changes since; the same for the question that is being written
+        self.shown = self.telling = None    # the window as the brain knows it: which brain, how much it had forgotten, how much it had been told by then, the text, how often only changes since, and in which question all of it stood; the same for the question that is being written
         self.near = {}                      # when the goal reaches into other windows: those that were read along with this one, by number
         self.sheet = self.pictured = None   # the picture that goes with the next question, and the last one the brain got
         self.open = False                   # the last job ended with a question of ours, so a bare name can be his answer
@@ -2944,7 +2944,7 @@ class TerpPilot:
         may = (not (doubt and len(now) < 5000) if slow else len(now) >= LARGE) if may is None else may        # what went wrong is found sooner in the whole of it than in what changed
         may = may and last and last[:2] == (self.brain, cut) and self.sent - last[2] < AGAIN
         less = may and (slow or last[4] < PARTS and not (doubt and last[4]) and self.sent < 1.5 * self.brain.long) and changes(last[3], now) or None         # long: Claude Code sums up a very long talk by itself, and then the window is gone from it
-        self.telling = self.brain, cut, last[2] if less else self.sent + len(now), now, last[4] + (last[3] != now) if less else 0
+        self.telling = self.brain, cut, last[2] if less else self.sent + len(now), now, last[4] + (last[3] != now) if less else 0, last[5] if less else None
         return less
 
     def drop(self):
@@ -2971,18 +2971,24 @@ class TerpPilot:
                 getattr(self.brain, "drop", bool)()
             put(steps.add(text))
 
-        more, sheet = {}, self.sheet
-        if sheet and sheet != self.pictured:        # never the same picture twice
-            more = dict(picture=sheet[2].drawn(self.window.painted))
-        self.sent += len(prompt) + 6000 * bool(more)        # how much the brain has been told so far; long memories are slow
         try:
+            more, sheet = {}, self.sheet
+            if sheet and sheet != self.pictured:        # never the same picture twice
+                more = dict(picture=sheet[2].drawn(self.window.painted))
+            self.sent += len(prompt) + 6000 * bool(more)        # how much the brain has been told so far; long memories are slow
             with self.busy:             # one answer after the other: the old one ends first, and with some brains it runs on to its end
+                told, extra = getattr(lines, "telling", None), "" if prompt.startswith("Problem") else getattr(self.brain, "hurry", "")
+                if told and self.shown and told[:5] == self.shown[:5]:
+                    told = self.shown           # "as described before"
+                if told and told[5] is not None and self.brain.forgets(told[5], len(prompt + extra) + 6000 * bool(more)):       # to make room for this question it would forget the window that the changes belong to
+                    prompt, told = f"{prompt}\nAll of the window, as it is now:\n{told[3]}\n", told[:4] + (0, None)
+                    self.sent += len(told[3])
                 with self.posing:
                     if getattr(lines, "unwanted", False):
                         return lines.put(("end", 0))
                     self.posed, self.pictured = lines, sheet if more else self.pictured
-                    self.shown = getattr(lines, "telling", None)        # only now: one that is never put tells the brain nothing
-                self.thought = self.brain.ask(prompt + ("" if prompt.startswith("Problem") else getattr(self.brain, "hurry", "")), feed, **more)
+                    self.shown = told and told[:5] + (getattr(self.brain, "place", None) if told[5] is None else told[5],)       # only now: one that is never put tells the brain nothing
+                self.thought = self.brain.ask(prompt + extra, feed, **more)
                 if not getattr(self.brain, "dropped", False):       # cut off in the middle, the last line is half a step
                     put(steps.end())
                     if not steps.all or any(str(s.get("do")).startswith("unreadable") for s in steps.all):
@@ -2990,7 +2996,8 @@ class TerpPilot:
                     getattr(self.brain, "wrote", str)("\n".join(self.written(s) for s in steps.all if not str(s.get("do")).startswith("unreadable")))
             lines.put(("end", len(steps.all)))
         except Exception as e:
-            self.shown = self.pictured = None       # a question that broke off is not in its memory
+            if self.posed is lines:
+                self.shown = self.pictured = None       # a question that broke off is not in its memory
             lines.put(("error", e))
         finally:
             steps.cut()

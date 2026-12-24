@@ -158,7 +158,10 @@ l.brain.got.clear(); l.busy.acquire()
 for goal in ("first", "second"): threading.Timer(.1, lambda: setattr(l, "halted", True)).start(); l.run(goal, window, 8, desk, [])
 l.busy.release(); time.sleep(.2); check("two stopped behind one long answer: neither is ever put", not l.brain.got, l.brain.got)
 sheet = (1, 2, Fake(drawn=lambda p: "png")); window.painted = None; l.sheet, l.pictured, l.window = sheet, None, window; l.lines = q = queue.Queue(); l.busy.acquire(); t = threading.Thread(target=l.think, args=("p", q)); t.start(); time.sleep(.05); l.drop(); l.busy.release(); t.join()
-check("a picture that was never sent does not count as seen", l.pictured is None and not l.brain.got); l.sheet = None
+check("a picture that was never sent does not count as seen", l.pictured is None and not l.brain.got)
+l.sheet, l.lines = (1, 2, Fake(drawn=lambda p: 1 / 0)), queue.Queue(); t = threading.Thread(target=l.think, args=("p", l.lines), daemon=True); t.start(); t.join(5)
+check("a picture that cannot be made is an error like any other, and nobody waits for ever", not l.lines.empty() and l.lines.get()[0] == "error" and not l.brain.got)
+l.shown = l.pictured = "what the newer one told"; l.posed, q = queue.Queue(), queue.Queue(); l.think("p", q); check("  one that was given up does not make the brain forget what a newer one told it", q.get()[0] == "error" and l.shown == l.pictured == "what the newer one told"); l.sheet = l.shown = l.pictured = l.posed = None
 class Given:
     """Steps another program sent. There is nothing to end, and it has no drop()."""
     long, name = 10 ** 9, "steps"

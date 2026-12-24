@@ -61,7 +61,7 @@ PARTS = dict(tunes=("Music", "Finds music and plays it, without leaving what you
              styles=("Dictation fits the program", "Chats, mails, searches and code each in their way, and saved texts"),
              inbox=("Notifications", "What did I miss, and who wrote. Has a switch of its own below"),
              teach=("Learn by watching", "Do it once while it watches, and it becomes a routine"), rest=("You do the rest", "Put one row of a list into a form while it watches, and it does the other rows after your yes"), pickers=("Dates, colors and files", "Calendars, long lists, color fields and attaching files"),
-             office=("Word, Excel, Outlook", "Works in Office itself, so big jobs take a moment"), bulk=("Whole lists", "Archives, ticks or answers many at once, after you see how many"),
+             office=("Word, Excel, LibreOffice", "Works in the program itself, so big jobs take a moment"), bulk=("Whole lists", "Archives, ticks or answers many at once, after you see how many"),
              count=("Counting out loud", "You call out names and numbers, it fills in the list and says them back"), across=("From one app to another", "Copies names, prices and rows between a page, a sheet and a form"), gdocs=("Google Sheets and Docs", "Reads all of it and fills in cells and text in the browser"), surf=("Browser", "Tabs, cookie notices, zoom, going back"),
              servers=("Connected servers", "Uses the MCP servers named in data/setup.toml. Asks before anything is sent or changed"),
              chores=("Pictures, bin, Bluetooth", "Pictures smaller, as JPG or in one PDF, the Recycle Bin, Bluetooth and Wi-Fi. Your own pictures stay as they are"),
@@ -672,7 +672,7 @@ class Choices:
                 return
         if not self.one.acquire(blocking=waited):           # another voice and other ears, both chosen during the call: one after the other
             return self.show(note="One moment, the last change is still being made", at=what)
-        mark = f"{what} {id}"
+        mark, of = f"{what} {id}", [str(d.get(x) or "") for x in ("model", "speaker")]
         try:
             self.tried.pop(mark, None)
             self.halt.clear()
@@ -682,9 +682,9 @@ class Choices:
                 return self.serve(what, id) if what in ("ears", "voice") else self.address(id)
             got = getattr(self, "to_" + dict(brain="mind", thinker="mind", voice="voice", ears="ears", addons="addons")[what])(d, do == "try")
             if got:
-                self.tried[mark] = got
+                self.tried[mark] = dict(got, of=of)
         except Exception as e:
-            self.tried[mark] = dict(wrong=why(e))
+            self.tried[mark] = dict(wrong=why(e), of=of)
             s = self.server.session
             s and s.log("note", text=f"settings, {mark}: {e!r}"[:300])
         finally:

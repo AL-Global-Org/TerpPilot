@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import types
 import zipfile
 from pathlib import Path
@@ -168,6 +169,14 @@ def cut_off():
     said, code, _ = setup(root, "-Keep", "-Yes")
     check("the Python it came from was uninstalled: made again", code == 0 and "is gone" in said, said)
     check("  the settings are still there", (root / "data/setup.toml").is_file())
+
+
+def the_ears():
+    """-Gpu, as PROBLEMS.md says to somebody whom it mishears. Without the network there is no model to fetch, but the setting is written first."""
+    root = tree("the ears", first)
+    said, _, _ = setup(root, "-Brain", "claude", "-Voice", "local", "-Gpu", "off", "-Yes")
+    s = tomllib.loads((root / "data/setup.toml").read_text("utf-8"))
+    check("-Gpu off gets as far as the settings", s["ears"].get("device") == "cpu" and "unrecognized" not in said, f"{s} {said}")
 
 
 def no_python():
@@ -706,7 +715,7 @@ def the_proxy():
 
 if __name__ == "__main__":
     want = sys.argv[1:]
-    for part in (clean_install, by_hand, cut_off, no_python, no_way_through, wrong_places, running, the_card, the_window, starting, getting, removing, choosing, the_health_check, the_proxy):
+    for part in (clean_install, by_hand, cut_off, the_ears, no_python, no_way_through, wrong_places, running, the_card, the_window, starting, getting, removing, choosing, the_health_check, the_proxy):
         if part is clean_install or not want or any(w in part.__name__ for w in want):
             print(f"\n{part.__name__.replace('_', ' ')}", flush=True)
             try:

@@ -3,6 +3,7 @@ import base64
 import contextlib
 import ctypes as c
 import io
+import os
 import threading
 import time
 from ctypes import wintypes as w
@@ -188,11 +189,27 @@ class keep_focus:
         return False
 
 
+def program(command):
+    """The program in a command that has its full path and no quotes, as many Start menu entries say it: C:\\Program Files\\... has a space in it.
+    What comes after it is for the program. A file without an ending, "C:\\Program", is none. Where two could be meant, neither is started."""
+    if not os.path.isabs(command) or os.path.isdir(command):
+        return command if os.path.isabs(command) else None
+    found = [at for at in (command[:i] for i in [i for i, x in enumerate(command) if x == " "] + [len(command)]) if os.path.splitext(at)[1] and os.path.isfile(at)]
+    on = command.find("\\", len(found[0])) if found else -1
+    if len(found) > 1 or on > 0 and os.path.isdir(command[:on]):            # "Suite.exe" beside a folder "Suite.exe Tools"
+        raise OSError("its path could mean two programs")
+    return found[0] if found else None
+
+
 def launch(command):
     """Start an installed app from its Start menu entry, the way a click on it would."""
     shell = c.windll.shell32
     if command.lower().startswith(("shell:", "https://", "http://")):
         exe, rest = command, None
+    elif exe := program(command):
+        rest = command[len(exe):].strip() or None
+    elif " " in command and os.path.isabs(command):         # Windows would try what stands before the first space, and that is something else
+        raise OSError("that program is not on this PC any more")
     else:
         n = c.c_int()
         shell.CommandLineToArgvW.restype = c.POINTER(w.LPWSTR)
