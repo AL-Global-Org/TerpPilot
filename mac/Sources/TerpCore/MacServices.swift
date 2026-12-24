@@ -238,7 +238,9 @@ public final class MacServices: Services, @unchecked Sendable {
         Thread.sleep(forTimeInterval: 0.05)
         let text = got.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let code = status & 0x7f == 0 ? status >> 8 & 0xff : status & 0x7f
-        return (code == 0 ? "The command worked." : "The command ended with error \(code).") + (text.isEmpty ? "" : " It printed: " + (text.count > 3500 ? String(text.prefix(2000)) + " … " + String(text.suffix(1400)) : text))
+        // What was to come after it may need what it did not do.
+        guard code == 0 else { throw Trouble("the command ended with error \(code)" + (text.isEmpty ? "" : ". It printed: " + (text.count > 1500 ? String(text.prefix(400)) + " … " + String(text.suffix(1000)) : text))) }
+        return "The command worked." + (text.isEmpty ? "" : " It printed: " + (text.count > 3500 ? String(text.prefix(2000)) + " … " + String(text.suffix(1400)) : text))
     }
     private final class Got: @unchecked Sendable {
         private let lock = NSLock(); private var d = Data()
@@ -303,8 +305,7 @@ public final class MacServices: Services, @unchecked Sendable {
             guard Self.mute(act == "mute") else { throw Trouble("this sound device cannot be muted") }
             if let was, was != (act == "mute") { keep { Self.mute(was) } }
         case "play", "pause":
-            // The key only switches between the two. Pausing what is already silent would start it.
-            if act == "pause", Self.sounding() == false { return "Nothing is playing." }
+            if let why = Self.leftAlone(act, Self.sounding()) { return why }
             Self.media(16)
         case "next": Self.media(17)
         case "previous": Self.media(18)
@@ -370,6 +371,14 @@ public final class MacServices: Services, @unchecked Sendable {
 
     // MARK: sound
 
+    /// The key only switches between playing and not. Pausing what is silent would start it, and playing what plays would stop it.
+    static func leftAlone(_ act: String, _ sounding: Bool?) -> String? {
+        switch (act, sounding) {
+        case ("pause", false): "Nothing is playing."
+        case ("play", true): "Another app has its sound on already. I can't tell whether that is your music, so I left it alone."
+        default: nil
+        }
+    }
     /// Does any other program make a sound right now? Nothing if macOS does not say.
     private static func sounding() -> Bool? {
         func list(_ of: AudioObjectID, _ what: AudioObjectPropertySelector) -> [AudioObjectID]? {

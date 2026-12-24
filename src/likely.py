@@ -275,7 +275,7 @@ class Around:
         time.sleep(.01)                                 # look() was called just now
         with self.busy:
             front = self.desktop.front
-            may = self.likely and self.open and self.at == front and not self.closed()
+            may = self.likely and self.open and self.at == front and not self.closed() and not self.desktop.private(front)      # he may have made it private since
             return scribe.hints(x for x in self.shown if not privacy.names.hides(title=x)) if may else list(scribe.OWN)
 
     def mend(self, text, judge, spare):

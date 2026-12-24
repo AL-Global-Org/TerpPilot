@@ -182,7 +182,7 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
 @Suite struct Commands {
     private func services() -> MacServices { let s = MacServices(store: temporary()); return s }
     @Test func tellsWhatItPrinted() throws {
-        let s = services(); #expect(try s.run("echo hello; echo there >&2").contains("hello") && s.run("echo there >&2").contains("there") && s.run("exit 3").contains("error 3"))
+        let s = services(); #expect(try s.run("echo hello; echo there >&2").contains("hello") && s.run("echo there >&2").contains("there")); #expect(throws: Trouble.self) { try s.run("exit 3") }
         #expect(try s.run("yes | head -c 300000").count < 4000); #expect(throws: Trouble.self) { try s.run("echo x && sudo ls") }; #expect(throws: Trouble.self) { try s.run("  ") }
         for c in ["/usr/bin/sudo ls", "\\sudo ls", "'sudo' ls", "SUDO ls", "ls \u{202E}x", String(repeating: "a", count: 3001)] { #expect(throws: Trouble.self, "\(c.prefix(20))") { try s.run(c) } }
         #expect(try s.run("pwd").contains(NSHomeDirectory()))

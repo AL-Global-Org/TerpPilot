@@ -137,3 +137,29 @@ private func box(_ name: String, hint: String = "", kind: Kind = .area, web: Boo
         _ = await p.run("click shuffle"); #expect(other.pressed == [1])
     }
 }
+
+// What the second review found.
+
+@Suite struct ACommandThatFailed {
+    @Test(arguments: [(3, []), (0, [1])] as [(Int, [Int])])
+    func nothingAfterItRuns(_ code: Int, _ pressed: [Int]) async {
+        let s = Fake([Row(id: 1, kind: .button, label: "Shuffle")]), m = MacServices(store: temporary())
+        let (p, b) = pilot(Desk(s), [#"{"do":"run","command":"echo hello; exit \#(code)"}"# + "\n" + #"{"do":"click","id":1}"# + "\n" + #"{"do":"done","say":"done"}"#, #"{"do":"fail","say":"it did not work"}"#], m)
+        p.approve = { _ in true }; _ = await p.run("convert that file for me")
+        #expect(s.pressed == pressed)
+        if code != 0 { #expect(b.asked.last?.contains("error 3") == true && b.asked.last?.contains("hello") == true) }
+    }
+}
+
+@Suite struct TheMediaKey {
+    @Test func onlyWhereItDoesWhatWasAsked() {
+        #expect(MacServices.leftAlone("play", true) != nil); #expect(MacServices.leftAlone("pause", false) != nil)
+        for (act, on) in [("play", false), ("play", nil), ("pause", true), ("pause", nil)] as [(String, Bool?)] { #expect(MacServices.leftAlone(act, on) == nil) }
+    }
+}
+
+@Suite struct WhereANameLeads {
+    @Test(arguments: [([], false), (["192.168.1.9"], false), (["192.168.1.9", "2a02:1::9"], false), (["100.80.1.2", "fd7a::1"], false), (["fe80::1%en0"], false), (["203.0.113.7"], true), (["192.168.1.9", "203.0.113.7"], true), (["2a02:1::9"], true)] as [([String], Bool)])
+    func away(_ found: [String], _ out: Bool) { #expect(WebBrain.leadsAway(found) == out, "\(found)") }
+    @Test func thisMac() { let a = WebBrain.stands(for: "localhost"); #expect(!a.isEmpty && !WebBrain.leadsAway(a)) }
+}

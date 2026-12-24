@@ -136,6 +136,8 @@ check("names: none of a password manager's page", named(url="https://vault.bitwa
 check("names: none of a page that does not say where it is", named(url="") == own, named())
 check("names: none when he left a private page while it was read", named(url="https://songs.example/", next=["https://secure.chase.com/", "https://songs.example/"]) == own)
 check("names: and none when he came to one", named(next=["https://songs.example/", "https://secure.chase.com/"]) == own)
+a = likely.Around(Desk()); a.far = True; at.update(url="https://songs.example/"); a.look(); time.sleep(.05); before = a.hints(); lst.write_text("chase\nsongs.example\n", "utf-8"); privacy.names = privacy.Names(lst)
+check("names: none of a site that he has just made private", before == own + ["Kubek"] and a.hints() == own, (before, a.hints()))
 check("names: with ears on this PC nothing is prepared for sending", named(far=False) == own); privacy.names = was; folder.cleanup()
 
 # the setup says ElevenLabs, and there is no key: this PC's model is loaded, and once more when it fails
