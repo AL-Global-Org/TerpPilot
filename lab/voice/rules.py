@@ -133,16 +133,16 @@ def opens_folders_and_asks_for_programs():
     finally: system.until, os.startfile = real, start
 def the_folder_with_that_very_name():
     import system
-    f = system.Files.__new__(system.Files); now = time.time(); f.roots, f.places, f.dirty, f.lock, f.hurry, f.ready = ["C:\\x"], {}, set(), threading.RLock(), threading.Event(), {"C:\\x": threading.Event()}; f.ready["C:\\x"].set(); f.used, f.rest, f.fresh = Fake(all=dict, leads=lambda x: None), [], lambda: None
-    f.dirs = {"C:\\x": [("HARBOR", "folder", 0, now - 9e6, now - 9e6), ("harbor_old", "folder", 0, now - 5, now - 5)]}
-    return [p[0][5:] for p in f.find("harbor", "folder")[0]] == ["HARBOR", "harbor_old"]
+    f = system.Files.__new__(system.Files); now = time.time(); f.roots, f.places, f.dirty, f.lock, f.hurry, f.ready = ["C:\\path"], {}, set(), threading.RLock(), threading.Event(), {"C:\\path": threading.Event()}; f.ready["C:\\path"].set(); f.used, f.rest, f.fresh = Fake(all=dict, leads=lambda x: None), [], lambda: None
+    f.dirs = {"C:\\path": [("HARBOR", "folder", 0, now - 9e6, now - 9e6), ("harbor_old", "folder", 0, now - 5, now - 5)]}
+    return [p[0][8:] for p in f.find("harbor", "folder")[0]] == ["HARBOR", "harbor_old"]
 def a_folder_without_being_told_so():
     """The planner left out the kind, so only files were looked through, and "there is no harbor folder". A file that only mentions it is no better, and one that is called that is."""
     import system
     def opens(files, how=""):
-        def find(words_, kind, where, when, deep=False): f.how = "" if kind == "folder" else how; return ([("C:\\x\\HARBOR", 0, time.time())], 1, []) if kind == "folder" else (files, len(files), [])
+        def find(words_, kind, where, when, deep=False): f.how = "" if kind == "folder" else how; return ([("C:\\path\\HARBOR", 0, time.time())], 1, []) if kind == "folder" else (files, len(files), [])
         f = Fake(places={}, find=find); s, opened = system.System.__new__(system.System), []; s.files, s.open, s.host = f, opened.append, Fake(said="open harbor"); s.do_find(dict(words="harbor", open=True), None); return opened
-    file = [("C:\\x\\harbor.txt", 9, time.time())]; return opens([]) == opens(file, "by what is in it") == ["C:\\x\\HARBOR"] and opens(file) == ["C:\\x\\harbor.txt"]
+    file = [("C:\\path\\harbor.txt", 9, time.time())]; return opens([]) == opens(file, "by what is in it") == ["C:\\path\\HARBOR"] and opens(file) == ["C:\\path\\harbor.txt"]
 def proof_in_ordinary_windows():
     """In a window without a page, "changed" never held."""
     import pilot as L
