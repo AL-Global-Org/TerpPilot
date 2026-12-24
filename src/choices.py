@@ -622,7 +622,7 @@ class Choices:
     def at_key(self, key):
         """Where a key goes: to the address he gave for it, such as a gateway of his own, or else to the usual one of that service. Nothing for Anthropic."""
         t = self.table("brain", "key " + key, "?") if key in KEYS else {}
-        return t.get("address", "https://api.openai.com/v1") if t.get("maker") == "openai" else ""
+        return t.get("address", "https://api.openai.com/v1").rstrip("/") if t.get("maker") == "openai" else ""
 
     def list(self, id):
         """The models behind a key, when he is about to choose one. This costs nothing."""
@@ -639,7 +639,7 @@ class Choices:
     def table(self, role, id, model=""):
         """The [brain] or [thinker] table for a row on the page. What he had set for it before is still right, except for another model."""
         kind, _, rest = id.partition(" ")
-        out = dict(self.known.get(id) or next((dict(t) for t in self.said().values() if t.get("use") in parts.BRAINS and source(parts.mind(dict(t), 0, parts.FILE)) == id), {}))
+        out = dict(self.known.get(id) or next((dict(t) for n, t in self.said().items() if n in ("brain", "thinker") and t.get("use") in parts.BRAINS and source(parts.mind(dict(t), 0, parts.FILE)) == id), {}))
         if kind == "key" and not out and rest not in KEYS:       # never the value of just any variable
             raise No("There is no such choice.")
         if role == "thinker":                   # its own usual model for hard questions, and it may think
