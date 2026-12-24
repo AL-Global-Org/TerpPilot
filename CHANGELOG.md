@@ -2,6 +2,18 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.2
+
+One repair, for the first releases of Python 3.11.
+
+### Fixed
+
+- **Your own papers work with the first releases of Python 3.11 as well.** They come with an older SQLite, and every question about your documents ended in an error. What is deleted or changed still leaves nothing in the copy. Try this: "What does my lease say about pets?"
+
+### Known gaps
+
+- What earlier versions cannot do yet is listed below.
+
 ## 0.4.1
 
 One repair. In 0.4.0 the bar could say "Could not start".

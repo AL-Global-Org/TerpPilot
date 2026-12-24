@@ -351,7 +351,7 @@ class Shelf:
     """The text of his documents on disk, searched by words. A copy that can be thrown away at any time: it is made again from the files."""
 
     def __init__(self, path):
-        self.path, self.lock, self.db = path, threading.RLock(), None
+        self.path, self.lock, self.db, self.left = path, threading.RLock(), None, None
 
     def open(self):
         import sqlite3                          # not at the start of the program, only for the first question
@@ -372,8 +372,19 @@ class Shelf:
         if db.execute("pragma user_version").fetchone()[0] not in (0, VERSION):
             raise sqlite3.DatabaseError("another version")
         db.executescript(f"""create table if not exists files(path text primary key, size, time, tries, first, last, letters default 0, note default '') without rowid;
-            create virtual table if not exists bits using fts5(name, text, path unindexed, place unindexed, tokenize='porter unicode61 remove_diacritics 2'); insert into bits(bits, rank) values('secure-delete', 1); pragma user_version={VERSION};""")
+            create virtual table if not exists bits using fts5(name, text, path unindexed, place unindexed, tokenize='porter unicode61 remove_diacritics 2'); pragma user_version={VERSION};""")
         db.execute("select count(*) from files").fetchone()
+        self.left = sqlite3.sqlite_version_info < (3, 42) or None       # is there anything of a file that is gone? None: this SQLite wipes it at once. The first Pythons 3.11 have an older one
+        if self.left is None:
+            db.execute("insert into bits(bits, rank) values('secure-delete', 1)")
+        self.wipe()
+
+    def wipe(self):
+        """The words of a file that is gone stay in the index until it is written anew."""
+        with self.lock:
+            if self.db and self.left:
+                self.db.execute("insert into bits(bits) values('optimize')")
+                self.left = False
 
     def drop(self):
         """Everything goes, from the disk as well."""
@@ -395,6 +406,7 @@ class Shelf:
         row = self.db.execute("select first, last from files where path=?", (path,)).fetchone()
         if row and row[0]:
             self.db.execute("delete from bits where rowid between ? and ?", row)
+            self.left = None if self.left is None else True
 
     def out(self, paths):
         with self.lock:
@@ -403,6 +415,7 @@ class Shelf:
                 self.empty(p)
                 self.db.execute("delete from files where path=?", (p,))
             self.db.execute("commit")
+            self.wipe()
 
     def take(self, path, size, t):
         """Reads one file and gives how many letters it has. That is written down before it begins: a file that takes the whole program down with it is tried twice, not for ever."""
@@ -529,6 +542,8 @@ class Papers(Reader):
             began = time.perf_counter()
             try:
                 size += self.shelf.take(*job)
+                if not self.todo:
+                    self.shelf.wipe()
             except Exception as e:              # one odd file must not end the reading of the others
                 self.host.log("note", text=f"papers: {os.path.splitext(job[0])[1]} {e!r}"[:200])
             if self.calm:
