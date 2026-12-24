@@ -351,7 +351,9 @@ def choose(tell=lambda why: None, want=None, served=None):
     s = want or parts.now()["voice"]
     use, name, speed = s.get("engine", "auto"), s.get("name", ""), {"speed": s["speed"]} if "speed" in s else {}
     if use == "server":
-        return Server(s, served or (lambda text, bad: tell(text)))
+        if s.get("use") == "local":
+            return Server(s, served or (lambda text, bad: tell(text)))
+        use = "auto"                            # he went back to the live voice: what this PC says beside it, see count.py, is not for the server any more
     for kind in (Kokoro, Piper):
         if use in ("auto", kind.__name__.lower()):
             try:
