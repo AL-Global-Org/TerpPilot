@@ -282,6 +282,22 @@ def trees():
     check("  nothing on the screen: no page, and not one from behind", ask(El(50032, "x", [doc("Mail", "https://mail.test/", off=True)]), lambda r: page.showing(r, 5), True, gecko.KIND) is None)
 
 
+def calls():
+    """Firefox has the page of the first tab first, also while he sees another one: the buttons of a call, and the chat of a stream."""
+    import meetings, onair
+    button = lambda name: Fake(CachedIsEnabled=True, CachedName=name, GetCachedPropertyValue=lambda _: None)
+    doc = lambda url, *names: Fake(GetCurrentPropertyValue=lambda _: url, FindFirst=lambda *_: None, FindAllBuildCache=lambda *_: Fake(Length=len(names), GetElement=[button(n) for n in names].__getitem__))
+    mail, meet, chat = doc("https://mail.test/", "Compose"), doc("https://meet.google.com/abc", "Turn off microphone (ctrl + d)", "Leave call"), doc("https://www.twitch.tv/popout/ada/chat")
+    a = Fake(document=1, wanted=1, RawViewCondition=1, CreateCacheRequest=lambda: Fake(AddProperty=lambda _: None), CreatePropertyCondition=lambda *_: 1, CreatePropertyConditionEx=lambda *_: 1, ElementFromHandle=lambda _: Fake(FindFirst=lambda *_: mail))
+    was = page.client, page.showing, meetings.buttons; page.client, page.showing, meetings.buttons = lambda: a, lambda root, h: meet, lambda a: 1
+    try:
+        call = meetings.Call("Meet", 5, 1, True).look(); check("the buttons of a call are looked for on the page he sees", call.joined, call.parts); page.showing = lambda root, h: chat
+        try: got = onair.Onair.seen(5, "twitch")
+        except onair.Trouble as e: got = str(e)
+        check("and the chat of a stream as well", got == [], got)
+    finally: page.client, page.showing, meetings.buttons = was
+
+
 # ---- the stand-in -------------------------------------------------------------------
 NET = Path(os.environ.get("SystemRoot", "C:/Windows"), "Microsoft.NET/Framework64/v4.0.30319")
 
@@ -382,5 +398,5 @@ def window():
 
 
 if "window" in sys.argv: window()
-else: names(); filling(); came(); patience(); first(); ways(); adding(); honest(); trees()
+else: names(); filling(); came(); patience(); first(); ways(); adding(); honest(); trees(); calls()
 print(f"{len(bad)} wrong: {bad}" if bad else "gecko: all good"); sys.stdout.flush(); os._exit(bool(bad))

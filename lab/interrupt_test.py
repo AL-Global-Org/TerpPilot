@@ -4,6 +4,7 @@ when they were interrupted at every moment (2026-12-23, claude 2.1.280 and codex
     python lab/interrupt_test.py
 """
 import json, os, queue, random, subprocess, sys, tempfile, threading, time
+import psutil
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.stdout.reconfigure(encoding="utf-8")
@@ -132,6 +133,17 @@ check("one that never says it heard the stop does not keep the next question wai
 b = brain.CodexBrain("m", "s"); b.ask("Warm up"); orders("ChatGPT without hooks", b, 60); b.kill()
 HOOKS[:] = ["hooks"]; (OUT / "seen.txt").write_text(""); b = brain.CodexBrain("m", "s"); b.ask("Warm up"); orders("ChatGPT with hooks of his own", b, 12, False)
 check("whose answers all run to their end, so that his hooks do too", b.hooks and not (OUT / "seen.txt").read_text()); b.kill(); HOOKS.clear()
+# installed with npm it is a codex.cmd, and the real one runs behind that. This one ends by itself after 12 seconds in any case
+(OUT / "it.py").write_text("""import json, os, sys, threading
+threading.Timer(12, lambda: os._exit(3)).start(); open(sys.argv[1], "w").write(str(os.getpid()))
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" in m and m["method"] != "turn/start": print(json.dumps(dict(id=m["id"], result={"account/read": dict(account=dict(type="chatgpt")), "thread/start": dict(thread=dict(id="t")), "hooks/list": dict(data=[])}.get(m["method"], {}))), flush=True)
+os._exit(0)
+"""); (OUT / "codex.cmd").write_text(f'@"{sys.executable}" "{OUT / "it.py"}" "{OUT / "pid"}"\n')
+had, accounts.program = accounts.program, lambda who: str(OUT / "codex.cmd"); b = brain.CodexBrain("m", "s"); accounts.program = had; behind = psutil.Process(int((OUT / "pid").read_text()))
+over = asked(b, "a question"); until(lambda: b.asking); time.sleep(.2); t = time.perf_counter(); b.kill(); text, end = over(); check("Codex from npm: a question that is open ends when the brain is ended", "exited" in text and end - t < 5, (text, end - t))
+check("and what runs behind codex.cmd ends too", until(lambda: not behind.is_running(), 3), behind)
 says = lambda r: (lambda method, params: r if not isinstance(r, Exception) else (_ for _ in ()).throw(r)); none = dict(data=[dict(hooks=[], errors=[])])
 check("an older Codex that cannot list them counts as one with hooks", chatgpt.hooked(says(RuntimeError("unknown method")), "t") and chatgpt.hooked(says({}), "t") and not chatgpt.hooked(says(none), "t"))
 (OUT / "config.toml").write_text('notify = ["mine.exe"]\n'); check("and so does a program of his that is told when an answer is over", chatgpt.hooked(says(none), "t")); (OUT / "config.toml").unlink()

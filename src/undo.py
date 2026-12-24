@@ -79,7 +79,7 @@ def gone(text):
 def asked(text):
     """The step for his words, or nothing. n: how many requests, or "all"; what: only things of that kind."""
     if SAID.match(text):
-        return dict(do="undo")
+        return dict(do="undo", what="tab") if re.search(r"\btab\b", text) else dict(do="undo")       # he names it: one that he closed himself is nothing of mine, and no file goes back for it
     if m := SOME.match(text):
         return dict(do="undo", n=NUMBERS.get(m[1] or m[2]) or int(m[1]))
     if ALL.match(text):
@@ -194,7 +194,10 @@ def listed(things):
 # ---- taking back --------------------------------------------------------------
 def take(me, step):
     """Put back his last request, the last few, or all of them. Gives whether everything went back, and what to tell him. Nothing if there is nothing."""
+    import reflex
     from pilot import Halt
+    if not step.get("what") and (kind := (asked(reflex.plain(getattr(me, "goal", "") or "")) or {}).get("what")):
+        step = dict(step, what=kind)            # the brain writes only "undo", and he had said what of
     past, n, good, bad = me.past, step.get("n") or 1, [], []
     who = step["who"] if "who" in step else "" if n == "all" else None      # "everything" is his own: a program's work goes back only when he means it
     jobs = past.jobs(step.get("what"), who)
@@ -231,7 +234,7 @@ def take(me, step):
             try:
                 bad += d.back() or []
                 good.append(d.said)
-                away = away or d.kind == "page"
+                away = away or d.kind in ("page", "tab")
             except Halt:
                 raise
             except Gone as e:
@@ -370,7 +373,7 @@ def on_pc(me, act, window, was):
             window.chord("ctrl+shift+t")
             if not until(lambda: {t["id"] for t in window.glance().tabs} - now, 3):
                 raise pc.Trouble("the browser did not bring it back")
-        past.add("page", "the tab I closed", reopen)
+        past.add("tab", "the tab I closed", reopen)
     elif act in ("back", "forward") and tabs is not None:
         past.add("page", "Went to the page you had before.", travel(window, "forward" if act == "back" else "back", window.url))
 
@@ -517,7 +520,11 @@ def full(window, row):
 
 def boxes(window):
     """What every box of an app says, for when text goes to its cursor: nobody knows beforehand which one that is."""
-    return {key(r): str(r.get("value") or "") for r in window.rows.values() if r["role"] in ("Edit", "Document")}
+    out = {}
+    for r in window.rows.values():
+        if r["role"] in ("Edit", "Document"):
+            out.setdefault(key(r), []).append(str(r.get("value") or ""))      # in some programs several have no name, and only their order tells them apart
+    return out
 
 
 def about(me, step, window, row, held=False):
@@ -579,7 +586,12 @@ def wrote(me, window, row, id, was, ours, way="set"):
             raise Left(f"I cannot find {name} any more, so I left it.")
         if now["role"] not in ("Edit", "Document") or hasattr(window, "tap") and knobs.says(window, now) is not None:
             return value(at, now)
-        have, was = full(window, now), before if row else before.get(key(now), "")
+        have, was = full(window, now), before
+        if not row:
+            same, had = [i for i, x in window.rows.items() if x["role"] in ("Edit", "Document") and key(x) == key(now)], before.get(key(now), [""])
+            if len(same) != len(had):
+                raise Left("There are several boxes like that one, and I cannot tell what stood in it, so I left it.")
+            was = had[same.index(at)]
         cut = ours is not deed.ours     # he said stop while it was being written: as much of it as is there
         if cut:
             start = "" if how == "set" else flat(was)
@@ -808,7 +820,19 @@ def recycled(host, paths, **more):
 def made(host, path, what):
     """New files. Taking that back means deleting them, so that asks."""
     paths = [str(p) for p in (path if isinstance(path, (list, tuple)) else [path])]
-    state, base = lambda p: (os.path.getsize(p), os.path.getmtime(p)), os.path.basename
+    base = os.path.basename
+
+    def state(p):
+        inside = set()                          # stays empty for a file. A folder itself does not tell that a file in it was saved again
+        for at, folders, some in os.walk(p):
+            inside.update((at, x) for x in folders)
+            for x in some:
+                try:
+                    s = os.lstat(os.path.join(at, x))
+                    inside.add((at, x, s.st_size, s.st_mtime_ns))
+                except OSError:                 # its path is too long for Windows, or it is just going
+                    inside.add((at, x))
+        return os.path.getsize(p), os.path.getmtime(p), hash(frozenset(inside))
     was, name, it = {p: state(p) for p in paths}, base(paths[0]) if len(paths) == 1 else f"{len(paths)} files", "it" if len(paths) == 1 else "them"
 
     def back():

@@ -89,6 +89,8 @@ def secret(text):
 # ---- apps and sites that are left alone ------------------------------------
 MANAGERS = re.compile(r"1password|bitwarden|keepass|lastpass|dashlane|proton ?pass|nordpass|enpass|roboform|keeper ?password", re.I)
 VAULTS = re.compile(r"(?i)^(?:chrome|edge|brave|vivaldi|opera)://(?:password-manager|settings/(?:passwords|payments))|^about:logins\b|//(?:[\w-]+\.)*(?:1password\.(?:com|ca|eu)|vault\.bitwarden\.(?:com|eu)|app\.dashlane\.com|pass\.proton\.me|passwords\.google\.com|lastpass\.com/vault)\b")
+# Behind these stand many sites, or the word is in every second title: outlook.live.com is Outlook, and not all that is live
+SHARED = {"google", "live", "office", "cloud", "web", "pages", "github", "substack", "blogspot", "wordpress", "tumblr", "notion", "slack", "atlassian", "sharepoint"}
 u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
 flat = lambda text: " ".join(re.sub(r"[^\w]+", " ", words.pluses(re.sub(r"(?i)\.exe$", "", str(text or "")))).casefold().split())
 
@@ -128,7 +130,8 @@ class Names:
         """How this name is found in a title and in an address. "Chase", "chase.com" and "https://chase.com" are the same thing."""
         site = re.fullmatch(r"(?i)(?:https?://)?(?:www\.)?((?:[\w-]+\.)+[a-z]{2,})/?", name.strip())
         home = site[1].casefold() if site else (urlsplit(reflex.HOMES.get(name.strip().casefold(), "")).hostname or "").removeprefix("www.")
-        plain = flat(max(site[1].split(".")[:-1], key=len) if site else name)
+        own = re.sub(r"\.(?:com?|org?|net?|gov|gouv|gob|gv|edu|ac)(?=\.\w\w$)", "", site[1].casefold()).split(".")[:-1] if site else [name]        # "secure", "chase"
+        plain = flat(max(own, key=len) if own[-1] in SHARED else own[-1])
         return plain, re.compile(rf"\b{re.escape(plain)}\b"), home, plain.replace(" ", "")
 
     def hides(self, app="", title="", url=""):
@@ -145,7 +148,7 @@ class Names:
         ends = {flat(p) for p in re.split(r" [-|\u2013\u2014/] | \u2022 ", str(title or ""))} | ({flat(title).split()[-1]} if shown != str(title or "") else set())
         for name, plain, words_, home, joined in self.tests:
             if plain and (words_.search(program) or joined == program.replace(" ", "") or plain in ends or len(joined) > 2 and words_.search(said) or
-                          home and (host == home or host.endswith("." + home)) or joined in (host.split(".")[:-1] or [host])):
+                          home and (host == home or host.endswith("." + home)) or joined in (host.replace("-", "").split(".")[:-1] or [host])):
                 return name
         return None
 
@@ -261,7 +264,7 @@ def tidy(data, days):
 def leaves(setup=None):
     """What leaves this PC, for saying out loud. The settings page says the same."""
     s = setup or parts.now()
-    if parts.stays(s) and not s["addons"].get("extra"):
+    if parts.stays(s) and not s["addons"].get("extra") and not parts.addons(["servers"], s):
         return "Nothing. The model, the voice and the ears are all on this PC." + (" Only when you ask for the weather, the town goes to Open-Meteo.com." if parts.addons(["weather"], s) else "")
     return parts.leaves(s) + " Password boxes and private apps are never read."
 
@@ -330,9 +333,17 @@ class Privacy:
             return dict(do="privacy", act="show", name=m["a"] or m["b"])
         if m := HIDE.fullmatch(text):
             name = re.sub(r" (?:dot )?(com|org|net|io|ai|gg|dev|tv|co|app|edu|gov)$", r".\1", re.sub(r"(?<=\w) plus plus$", "++", m["name"]))
-            if "." in name or name in reflex.HOMES or self.host.desktop.has(name):      # "don't look at my handwriting" is no app
+            if "." in name or name in reflex.HOMES or self.host.desktop.has(name) or self.facing(name, window):         # "don't look at my handwriting" is no app
                 return dict(do="privacy", act="hide", name=name)
         return None
+
+    @staticmethod
+    def facing(name, window):
+        """Is this the site in front? Then its page does not go to the brain first, with the very words that forbid it."""
+        import page                             # here, because it needs this file
+        hwnd = (getattr(window, "at", None) or {}).get("window_id")
+        host = urlsplit(page.address(hwnd)).hostname if hwnd and page.modern(hwnd) else ""
+        return flat(name).replace(" ", "") in (host or "").replace("-", "").split(".")[:-1]
 
     @staticmethod
     def seconds(span):
@@ -516,9 +527,12 @@ class Privacy:
                     cut(path, lambda x: when(x) < since)
             except OSError:
                 held.append(path.name)
-        for note, at in list(s.notes.new.items()):
-            if at >= since and note in s.notes.all():
-                s.notes.drop(note)
+        try:
+            for note, at in list(s.notes.new.items()):
+                if at >= since and note in s.notes.all(True):
+                    s.notes.drop(note)
+        except Trouble:
+            held.append(s.notes.path.name)
         since or meter.book.forget()
         past = s.terppilot.past
         with past.lock:
@@ -541,7 +555,7 @@ class Privacy:
             elif name in ("inbox", "hearsay", "captions"):
                 a.forget()
             elif name == "memory":
-                a.lately(since)
+                held += a.lately(since)
             elif name == "narrate":
                 a.forget(since)
             elif name in ("lists", "pins", "quiz"):

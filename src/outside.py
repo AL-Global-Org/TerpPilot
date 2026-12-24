@@ -577,7 +577,7 @@ class Outside:
 
     def windows(self):
         """The windows other programs may know about."""
-        return [x for x in self.s.desktop.windows() if not self.secret(x["window_id"], x["app_name"], x["title"])]
+        return [x for x in self.s.desktop.windows() if not (self.secret(x["window_id"], x["app_name"], x["title"]) or privacy.names.shut(x["window_id"]))]
 
     def window(self, job, last=True):
         """The window a request is about: the one it names, the one this program looked at last, or the one in front."""

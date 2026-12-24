@@ -37,7 +37,8 @@ class Desktop:
 def everything():
     """The real app with all of its add-ons, none of which begins to watch, listen or draw."""
     s = soak.session(); setup = parts.read("none"); setup["addons"]["use"] = list(host.ADDONS); real = threading.Thread.start
-    threading.Thread.start = lambda t: None
+    import door
+    threading.Thread.start = lambda t: real(t) if isinstance(t, door.Hand) else None       # a hand is what starts the parts. Without it nobody would, and this waits for ever
     try: s.host.fill(s.host.addons, host.ADDONS, setup)
     finally: threading.Thread.start = real
     assert not s.host.failed, s.host.failed
@@ -52,7 +53,7 @@ def leave(code):
 def asked(s, said, going=""):
     """What these words would do, asked in the order of the app: one thing after the other, or nothing if the model has to think."""
     s.host.addons["obs"].there, s.host.addons["obs"].reach = (lambda: going == "obs"), lambda: Fake(ask=lambda *a, **k: dict(outputActive=True))
-    s.terppilot.spoken = said
+    s.terppilot.goal = s.terppilot.spoken = said
     s.host.addons["handover"].turn = Fake(say="Your turn", goal="log in") if going == "waiting" else None
     if words.is_stop(said) or words.stops_all(said): return ["stop"]
     if going == "ringing": return [x] if (x := when.answer(said)) is not None else [None]
@@ -209,6 +210,21 @@ def lent(s):
                 else: check(f"{c}: {told[0]!r} counts, with the name in it", counts and "Zebra" in told[0] and (c == "en" or not ENGLISH.search(told[0]) and next(m for m in shown if m["t"] == "hold")["what"] != what), shown[:1])
 
 
+def done_his_part(s):
+    """The request that waits is in the talk by then, so what he said lately is never this one sentence alone."""
+    h = s.host.addons["handover"]
+    for c in CODES[1:]:
+        tongue.use(c); go = lambda: [(s.host.quick(p, Page()) or {}).get("do") for p in tongue.parts(x)]; lost = []
+        for x in tongue.ALL[c]["through"]:
+            h.turn, s.terppilot.goal, s.terppilot.spoken = Fake(say="Your turn", goal="log in"), x, f"{x} user: order that user: {x}"
+            if go() != ["his turn"]: lost.append(x)
+        check(f"{c}: he has done his part, said after an earlier request", not lost, lost)
+    tongue.use("de"); h.turn = Fake(say="Your turn", goal="log in")
+    for what, x, spoken in (("another program does not say it for him", "Ich bin eingeloggt", ""), ("he said it a while ago, and now he wants something else", "Schreib Ada einen Brief", "Schreib Ada einen Brief user: Weiter")):
+        s.terppilot.goal, s.terppilot.spoken = x, spoken; check(what, go() != ["his turn"], go())
+    h.turn = None
+
+
 def words_():
     """What tells a list step that something went wrong, what a button says once it was pressed, his "go on", and the reasons."""
     wrong = "Error|Fehler: bitte erneut versuchen|Ha ocurrido un error|Inténtalo de nuevo|Une erreur est survenue|Réessayez plus tard|Ocorreu um erro|Tente novamente|Si è verificato un errore|Riprova più tardi|Limite atteint|Límite alcanzado"
@@ -261,7 +277,7 @@ def main():
     for c in CODES:
         check(f"{c}: nothing is understood wrong", not count[c]["WRONG"] and not count[c]["never: WRONG"], [x for x in lost[c] if x[0] == "WRONG"])
         check(f"{c}: nearly all of it at once", count[c]["quick"] >= 158, [x[2] for x in lost[c]])
-    words_(); cards(s); lent(s); way(s)
+    done_his_part(s); words_(); cards(s); lent(s); way(s)
     print(f"{good}/{good + bad}")
 
 

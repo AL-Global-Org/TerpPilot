@@ -94,6 +94,16 @@ def plain():
         try: deaf.text(1, "x" * 5000, later); check("stop ends a long text", False)
         except PermissionError: check("stop ends a long text", len(letters) == 1000, len(letters))
     finally: vars(deaf).update(was)
+    def late(stuck, held, *codes):              # stuck: at which look the program does not answer in time
+        sent, n, was = [], [0], (deaf.chords, deaf.u)
+        def settled(h, wait=0): n[0] += 1; return n[0] != stuck
+        deaf.chords = types.SimpleNamespace(focus=lambda h: None, HELD=chords.HELD, settled=settled, post=lambda h, m, a, b: sent.append((a, m)))
+        deaf.u = types.SimpleNamespace(GetWindowThreadProcessId=lambda *a: 1, AttachThreadInput=lambda *a: True, GetKeyboardState=lambda t: None, SetKeyboardState=lambda t: None, MapVirtualKeyW=lambda *a: 0)
+        try: deaf.strike(1, held, *codes)
+        except ValueError: return sent
+        finally: deaf.chords, deaf.u = was
+    check("it hangs on the letter: letter and ctrl still come up again", late(2, {"ctrl"}, 83) == [(17, 0x100), (83, 0x100), (83, 0x101), (17, 0x101)], late(2, {"ctrl"}, 83)); check("  on ctrl: that comes up, and no letter goes", late(1, {"ctrl"}, 83) == [(17, 0x100), (17, 0x101)], late(1, {"ctrl"}, 83))
+    check("  on letters in a row: shift comes up", late(2, ("shift",), 65, 66)[-1] == (16, 0x101) and len(late(2, ("shift",), 65, 66)) == 6, late(2, ("shift",), 65, 66))
     was = deaf.native
     try:
         for kind_ in ("Qt6111QWindowIcon", "SDL_app", "GLFW30"): deaf.native = types.SimpleNamespace(kind=lambda h: kind_); check(f"{kind_}: single keys as everywhere, shortcuts told", (deaf.way(1, "keys"), deaf.way(1, "shortcut")) == (None, "told"), deaf.way(1, "keys"))

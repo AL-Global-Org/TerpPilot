@@ -34,6 +34,11 @@ def plain():
     for name, m in [*GOOD.items(), *TRICKY.items()]:
         check(f"no mistake: {name}", lambda: seen(found(m)) == [] or seen(found(m)), 50)
     check("20 and 20", lambda: len(BAD) == 20 == len(GOOD))
+    told, sheet = [], redpen.Sheet
+    h = types.SimpleNamespace(private=lambda: None, addons={}, say=lambda t, **k: told.append(t), log=lambda *a, **k: None, s=types.SimpleNamespace(active=None), brain=lambda k: types.SimpleNamespace(ask=lambda q: dict(final='{"none":true}')))
+    for text in ("All of it is fine here. " * 600 + "I did not recieve it.", "All of it is fine here."):
+        redpen.Sheet = lambda w: types.SimpleNamespace(body=1, hwnd=1, read=lambda: slips.Letter(text)); redpen.Redpen(h).serve({}, object())
+    redpen.Sheet = sheet; check("longer than the model gets: it says so", lambda: ["only checked the spelling of the first part" in t for t in told] == [True, False] or told)
     L = letter(mail("the the keys\n\nthe the desk")); check("each one where it stands", lambda: [s.at for s in slips.checks(L, TODAY)] == [0])
     long = mail("Hi Tim,\n\n" + "We talked about the desk, 40 of them, for Monday. Please see the list of 12 May 2027 again.\n" * 600); check("a very long letter in no time", lambda: seen(found(long)) == [], 1500)
     for name, some in dict(numbers="123 ", plus="1 + ", words="twenty ", names="Hi Tom Tom ", table="3 x lamp 12.50\nsubtotal 5\n").items():

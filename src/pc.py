@@ -41,7 +41,10 @@ def keep(path, text):
     new = path.with_name(path.name + ".new")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        new.write_bytes(text) if isinstance(text, bytes) else new.write_text(text, "utf-8")
+        with open(new, "wb") if isinstance(text, bytes) else open(new, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())                # on the disk, and not only on its way there: else a power cut leaves the new name with nothing in it
         for left in range(9, -1, -1):
             try:
                 return new.replace(path)
@@ -51,6 +54,19 @@ def keep(path, text):
                 time.sleep(.03)
     except OSError as e:
         raise Trouble("the disk is full" if e.errno == 28 or getattr(e, "winerror", 0) in (39, 112) else f"{path.name} cannot be written")
+
+
+def bytes_of(path, tries=10):
+    """What is in a small file, or None when there is none. One that another program holds is not an empty one: that is Trouble after some tries, and then nothing is written over it."""
+    for left in range(tries - 1, -1, -1):
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError:                         # another program is looking at it, or puts a new one in its place
+            if not left:
+                raise Trouble(f"{path.name} cannot be read right now")
+            time.sleep(.03)
 
 
 def news(host, text, exact=False, of=None):
@@ -331,16 +347,27 @@ class Notes:
     def __init__(self, path):
         self.path, self.new = Path(path), {}        # new: what was noted since the start, and when, for "forget the last ten minutes"
 
-    def all(self):
+    def lines(self, sure=False):
+        """The file as it is. sure: it is about to be written over, so "it cannot be read just now" must not look like "there is nothing in it"."""
         try:
-            raw = self.path.read_bytes()
-        except OSError:
+            raw = bytes_of(self.path, 10 if sure else 1) or b""
+        except Trouble:
+            if sure:
+                raise
             return []
         try:                                    # he may write in it himself: with any editor, and without the dash
-            text = raw.decode("utf-8-sig")
+            return raw.decode("utf-8-sig").splitlines()
         except UnicodeDecodeError:
-            text = raw.decode("cp1252", "replace")
-        return [x for x in (re.sub(r"^\s*[-*]\s+", "", line).strip() for line in text.splitlines() if not line.startswith("# ")) if x and x != "-"]
+            return raw.decode("cp1252", "replace").splitlines()
+
+    @staticmethod
+    def note(line):
+        """What stands on a line, or "" for a heading and an empty one."""
+        x = "" if line.startswith("# ") else re.sub(r"^\s*[-*]\s+", "", line).strip()
+        return "" if x == "-" else x
+
+    def all(self, sure=False):
+        return [x for x in map(self.note, self.lines(sure)) if x]
 
     def fit(self, room=1500, text=""):
         """As many as there is room for, in letters, so that a long memory never makes a request slower: first what the text is about, then the newest."""
@@ -354,18 +381,26 @@ class Notes:
 
     def save(self, notes):
         import privacy                          # here, because it needs this file
-        old = self.all()
+        lines = self.lines(True)
+        old = [x for x in map(self.note, lines) if x]
         fresh = [n for n in notes if n not in old]
         if any(map(privacy.secret, fresh)):
             raise Trouble("that looks like a password, a key or a card number, and I never keep those")
-        keep(self.path, "".join(f"- {n}\n" for n in notes))
+        left, out = list(notes), []
+        for line in lines if notes else ():     # his headings, empty lines and own way of writing stay as they are
+            if not (x := self.note(line)):
+                out.append(line)
+            elif left and (left[0] == x or left[0] not in old):
+                n = left.pop(0)
+                out.append(line if n == x else f"- {n}")
+        keep(self.path, "".join(f"{x}\n" for x in out + [f"- {n}" for n in left]))
         self.new = {**{n: at for n, at in self.new.items() if n in notes}, **dict.fromkeys(fresh, time.time())}
 
     def add(self, note):
         note = re.sub(r"\s+", " ", str(note)).strip()[:400]
         if not note:
             raise Trouble("there was nothing to remember")
-        old = self.all()
+        old = self.all(True)
         new = note.casefold() not in [n.casefold() for n in old]
         if new:
             self.save(old + [note])
@@ -373,7 +408,7 @@ class Notes:
 
     def drop(self, note):
         """Forget one note, given word for word."""
-        old = self.all()
+        old = self.all(True)
         left = [n for n in old if n.casefold() != str(note).strip().casefold()]
         if len(left) == len(old):
             raise Trouble(f"there is no note {str(note)[:80]!r}")
@@ -408,6 +443,11 @@ def lasting(seconds):
     return some(max(1, round(seconds)), "second") if seconds < 90 else some(m, "minute") if m < 90 else some(round(m / 1440), "day") if m >= 2880 else some(m // 60, "hour") + (" " + some(m % 60, "minute") if m % 60 else "")
 
 
+# What a timer is called by that has no name, also in the other languages he can speak, and "the 10 minute timer".
+ANY_TIMER = set("timer timers reminder reminders alarm alarms the my a to that this it one last next only first all der die den mein el la mi le mon o meu il mio wecker erinnerung alarma temporizador recordatorio réveil minuteur rappel despertador lembrete sveglia promemoria".split())
+A_LENGTH = re.compile(r"(?<![^\W\d])(?:secs?|seconds?|sekunden?|segundos?|secondes?|second[io]|mins?|minut\w*|hours?|hrs?|stunden?|horas?|heures?|or[ae])\b", re.I)
+
+
 class Timers:
     """Timers and reminders. Kept in a file, so closing this program does not lose them. While it is closed Windows rings instead, see bell.py."""
     AFTER = 5       # seconds Windows waits longer than we do: it only rings if nobody took the timer off its list by then
@@ -417,12 +457,13 @@ class Timers:
         self.path, self.ring, self.bell, self.lock, self.up = Path(path), ring, bell, threading.RLock(), time.time()
         self.list, self.closed, self.changed, self.trouble = [], False, lambda: None, None          # trouble: what he should know about the last change
         self.waits, self.ringing = waits, []        # waits: what has rung stays in ringing, and in the file, until he answers it
+        self.unread = False                     # another program held the file at the start: nothing goes over it then, and Windows rings for what is in it
         try:
-            rows = [when.sound(t) for t in json.loads(self.path.read_text("utf-8"))]
+            rows = [when.sound(t) for t in json.loads((bytes_of(self.path, 30) or b"[]").decode("utf-8"))]
             self.list, self.ringing = [t for t in rows if "rang" not in t], [t for t in rows if "rang" in t] if waits else []
-        except OSError:
-            pass
-        except (ValueError, TypeError, KeyError, LookupError, AttributeError, OverflowError, StopIteration):
+        except Trouble:
+            self.unread = True
+        except (OSError, ValueError, TypeError, KeyError, LookupError, AttributeError, OverflowError, StopIteration):
             aside(self.path)
         self.poke, self.alarm, self.waker = k.CreateEventW(None, False, False, None), Alarm(), Alarm(True) if bell else None
         self.thread = threading.Thread(target=self.watch, daemon=True, name="timers")
@@ -432,6 +473,8 @@ class Timers:
     def save(self):
         """Gives what he should know, if anything: a timer runs and rings whether or not it can be written down."""
         try:
+            if self.unread:
+                raise Trouble(f"{self.path.name} could not be read when I started")
             keep(self.path, json.dumps(self.list + self.ringing, ensure_ascii=False))
         except Trouble as e:
             return f"The timer runs, but {e}, so it is lost if I am closed before it rings."
@@ -506,13 +549,15 @@ class Timers:
         return had
 
     def cancel(self, what, sure=lambda t: True):
-        """sure: asks him first, for one that comes back."""
+        """sure: asks him first, for one that comes back, and for the only one left when he named another."""
         with self.lock:
-            hit = [t for t in self.list if str(what).casefold() in t["what"].casefold()] or [t for t in self.list if when.called(t, " ".join(words.clean(str(what))))] \
-                or (self.list if len(self.list) == 1 and ("alarm" not in str(what).casefold() or self.list[0].get("kind") == "alarm") else [])
+            hit = [t for t in self.list if str(what).casefold() in t["what"].casefold()] or [t for t in self.list if when.called(t, " ".join(words.clean(str(what))))]
+            named = set() if hit else set(words.clean(str(what))) - ANY_TIMER
+            hit = hit or (self.list if len(self.list) == 1 and ("alarm" not in str(what).casefold() or self.list[0].get("kind") == "alarm") else [])
             if len(hit) != 1:
                 raise Trouble("I could not tell which timer you mean" if self.list else "no timer is running")
-        if when.often(hit[0]) and not sure(hit[0]):
+        other = named and not named & set(words.clean(hit[0]["what"])) and not (hit[0]["what"] in ("Timer", "Reminder") and A_LENGTH.search(str(what)))
+        if (when.often(hit[0]) or other) and not sure(hit[0]):
             raise Trouble("he wants to keep it")
         if not self.drop(hit[0]):
             raise Trouble("it has rung already")
@@ -559,7 +604,7 @@ class Timers:
                     pass
             due = []
             if self.bell:
-                took = self.bell.keep({self.name(dict(at=at)): (at + self.AFTER, "Time " + t["what"] if t["what"].startswith("to ") else t["what"][:1].upper() + t["what"][1:],
+                took = self.unread or self.bell.keep({self.name(dict(at=at)): (at + self.AFTER, "Time " + t["what"] if t["what"].startswith("to ") else t["what"][:1].upper() + t["what"][1:],
                                                          clock(at, False) if t.get("kind") else f"Time's up. It was set for {clock(at, False)}.", "alarm" if t.get("kind") == "alarm" else True) for t in left for at in when.ahead(t)})
                 self.waker.set(min([t["at"] for t in left if t.get("kind") == "alarm"], default=None))
                 k.SetThreadExecutionState(0x80000003 if loud else 0x80000000)       # the PC and its screen stay on while an alarm rings

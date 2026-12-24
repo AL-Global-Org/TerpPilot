@@ -161,6 +161,15 @@ def words():
         try: got = [act(tongue.en(x)) for x in (look, news, update)]
         finally: tongue.use("en")
         check(f"in {code} as well", got == ["look", "news", "update"], got)
+    seen = []; busy = Fake(jobs=[Fake(state="working")]); app = Fake(live=True, addons=dict(media=busy), approve=lambda what, item: seen.append(item) and False); me = Fake(home=OUT / "none", at_work=threading.Lock(), clone=lambda: False, ask=lambda: ("99.0.0", ""), host=app)
+    with mock.patch.object(renew, "ROOT", OUT), mock.patch.object(renew.swap, "read", lambda home: None):
+        for state, addons in (("working", dict(media=busy)), ("done", dict(media=busy)), ("done", {})): busy.jobs[0].state, app.addons = state, addons; renew.Renew.update(me)
+    check("a video in the making is named in the question; one that is done is not", ["The video or file I am still making stops, and you have to ask for it again. Your settings" in x for x in seen] == [True, False, False], seen)
+    for code in tongue.ALL:
+        tongue.use(code)
+        try: got = tongue.about(seen[0])
+        finally: tongue.use("en")
+        check(f"  in {code} as well", len(got.split(". ")) == 5 and not set(got.split(". ")) & set(seen[0].split(". ")), got)
 
 
 def download():
@@ -328,9 +337,13 @@ def full(path, mode="r", *a, **k):
     return real(path, mode, *a, **k)
 swap.open = full; swap.run(home)'''
     subprocess.run([sys.executable, "-c", code, str(to / ".update")], creationflags=HIDE); p = swap.read(to / ".update"); until(lambda: ran(to)); check("the disk is full by then: the room put aside is enough to end it", p["state"] == "done" and ran(to) == ["0.3.1"] and is_(to, "0.3.1"), (p.get("why"), ran(to)))
-    to = another(root, "still on"); plan = swap.read(to / ".update"); plan["pid"] = os.getpid(); swap.write(to / ".update/plan.json", json.dumps(plan)); wait = "import pathlib, sys; sys.path.insert(0, sys.argv[1]); import swap; real = swap.ended; swap.ended = lambda pid, wait: real(pid, 1); swap.run(pathlib.Path(sys.argv[1]))"
+    to = another(root, "still on"); plan = swap.read(to / ".update"); plan.update(pid=os.getpid(), born=swap.born(os.getpid())); swap.write(to / ".update/plan.json", json.dumps(plan)); wait = "import pathlib, sys; sys.path.insert(0, sys.argv[1]); import swap; real = swap.ended; swap.ended = lambda pid, wait: real(pid, 1); swap.run(pathlib.Path(sys.argv[1]))"
     subprocess.run([sys.executable, "-c", wait, str(to / ".update")], creationflags=HIDE); p = swap.read(to / ".update"); check("the old one does not end: nothing is changed, and no second one is started", p["state"] == "back" and is_(to, "0.3.0") and not ran(to), (p, ran(to)))
     to = another(root, "icon"); held = open(to / ".update/lock", "a+b"); held.seek(0); swap.msvcrt.locking(held.fileno(), swap.msvcrt.LK_NBLCK, 1); start(to); check("he presses the icon while it is being switched: that start leaves it alone", not ran(to) and swap.read(to / ".update")["state"] == "ready", ran(to)); held.close()
+    to = another(root, "its number again"); plan = swap.read(to / ".update"); plan.update(pid=os.getpid(), born=swap.born(os.getpid()) - 1); swap.write(to / ".update/plan.json", json.dumps(plan))
+    try: subprocess.run([sys.executable, "-c", wait, str(to / ".update")], creationflags=HIDE, timeout=60)
+    except subprocess.TimeoutExpired: pass
+    until(lambda: ran(to)); check("another program has the number of the old one by now: the switch does not wait for that", ran(to) == ["0.3.1"] and is_(to, "0.3.1"), (ran(to), swap.read(to / ".update")))
     to = another(root, "copy only"); code = "import pathlib, sys, os; sys.path.insert(0, sys.argv[1]); import swap\ndef no(*a): raise OSError(1, 'no links here')\nos.link = no; swap.run(pathlib.Path(sys.argv[1]))"
     subprocess.run([sys.executable, "-c", code, str(to / ".update")], creationflags=HIDE); until(lambda: ran(to)); check("a disk without hard links: it copies", ran(to) == ["0.3.1"] and is_(to, "0.3.1"), ran(to))
     (to / ".update/plan.json").write_text("{"); start(to); check("a plan that nobody can read stops nothing", ran(to)[-1:] == ["0.3.1"], ran(to))

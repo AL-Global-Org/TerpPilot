@@ -52,7 +52,7 @@ def plainly(e):
         return "Claude is signed out on this PC. Sign in to Claude Code, then ask me again."
     if chatgpt.signed_out(e):
         return chatgpt.OUT
-    limit = re.search(r"(?i)(?:you've hit|you have hit|usage limit|limit reached)[^\n]{0,90}", text)
+    limit = re.search(r"(?i)(?:you've (?:hit|reached)|you have hit|(?:you're|your org is) out of|(?:your )?credit balance|usage limit|limit reached)[^\n]{0,90}", text)
     return limit[0].strip().rstrip(".") + "." if limit else "My brain stopped working on that. Ask me once more."
 
 
@@ -143,7 +143,7 @@ class ClaudeBrain(Numbered):
 
     def __init__(self, model, system, effort="low", tools=""):
         system = wording(system, self.short) + (NOT_THAT if tools else "")
-        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT")}
+        env = accounts.env()
         env["MAX_THINKING_TOKENS"] = "0"
         # Never go through claude.cmd: a batch file cuts an argument at its first line break,
         # which silently drops all but the first line of the system prompt.
@@ -514,6 +514,10 @@ class CodexBrain(Numbered):
 
     def kill(self):
         end(self.p)
+        try:
+            self.p.stdin.close()                # installed with npm, Codex runs behind a codex.cmd, and only that one has ended. The real one ends with its input
+        except (OSError, ValueError):
+            pass
 
     def close(self):
         """An answer that is still running out, with his hooks behind it, gets its time first."""
@@ -643,6 +647,7 @@ class OpenBrain(Web):
         self.client = client or openai.OpenAI(base_url=address, api_key=self.key(key) if key else "none", max_retries=1, timeout=openai.Timeout(180, connect=5),
                                               **({} if key and not parts.at_home(dict(use="api", address=address or "")) else dict(http_client=openai.DefaultHttpxClient(trust_env=False, follow_redirects=False))))      # a model at home: past every proxy, and nowhere else
         self.more = dict(**(dict(reasoning_effort=effort) if effort else {}), **(dict(extra_body=extra) if extra else {}))
+        self.guess = bool(key and effort)       # not every service knows that word: see ask
         self.talk, self.rules, self.slow, self.cut = [dict(role="system", content=system)], system, not key, 0
         self.careful, self.plans, self.form, self.muses = not key, False, None, False       # does it write steps, what keeps it to them, and does it think first
         self.room = 3 * context if context else 4 * LONG        # characters; a little under what fits, so an answer still does

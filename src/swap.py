@@ -25,6 +25,7 @@ k = ctypes.WinDLL("kernel32", use_last_error=True)
 k.CreateFileW.restype = k.OpenProcess.restype = ctypes.c_void_p
 k.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
 k.CloseHandle.argtypes, k.WaitForSingleObject.argtypes = [ctypes.c_void_p], [ctypes.c_void_p, ctypes.c_uint32]
+k.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.POINTER(ctypes.c_ulonglong)] * 4
 
 
 class Held(Exception):
@@ -200,6 +201,17 @@ def begin(plan, root, **env):
     return subprocess.Popen(plan["start"], cwd=root, env=dict(os.environ, **env), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, creationflags=0x00000200)
 
 
+def born(pid):
+    """When this program was started, in Windows' own count. 0 if it is gone."""
+    h, at = k.OpenProcess(0x1000, False, pid), [ctypes.c_ulonglong() for _ in range(4)]
+    if not h:
+        return 0
+    try:
+        return at[0].value if k.GetProcessTimes(h, *map(ctypes.byref, at)) else 0
+    finally:
+        k.CloseHandle(h)
+
+
 def ended(pid, wait):
     h = k.OpenProcess(0x00100000, False, pid)
     if not h:
@@ -217,7 +229,8 @@ def run(home):
         plan = read(home)
         if not mine or not plan or plan["state"] != "ready":
             return
-        if not ended(plan["pid"], 700):         # longer than leave() in renew.py takes. It goes on running, so nothing is changed and nothing started
+        # Windows gives the number of a program that has ended to the next one, and that may run for hours
+        if plan.get("born", 0) in (0, born(plan["pid"])) and not ended(plan["pid"], 700):         # longer than leave() in renew.py takes. It goes on running, so nothing is changed and nothing started
             return back(home, plan, "I did not close in time")
         try:
             forth(home, plan)

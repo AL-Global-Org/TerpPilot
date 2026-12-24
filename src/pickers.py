@@ -540,7 +540,7 @@ More: a folder, several or found files, move a download.'''
                 return dict(dict(do="pick", act="file", kind=m[2]), **(dict(count=reflex.number(m[1])) if m[1] else {}))
         elif m := FOUND.fullmatch(t):
             s, n = getattr(self.host, "system", None), reflex.FIRSTS.get(m[1], 0)
-            if s and n < len(s.found) and time.time() - s.fresh < 120 and ready("file"):
+            if s and n < len(s.found) and time.time() - s.fresh < 120 and (m[1] or not s.newer()) and ready("file"):
                 return dict(do="pick", act="file", n=n + 1)
         elif (m := KEEP.fullmatch(t)) and any(m.groups()) and not re.search(r" (?:in|on|to|into) (?:my|the) ", m[1] or "") and ready("save"):
             try:

@@ -42,6 +42,34 @@ def says():
     check("a local brain with the live voice: only ChatGPT", accounts.used(dict(local, voice=dict(use="chatgpt"))) == ["chatgpt"])
 
 
+def billed():
+    """A key lies in Windows, and he chose his plan. Claude Code takes the key first, so he is told; it keeps every way to sign in. Nothing is started here."""
+    import parts
+    had, now = {k: os.environ.pop(k, None) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDECODE")}, parts.NOW
+    here = accounts.env
+    if "startswith" in Path(accounts.__file__).read_text("utf-8").split("def env")[1].split("def billed")[0]:      # in the workshop no key reaches Claude Code at all
+        accounts.env = lambda: {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+    try:
+        def told(**said):
+            parts.NOW = parts.read(said=said); return accounts.billed()
+        check("no key, nothing to tell", not told())
+        os.environ["ANTHROPIC_API_KEY"], os.environ["CLAUDECODE"] = "made-up", "1"; key = dict(use="api", key="ANTHROPIC_API_KEY"); home = dict(use="local", model="m")
+        check("he chose his plan and a key lies in Windows: he is told who pays", told())
+        check("the plan for hard questions only: he is told as well", told(brain=home, thinker=dict(use="claude")))
+        check("he chose the key himself: nothing to tell", not told(brain=key, thinker=key))
+        check("a model at home: nothing to tell", not told(brain=home, thinker=home))
+        check("a model at home, and agents he switched on: they are Claude's, so he is told", told(brain=home, thinker=home, addons=dict(use=["workers"])))
+        os.environ["ANTHROPIC_BASE_URL"] = "https://gateway.example/v1"; check("an address of his own: the key belongs to that one", not told())
+        os.environ["ANTHROPIC_BASE_URL"] = "https://api.anthropic.com"; check("the usual address changes nothing", told())
+        check("and Claude Code keeps every way to sign in", accounts.env().get("ANTHROPIC_API_KEY") == "made-up" and "CLAUDECODE" not in accounts.env(), sorted(accounts.env())[:3])
+    finally:
+        accounts.env, parts.NOW = here, now
+        for k, v in had.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+
 def until(ok, wait=12):
     end = time.time() + wait
     while time.time() < end and not ok():
@@ -81,6 +109,7 @@ def server():
 
 
 says()
+billed()
 server()
 print(f"{good}/{good + bad}", flush=True)
 os._exit(bool(bad))

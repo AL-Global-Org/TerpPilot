@@ -257,6 +257,29 @@ def rules():
     try: strokes.Real(f).stroke([(100, 100), (300, 200)], going=stop)
     except Trouble as e: why = str(e)
     check("stop: let go and put back", f.did[-2:] == [("left", False), ("move", 50, 60)] and why)
+    from types import SimpleNamespace as N
+    def hand(top, opens, points):
+        """His mouse in window 7, where window `top` lies over the place, and `opens` once 7 was told to come to the front: how often it was used, what came up, and why not."""
+        s, sent, up, over = object.__new__(strokes.Strokes), [], [], [top]; real, win, free = strokes.Real, strokes.u, strokes.gaming.keys_free
+        s.host = N(said="use my mouse", desktop=N(front_of=lambda x: (up.append(x["window_id"]), over.__setitem__(0, opens))))
+        s.halt, s.meant, s.held, s.find, s.rect = False, lambda *a: None, lambda *a: "", lambda w, p: (tuple(p), None), lambda w: N(left=0, top=0, right=500, bottom=500)
+        strokes.Real, strokes.gaming.keys_free = lambda: N(stroke=lambda *a: sent.append(a)), lambda: None
+        strokes.u = N(WindowFromPoint=lambda p: over[0] if p.x < 500 else 99, GetAncestor=lambda h, n: h)
+        try: s.drag(dict(points=points, real=True), N(at=dict(pid=1, window_id=7), app="paper.exe")); why = ""
+        except Trouble as e: why = str(e)
+        finally: strokes.Real, strokes.u, strokes.gaming.keys_free = real, win, free
+        return len(sent), up, why
+    two = [(100, 100), (200, 200)]; r = hand(5, 7, two); check("his mouse, and the window lies behind another: it comes to the front first", r == (1, [7], ""), r)
+    r = hand(5, 5, two); check("still covered: his mouse is left alone", r[0] == 0 and "another window" in r[2], r)
+    r = hand(7, 7, two), hand(7, 7, [(100, 100), (900, 100)]); check("in front, also with an end outside of the window: at once", r == ((1, [], ""),) * 2, r)
+    def dragged(changes):
+        s = object.__new__(strokes.Strokes); s.host, s.halt = N(said=""), False
+        s.meant, s.held, s.find, s.rect = lambda *a: None, lambda *a: "", lambda w, p: (tuple(p), None), lambda w: N(left=0, top=0, right=500, bottom=500)
+        s.unchanged = lambda window: lambda: not changes
+        try: return s.drag({"points": two}, N(at=dict(pid=1, window_id=0), app="mixer.exe", hands=N(call=lambda *a, **k: dict(ok=True))))
+        except Trouble as e: return str(e)
+    r = dragged(True); check("a normal window took the drag", r is None, r)
+    r = dragged(False); check("a normal window did nothing with it: it says so", "nothing in the window changed" in str(r), r)
     S, W = strokes.Strokes(Host()), type("P", (), dict(url="https://excalidraw.com/", tap=1, rows={}, body=[], at=dict(window_id=0)))()
     for said, ok in (("use my mouse to drag it", 1), ("take my mouse and draw a circle", 1), ("my mouse is broken", 0), ("click the mouse settings", 0)): check(f"may it take his mouse: {said}", bool(strokes.MINE.search(said)) == bool(ok))
     for said, want in (("move to a blank area", "pan"), ("go to an empty spot on the board", "pan"), ("find a blank space", "pan"), ("zoom out a bit", "zoom"), ("zoom in", "zoom"), ("undo that", "undo"), ("redo", "redo"), ("undo the follow", None), ("zoom in on the problem with me", None), ("draw a box", None), ("move to the next tab", None)):

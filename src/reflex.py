@@ -108,6 +108,7 @@ KINDWORD = re.compile(r" (button|link|icon|page|section|option|menu|feed|timelin
 SAME = [{"home", "homepage", "home page"}, {"messages", "dms", "direct messages", "my dms", "chat", "inbox"}, {"notifications", "notifs", "alerts"},
         {"settings", "preferences"}, {"profile", "account", "my profile"}, {"explore", "search and explore"}, {"subs", "subscriptions"}, {"lists", "list"}]
 SMALL = {"the", "a", "an", "my", "of", "for", "and", "on", "in", "to", "with", "from", "about", "that"}
+MAIL = {"mail", "mails", "email", "emails", "e", "inbox"}       # "e-mail" arrives as two words
 FOXES = {"firefox.exe", "zen.exe", "librewolf.exe", "waterfox.exe", "floorp.exe"}           # see gecko.py
 BROWSERS = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe", "arc.exe"} | FOXES
 NOISE = {"unread", "new", "items", "item"}
@@ -462,12 +463,15 @@ def tab_for(want, tabs, recent={}):
     return showing[0] if showing else hits[0] if len(hits) == 1 else None
 
 
-def tab_with(want, tabs):
+def tab_with(want, tabs, recent={}):
     """The one open tab with all of these words somewhere in its name, or nothing. "Invoices" and "invoice" are the same word here."""
     same = lambda a, b: a == b or min(len(a), len(b)) > 3 and (a.rstrip("s") == b.rstrip("s"))
     need = [x for x in want.split() if x not in SMALL]
-    hits = [t for t in tabs if need and all(any(same(n, x) for x in re.findall(r"\w+", t["label"].casefold())) for n in need)]
-    return hits[0] if len(hits) == 1 else None
+    fits = lambda like: [t for t in tabs if need and all(any(like(n, x) for x in re.findall(r"\w+", t["label"].casefold())) for n in need)]
+    if hits := fits(same):
+        return hits[0] if len(hits) == 1 else None
+    # the title of Gmail says neither mail nor email. With several, the one he is at or looked at last
+    return max(fits(lambda a, b: same(a, b) or a in MAIL and b in ("mail", "gmail")), key=lambda t: (t["selected"], recent.get(bare(t["label"]), 0)), default=None)
 
 
 def anywhere(text):
@@ -707,7 +711,7 @@ def find(text, page, look=None, desktop=None):
         return None
     if not press:
         named = name in SITES or tab
-        t = tab_for(name, tabs, recent) or tab and tab_with(name, tabs) if named else None
+        t = tab_for(name, tabs, recent) or tab and tab_with(name, tabs, recent) if named else None
         if t:
             return Reflex("tab", t, t["label"])
         far = desktop.elsewhere(lambda found: tab_for(name, found, recent), page and page.at["window_id"]) if named and desktop else None

@@ -20,7 +20,7 @@ import tongue
 import undo
 import words
 from pilot import place, risky, wording
-from pc import Notes, Trouble
+from pc import Notes, Trouble, bytes_of, keep
 
 WAYS, MEANT = 300, 100          # how many are kept; the ones not used for longest go first
 KEEP = re.compile(r"\b(?:remember|keep in mind|don't forget|(?:make a )?note(?: down)?)(?: (?:for (?:me|later|next time|the future)))?(?:,? that\b|:|(?= (?:my|our|i|i'm|i've|we)\b))[\s,:]*(.+?)[\s.!]*$", re.I | re.S)
@@ -38,9 +38,9 @@ ASKED = re.compile(r"\b(?:remember|forget|keep in mind|note|write (?:that|this|i
 SAYS = set("user user's users his her their he she they has called named name name's goes lives uses works only just simply".split())     # how a planner words what he said
 RULE = re.compile(r"(?i)^(?:so|and|also|ok|okay|hey|please)?,? ?(?:when(?:ever)?|if|(?:every|any|each) time) (?:i|we|you|somebody|someone)\b")      # "When I ask for a price. Just say the number." The ears put a stop where he took a breath
 AGAINST = re.compile(r"(?i)\b(?:not|never|no|hates?|\w+n't)\b")            # "I like it" may not turn into "he never likes it"
-ONE = r"(?:name|birthday|address|phone|number|email|job|city|time ?zone|handle|username|car|browser|editor|wife|husband|girlfriend|boyfriend|boss)"
-# Things there can only be one of: a new fact about them takes the place of the old one.
-TOPICS = [re.compile(x) for x in (r"my (.+?)(?:'s name is|'s called| is called| is named|'s named) ", r"(call me|my name is|i'm called|i am called) ", r"(i live) (?:in|at) ", r"(i work) (?:at|for) ", rf"my ((?:[\w']+ )*{ONE}) is ", r"my ((?:favou?rite|default|usual|main) .+?) (?:is|are) ")]
+ONE = r"(?:name|birthday|address|number|email|city|time ?zone|handle|username)"
+# Things there can only be one of: a new fact about them takes the place of the old one. Not "my wife is" or "my car is": "Ana" and "allergic to nuts" are two facts.
+TOPICS = [re.compile(x) for x in (r"my (.+?)(?:'s name is|'s called| is called| is named|'s named) ", r"(call me|my name is|i'm called|i am called) ", r"(i live) (?:in|at) (?!home\b|an? )", r"(i work) (?:at|for) (?!home\b|nights?\b|least\b|an? |\d|\w+ (?:hours|days)\b)", rf"my ((?:[\w']+ )*{ONE}) is ", r"my ((?:favou?rite|default|usual|main) .+?) (?:is|are) ")]
 # Ways that do something to what is in front, a person or a thing, and do not only lead somewhere: "call Priya" pressed "Call", and the next time somebody else may be showing.
 DOES = re.compile(r"\b(?:click|press|hit|tap|call|ring|dial|follow|unfollow|add|join|leave|invite|like|block|mute|connect|subscribe|start|stop|record|save|apply|accept|pin|vote|book|order)\b")
 PLACES = set("page tab folder menu screen section view window panel list item setting preference option".split())      # "the billing page" is the button "Billing"
@@ -141,7 +141,7 @@ def topic(note):
     said = re.sub(r"^(?:(?:the )?user's|our|his|their) ", "my ", " ".join(words.clean(note)))
     said = re.sub(r"^(?:the )?(?:user|he|she) (live|work)s ", r"i \1 ", said) + " "
     n, m = next(((n, m) for n, m in ((n, x.match(said)) for n, x in enumerate(TOPICS)) if m), (None, None))
-    return m and (n, "" if n == 1 else m[1].removesuffix("'s name"))
+    return m and (n, m[1] == "call me" if n == 1 else m[1].removesuffix("'s name"))
 
 
 def turned(note):
@@ -160,13 +160,16 @@ class Memory:
         his = getattr(getattr(host, "s", None), "notes", None)         # the call has them already: one list, so that "forget the last ten minutes" knows them all
         self.notes, self.path = his if isinstance(his, Notes) else Notes(host.data / "memory.md"), host.data / "memory" / "learned.json"
         self.due = False                        # is a new version of the file about to be written?
+        self.stuck = self.unread = False        # stuck: it could not be written the last time. unread: nor read at the start, so nothing goes over it
         self.changed, self.last = [], None      # what each change of the notes took away and added, for undo; the last request that worked
         self.ways, self.meant, self.writing = {}, [], None
         try:
-            kept = json.loads(self.path.read_text("utf-8-sig"))
+            kept = json.loads((bytes_of(self.path) or b"").decode("utf-8-sig"))
             self.ways = {k: x for k, x in kept["ways"].items() if self.sound(x)}
             self.meant = [m for m in kept["meant"] if isinstance(m, dict) and all(isinstance(m.get(n), str) for n in ("said", "then"))]
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except Trouble:
+            self.unread = True
+        except (ValueError, KeyError, TypeError, AttributeError):
             pass                                # none yet, or he broke it while editing: it learns again
 
     @staticmethod
@@ -209,7 +212,7 @@ class Memory:
     def change(self, step, add, drop, since=None):
         """One change of the notes, kept so that "undo" can put it back. since: how old those are that come back."""
         with self.lock:
-            had = self.notes.all()
+            had = self.notes.all(True)
             add = [n for n in add if n.casefold() not in [x.casefold() for x in had if x not in drop]]
             old = {n: self.notes.new.get(n) for n in drop}
             self.notes.save([n for n in had if n not in drop] + add)
@@ -234,7 +237,7 @@ class Memory:
         if not one(step.get("note")):
             raise Trouble("there was nothing to remember")
         note = self.his(one(step["note"]))
-        old = [n for n in self.notes.all() if topic(note) and topic(n) == topic(note) and n.casefold() != note.casefold()]
+        old = [n for n in self.notes.all(True) if topic(note) and topic(n) == topic(note) and n.casefold() != note.casefold()]
         self.change(step, [note], old)
         step.update(note=note, **(dict(instead=old[0]) if old else {}))
 
@@ -267,7 +270,7 @@ class Memory:
     def drop(self, step):
         if self.back(step):
             return
-        had, said = self.notes.all(), self.host.said or ""
+        had, said = self.notes.all(True), self.host.said or ""
         if step.get("all"):
             if not had and not self.ways and not self.meant:
                 return "There was nothing in my memory about you."
@@ -518,6 +521,8 @@ class Memory:
             self.ways[k] = dict(said=one(goal, 120), place=at, path=path, shows=shows, worked=old["worked"] + 1 if same else 1, failed=0 if fixed else old.get("failed", 0), last=time.time(), **(dict(fixed=True) if fixed else {}), **(dict(blanks=list(blanks)) if blanks else {}))
             for x in sorted(self.ways, key=lambda x: self.ways[x]["last"])[:-WAYS]:
                 del self.ways[x]
+            if self.last:
+                self.last["way"] = self.ways[k]         # "undo that" is about this one, too
             self.save()
 
     def held(self, check):
@@ -547,13 +552,14 @@ class Memory:
                 self.save()
 
     def lately(self, since):
-        """He wants everything from then on forgotten: the ways used since, the corrections, and what it takes to bring a note back."""
+        """He wants everything from then on forgotten: the ways used since, the corrections, and what it takes to bring a note back. Gives the file, if it could not follow."""
         with self.lock:
             self.ways = {k: x for k, x in self.ways.items() if x["last"] < since}
             self.meant = [m for m in self.meant if m.get("at", 0) < since]
             self.changed, self.last = [c if c and c[2] < since else None for c in self.changed], None
             self.save()
         self.writing.join(5)
+        return [self.path.name] if self.stuck or self.writing.is_alive() else []
 
     # ---- the files, and the panel ------------------------------------------
     def save(self):
@@ -566,10 +572,11 @@ class Memory:
     def write(self):
         with self.lock:
             self.due = False
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            new = self.path.with_suffix(".new")
-            new.write_text(json.dumps(dict(ways=self.ways, meant=self.meant), ensure_ascii=False, indent=1), "utf-8")
-            new.replace(self.path)
+            try:
+                self.unread or keep(self.path, json.dumps(dict(ways=self.ways, meant=self.meant), ensure_ascii=False, indent=1))
+                self.stuck = self.unread
+            except Trouble:                     # another program holds it: what stands in there now is the old one
+                self.stuck = True
         self.show()
 
     def show(self):
@@ -582,7 +589,7 @@ class Memory:
         do, note, to = d.get("do"), one(d.get("note")), one(d.get("to"))
         with self.lock:
             if do == "change" and note:         # an empty line is a note he deleted
-                self.notes.save([x for x in (to if one(n) == note else n for n in self.notes.all()) if x])
+                self.notes.save([x for x in (to if one(n) == note else n for n in self.notes.all(True)) if x])
                 self.host.know("They changed what you know about them. " + (f"It is now: {to}" if to else f"Forget this: {note}"))
             elif do == "add" and to:
                 self.notes.add(to)

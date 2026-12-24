@@ -274,6 +274,7 @@ class Watch:
         self.steps, self.left_out, self.ticks, self.box, self.last_box, self.snap, self.apps = [], [], [], None, None, {}, {}
         self.todo, self.on, self.start, self.last, self.calm_until = queue.Queue(), True, time.time(), time.time(), 0.0
         self.began = 0.0                        # when the mouse button went down last
+        self.texts, self.again = {}, 0.0        # documents he was in, and what they said, as a number only; when to look again
         self.threads = [threading.Thread(target=f, daemon=True, name="teach " + f.__name__) for f in (self.make, self.see, self.feel)]
         for t in self.threads:
             t.start()
@@ -339,6 +340,7 @@ class Watch:
                     return self.settle(True)
                 if getattr(getattr(self.host, "s", None), "active", None):
                     self.leave()                # TerpPilot is doing something he asked for, "done" for one. What he typed until now counts, what changes now is not his doing
+                    self.texts.clear()
                     continue
                 if e:
                     self.last = time.time()
@@ -505,9 +507,19 @@ class Watch:
             el = a.GetFocusedElementBuildCache(a.wanted)
             if not el or el.CachedControlType in (50032, 50033):            # Windows only names the window or the desktop
                 el = a.ElementFromHandle(hwnd).FindFirstBuildCache(4, a.CreatePropertyCondition(page.FOCUS, True), a.wanted)
-            return self.row(el, hwnd) if el and el.CachedControlType != 50030 else None
+            if el and el.CachedControlType == 50030:
+                return self.document(el, hwnd)
+            return self.row(el, hwnd) if el else None
         except (page.comtypes.COMError, ValueError):
             return None
+
+    def document(self, el, hwnd):
+        """The text of Word, of a mail in Outlook or of the new Notepad. Typing there cannot be repeated yet, so once it has changed he is told that it is missing."""
+        if page.modern(hwnd) or time.time() < self.again or el.CurrentFrameworkId == "Chrome":      # a page is one as well, and changes by itself
+            return
+        now, self.again = hash(page.written(el)), time.time() + .5
+        if self.texts.setdefault(tuple(el.GetCachedPropertyValue(page.RUNTIME) or ()), now) != now:
+            self.out("what changed in the text of a document")
 
     def follow(self):
         """Which box he is in, and what it says by now."""
@@ -606,7 +618,7 @@ class Teach:
         elif (m := WATCH.fullmatch(said)) and (m[1] or m[2] or "").split()[-1:] not in [[x] for x in DANGLES]:
             return dict(do="teach", act="watch", name=m[1] or m[2] or "")
         if self.watch or self.draft or self.fresh and self.shown():
-            if (m := NAMED.fullmatch(said)) and (self.watch or self.draft or re.match(r"(?:call|name|save) it ", said)):      # "name that song" is about something else once it has a name
+            if (m := NAMED.fullmatch(said)) and (self.watch or self.draft or re.match(r"(?:call|name) it ", said)):      # once it has a name, "name that song" is about something else, and "save it as budget" is about his file
                 name = next(filter(None, m.groups()))
                 return None if name in ("a day", "quits") or name.split()[-1] in DANGLES else dict(do="teach", act="name", name=name)
             if self.draft and DROP.fullmatch(said):
@@ -842,7 +854,7 @@ class Teach:
                     d["text"] = given[d["as"]] if d["as"] in given else swap(d["text"], blanks, given)
                 if d["do"] == "click" and d["role"] in LISTED | {"Hyperlink"} and (who := [b for b in blanks if swap(had, {b: blanks[b]}, {b: "\0"}) != had]):
                     d["slot"], d["was"], d["name"] = True, d["name"], given[who[0]]     # "Sam Lee, online" was picked for Sam. What stands behind Priya is not known, and Sam may be offline today
-            out.append((calm(told(d, asks=False)) if d else line, d))
+            out.append((calm(told(d, asks=False)) if d else swap(line, blanks, given), d))
         return out
 
     def step(self, _=None):
@@ -860,8 +872,9 @@ class Teach:
         self.typed = L.typed
 
     def looks(self, d):
-        """The windows this can be in, each as it is now: the one the last step was in first, then others of the same app or site."""
-        for x in sorted(self.host.desktop.windows(), key=lambda x: x["window_id"] != self.hwnd):
+        """The windows this can be in, each as it is now: the one the last step was in first, then others of the same app or site: the one he looks at, the one he showed it in, the rest."""
+        front, called = getattr(self.host.desktop, "front", None), lambda title: page.tab_name(title).strip("* ")      # Notepad puts a * before what is not saved yet
+        for x in sorted(self.host.desktop.windows(), key=lambda x: (x["window_id"] != self.hwnd, x["window_id"] != front, called(x["title"]) != called(d["title"]))):
             web = bool(d["url"]) and x["app_name"].casefold() in desktop.BROWSERS
             if x["minimized"] or not web and x["app_name"].casefold() != d["app"].casefold():
                 continue
@@ -1001,8 +1014,8 @@ class Teach:
         if whole(now) == whole(text) and not d["add"]:
             L.typed = row["label"], text
             return
-        if d["empty"] and len(now) > 60 and not self.host.approve(f"Replace what is in {short(row['label'], 60) or 'this box'}", now):
-            raise PermissionError               # it was empty when he showed it, and this may be something he has not sent yet
+        if not d["add"] and len(now) > (60 if d["empty"] else 200) and not self.host.approve(f"Replace what is in {short(row['label'], 60) or 'this box'}", now):
+            raise PermissionError               # it was empty when he showed it, or held no more than 200 characters, see leave(). This may be something he has not sent yet
         window, i = self.reach(sight, row)
         if window is sight:                     # a page's box is read back by the one who types into it
             self.act(L, d, dict(do="set", id=i, value=text, **(dict(add=True) if d["add"] else {})), window)
@@ -1064,14 +1077,16 @@ class Teach:
 
 def joined(steps):
     """Menus as one step, and a name for every box."""
-    out, names = [], set()
+    out, names, apart = [], set(), False        # apart: the menu that is open is a window of its own
     for d in map(dict, steps):
         if d["do"] == "click" and d["role"] == "MenuItem" and not page.modern(d["hwnd"]):
-            if out and out[-1]["do"] == "menu" and out[-1]["app"] == d["app"]:
+            if out and out[-1]["do"] == "menu" and out[-1]["app"] == d["app"] and not (apart and out[-1]["hwnd"] == d["hwnd"]):       # else he is back in the menu bar, for the next choice
                 out[-1]["path"].append(d["name"])
                 out[-1]["asks"] = Watch.risky(out[-1])
+                apart = apart or out[-1]["hwnd"] != d["hwnd"]
                 continue
             d.update(do="menu", path=[d["name"]])
+            apart = False
         if d["do"] == "set":
             d["as"] = name = " ".join(key(d["name"] or (d["near"] or ["text"])[0]).split()[:3]) or "text"
             again = 2

@@ -415,7 +415,7 @@ def record(folder, to, run):
     parts = {p: [r for r in tried if r["part"] == p] for p in dict.fromkeys(r["part"] for r in rows)}
     whole = dict(version=(ROOT / "VERSION").read_text("utf-8").strip(), day=time.strftime("%Y-%m-%d"), run=run, how="lab/real_test.py on machines of GitHub that are thrown away. The model is a script; every line is what Windows or the program answered afterwards.",
                  parts=len(parts), parts_all_right=sum(all(r["ok"] for r in x) for x in parts.values()), right=len(right), of=len(tried), not_tested=[f"{r['part']}: {r['what']}" for r in rows if r["ok"] is None],
-                 programs={r["asked"].strip("()"): r["says"] for r in rows if r["what"] == "version"}, rows=rows)
+                 programs={r["asked"].strip("()"): r["says"] for r in rows if r["what"] == "version"}, results=[{"took" if k == "seconds" else k: v for k, v in r.items()} for r in tried])         # so that lab/docs_test.py can count it again; "seconds" there is how long a setup took
     Path(to).write_text(json.dumps(whole, indent=1, ensure_ascii=False) + "\n", "utf-8"); return f"{len(right)} of {len(tried)}, {whole['parts_all_right']} of {len(parts)} parts, in {to}"
 
 

@@ -210,13 +210,14 @@ class Surf:
     # ---- tabs -------------------------------------------------------------
     def tab(self, text, page):
         want, desk, known = " ".join(words.clean(text)), self.host.desktop, page.glance().tabs
+        seen_at = getattr(desk, "seen", {})
         if not want or not known:
             raise Unsure("there are no tabs here")
         here = next((t for t in known if t["selected"]), None)
         loud = [t for t in known if pages.makes_sound(t["el"].CachedName or "")] if SOUND.fullmatch(want) else []
-        hit = loud[0] if len(loud) == 1 else tab_with(want, known)
+        hit = loud[0] if len(loud) == 1 else tab_with(want, known, seen_at)
         if not hit and not SOUND.fullmatch(want):
-            far = desk.elsewhere(lambda found: tab_with(want, found), page.at["window_id"])
+            far = desk.elsewhere(lambda found: tab_with(want, found, seen_at), page.at["window_id"])
             if far:
                 self.host.terppilot.window = desk.tab(far[0], far[1]["id"], page, stay=False)
                 self.where = far[1]["label"][:80]
@@ -230,7 +231,6 @@ class Surf:
             self.where = hit["label"][:80]
             return None
         # no name says it, so look into them, the ones he used last first
-        seen_at = getattr(desk, "seen", {})
         rest = sorted((t for t in known if t is not here), key=lambda t: -seen_at.get(reflex.bare(t["label"]), 0))
         began, looked = time.perf_counter(), 0
         for t in ([here] if here else []) + rest:

@@ -350,7 +350,7 @@ def broken(path):
 AGAIN = "Say try again, and it goes on from there."
 LOST = "What it was to do is not kept, because it was asked for at a private window or you told me to forget it. Say the whole job again."
 WHY = ((r"/login|logged in|oauth|authentication_error|invalid api key", "Claude is signed out on this PC. Sign in to Claude Code, then say try again."),
-       (r"hit your|usage limit|limit reached|credit balance", "Your Claude plan is used up for now{}. Say try again then, and it goes on from there."),
+       (r"(?:hit|reached) your|out of (?:extra )?usage|usage limit|limit reached|credit balance", "Your Claude plan is used up for now{}. Say try again then, and it goes on from there."),
        (r"prompt is too long|context (?:length|window|limit)", "The job was too big for one agent. Give it to a team, or ask for a smaller part."),
        (r"overloaded|rate.?limit|429|\b5\d\d\b|internal server", "Claude's servers are overloaded. Say try again in a few minutes, and it goes on from there."),
        (r"connection|network|fetch failed|socket|enotfound|econn|time.?out|timed out", "The internet was gone for too long. " + AGAIN))
@@ -388,7 +388,7 @@ class Claude:
         exe = accounts.program("claude")
         if not exe:
             raise RuntimeError("my background agents run on Claude Code, and that is not installed on this PC")
-        env = dict({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT")}, **parts.way_out(), MCP_TOOL_TIMEOUT=str(LONGEST * 1000), DISABLE_AUTOUPDATER="1")
+        env = dict(accounts.env(), **parts.way_out(), MCP_TOOL_TIMEOUT=str(LONGEST * 1000), DISABLE_AUTOUPDATER="1")
         WORK.mkdir(parents=True, exist_ok=True)
         self.p = subprocess.Popen(
             [str(exe), "-p", "--model", THINKER, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",

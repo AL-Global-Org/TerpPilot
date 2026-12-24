@@ -37,7 +37,7 @@ LIBRE = pywintypes.IID("{82154420-0FBF-11d4-8313-005004526AB4}")        # a runn
 CELLS, DOC = {"put", "total", "sort", "look", "insert", "delete", "read", "sheet"}, {"add", "change", "look", "read"}
 COLOURS = dict(red=0xC00000, green=0x2E7D32, blue=0x1F5FBF, yellow=0xFFF2A8, orange=0xE67700, purple=0x7048A8, pink=0xF4B6D2, grey=0xD9D9D9, gray=0xD9D9D9, black=0, white=0xFFFFFF, lime=0xB6FF3B)
 SUMS = dict(sum="SUM", total="SUM", average="AVERAGE", count="COUNT", max="MAX", min="MIN")
-ERRORS = {-2146826288: "#NULL!", -2146826281: "#DIV/0!", -2146826273: "#VALUE!", -2146826265: "#REF!", -2146826259: "#NAME?", -2146826252: "#NUM!", -2146826246: "#N/A"}
+ERRORS = {-2146826288: "#NULL!", -2146826281: "#DIV/0!", -2146826273: "#VALUE!", -2146826265: "#REF!", -2146826259: "#NAME?", -2146826252: "#NUM!", -2146826246: "#N/A", -2146826243: "#SPILL!", -2146826238: "#CALC!"}
 BLANK = re.compile(r"'?\s*|=\s*\"\s*\"\s*")       # a cell with this in it is as good as empty
 ADDED = re.compile(r"(?i)^(?:grand |sub)?(?:total|sum|average|gesamt|summe)\b")
 MANY = 10                                   # replacing more filled cells than this is asked first, as a "Replace all" button is
@@ -472,7 +472,17 @@ class Excel:
              "align": "HorizontalAlignment", "wrap": "WrapText", "as": "NumberFormat"}
 
     def __init__(self, win):
-        self.win, self.book, self.sheet, self.saved = win, win.Parent, win.ActiveSheet, []
+        self.win, self.book, self.sheet, self.saved, self.way = win, win.Parent, win.ActiveSheet, [], ""
+
+    def typed(self):
+        """The name under which formulas are read and written. An Excel that fills a whole list from one formula calls it Formula2. Under the old name it puts an @ into such a formula, and only one cell comes out."""
+        if not self.way:
+            try:
+                has = self.cells("A1").Formula2
+                self.way = "Formula" if has is None or callable(has) else "Formula2"          # a name that Excel does not know can come back as something to call
+            except (AttributeError, pythoncom.com_error):       # 2019 and older
+                self.way = "Formula"
+        return self.way
 
     @contextlib.contextmanager
     def turn(self, title):
@@ -501,7 +511,7 @@ class Excel:
         for what, sheet, box, old in reversed(kept[0]):
             self.on(sheet)
             if what == "cells":
-                self.cells(box).Formula = grid(old)
+                setattr(self.cells(box), self.typed(), grid(old))
             elif what == "lines":
                 self.cells(lines(box)).Delete()
             else:
@@ -551,7 +561,7 @@ class Excel:
     def formulas(self, box, sheet=None):
         """What was typed. Excel leaves out the mark that keeps "007" a text, and written back without it that would be a 7."""
         r = self.cells(box, sheet)
-        return [[only_text(f) if isinstance(v, str) and f == v else f for f, v in zip(a, b)] for a, b in zip(rows_of(r.Formula), rows_of(r.Value2))]
+        return [[only_text(f) if isinstance(v, str) and f == v else f for f, v in zip(a, b)] for a, b in zip(rows_of(getattr(r, self.typed())), rows_of(r.Value2))]
 
     def values(self, box):
         def one(v):
@@ -560,12 +570,12 @@ class Excel:
 
     def write(self, box, rows):
         self.saved.append(("cells", self.title(), box, self.formulas(box)))
-        self.cells(box).Formula = grid(rows)
+        setattr(self.cells(box), self.typed(), grid(rows))
 
     def wrong(self, box):
         """A formula that Excel cannot work with. One it cannot even read it refuses by itself."""
         for v in (v for row in self.values(box) for v in row if isinstance(v, str)):
-            if v in ("#NAME?", "#REF!"):
+            if v in ("#NAME?", "#REF!", "#SPILL!"):         # the last one: a list that has no room there
                 return v
             if v[:1] == "=":
                 return "only its own text, because these cells are set to text"
@@ -835,7 +845,7 @@ class Office:
     CELLS = """The cells are not among the controls. Work in them with these steps only; never click, type or press keys for them:
 {"do":"cells","put":[["Rent",900],["Food","=B2*2"]],"at":"A5"}   values from this cell on, row by row, all in one step. Also a single value. null leaves a cell as it is, "" empties it. Numbers without quotes, dates as "2026-03-31", formulas in English with commas.
 {"do":"cells","total":"C"}      the right formula under the last row of that column. Also "as":"average", "count", "max" or "min".
-{"do":"cells","sort":"B","down":true}    the whole table by a column; header and total row stay where they are.
+{"do":"cells","sort":"B","down":true}    the whole table by a column; header and total row stay where they are. "all":true when the first row is no header.
 {"do":"cells","look":{"bold":true,"fill":"#ffe08a"},"at":"A1:F1"}   also rows "3:3", columns "C:C", or no "at" for what is marked. Looks: bold, italic, underline, wrap, color, fill, size, align, width "fit", as: number, currency, €, percent, date, text, general.
 {"do":"cells","insert":"3:5"}   empty rows or columns there. {"do":"cells","delete":"C:C"} takes them out.
 {"do":"cells","sheet":"Budget"}  shows that sheet, or makes it. "on":"Budget" in any step works there without showing it.
@@ -1025,22 +1035,33 @@ They are checked here, so end with done and no checks. Answer questions about th
             return None, number(want)
         raise Trouble(f"there is no column called {text}")
 
-    def about(self, app, text):
-        """The table with this column: its box, the first and last row of the data, the row with the totals or None, the column, and what it is called."""
+    def about(self, app, text, bare=False):
+        """The table with this column: its box, the first and last row of the data, the row with the totals or None, the column, and what it is called. bare: he says that it has no headings."""
         head, col = self.column(app, text)
-        end, marked = app.used(), app.marked()
+        end, marked, self.guessed = app.used(), app.marked(), False
         filled = [r for r, (v,) in enumerate(app.formulas((0, col, end[2], col))) if v != ""] if col <= end[3] else []
         if not filled:
             raise Trouble(f"column {letters(col)} is empty")
         inside = marked and marked[1] <= col <= marked[3] and marked[0] in filled
         box = app.region(head if head is not None else marked[0] if inside else filled[-1], col)
         top = app.values((box[0], box[1], min(box[2], box[0] + 7), box[3]))
+        full = lambda row: sum(v != "" for v in row)
 
-        def only_words(row):
-            return sum(v != "" for v in row) >= min(2, len(row)) and all(isinstance(v, str) and not re.match(r"\d{4}-\d\d-\d\d|\d\d:\d\d$", v) for v in row)
-        if head is None:                        # the header is the first row of words with more than words under it
-            head = next((box[0] + i for i, row in enumerate(top[:-1]) if only_words(row) and not only_words(top[i + 1])), None)
-        first, last, total = box[0] if head is None else head + 1, box[2], None
+        def only_words(row, least=2):
+            return full(row) >= min(least, len(row)) and all(isinstance(v, str) and not re.match(r"\d{4}-\d\d-\d\d|\d\d:\d\d$", v) for v in row)
+        start = box[0]
+        if head is None and bare:
+            start += next((i for i, row in enumerate(top) if full(row) > 1 or len(row) < 3), 0)         # what stands alone over a table is its title
+        elif head is None:                      # the header is the first row of words, also when there are only words under it
+            rows = [i for i, row in enumerate(top[:-1]) if only_words(row)]
+            at = next((i for i in rows if not only_words(top[i + 1], 0)), None)           # the last one before the numbers begin
+            if at is None:                      # there are none. In a single column of words nothing says that the first one is a header
+                at = rows[0] if rows and len(top[0]) > 1 else None
+                self.guessed = at is not None    # it may be the first of his rows as well, so he is told
+            elif any(map(only_words, zip(top[at], top[at + 1]))):       # that can be one of the rows, with "tbd" for a price. The header is the fullest one then, and what is less full over it a title
+                at = max((i for i in rows if i <= at), key=lambda i: full(top[i]))
+            head = None if at is None else box[0] + at
+        first, last, total = start if head is None else head + 1, box[2], None
         if last > first:
             low = (last, box[1], last, box[3])
             adds = any(re.match(rf"=(?:SUM|SUBTOTAL|AVERAGE)\((?:\d+,)?[A-Z]+{first + 1}(?::[A-Z]+{last})?\)", str(f).replace("$", "")) for f in app.formulas(low)[0])
@@ -1070,7 +1091,8 @@ They are checked here, so end with done and no checks. Answer questions about th
         return None, go
 
     def cells_sort(self, app, text, step):
-        box, first, last, _, col, name = self.about(app, text)
+        box, first, last, _, col, name = self.about(app, text, bool(step.get("all")))
+        guessed = self.guessed and not step.get("named")
         if last <= first:
             raise Trouble("there is nothing to sort there")
         down, column = bool(step.get("down")), (first, col, last, col)
@@ -1084,7 +1106,7 @@ They are checked here, so end with done and no checks. Answer questions about th
             order = [v for v in after if isinstance(v, (int, float))]
             if order != sorted(order, reverse=down) or len(after) - after.count("") != len(now) - now.count(""):
                 raise Trouble("it did not come out sorted. There may be merged cells, or formulas that point at other rows")
-            return f"Sorted {last - first + 1} rows by {name}."
+            return f"Sorted {last - first + 1} rows by {name}." + " The first row stayed on top as the heading." * guessed
         return None, go
 
     def where(self, app, at):
@@ -1266,7 +1288,17 @@ They are checked here, so end with done and no checks. Answer questions about th
 
         def column(m):
             letter = m["letter"] or m.groupdict().get("alone")
-            return EAR.get(letter, letter) if letter else m["name"]
+            return EAR.get(letter, letter).upper() if letter else m["name"]
+
+        def meant(app, m):
+            """The column's letter, or his word for it where the letter alone would mean another table on this sheet, or take the header for one of the rows."""
+            word = column(m)
+            box, first, *_, col, _ = self.about(app, word)
+            if word == letters(col):
+                return word
+            other, top, *_ = self.about(app, letters(col))
+            only_a_row = box[0] < top < first and isinstance(app.values((first, col, first, col))[0][0], str)         # "sort by paid": a header is above it, and no number under it
+            return letters(col) if other == box and (top == first or only_a_row) else word
 
         def find(app):
             if app is None:
@@ -1275,9 +1307,9 @@ They are checked here, so end with done and no checks. Answer questions about th
                 step = self.quick_doc(app, make, title)
                 return step and dict(step, do="doc", quiet=True)
             if total:
-                step = dict(total=letters(self.about(app, column(total))[4]), **({"as": "average"} if total["kind"] == "average" else {}))
+                step = dict(total=meant(app, total), **({"as": "average"} if total["kind"] == "average" else {}))
             elif sort:
-                step = dict(sort=letters(self.about(app, column(sort))[4]), **({"down": True} if DOWN.search(sort["way"] or "") else {}))
+                step = dict(sort=meant(app, sort), **({"down": True} if DOWN.search(sort["way"] or "") else {}), **({} if sort["letter"] or sort.groupdict().get("alone") else {"named": True}))
             else:
                 step = make and self.quick_look(app, make)
             return step and dict(step, do="cells", quiet=True)

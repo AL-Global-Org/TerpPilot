@@ -144,6 +144,11 @@ def rules():
     check("the browser's own name in a title is not the site's", not m.hides("chrome.exe", "Recipes - Google Chrome", "https://recipes.com/") and m.hides("chrome.exe", "Google - Google Chrome") and m.hides(url="https://www.google.com/search") and m.hides("msedge.exe", "Recipes - Personal - Microsoft\u200b Edge"))
     m.path.write_bytes("Caf\u00e9\nChase\n".encode("cp1252")); m.stamp = None
     check("a list saved by an old editor still counts", m.hides("Chase.exe") and m.hides(title="Caf\u00e9"), m.list)
+    b = privacy.Names(HOME / "bank.txt"); b.add("secure.chase.com"); b.add("online.hsbc.co.uk"); b.add("meine.deutsche-bank.de")
+    check("a site made private by its address goes by its own name, and not by the word in front of it", all(b.hides(url=x) for x in ("https://www.chase.com/", "https://www.hsbc.co.uk/", "https://www.deutsche-bank.de/")) and b.hides(title="Credit Card | Chase")
+          and not b.hides("chrome.exe", "How to secure your Wi-Fi - PCMag", "https://www.pcmag.com/x") and not b.hides(title="Overleaf, Online LaTeX Editor") and not b.hides(url="https://www.bbc.co.uk/"), b.tests)
+    b = privacy.Names(HOME / "many.txt"); b.add("outlook.live.com"); b.add("calendar.google.com")
+    check("where many sites share a name, only the one he meant", b.hides(title="Mail - Ada - Outlook") and not b.hides(title="Lofi live radio - YouTube") and not b.hides(url="https://www.google.com/search?q=x"), b.tests)
     check("password managers are private from the start", n.hides("1Password.exe") and n.hides("KeePassXC.exe") and n.hides("chrome.exe", "x", "https://vault.bitwarden.com/#/vault") and not n.hides("chrome.exe", "Bitwarden review", "https://pcmag.com/x"))
     s.asked.clear(); s.answer_ = False
     try: ask("You can look at Chase again"); no = False
@@ -156,6 +161,11 @@ def rules():
           "don't look at chase.com", "this window is private", "what do you have on me", "what leaves this PC", "what's private?")] == ["forget"] * 3 + ["wipe", "hide", "hide", "hide", "have", "where", "list"])
     check("and what means something else", not any(quick(t) for t in ("forget it", "forget the last one", "delete the last ten minutes", "make this video private", "don't look at the comments", "don't look at my screen", "what do you know about me",
           "delete all of it", "forget the last message")))
+    import page
+    was = page.modern, page.address; page.modern, page.address = lambda h: h == 5, lambda h: "https://secure.chase.com/web/auth"
+    at = lambda t, h: (p.quick(reflex.plain(t), Fake(at=dict(window_id=h))) or {}).get("name")
+    r = [at("Never look at Chase.", 5), at("Never look at Chase.", 6), at("don't look at my handwriting", 5)]; page.modern, page.address = was
+    check("the site in front by its name, so its page does not go to the brain first", r == ["chase", None, None], r)
     import outside
     o = outside.Outside.__new__(outside.Outside); o.s = Fake(host=Fake(owner=lambda do: p))
     check("another program cannot use any of it", o.barred(dict(do="privacy", act="wipe")) and o.barred(dict(do="privacy", act="show", name="Chase")))
@@ -169,6 +179,8 @@ def rules():
     local = '[brain]\nuse="local"\nmodel="m"\n[voice]\nuse="%s"'
     check("where things go, for each setup", (privacy.leaves(setup(local % "local")).startswith("Nothing"), "microphone" in privacy.leaves(setup(local % "chatgpt")), "Anthropic" in privacy.leaves(setup("")) and "OpenAI" in privacy.leaves(setup("")),
           "openrouter.ai" in privacy.leaves(setup('[brain]\nuse="api"\nmodel="m"\naddress="https://openrouter.ai/api/v1"\nkey="K"\n[voice]\nuse="local"'))) == (True,) * 4)
+    t = privacy.leaves(setup(local % "local" + '\n[servers.github]\ncommand="npx"\nargs=["-y", "x"]'))
+    check("a server he connected is named, also with everything local", "github" in t and not t.startswith("Nothing"), t)
     check("a model on another PC is not this PC", not parts.stays(setup(local % "local" + '\n[thinker]\nuse="local"\nmodel="m"\naddress="http://far:1234/v1"')) and parts.stays(setup(local % "none")))
 
 

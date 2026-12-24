@@ -46,6 +46,12 @@ def rules():
     check("nor by its number as text", "private" in str(o.wrong("act", dict(steps=[dict(do="window", window="1")]))) and o.wrong("act", dict(steps=[dict(do="window", window="2")])) is None)
     check("a step that is no word is refused, not a crash", all("Nothing ran" in str(o.wrong("act", dict(steps=[dict(do=x)]))) for x in (["click"], {}, None, 5)))
     check("allow, trust and sign in are always asked", all(o.risk(dict(do="click", id=1), w("x.exe", l)) for l in ("Allow once", "Yes, trust this folder", "Continue with Google", "Turn on")) and not o.risk(dict(do="click", id=1), w("x.exe", "Save order")))
+    outside.privacy.names.shut = lambda hwnd, url=None: "Northbank" if hwnd == 8 else None
+    o.s.desktop = Fake(numbers={8: 1, 9: 2}, windows=lambda: [dict(window_id=8, app_name="bank.exe", title="Checking 12,480 - Northbank"), dict(window_id=9, app_name="notepad.exe", title="todo")])
+    try: told = o.window(Fake(me="x", ask=dict(window="Excel")))
+    except outside.Stop as e: told = str(e)
+    del outside.privacy.names.shut
+    check("a window on his private list is not named to them", "Northbank" not in told and '"todo"' in told, told)
 
 
 def main():

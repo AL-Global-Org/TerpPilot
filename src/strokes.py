@@ -1219,17 +1219,27 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             if not MINE.search(self.host.said or "") and not self.ask("Move your own mouse for this"):
                 raise Declined("I left your mouse alone")
             gaming.keys_free()                  # it may lie over the window this is meant for
+            r, root = self.rect(window), lambda h: u.GetAncestor(h, 3)          # 3: a small window that belongs to it counts as the window itself
+            spots = points[:1] + [p for p in points[-1:] if r.left <= p[0] < r.right and r.top <= p[1] < r.bottom]        # an end outside of it is meant
+            covered = lambda: any(root(u.WindowFromPoint(w.POINT(round(x), round(y)))) != root(window.at["window_id"]) for x, y in spots)
+            if covered():                       # his mouse goes by place: whatever lies on top there would get it
+                self.host.desktop.front_of(dict(window.at, app_name=getattr(window, "app", "")))
+                time.sleep(.2)
+                if covered():
+                    raise Trouble("another window lies over that place, so I left your mouse alone")
             return Real().stroke(points, 400, step.get("button") or "left", self.going)
         if native.kind(window.at["window_id"]) == PAINT:
             raise Trouble("Paint takes no strokes from here. Use sketch, with picture for a thing or with scene for plain shapes. No tool or colour has to be picked first")
         if not page:
             if len(points) > 2 or step.get("hold"):
                 raise Trouble("this window only takes that from a real mouse; say use my mouse")
-            r = self.rect(window)
+            r, same = self.rect(window), self.unchanged(window)
             (ax, ay), (bx, by) = points
             got = window.hands.call("drag", **window.at, from_x=ax - r.left, from_y=ay - r.top, to_x=bx - r.left, to_y=by - r.top, duration_ms=300)
             if not got["ok"]:
                 raise Trouble("this window did not take the drag; it may need a real mouse")
+            if same():                          # sent is not taken: many programs only listen to a real mouse
+                raise Trouble("I dragged it, but nothing in the window changed. It may only listen to a real mouse; if he says use my mouse, add real")
             return None
         hold = tuple(str(h).casefold() for h in ([step["hold"]] if isinstance(step.get("hold"), str) else step.get("hold") or []))
         if set(hold) - set(HOLD) - {"space"}:

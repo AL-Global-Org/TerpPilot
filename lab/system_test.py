@@ -189,6 +189,18 @@ try:
     check("record", lambda: do("record", to="start") is None and "already" in do("record", to="start"), 600); check("pause and resume", lambda: do("record", to="pause") is None and do("record", to="resume") is None, 500)
     check("stop says which file", lambda: "new take.mp4" in (do("record", to="stop") or "") and S.found[0].endswith("new take.mp4"), 500); check("pause when nothing records", lambda: refuses(lambda: do("record", to="pause"), says="not recording"))
     S.obs = ("nothing.exe", ""); check("OBS closed", lambda: refuses(lambda: do("record", to="start"), says="not open"))
+    class Rec:                      # the record button as OBS writes it (data/obs-studio/locale), with what it says while it stops
+        def __init__(s, words, on): s.words, s.on, s.busy = words, on, 0
+        def GetCurrentPattern(s, n): return s
+        QueryInterface = GetCurrentPattern
+        def Invoke(s): s.on = not s.on; s.busy = 0 if s.on else 4
+        @property
+        def CurrentName(s): s.busy -= s.busy > 0; return s.words[2 if s.busy else s.on]
+    def rec(words, on, to): b = Rec(words, on); S.button = lambda n: b; said = do("record", to=to); return b.on, said if on == (to == "start") else None, b.busy
+    for words in (("Start Recording", "Stop Recording", "Stopping Recording..."), ("Aufnahme starten", "Aufnahme beenden", "Aufnahme wird beendet \u2026"), ("Iniciar Grabación", "Detener Grabación", "Deteniendo Grabación..."), ("Démarrer l'enregistrement", "Arrêter l'enregistrement", "Arrêt de l'enregistrement..."),
+                  ("Iniciar gravação", "Interromper gravação", "Interrompendo gravação..."), ("Iniciar gravação", "Parar gravação", "A parar gravação..."), ("Avvia la registrazione", "Termina la registrazione", "Arresto della registrazione...")):
+        check("record, " + words[1], lambda: rec(words, True, "stop") == (False, None, 0) and rec(words, False, "start") == (True, None, 0) and rec(words, True, "start") == (True, "It is already recording.", 0) and rec(words, False, "stop") == (False, "It is not recording.", 0))
+    del S.button
 
     note = at(A); check("the selected text of a normal app", lambda: do("read", note) == "brave new", 100); check("copy it", lambda: do("copy", note) is None and S.clip.past[0] == "brave new", 100)
     check("read it out loud", lambda: do("read", note, aloud=True) is None and H.spoke == ["brave new"]); check("nothing selected", lambda: refuses(lambda: do("copy", at(G)), says="nothing is selected"))
@@ -206,6 +218,20 @@ try:
     check("move into a new folder", lambda: do("file", how="move", to="documents/2026") is None and (D / "Documents/2026/New name.pdf").exists(), 100); check("and it is found there", lambda: "in 2026" in do("find", words="new name"), 50)
     check("a name that is a path is refused", lambda: refuses(lambda: do("file", how="rename", to="..\\up")) and refuses(lambda: do("file", how="rename", to="a:b"))); check("a folder nobody knows", lambda: refuses(lambda: do("file", how="move", to="attic")))
     check("copy to a folder", lambda: do("file", how="copy", to="pictures") is None and (D / "Pictures/New name.pdf").exists() and (D / "Documents/2026/New name.pdf").exists(), 100)
+    kept, down, mine = (S.found, S.every), D / "Downloads", lambda *names: all((D / "Downloads" / n).read_bytes() == b"mine" for n in names) and len(list((D / "Downloads").glob("lease*"))) + len(list((D / "Downloads").glob("Site*"))) == len(names)
+    (down / "lease.txt").write_bytes(b"mine"); (down / "Site v1.2").mkdir(); (down / "Site v1.2/a.txt").write_bytes(b"mine"); subprocess.run(["cmd", "/c", "mklink", "/J", str(D / "linked"), str(down)], capture_output=True, creationflags=0x08000000)
+    def again(*paths): H.asked = []; S.found = S.every = [str(p) for p in paths]; return do("file", n="all", how="copy", to="downloads") is None and not H.asked
+    check("a copy into the folder it lies in: the first stays, the copy gets a name of its own, a folder too", lambda: again(down / "lease.txt", down / "Site v1.2") and mine("lease.txt", "lease (2).txt", "Site v1.2/a.txt", "Site v1.2 (2)/a.txt"))
+    check("also when the folder is said in another way", lambda: again(D / "linked/lease.txt", D / "linked/Site v1.2") and again(str(down / "lease.txt").upper()) and mine("lease.txt", "lease (2).txt", "lease (3).txt", "lease (4).txt", "Site v1.2/a.txt", "Site v1.2 (2)/a.txt", "Site v1.2 (3)/a.txt"))
+    check("moved to where it is already: it stays, and nothing is asked", lambda: [S.carry(str(D / "linked" / n), str(down / n), True) for n in ("lease.txt", "Site v1.2")] == [None, None] and not H.asked and mine("lease.txt", "lease (2).txt", "lease (3).txt", "lease (4).txt", "Site v1.2/a.txt", "Site v1.2 (2)/a.txt", "Site v1.2 (3)/a.txt"))
+    def late(p):
+        if str(p) == str(down / name): (theirs.mkdir(), (theirs / "x").write_bytes(b"theirs")) if os.path.isdir(p) else theirs.write_bytes(b"theirs")
+        return was(p)
+    was = os.path.getsize
+    for name, child in (("lease.txt", "."), ("Site v1.2", "x")):
+        theirs = D / "Pictures" / name; os.path.getsize = late; check(f"somebody else takes the name in that moment: theirs stays, {name}", lambda: refuses(lambda: S.carry(str(down / name), str(theirs), False), says="exists") and (theirs / child).read_bytes() == b"theirs"); os.path.getsize = was
+    S.halt = True; check("a stop halfway takes away the half copy and nothing else", lambda: refuses(lambda: S.carry(str(down / "lease.txt"), str(D / "Pictures/half.txt"), False), says="stopped") and not (D / "Pictures/half.txt").exists() and (down / "lease.txt").exists()); S.halt = False
+    os.rmdir(D / "linked"); [shutil.rmtree(p) if p.is_dir() else p.unlink() for x in ("lease*", "Site*") for d in (down, D / "Pictures") for p in d.glob(x)]; S.found, S.every = kept
     H.asked = []; check("replacing asks, and no keeps both", lambda: refuses(lambda: do("file", how="copy", to="pictures"), says="already exists") and H.asked == ["Replace New name.pdf in Pictures"])
     check("copy the file itself", lambda: do("file", how="copy") is None and S.clip.got == [str(D / "Documents/2026/New name.pdf")])
     check("delete, and no", lambda: refuses(lambda: do("file", how="delete")) and (D / "Documents/2026/New name.pdf").exists())
@@ -219,7 +245,7 @@ try:
     check("switch the sound", lambda: do("output", to="headphones") is None and S.sound.now == "b" and "Realtek" in do("output") and refuses(lambda: do("output", to="fridge"), says="Arctis")); check("switch to the other one", lambda: do("output", to="other one") is None and S.sound.now == "a")
     check("one app's volume", lambda: do("app", app=me, to=30) is None and S.sound.v.v == .3 and do("app", app=me, to="quieter") is None and S.sound.v.v < .25 and do("app", app=me, to="mute") is None and S.sound.v.m == 1, 300)
     check("an app without sound", lambda: refuses(lambda: do("app", app="Discord", to=30), says="not making any sound")); check("microphone", lambda: "cannot hear you" in do("mic", to="mute") and S.sound.m.m == 1 and "muted" in do("mic") and do("mic", to="unmute") is None and S.sound.m.m == 0)
-    lamp = [50]; S.lamps = lambda: [(lamp[0], 100, lambda v: lamp.__setitem__(0, v))]; check("brightness", lambda: do("brightness", to="down") is None and lamp == [30] and do("brightness", to=80) is None and lamp == [80]); S.lamps = lambda: []; check("no screen takes one", lambda: refuses(lambda: do("brightness", to=50), says="DDC/CI"))
+    lamp = [50]; S.lamps = lambda: [(lamp[0], 100, lambda v: lamp.__setitem__(0, v))]; check("brightness", lambda: do("brightness", to="down") is None and lamp == [30] and do("brightness", to=80) is None and lamp == [80]); S.lamps = lambda: []; check("no screen takes one, and a laptop is told about its own", lambda: refuses(lambda: do("brightness", to=50), says="DDC/CI") and refuses(lambda: do("brightness", to=50), says="laptop"))
     system.LOOKS = "Software\\TerpPilotTest-" + os.environ.get("TERPPILOT_LAB", ""); import winreg; winreg.CloseKey(winreg.CreateKey(winreg.HKEY_CURRENT_USER, system.LOOKS)); real = system.u.SendMessageTimeoutW; system.u.SendMessageTimeoutW = lambda *a: 0
     check("dark and light (a scratch key)", lambda: do("theme", to="light") is None and do("theme", to="dark") is None); time.sleep(.1); system.u.SendMessageTimeoutW = real; winreg.DeleteKey(winreg.HKEY_CURRENT_USER, system.LOOKS)
     H.yes, H.asked = False, []; check("restart asks, and no means no", lambda: refuses(lambda: do("power", to="restart")) and H.asked == ["Restart the PC"] and not S.power.did)
@@ -232,12 +258,52 @@ try:
     check("no test opens a page in his own browser", lambda: "a test wanted" in no and not went)
     went = []; native.launch = lambda x: went.append(x); S.windows, old = (lambda: [(G, 1, "ApplicationFrameHost.exe", "Settings")]), S.windows
     check("settings pages", lambda: do("settings", to="bluetooth settings") is None and do("settings", to="default apps") is None and went == ["ms-settings:bluetooth", "ms-settings:defaultapps"] and refuses(lambda: do("settings", to="toaster"))); S.windows = old
+    def setpage(title, owner):      # the frame of a Store app, and whose window is in it
+        class U:
+            def IsIconic(s, h): return 0
+            def EnumChildWindows(s, h, f, n): f(8, 0); f(7, 0); return 1
+            def GetWindowThreadProcessId(s, h, at): at._obj.value = h; return 1
+        had = system.u, system.program, S.front; system.u, system.program, S.front = U(), lambda pid: owner if pid == 7 else "ApplicationFrameHost.exe", lambda h: None; S.windows = lambda: [(5, 1, "ApplicationFrameHost.exe", title)]
+        try: return do("settings", to="bluetooth")
+        finally: system.u, system.program, S.front = had; S.windows = old
+    check("settings pages on a Windows that is not in English", lambda: setpage("Einstellungen", "SystemSettings.exe") is None and setpage("Paramètres", "SystemSettings.exe") is None)
+    check("and another Store app is not taken for them", lambda: refuses(lambda: setpage("Rechner", "CalculatorApp.exe"), says="did not come up"))
     check("an act that does not exist", lambda: refuses(lambda: do("fly")))
 
     # force close, on the test's own program
     second = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'Stuck thing'; $f.Add_Shown({ Start-Sleep 60 }); [Windows.Forms.Application]::Run($f)"], creationflags=0x08000000)
     H.desktop.only |= {second.pid}; system.until(lambda: W("Stuck"), 15, .1); H.yes = False; check("force close, and no", lambda: refuses(lambda: do("force close", app="Stuck thing")) and second.poll() is None)
     H.yes = True; check("force close, and yes", lambda: do("force close", app="Stuck thing") is None and second.wait(3) is not None, 1000)
+
+    def frozen(app, ghosts=False):  # Discord hangs, and Chrome was started by a link in it. All stand-ins: nothing real is ended. ghosts: Windows shows its own pictures of all that hang
+        names, real = {901: "", 902: "Discord.exe", 903: "chrome.exe", 904: "WINWORD.EXE", 905: "Discord.exe"}, {11: (902, "general - Discord"), 21: (903, "Tax form - Google Chrome"), 31: (904, "Letter - Word")}
+        shown = {h - ghosts: (901 if ghosts else pid, title) for h, (pid, title) in real.items()} | {41: (901, "Nameless")}; owner = {h: x[0] for h, x in (real | shown).items()}; gone = []
+        class U:
+            def __getattr__(s, n): return getattr(u, n)
+            def IsWindowVisible(s, h): return h in shown
+            def GetWindowTextW(s, h, b, n): b.value = shown[h][1]; return 1
+            def GetWindowLongW(s, h, n): return 0
+            def IsHungAppWindow(s, h): return h in real
+            def HungWindowFromGhostWindow(s, h): return h + 1
+            def GetWindowThreadProcessId(s, h, at): at._obj.value = owner[h]; return 1
+            def EnumWindows(s, f, n): [f(h, 0) for h in owner]; return 1
+            def IsWindow(s, h): return names[owner[h]] not in gone
+        class K:
+            def OpenProcess(s, a, b, pid): return 0 if pid == 901 else pid
+            def TerminateProcess(s, x, n): gone.append(names[x])
+            def CloseHandle(s, x): pass
+        put = dict(u=U(), k=K(), program=lambda pid: names[pid], procs=lambda: [(p, n or "dwm.exe", 0, 0, 902 if p in (903, 905) else 1) for p, n in names.items()], dwm=types.SimpleNamespace(DwmGetWindowAttribute=lambda *a: 0))
+        had, more, only = {x: getattr(system, x) for x in put}, (system.pulse.u, native.kind, native.titles), H.desktop.only; H.desktop.only = set(names); S.exes.clear(); H.asked, H.yes = [], True
+        for x, v in put.items(): setattr(system, x, v)
+        system.pulse.u, native.kind, native.titles = put["u"], lambda h: "Ghost" if ghosts and h in shown and h != 41 else "x", lambda: [(h, *x) for h, x in shown.items()]
+        try: do("force close", app=app); return H.asked, gone
+        except pc.Trouble as e: return H.asked, gone, str(e)
+        finally:
+            for x, v in had.items(): setattr(system, x, v)
+            system.pulse.u, native.kind, native.titles = more; H.desktop.only = only; S.exes.clear()
+    two = (["Force Discord to close"], ["Discord.exe", "Discord.exe"]); check("force close takes its helpers along, and leaves a browser alone that a link in it started", lambda: frozen("Discord") == two)
+    check("one so frozen that Windows shows its own picture of it, and the browser too", lambda: frozen("Discord", True) == two and frozen("Word", True) == (["Force Word to close"], ["WINWORD.EXE"]))
+    check("what has no name to ask about is not ended", lambda: frozen("Nameless") == ([], [], "I do not end that; Windows needs it"))
 
     # browser: selection, copy, paste
     import lab_chrome as lc, page

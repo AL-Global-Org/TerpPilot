@@ -302,8 +302,8 @@ def often(t):
 
 
 def at_times(t):
-    """"every weekday at 9:00 AM", for one that comes back."""
-    return often(t) + ("" if t.get("every") else " at " + clock(t["at"], False))
+    """"every weekday at 9:00 AM", for one that comes back, and "at 9:00 AM" for one that does not."""
+    return (often(t) + ("" if t.get("every") else " at " + clock(t["at"], False))).strip()
 
 
 def clock(at, day=True, now=None):
@@ -331,7 +331,7 @@ def brief(step):
 def called(t, name):
     """Does he mean this one by "7 am", "laundry", "daily"? A number is its time, to the minute."""
     said = [str(reflex.number(x) or x) for x in re.sub(r"\b([ap]) m\b", r"\1m", name).split() if x not in ("the", "my", "o'clock", "clock", "o", "at", "for", "00")]
-    hour, minute, half = clock(t["at"], False).replace(":", " ").casefold().split()
+    hour, minute, half = dt.datetime.fromtimestamp(t["at"]).strftime("%I %M %p").lstrip("0").casefold().split()         # not clock(): that has no AM and PM in other languages
     numbers = [x.lstrip("0") for x in said if x.isdigit()]
     has = set(words.clean(t["what"])) | {half, str(t.get("kind")), "daily" if t.get("days") == SPANS["daily"] else ""} | set(words.clean(often(t)))
     return bool(said) and numbers in ([], [hour] + [minute.lstrip("0")] * (minute != "00")) and {x for x in said if not x.isdigit()} <= has

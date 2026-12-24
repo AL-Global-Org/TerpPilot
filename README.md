@@ -25,7 +25,7 @@ TerpPilot is an open source voice assistant for Windows that uses your PC with y
 | **Setup takes** | 1 to 4 minutes with a plan, 7 to 13 with speech and voice on your PC, [timed on new Windows machines](results/2026-12-23-setup-github.json) with a fast connection. About 3 GB of disk. A model for your own card is another 17 GB or so |
 | **What leaves your PC** | With a Claude plan and the local voice: your requests, the text and at times a picture of the window they are about, and which windows and tabs are open, to Anthropic. With the ChatGPT voice: your voice as well, to OpenAI. With your own model and the local voice: nothing you say, and nothing on your screen. TerpPilot has no server and collects nothing. [All of it, line by line](docs/PRIVACY.md) |
 | **It asks first** | Sending, posting, buying, installing and deleting wait for your yes |
-| **It is early** | Measured on one PC, with practice pages. Look at [how well it works](#how-well-it-works) and [what it cannot do yet](#what-it-cannot-do-yet) before you trust it with something |
+| **It is early** | Measured on one PC and on new Windows machines, mostly with practice pages. Look at [how well it works](#how-well-it-works) and [what it cannot do yet](#what-it-cannot-do-yet) before you trust it with something |
 
 ## Set it up
 
@@ -84,7 +84,7 @@ Short commands such as "next tab", "scroll down" or "volume to thirty" need no A
 
 ## How well it works
 
-Measured on 23 December 2026 on one PC, with computer-made speech, on public websites and practice pages. The home model ran on an RTX 4090 in a second PC beside it. Each score is counted from the file beside it, and where there are two runs, both count. [Run the tests yourself](CONTRIBUTING.md).
+Measured on 23 and 24 December 2026. All but one row on one PC, with computer-made speech, on public websites and practice pages. The home model ran on an RTX 4090 in a second PC beside it. Each score is counted from the file beside it, and where there are two runs, both count. [Run the tests yourself](CONTRIBUTING.md).
 
 | Tried | Right | Test | Record |
 |---|---|---|---|
@@ -95,6 +95,7 @@ Measured on 23 December 2026 on one PC, with computer-made speech, on public web
 | **Thirteen of them with nothing in the cloud** | **23 of 26** | [calls.py](lab/voice/calls.py) | [run 1](results/2026-12-23-calls-home-1.json), [run 2](results/2026-12-23-calls-home-2.json) |
 | **48 jobs in practice windows, Claude Sonnet 5.6** | **47 of 48** | [bench](docs/BENCHMARK.md) | [record](results/2026-12-23-bench-sonnet56-6.json) |
 | **The same with Qwen 3.8 27B on a 24 GB card** | **46 of 48** | [bench](docs/BENCHMARK.md) | [record](results/2026-12-23-bench-local-qwen38-27b-6.json) |
+| **On 24 new Windows machines: install and remove programs, print, alarms, updates, a full disk, VS Code, six browsers. A script stands in for the model** | **203 of 203** | [real_test.py](lab/real_test.py) | [record](results/2026-12-24-real-windows.json) |
 | "Get ten iron" in a new Minecraft world, from empty hands | 13 of 14 | [mate_real.js](lab/mate_real.js) | [record](results/2026-12-23-minecraft-iron.json) |
 | Come, fetch, follow, stop and give, with a second player in seven worlds | 45 of 49 | [mate_him.js](lab/mate_him.js) | [record](results/2026-12-23-minecraft-player.json) |
 

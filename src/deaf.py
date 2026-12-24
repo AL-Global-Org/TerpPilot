@@ -227,16 +227,20 @@ def strike(hwnd, held, *codes):
             raise ValueError("the program did not answer, so nobody knows whether that arrived. Look before you do it again")
     try:
         u.GetKeyboardState(was)
-        for h in held:
-            go(chords.HELD[h][0], True)
-        held and settle()
-        for code in codes:
-            go(code, True)
-            len(codes) > 1 or settle()              # a program that looks once in a while which keys are down has to see it down
-            go(code, False)
-        settle()
-        for h in held:
-            go(chords.HELD[h][0], False)
+        try:
+            for h in held:
+                go(chords.HELD[h][0], True)
+            held and settle()
+            for code in codes:
+                go(code, True)
+                try:
+                    len(codes) > 1 or settle()      # a program that looks once in a while which keys are down has to see it down
+                finally:
+                    go(code, False)
+            settle()
+        finally:                                    # also when it did not answer in time: else ctrl stays down in there, and his next letters are shortcuts
+            for h in held:
+                go(chords.HELD[h][0], False)
         held and settle()
     finally:
         u.SetKeyboardState(was)

@@ -223,6 +223,12 @@ class Blank:
         return flat(self.tip or self.near or (name if re.search(r"[^\W\d_]{3}", name) and not NAMELESS.fullmatch(name) else "")).strip(" :.*_")[:80]
 
     @property
+    def mixed(self):
+        """Is what stands beside one choice what another one is called inside the file, such as 0 to 4 for 1 to 5? Then only what he sees is told, or a 4 could be either."""
+        seen = [s for _, s in self.choices]
+        return not self.free and len(set(seen)) == len(seen) and any(s != k and s in dict(self.choices) for k, s in self.choices)
+
+    @property
     def sign(self):
         """Is this where somebody signs? Then no text of ours goes there. An X alone before a line says so too."""
         spoken = re.sub(r"[_.\d]+|(?<=[a-z])(?=[A-Z])", " ", self.name)
@@ -364,10 +370,22 @@ class Form:
                 w["/MK"].get_object().pop("/BG", None)
                 w.pop("/AP", None)
             over.setdefault(p, []).append(self.pasted(picture, r, b))
+        still = False
+        if str(self.acro.get("/NeedAppearances")) == "True":        # what another program had filled in was only drawn by the one that shows it, and that is not asked to any more
+            for n, b in enumerate(self.blanks, 1):
+                if n in answers or n in dict(signs) or not b.has or b.kind in ("tick", "one") or b.kind == "text" and int(up(b.field, "/Ff") or 0) & 1 << 13:         # never a password
+                    continue
+                now = "\n".join(str(up(b.field, "/V")).splitlines())
+                try:
+                    for *_, w in b.spots:
+                        self.look(w, N=self.written(b, w, next((s for k, s in b.choices if k == now), now)))
+                except Exception:               # too long, or made in a way we do not know. He did not ask for this one, so it is still left to the program that shows it
+                    still = True
         for p, parts in over.items():
             self.overlay(self.pages[p], b"\n".join(parts))
         for d, key in ((self.acro, "/XFA"), (self.acro, "/NeedAppearances"), (self.doc.root_object, "/Perms")):         # XFA: the same form a second time, in Adobe's own way. It would still be empty there
-            d.pop(NameObject(key), None)
+            if not (still and key == "/NeedAppearances"):
+                d.pop(NameObject(key), None)
         if self.lock is not None:               # what its maker did not allow stays not allowed
             self.doc.encrypt("", os.urandom(16).hex(), permissions_flag=self.lock, algorithm="AES-256")
         out = io.BytesIO()

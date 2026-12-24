@@ -19,7 +19,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - **One form, everybody in the sheet.** Fill it in for the first person by hand. You see the others before anything is saved. Try this: "Do this for everybody in that sheet."
 - **Skills.** It uses those of your Claude Code plugins and of the project you have open, and writes a new one from what you just did together. You see it before it is saved. Try this: "Make a skill out of what we just did, and call it weekly report."
 - **A history for every agent.** What you asked, exactly what was sent to it, what came back, and what it asked you. In the panel, under Agents. Try this: "What did you tell Codex?"
-- **The Minecraft teammate gets through a night and builds.** It makes iron tools and food, guards you, smelts, fills your chest, and builds where you look. For more than 100 blocks it shows the corners and asks first. Try this: "Build a wall from here to there, three high."
+- **The Minecraft teammate gets through a night and builds.** It makes iron tools and food, guards you, smelts, fills your chest, and builds where you look. For more than 100 blocks it shows the corners and asks first. It is an add-on, off until you [set it up](docs/MINECRAFT.md). Try this: "Build a wall from here to there, three high."
 - **Silent.** The microphone stays shut, nothing makes a sound, and you type. Alarms then only show on the bar, so they cannot wake you. Try this: "Be silent from now on."
 - **Backups on a schedule.** Also while TerpPilot is closed. It never deletes a file in the backup, and it tells you when one failed. Try this: "Back up my documents to the external drive every Sunday at 8 pm."
 - **Update by voice.** After your yes it gets the release, checks its checksum, tries it beside the old one and switches. If the new one does not start, the old one comes back by itself. Try this: "Update yourself."
@@ -65,7 +65,122 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - Backups were tried on folders of one drive, not on a real external one. Windows runs them only while you are signed in. One earlier version of each file is kept.
 - "Test me" leaves out words that stand in more than 8 places on the page, and on long pages the first question can take several seconds.
 - A change of mind is noticed between steps, not in the middle of a long one such as a drawing.
+- It cannot change the brightness of a laptop's own screen, only of a screen on a cable that allows it. It tells you so when you ask.
 - Missed plans and long sleeps were tried with a made-up clock and Windows' own messages, not with a PC that really slept.
+
+## 0.4.12
+
+A second careful look, this time at the parts nobody had read again since they were written. Every fault below was found by one reader and confirmed by another. Some could cost you a file or money, so please update.
+
+### Fixed
+
+Nothing is lost or done without your yes:
+
+- **"Copy that file to my downloads" is safe when the file is in Downloads already.** The original was deleted for good, past the Recycle Bin and without a question, and a whole folder went the same way. Now the original stays and the copy gets a name of its own beside it, such as "lease (2).pdf".
+- **The last button before you pay, transfer, book or bid waits for your yes in more languages.** "Zahlung bestätigen", "Überweisung ausführen", "Effectuer le virement" and "Fazer Pix" were pressed without a question. German, French, Spanish, Portuguese and Italian are covered now, and Dutch, Polish and Swedish pages too. The question also says what it is about, such as "Transfer?".
+- **"Schedule payment", "Make payment", "Request to book" and "Finish booking" wait for your yes.** TerpPilot knew "Submit payment" and "Confirm booking", but pressed these without asking.
+- **"Não guardar", "Laufwerk formatieren" and "Diesen PC zurücksetzen" wait for your yes.** They were pressed without a question, so unsaved text or a whole drive could be lost. The same goes for such buttons in French, Spanish, Italian, Dutch, Polish and Swedish.
+- **"Reply to Katrin" no longer writes into another mail you had begun.** With an empty new mail to somebody else open, the answer to her was typed into that one. Now TerpPilot leaves it alone and tells you that another mail is begun there.
+- **"Bring back the tab I just closed" no longer takes back something else.** If you had closed the tab yourself, TerpPilot undid the last thing it had done, for example it moved a file back, without asking. A tab that it closed for you still comes back.
+- **"Rename them" after making clips renames only the clips.** Files you had searched for earlier, such as invoices, got the new names too, without a question. Now "them" is what you heard of last and "it" is the newest one. When it is not clear which files you mean, you see the names first or are asked which one.
+- **Force closing a stuck app no longer closes the browser or the game that was started from it.** The question named only the one app, but everything it had started was ended too, with whatever was not saved. Its own helpers still go with it.
+- **A routine you showed asks before it replaces a long text in a box.** If the box had something short in it while you showed it, whatever stood there later was overwritten without a word, for example a note you were still writing. Now you see the text first and say yes or no.
+- **You are told when Claude is billed to an API key instead of your plan.** If `ANTHROPIC_API_KEY` is set in Windows, Claude Code takes it before the plan you are signed in with, and the settings still said "on your plan". Now TerpPilot says so when it starts and in Settings, and `doctor.py` tells you how to go back to your plan. Nothing is switched off for you.
+
+What you ask for:
+
+- **"Tick gift wrap" ticks the box.** TerpPilot only painted a tick over the screen and said "Ticked", while the box on the page stayed empty. Now it presses the box, and paints a tick only when you ask for a drawing or when nothing by that name can be ticked.
+- **"Empty the recycle bin" works.** It ended with an error on every PC before it even asked. Now it tells you how many things are in there and how much they take, and empties it after your yes.
+- **An app that has been frozen for a while can be force closed.** The question had no name in it, and after your yes TerpPilot said it was not allowed to. Now it names the right app and ends it.
+- **"Cancel the pasta timer" no longer drops another reminder.** When that timer had already rung and only "call mom" was left, TerpPilot silently took that one off. "Cancel my 6 am alarm" did the same to the one at 7. Now it asks first and says when the one that is left rings.
+- **"Take the last 30 seconds of that recording" gives you those 30 seconds.** You got everything except them. "Cut the last 30 seconds" and "take the last 30 seconds off" still remove them.
+- **"Open the second one" opens the second one you heard.** When a video became ready just after TerpPilot had read you a list of files, the list moved by one, and you got the wrong file. Now the list keeps its numbers, and "open it" is the new video.
+- **On a laptop, "set the brightness to 50" now tells you the truth.** TerpPilot cannot change a laptop's own screen, and it sent you to a switch in a screen menu that a laptop does not have. Now it says to use the brightness keys or the Windows quick settings.
+- **Start and stop recording work with OBS in German, Spanish, French, Portuguese and Italian.** "Stop recording" answered "It is not recording." while it went on, and a second "start recording" ended the recording.
+- **"Open Bluetooth settings" no longer reports a failure on a Windows that is not in English.** The page opened, but TerpPilot waited six seconds and then said that the settings window did not come up.
+- **"Go to the tab with my mail" finds Gmail.** Gmail's title says neither mail nor email, so it stayed on the page you were on if that had a box for an email address, and said it had switched.
+- **"Don't look at this site" now covers the whole bank, not one word of its address.** Said on secure.chase.com it kept away from everything with "secure" in its title, while www.chase.com was still read. The same happened with addresses that begin with online, login, app or banking.
+- **"Never look at Chase", said while the bank's page is in front, is understood at once.** Before, that sentence went to the model, and the page with your balances went along with it. One limit: if the ears run on your PC and the brain does not, the window in front may already have been read when a call began.
+- **Another program that you let use your PC no longer hears the titles of windows on your private list.** When it asked for a window that was not open, it got a list of the open ones, and your bank's title stood in it, sometimes with what was in the title.
+- **"What leaves this PC?" names the servers you connected, also when everything else runs on your PC.** It answered "Nothing" before, although such a server gets what you have it look up and may send it on.
+- **What is in your calendar stays out of the log when a scheduled summary comes during a call.** It was written there in full while TerpPilot kept it for after the call.
+- **The guide says who gets your town.** It said that the town stays on your PC. It is kept there, but the weather service gets it when you ask for the weather, and it goes along when a question needs a web search.
+
+Dictating:
+
+- **You can hold the dictation key again right after letting go.** While TerpPilot was still reading your last sentence, the next one was thrown away and the microphone closed. Now both are typed, one after the other. The end of a sentence is no longer cut off on a slow PC either.
+- **What you dictate stays with the window you said it in.** If you let go of the key and went on in another window while your words were still being read, they were typed there, into a chat for example. Now they are copied instead, and you are told.
+- **A slow page no longer swallows what you dictated.** When TerpPilot put an early word right, it could erase the whole text and lose most of it. Now it takes letters back only while it can see they are its own. If the page does not keep up, it stops, tells you and copies all of it.
+- **Correcting a date, a phone number or opening hours no longer garbles them.** "On 5/12/2027, no, 5/13/2027" became "On 5/12/5/13/2027", and "from 9 to 5, no, 9 to 6" became "from 9 to 9 to 6". Now such a sentence stays as you said it when it is not clear which part you mean, and "from 9 to 5, no, 6" still becomes "from 9 to 6".
+- **When a call drops while you dictate, the dictation ends with it.** What you had said is still typed. Before, it stayed on without a microphone.
+- **When a letter is too long to check in full, TerpPilot says so.** It said "I found no mistakes" although it had only checked the spelling of the first part.
+
+Lists, notes and undo:
+
+- **Your notes survive when another program has their file open.** If a backup or a sync program held `memory.md` for a tenth of a second while you said "remember that ...", every older note was gone. TerpPilot waits for it now, and tells you when it could not get at the file.
+- **"Remember that my wife is allergic to peanuts" no longer deletes "My wife is Ana".** The newer note took the place of the older one, and the same happened with your husband, boss, car, phone, job and where you live or work. Both stay now. A new employer, a new city or a new favourite still replaces the old one.
+- **"2 inch nails" and "3 inch nails" are two things on a list.** "Take the 2 inch nails off" removed the 3 inch ones, and of "add 2 inch nails and 3 inch nails" only one stayed. The same goes for 9 am and 11 am, 40 and 60 watt, or 5 and 10 minutes.
+- **"Forget the last ten minutes" gives a list entry back as it was before.** If you had only changed it in that time, such as eggs from last week to a dozen eggs, the whole entry was deleted.
+- **Headings and empty lines that you write into `memory.md` yourself stay there.** The next "remember that ..." deleted them.
+- **A power cut right after saving should no longer empty your notes, lists, timers or settings.** The new file is fully on the disk now before it takes the place of the old one. Timers and alarms also survive when another program has their file open while TerpPilot starts. They were gone then.
+- **"Forget the last ten minutes" no longer says "Done" when it could not delete everything.** If another program had the file open in which TerpPilot keeps what it learned from your requests, your words stayed in it. It tries for longer now, and otherwise names the file.
+- **"Undo that" also counts for something TerpPilot did for the first time.** It remembered the way all the same, and pressed the same buttons again at once the next time you said it.
+- **"Undo that" after dictating no longer brings the text of another box into this one.** In programs with two text boxes that have no name, TerpPilot mixed them up and said "Put back the text in the box".
+- **A copied folder you have worked in since is left alone by "undo that".** TerpPilot looked only at the folder itself, and offered to put it in the Recycle Bin as if nothing in it had changed. Now it says that you changed it.
+
+Documents, sheets and forms:
+
+- **"Sort by name" leaves the headings on top, also in a list of only words.** In a list of guests or contacts the row with the headings could be sorted in among the people, or the first rows were left out, and you were told it was sorted. The same happened when the first price or age was still open. When TerpPilot can only guess that the first row is a heading, it says that it left it on top.
+- **With two tables on one sheet, "put a total under amount" and "sort by amount" work on the table that has that column.** They worked on the lowest table, without a question.
+- **In a PDF form with a scale or a list of numbers, the number you say is the one that is chosen.** You could say 4 and the form said 3, because many forms count from 0 inside.
+- **A form you open straight out of a mail or a zip is saved in your Documents, and you hear that.** The filled-in copy went into a hidden folder that Windows clears, where you would not find it again.
+- **A name that is too long for its box in a PDF form is no longer written as one word.** "Anna Maria Huber" became "AnnaMariaHuber", and nobody told you. Now the box stays empty and you hear how many letters fit.
+- **What another program had already filled in stays visible in the copy of a PDF form.** Such entries, for example your name from a tax program, could disappear from view in the copy TerpPilot saved.
+- **A long bank export or table is read to its end.** Everything after row 20,000 was left out, and you still heard "I read all of it". A file that is longer than TerpPilot can read is now told as that.
+- **In today's Excel, a formula that gives a whole list is put in so that the whole list can appear.** Only its first entry came out, and TerpPilot told you that as the result. If there is no room for the list, you hear it. We have not been able to try this in a real Excel yet.
+
+Mail, calendar and calls:
+
+- **An appointment that goes past midnight is told for the right evening.** "What do I have tomorrow?" said "at 11 PM" for one that begins tonight. Now it says "until 1 AM tomorrow".
+- **"Am I free at 12 tonight?" means midnight, and "Friday night at 1" one in the morning.** It answered for noon and for 1 PM.
+- **A single day you accepted of a weekly meeting you declined is on your calendar again.** You were told that you are free then.
+- **A reply to a mail that shows no name above the box no longer ends with an error.** The text was already written, but you were told that it broke off in the middle.
+- **"Mute me", "Camera off" and "Leave the call" find Google Meet in Firefox when its tab is not the first one.** TerpPilot looked at the first tab only and said that there is no call.
+
+Drawing, clips and routines:
+
+- **"Use my mouse" drags in the window you meant.** When that window was behind another one, your mouse pressed and dragged in whatever lay on top. Now the right window comes to the front first, and if something still covers the place, your mouse is left alone and you are told.
+- **A drag that did nothing is no longer called done.** Many ordinary programs ignore a drag that does not come from a real mouse, and TerpPilot still said "Dragged it". Now it looks at the window afterwards and tells you when nothing changed. Saying "use my mouse" often helps there.
+- **Marks stay with the window when you move it during an explanation.** The next circles and arrows landed where the window used to be, over whatever was there. Now they go to where it is.
+- **"Circle 12" circles the 12.** When a number stood on the page, TerpPilot could circle a quite different button and say "Circled it".
+- **"Clear the screen" during an explanation clears it for good.** A circle or arrow that was just being placed could still appear afterwards. Now nothing comes after it.
+- **Two pieces of the same recording in one sentence are both made.** They could be written into the same file, so one was lost although you were told that it was ready.
+- **Subtitles and "the best parts" work in your language.** With TerpPilot set to German, Spanish, French, Portuguese or Italian, the words of a video were still written down by the model that only knows English. Now it uses the one for your language if it is on your PC.
+- **Joining big recordings no longer fills drive C:.** "Join these two and make it vertical" put the whole joined video on C: without looking whether there was room. Now it lies beside your recordings, and you hear beforehand if there is too little room.
+- **A short piece of a long recording works on a nearly full drive.** A GIF of the last ten seconds, or only the sound, was refused with "too full for another video", because TerpPilot wanted room for all of the recording. Now it counts only the part you want.
+- **With two windows of one program open, a routine goes to the one you showed it in.** It took the one you had used last, so text could land in the wrong file. If you are looking at one of the two when you ask, it still takes that one.
+- **What you say while you show a routine changes with the name as well.** After "send the invoice to Sam", asking for Priya typed her name but still opened Sam's last invoice, if you had asked for that part aloud. Now it opens Priya's.
+- **Two menu choices in a row are kept as two steps.** "File, Save" and then "File, Close" became one impossible path, and the routine stopped there every time. Show such a routine once more, because the old one was saved with the wrong path.
+- **When you show a routine, TerpPilot tells you that text in Word, an Outlook mail or the Notepad of Windows 11 is missing from it.** It cannot repeat that yet, and it left it out without a word.
+- **Routines you showed press buttons called "Öffnen" or "Schließen" when your language is German.** TerpPilot read its own step as the command to open or close something, and the routine did not go on as you had shown it.
+- **"Save it as budget" saves your file, also right after you have shown a routine.** For five minutes it renamed the routine instead and said "Saved". To give the routine another name, say "call it" and the name.
+- **A guide no longer falls silent when the next step does not show up.** If the connection failed just then, it waited for ever without a word. Now it looks once more after 12 seconds and otherwise tells you that it cannot see the next step.
+
+Setting up and models:
+
+- **The command for the better voice installs it where TerpPilot finds it.** The one in the settings file and in the health check put it into another Python on your PC and said it was done, and Windows' voice went on talking. If that happened to you, run it once more: `.venv\Scripts\python src\configure.py --speaker kokoro`
+- **When your Claude plan and its extra usage are used up, TerpPilot says so.** It said "My brain stopped working on that. Ask me once more", and asking again never helped. Now you hear what Claude says, with the time it goes on if Claude gives one.
+- **Models that do not know how to "think less" work with an API key.** With some of them every question ended in "had a problem (400)", and you were told to check a key that was fine. Now TerpPilot notices it at the first question and leaves that setting out.
+- **With a ChatGPT plan and Codex installed through npm, nothing stays running behind TerpPilot any more.** Each time it closed one of its brains, only the small starter ended, and Codex itself went on in the background until you quit TerpPilot.
+
+### Known gaps
+
+- It asks more often before it presses a button about money or deleting, above all on pages that are not in English. Buttons that only open a form, such as "Make a payment", are pressed without a question.
+- It cannot change the brightness of a laptop's own screen, only of a screen on a cable that allows it. It tells you so when you ask.
+- The new way to put formulas for a whole list into Excel was not tried in a real Excel, and answering mails not in a real Gmail or Outlook this time.
+- In a box that TerpPilot cannot read, "scratch that" is refused once you have used the mouse or the keys since the last sentence. It cannot tell its own letters from yours there.
+- Firefox is still worked like an ordinary program, which is slower and finds less. "Undo that" there puts the text back without its links.
+- "Remind me at 9 to call Ana in the evening", said early in the morning, is set for 9 in the morning. Say "at 9 in the evening".
 
 ## 0.4.11
 

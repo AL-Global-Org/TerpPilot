@@ -353,7 +353,8 @@ class Renew:
                 return f"You are on {here}, and that is the newest."
             agents = any(getattr(a, "state", "") in ("working", "needs_you") for a in getattr(self.host.addons.get("workers"), "all", None) or [])
             ends = ("Your call ends" if self.host.live else "I close for a moment") + ", background agents that are still working stop" * agents
-            if self.host.approve(f"Update TerpPilot from {here} to {to}", f"{HOW_LONG}. {ends}, and I start again by myself. Your settings, history and add-ons stay. If {to} does not come up, {here} comes back") is not True:
+            making = any(getattr(j, "state", "") in ("working", "queued", "needs_you") for j in getattr(self.host.addons.get("media"), "jobs", None) or [])
+            if self.host.approve(f"Update TerpPilot from {here} to {to}", f"{HOW_LONG}. {ends}, and I start again by myself. {'The video or file I am still making stops, and you have to ask for it again. ' * making}Your settings, history and add-ons stay. If {to} does not come up, {here} comes back") is not True:
                 return f"Okay, I stay on {here}."
             try:
                 note = self.stage(here, to, sha, clone)
@@ -434,7 +435,7 @@ class Renew:
         shutil.copyfile(HERE / "swap.py", home / "swap.py")
         (home / "room").write_bytes(os.urandom(200_000))                # the last lines of the switch fit in here if the disk is full by then
         local = "local" in (parts.now()["brain"]["use"], parts.now()["thinker"]["use"])
-        swap.mark(home, plan, **{"state": "ready", "from": here, "to": to, "pid": os.getpid(), "start": [str(python("pythonw")), "-E", str(ROOT / "src/start.py")],
+        swap.mark(home, plan, **{"state": "ready", "from": here, "to": to, "pid": os.getpid(), "born": swap.born(os.getpid()), "start": [str(python("pythonw")), "-E", str(ROOT / "src/start.py")],
                                  "wait": 450 if local else 210, "commit": commit, "git": shutil.which("git") or "", "note": note})       # wait: all that app.py gives itself for a start. Its window 15 s, a server 4, sign-ins 25, the brains 60 (on this PC 300), its ears 90
         return note
 

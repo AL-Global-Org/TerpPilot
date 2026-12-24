@@ -9,6 +9,7 @@ The clips: Windows' own voice reading known sentences with known pauses, over a 
 from here import LAB, ROOT, SCRATCH
 import json, os, re, shutil, subprocess, sys, threading, time, types, zipfile
 from pathlib import Path
+from unittest import mock
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
 import media, pc
 ROOT = Path(SCRATCH + "/media"); CLIPS, RUN = ROOT / "clips", ROOT / "run"
@@ -177,6 +178,21 @@ if group("small things"):
     check("what he says most often needs no model", lambda: [(lambda s: s and {k: v for k, v in s.items() if k not in ("do", "act")})(m.quick(t, None)) for t in ("cut the first ten seconds off that recording", "make it vertical for shorts", "cut out the silent parts", "put subtitles on it", "trim the last 5 seconds off", "how long is that recording")] ==
           [dict(first=10), dict(vertical=True), dict(silence=True), dict(subtitles=True), dict(last=5), dict(file="recording")])
     check("and nothing else is taken for it", lambda: not any(m.quick(t, None) for t in ("make it louder", "how long is this video", "cut the crap", "make it vertical and add subtitles", "put it on the left", "get rid of it", "stop", "take a screenshot")))
+    check("\"take the last 30 seconds of that recording\" is what he wants to have; \"off\", \"out\" and \"cut\" are what goes", lambda: [(m.quick(t, None) or {}).get("last") for t in ("take the last 30 seconds of that recording", "take the last 2 minutes", "take off the last 30 seconds of that recording", "take the last 5 seconds off that recording", "take the last 5 seconds out", "cut the last 5 seconds of that recording")] == [None, None, 30, 5, 5, 5])
+    def knows():
+        import tongue
+        got, line = [], types.SimpleNamespace(stdout=[b'{"out": {}}\n'], wait=lambda: 0); tongue.pick = "de"
+        try: media.Job.helper(types.SimpleNamespace(start=lambda x, **k: got.append(json.loads(x[3])) or line, note=lambda *a: None, check=lambda: None), "hear", dict(src="x"), "")
+        finally: tongue.pick = "en"
+        return got == [dict(src="x", tongue="de")]
+    check("the process that writes down his words knows which language he has chosen", knows)
+    def ears_for(**more):
+        import numpy, words                 # before the stand-ins, which take away again what is loaded beside them
+        ears = types.SimpleNamespace(many=lambda: "there", load=lambda other: "many" if other else "english", NOTHING=re.compile("-")); used = []
+        light = types.SimpleNamespace(whisper=lambda *a: types.SimpleNamespace(BatchedInferencePipeline=lambda model: types.SimpleNamespace(transcribe=lambda cut, language, **k: used.append((model, language)) or ([], None))))
+        with mock.patch.dict(sys.modules, ears=ears, light=light), mock.patch.object(media.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=bytes(32000))), mock.patch.object(media, "tell", lambda part: None): media.hear(dict(dict(src="x", keep=[(0, 1)], words=True), **more))
+        return used[0]
+    check("  and takes the ears for it", lambda: [ears_for(tongue="de"), ears_for(tongue="any"), ears_for(tongue="en"), ears_for()] == [("many", None)] * 2 + [("english", "en")] * 2)
     n = 2000; s = time.perf_counter(); [m.quick("make the window on the left a bit bigger please", None) for _ in range(n)]
     print(f"     quick: {1000 * (time.perf_counter() - s) / n:.3f} ms, around: {m.around()}")
 if group("cut"):
@@ -273,6 +289,20 @@ if group("others"):
     made(m, dict(do="media", act="frame", file="face cam")); see(m.jobs[-1].files[0], 0, "frame"); check("a frame for the thumbnail, full size", lambda: __import__("PIL.Image").Image.open(m.jobs[-1].files[0]).size == (1920, 1080) and m.jobs[-1].files[0].name == "face cam - frame.png")
     made(m, dict(do="media", act="frame", file="face cam", at="0:12")); check("or the one he names", lambda: "12 seconds in" in host.told[-1])
     check("how long", lambda: m.serve(dict(act="info", file="face cam")) == "face cam is 34 seconds long, 1920 by 1080 at 60 frames, 86 MB")
+    def room(free, size, **e):          # nothing is made: what it says to recordings of two hours and that size, with that much room on the drive
+        fake = lambda p: dict(path=str(p), seconds=7200, size=size, video=True, sound="aac", w=1920, h=1080, fps="60/1", rate=60, even=True, same=[])
+        with mock.patch.object(media, "probe", fake), mock.patch.object(media.shutil, "disk_usage", lambda p: types.SimpleNamespace(free=free)), mock.patch.object(m, "job", lambda *a: None):
+            try: return m.serve(dict(act="edit", **e))
+            except pc.Trouble as x: return str(x)
+    check("joining and more needs the room twice, only joining once", lambda: "too full" in room(60e9, 25e9, file=["face cam", "only screen"], vertical=True) and "On it" in room(60e9, 25e9, file=["face cam", "only screen"]))
+    check("ten seconds of 40 GB do not need 40 GB, nor does the sound; all of it does", lambda: "On it" in room(30e9, 40e9, file="face cam", **{"from": "-10", "as": "gif"}) and "On it" in room(30e9, 40e9, file="face cam", **{"as": "mp3"}) and "too full" in room(30e9, 40e9, file="face cam", vertical=True) and "too full" in room(1e9, 40e9, file="face cam", **{"as": "mp3"}))
+    def where(**e):
+        at = []
+        with mock.patch.object(media, "probe", lambda p: dict(seconds=1, sound=None)), mock.patch.object(m, "join", lambda job, infos, out, tmp: at.extend((out, tmp)) or 1 / 0):
+            try: m.edit(types.SimpleNamespace(after=None), e, [RUN / "obs/face cam.mp4", RUN / "obs/only screen.mp4"])
+            except ZeroDivisionError: pass
+        return at[0].parent if at[1] == at[0].parent else at[1], at[1].exists()
+    check("they are joined on the drive whose room was looked at, and nothing of that stays", lambda: (lambda at, left: at.parent == RUN / "obs" and at.name[0] == "." and not left)(*where(vertical=True)) and (lambda at, left: at.parent != RUN / "obs" and not left)(*where()))
 if group("jobs"):
     s = time.time(); m.serve(dict(act="edit", vertical=True, file="face cam")); a = m.jobs[-1]; m.serve(dict(act="edit", first=5)); b = m.jobs[-1]
     check("\"and cut five seconds off\" while it still runs comes after it, on its result", lambda: b.after is a and b.state == "queued" and wait(m) is b and b.state == "done" and b.files[0].name == "face cam - vertical - trimmed.mp4" or (b.state, b.result))
@@ -282,6 +312,8 @@ if group("jobs"):
     time.sleep(.5); check("nothing half made is left lying about", lambda: not [p for p in (RUN / "obs").iterdir() if p.name.startswith("~")] and not (RUN / "obs" / "webcam box - vertical 3.mp4").exists())
     cards = [c for c in host.cards if c.get("id") == a.id]; check("its card went through", lambda: cards[0]["state"] == "working" and cards[-1]["state"] == "stopped" and all(c["t"] == "work" for c in cards)); print("     steps on a card:", list(dict.fromkeys(c["step"] for c in host.cards if c.get("name") == "Vertical"))[:12])
     m.clicked(dict(t="work", do="list")); check("the panel gets the list", lambda: len(host.cards[-1]["jobs"]) == min(20, len(m.jobs)))
+    one, two = (m.path(cam, {}, "trimmed", ".mp4") for _ in range(2)); check("two jobs at once that want the same name do not work in the same file", lambda: one[0] != two[0] and one[1] == two[1] and one[0].suffix == ".mp4" and one[0].name[0] == two[0].name[0] == "~")
+    m.serve({"act": "edit", "file": "face cam", "from": "0:02", "to": "0:06"}); m.serve({"act": "edit", "file": "face cam", "from": "0:10", "to": "0:13"}); wait(m); check("two pieces of one recording at once are both there", lambda: [j.state for j in m.jobs[-2:]] == ["done", "done"] and m.jobs[-1].files != m.jobs[-2].files and [round(media.probe(j.files[0])["seconds"]) for j in m.jobs[-2:]] == [4, 3])
 if group("files"):
     made(m, dict(act="copy", file="face cam", to="edited", name="demo raw")); check("copied beside his recordings under a new name", lambda: (RUN / "edited/demo raw.mp4").stat().st_size == cam.stat().st_size)
     made(m, dict(act="copy", file="face cam", to="my edited folder", name="demo raw")); check("a second one replaces nothing", lambda: (RUN / "edited/demo raw 2.mp4").exists())
@@ -299,5 +331,25 @@ if group("files"):
     m.marked = lambda w: ([], d); host.yes = False; check("a folder window with nothing marked: he is asked", lambda: refuses(lambda: m.serve(dict(act="rename", to="opening")), "said no") and len(host.asked) == 1); host.yes = True
     m.marked = lambda w: ([d / "take 1.mp4"], d); host.said = "zip this folder up"; made(m, dict(act="zip")); check("\"this folder\" is the folder, whatever is marked in it", lambda: len(zipfile.ZipFile(m.jobs[-1].files[0]).namelist()) == 4); m.jobs[-1].files[0].unlink(); m.marked = lambda w: ([], None)
     (d / "sub").mkdir(); (d / "sub/a.txt").write_text("y"); made(m, dict(act="zip", **{"in": str(d)})); z = zipfile.ZipFile(RUN / "takes.zip"); check("a folder zipped, beside it", lambda: sorted(z.namelist()) == ["takes/notes.txt", "takes/sub/a.txt", "takes/take 1.mp4", "takes/take 2.mp4", "takes/take 3.mp4"] and z.read("takes/sub/a.txt") == b"y")
+    # "them", "it" and "the second one": what he heard of last
+    d = RUN / "lists"; d.mkdir(); old = [d / f"invoice {k}.pdf" for k in "abc"]; best = [d / f"best {k}.mp4" for k in "xyz"]; a, b, late = (d / f"{n}.mp4" for n in ("first", "next", "late")); [p.write_bytes(b"1") for p in (*old, *best, a, b, late)]; s, m.planned = host.system, None
+    def ready(*f): m.finished(types.SimpleNamespace(card=lambda now: None, state="done", files=list(f), result="Ready."))
+    def heard(ago): s.found, s.every, s.fresh = [str(p) for p in old], [str(p) for p in old], time.time() - ago; host.asked.clear(); host.yes = False
+    def call(said, to): host.said = said; return m.serve(dict(act="rename", to=to))
+    whole_ = lambda: all(p.exists() for p in old)
+    heard(5); ready(*best); check("\"rename them\" after three clips: these three, and not what he had found before", lambda: call("rename them to episode", "episode").startswith("Renamed 3 files") and whole_() and not host.asked and s.found == [str(d / f"episode {k}.mp4") for k in (1, 2, 3)])
+    check("  once more, and that is a list as well; \"it\" is none of three", lambda: call("no, rename them to part", "part").startswith("Renamed 3 files") and not host.asked and refuses(lambda: call("rename it to opening", "opening"), "which of the 3") and (d / "part 1.mp4").exists())
+    heard(900); ready(a); check("one video, long after a list: \"it\" is the video, and the numbers of the list are gone", lambda: s.found == [str(a)] and call("rename it to opening", "opening") == "Renamed it to opening" and whole_() and not host.asked)
+    ready(b); check("another one: \"them\" is both, so he sees the names first", lambda: s.found == [str(b), str(d / "opening.mp4")] and refuses(lambda: call("rename them to scene", "scene"), "said no") and host.asked[0][1].count(" becomes ") == 2)
+    check("  and \"it\" is the newer one, also right after that", lambda: call("call it ending", "ending") == "Renamed it to ending" and call("no, call it the end", "the end") == "Renamed it to the end" and (d / "opening.mp4").exists() and len(host.asked) == 1)
+    heard(5); ready(late); check("a video that is ready in between does not move the list he has just heard", lambda: s.found == [str(p) for p in old] and m.it() == late and "after the found files: late.mp4" in m.around())
+    import pickers, system
+    S = system.System.__new__(system.System); S.host, S.kept, S.found, S.every, S.fresh, S.files, S.windows, opened = types.SimpleNamespace(media=m, system=S), dict(done=[], layouts=[]), s.found, s.every, s.fresh, types.SimpleNamespace(places={}), lambda: [], []; S.open = lambda path, app=None: opened.append(path)
+    pick = lambda t: pickers.Pickers.quick(types.SimpleNamespace(host=S.host, find=lambda w: types.SimpleNamespace(kind="file")), t, None)
+    check("\"open it\" is the video then, more than once, and \"the second one\" the second he heard", lambda: [S.do_file(S.quick(t, None), None) for t in ("open it", "open it", "open the second one")] and opened == [str(late), str(late), str(old[1])])
+    S.fresh = s.fresh; check("\"attach it\" does not take the first of the list", lambda: pick("attach it") is None and pick("attach the second one")["n"] == 2 and S.quick("open the pdf", None) is None)
+    S.fresh = time.time(); check("a list he has heard after the video: all as ever", lambda: S.quick("open it", None)["n"] == 1 and pick("attach it")["n"] == 1)
+    check("\"rename it\" is the video as well, \"them\" shows the names first", lambda: refuses(lambda: call("rename them to bill", "bill"), "said no") and call("rename it to closing", "closing") == "Renamed it to closing" and call("rename it to finale", "finale") == "Renamed it to finale" and (d / "finale.mp4").exists() and whole_() and len(host.asked) == 1)
+    heard(0); check("a list and nothing since: renamed without a question", lambda: call("rename them to bill", "bill").startswith("Renamed 3 files") and not host.asked); host.yes = True
 check("the originals are exactly as they were", lambda: before == {p.name: (p.stat().st_size, p.stat().st_mtime) for p in (box, cam, scr)})
 m.close(); print(f"{sum(good)}/{len(good)}", "slow: " + ", ".join(slow) if slow else ""); sys.stdout.flush(); os._exit(0 if all(good) else 1)

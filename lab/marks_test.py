@@ -2,7 +2,7 @@
 
     python lab/marks_test.py
 """
-import math, sys, types
+import math, sys, threading, time, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import draw, scene
@@ -53,4 +53,49 @@ for when in ("in the app", "in the app, after the page moved"):
     check(f"{when}: one frame, not two", m["spot"]["parts"][0].get("bare") is True, m["spot"]["parts"])
     for one in list(pen.made): pen.redo(one, [(700, 300, 800, 340)])
 check("and it did move", scene.box_of_all(made()["ring"]["parts"])[0] < 700)
+
+
+# ---- ticking a box is a press, never a drawing over it
+N = types.SimpleNamespace
+box = lambda i, role, label, at=(10, 10, 30, 30), **more: dict(id=i, role=role, label=label, at=at, web=True, el=N(CurrentBoundingRectangle=N(left=at[0], top=at[1], right=at[2], bottom=at[3])), **more)
+def desk(goal=""): d = object.__new__(draw.Draw); d.made, d.drawn_at, d.lesson, d.art, d.sheet, d.script, d.shown, d.host = [], 0, None, None, None, None, [], N(goal=goal); d.show = lambda shapes, *a, **k: (d.shown.append(shapes) or [1], []); d.screen = d.place = lambda *a: dict(id=0); return d
+gift, milk = box(5, "CheckBox", "Gift wrap", selected=False), box(6, "Text", "Buy milk")
+form = N(url="https://shop.example/", at=dict(window_id=1), body=[gift, milk, box(7, "Button", "Dark mode", selected=False), box(8, "Button", "Print")], doc=None); form.rows = {r["id"]: r for r in form.body if r["role"] != "Text"}
+got = [desk().quick(t, form) for t in ("tick gift wrap", "tick buy milk", "please tick gift wrap", "can you tick dark mode")]; check("to tick something is no drawing at once", got == [None] * 4, got)
+check("a circle still is", desk().quick("circle buy milk", form) == dict(do="draw", shapes=[dict(k="ring", on="Buy milk")]))
+def ticked(goal, on, k="tick", **more):
+    d = desk(goal)
+    try: d.serve(dict(do="draw", shapes=[dict(k=k, on=on)], **more), form)
+    except draw.pc.Trouble as e: return len(d.shown), str(e)
+    return len(d.shown), ""
+got = [ticked("tick gift wrap", on) for on in (5, "5", "Gift wrap")] + [ticked("turn dark mode on", 7)]; check("a tick over a box is refused, and the box is to be clicked", all(not n and "Click it" in why for n, why in got), got)
+got = [ticked("draw a tick on gift wrap", 5), ticked("zeichne einen Haken auf gift wrap", 5, drawn=True), ticked("tick buy milk", "Buy milk"), ticked("put a check mark on print", 8), ticked("circle gift wrap", 5, "ring")]; check("a tick is drawn when he asks for a drawing, or where nothing can be ticked", got == [(1, "")] * 5, got)
+
+# ---- "circle 12"
+d, button, text, year = desk(), box(12, "Button", "Delete account", (500, 500, 600, 530)), box(40, "Text", "12", (100, 100, 120, 120)), box(41, "Text", "2012", (100, 60, 140, 80))
+page, bare = N(at=dict(window_id=1), rows={12: button}, body=[button, year, text], doc=None), N(at=dict(window_id=1), rows={12: button}, body=[button], doc=None)
+check("circle 12: the 12 on the page, not control 12", d.locate(page, d.quick("circle 12", page)["shapes"][0]["on"]).first == [(100, 100, 120, 120)])
+check("control 12 by its number, also when that comes as words", d.locate(page, 12).first == d.locate(bare, "12").first == [(500, 500, 600, 530)])
+
+# ---- he moves the window, or clears the screen, while it explains
+screen = dict(id=0, x=0, y=0, w=1920, h=1080, scale=1.0, main=True); d.map, pens, where, away, was = [screen], {}, [(100, 100, 1100, 900)], [0], draw.u; draw.frame = lambda hwnd: where[0]
+draw.u = N(IsIconic=lambda hwnd: away[0], **{n: getattr(was, n) for n in ("IsWindowVisible", "WindowFromPoint", "GetAncestor")})
+ring = lambda: d.mark({"k": "ring", "in": "window", "on": [500, 400, 80, 40]}, bare, screen, pens, [], [], dict(window=(1000, 800)))[0][0]["box"]
+a = ring(); where[0] = (800, 100, 1800, 900); b = ring(); check("he moved the window in the middle: the next mark goes with it", 690 < b[0] - a[0] < 710 and abs(b[1] - a[1]) < 10, (a, b))
+where[0], away[0] = (-32000, -32000, -31840, -31972), 1; e = ring(); draw.u = was; check("minimised for a moment: the mark keeps its size and place", abs(e[0] - b[0]) < 10 and abs(e[2] - b[2]) < 10, (b, e))
+def lesson(clear):
+    """Two marks. He clears the screen, or only asks for something else, while one of them is being looked for."""
+    d, l, n, follows = object.__new__(draw.Draw), object.__new__(draw.Lesson), [0], []; draw.frame = lambda hwnd: (100, 100, 1100, 900)
+    d.map, d.lock, d.made, d.bends, d.seq, d.n, d.batch, d.acks, d.up, d.making, d.sheet, d.art, d.went, d.drawn_at, d.follower, d.closed = [screen], threading.RLock(), [], [], 0, 0, 1, {}, False, 0, None, None, None, 0, None, True
+    d.host = N(push=lambda **k: None, shell=lambda *a, **k: None, screens=lambda: [dict(screen)], brain=lambda name: N(drop=lambda: None))
+    l.draw, l.host, l.window, l.near, l.at, l.pens, l.seen, l.looking, l.up, l.batch, l.over, l.free, l.ended, l.began, l.first, l.board, l.ink = d, d.host, bare, screen, screen, {}, (1000, 800), None, False, 1, threading.Event(), False, False, 0, 1, (0, 0, 1, 1), N(at={})
+    def slow(window, on):
+        n[0] += 1
+        if clear or n[0] == 2: time.sleep(.3)
+        return draw.Glue(1, [(300, 300, 400, 330)])
+    d.lesson, d.locate, d.stick, d.follow = l, slow, lambda *a: None, lambda: follows.append(1)
+    t = threading.Thread(target=l.sketch, args=([dict(k="ring", on="Total"), dict(k="ring", on="Tax")],)); t.start(); time.sleep(.1); d.clear() if clear else l.stop(); t.join()
+    return [m["raw"]["on"] for m in d.made], len(follows)
+got = lesson(True); check("cleared while a mark is being looked for: nothing comes back", got[0] == [], got)
+got = lesson(False); check("only stopped: what is there stays, and is still followed", got == (["Total"], 1), got)
 print(f"{len(bad)} wrong"); sys.exit(bool(bad))
