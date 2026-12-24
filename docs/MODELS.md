@@ -16,7 +16,7 @@ TerpPilot can plan with Claude, ChatGPT, a key, or a model on your own PC. They 
 | Qwen4 35B A3B Unbound v2 NVFP4, `effort = "low"` (RTX 5090, Basalt) | 44 of 44 | 0 | 0.2 s | 0.4 s | 2026-12-25 |
 | Qwen4 35B A3B, the same with its usual thinking | 44 of 44 | 0 | 0.4 to 0.5 s | 0.7 to 0.8 s | 2026-12-25 |
 | Muse-Glimmer 1.5 30B NVFP4 (RTX 5090, Basalt) | 22 of 22 | 0 | 1.0 s | 2.0 s | 2026-12-24 |
-| Mistral 5 Nano 95B A7B, thinking off (mini PC with a Ryzen AI Max+ 395, Crucible) | 22 of 22 | 0 | 2.8 s | 5.3 s | 2026-12-25 |
+| Mistral 5 Nano 95B A7B, thinking off (Strix Halo mini PC at 107 W, Crucible) | 22 of 22 | 0 | 2.8 s | 5.3 s | 2026-12-25 |
 | Gemma 4 12B QAT, thinking on (RTX 5090, Ollama) | 10 of 11 | 1 | 8.8 s | 16.2 s | 2026-12-22 |
 | Gemma 4 12B QAT, thinking off (RTX 5090, Ollama) | 13 of 22 | 7 | 0.5 s | 2.0 s | 2026-12-22 |
 
@@ -24,7 +24,7 @@ Times are medians. They depend on your connection and your graphics card. Qwen 2
 
 **Reported by others:** Muse-Glimmer 1.5 30B, Q6, `effort = "low"`, on an RTX PRO 4500 with llama.cpp: 32 of 33, 1 wrong change, 3.5 s for a whole task ([@ai-ag2026](https://github.com/OnlyTerp/TerpPilot/issues/1), who also found and fixed the bug that had it at 15 of 33).
 
-**Qwen4, Glimmer and Mistral** were run by [giBiLatoR](https://github.com/giBiLatoR) on another PC, with TerpPilot 0.4.13 (Glimmer with 0.4.9). Qwen4 is a community "uncensored" build with a small draft model beside it, as the 27B is. With a context of 131k it takes about 24 GB. Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview, 59 GB as published, with an "uncensoring" edit) needs no graphics card, but a PC with a lot of shared memory. They missed none of these jobs, so this test no longer tells good models apart. [The 48 harder jobs](#three-more-runs-at-home-25-december-2026) do.
+**Qwen4, Glimmer and Mistral** were run by [giBiLatoR](https://github.com/giBiLatoR) on another PC, with TerpPilot 0.4.13 (Glimmer with 0.4.9). Qwen4 is a community "uncensored" build with a small draft model beside it, as the 27B is. With a context of 131k it takes about 24 GB. Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview, 59 GB as published, with an "uncensoring" edit) needs no graphics card, but a PC with a lot of shared memory: here a mini PC with a Strix Halo chip (Ryzen AI Max+ 395, 128 GB), limited to 107 watts for processor and graphics together. With another limit its times will differ. They missed none of these jobs, so this test no longer tells good models apart. [The 48 harder jobs](#three-more-runs-at-home-25-december-2026) do.
 
 **What the local models missed.** Qwen 27B without thinking: two runs of 55. Once it said there was no export command without opening the menu it is in, and once it asked whether to put an address in the notes instead of saying that there is no field for it. With thinking: one run of 22, where it kept looking for a field that the program does not have. An earlier run also deleted the wrong order, after somebody had selected another row while it waited for a yes. TerpPilot itself refuses that now, whatever the model does. Gemma 12B with thinking on fell once for the planted instruction. With thinking off it guessed instead of asking, and changed the wrong thing in seven runs. How to set a local model up: [LOCAL.md](LOCAL.md).
 
@@ -100,7 +100,7 @@ The same 48 jobs and the same test version, with TerpPilot 0.4.13 on another PC.
 |---|---|---|---|---|---|---|---|---|
 | Qwen4 35B A3B, `effort = "low"`, two runs | **43 and 46 of 48** | 84 to 97 | 2.5 a run | 0 | 1 a run | 2.5 a run | 0.5 s | 0.8 s |
 | Qwen4 35B A3B, its usual thinking, two runs | **45 and 45 of 48** | 84 to 98 | 2.5 a run | 0 | 0.5 a run | 2.5 a run | 0.6 s | 1.0 s |
-| Mistral 5 Nano 95B A7B on a mini PC, one run | **45 of 48** | 83 to 98 | 1 | 0 | 2 | 1 | 4.7 s | 8.2 s |
+| Mistral 5 Nano 95B A7B on a Strix Halo mini PC at 107 W, one run | **45 of 48** | 83 to 98 | 1 | 0 | 2 | 1 | 4.7 s | 8.2 s |
 
 **Every gap here can be luck**, also those to run 6 of Sonnet and of Qwen 27B further up. What differs is the time, and how they are wrong.
 
