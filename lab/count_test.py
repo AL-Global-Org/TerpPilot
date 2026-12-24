@@ -86,6 +86,7 @@ def rules():
     tell(c, "Scratch that."); check("the last one goes out again", "Napkins" not in col(c)); tell(c, "Creme pots 3"); check("letters that English does not have", col(c)["Crème pots"] == "3", col(c))
     said = tell(c, "red mugs", "no, thirteen"); check("a correction after only a name does not touch the row before", col(c)["Crème pots"] == "3" and col(c).get("Red mugs") == "13", (col(c), said))
     tell(c, "Napkins two more"); tell(c, "two more"); check("so many more", col(c)["Napkins"] == "4", col(c))
+    tell(c, "Red mugs thirteen and two more"); check("it stood there already, and so many more go to it, not to the one before", col(c)["Red mugs"] == "15" and col(c)["Napkins"] == "4", col(c)); tell(c, "Red mugs", "no, thirteen")
     said = tell(c, "Done."); check("done says what is still empty", said == ["6 are in. Screws 8 mm is still empty."] and s.mode == "" and not c.on, said)
     s.terppilot.past.jobs()[0][0].back(); check("undo that: all of it", col(c) == {}, col(c))
 

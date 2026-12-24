@@ -204,7 +204,10 @@ def gate():
     left = lambda: "".join(f.read_text("utf-8") for f in (W.WORK / ".jobs").glob("*")); before, held, now = left(), p.lately(time.time() - 600), left()
     check("forget the last ten minutes: what he told an agent since, and what it found, is in no note and on no list", all(x in before for x in ("knee clinics", "There are three", "lift broken")) and not held and not any(x in now for x in ("knee clinics", "There are three", "lift broken")) and late not in t.all, (held, now[-600:]))
     check("an older one and those at work stay", "It opens at seven" in now and "ferry times" in now and t.all == [old, still_, told] and still_.state == told.state == "working", [x.name for x in t.all])
-    told.save(); t.close(); p.lately(0); check("delete everything: no note is left", not left() and not t.all, left()[-600:])
+    told.save(); note = next((W.WORK / ".jobs").glob("*.json")); held = open(note, "rb"); real, W.Path.unlink = W.Path.unlink, lambda s, *a, **m: (_ for _ in ()).throw(PermissionError("in use")) if s == note else real(s, *a, **m)
+    check("one that another program holds is named", note.name in p.notes(0), note.name); W.Path.unlink = real; held.close()
+    told.private = False; told.save(); p.host.addons.clear(); p.lately(time.time() + 60); stays = bool(left()); p.lately(0); check("agents that are switched off: their notes go all the same", stays and not left(), left()[-600:]); p.host.addons["workers"] = t
+    told.private = False; told.save(); t.close(); p.lately(0); check("delete everything: no note is left", not left() and not t.all, left()[-600:])
     host.yes = False
     for folder in ("C:\\", home, "C:\\Windows", home + "\\AppData", str(SCRATCH / "nothing here")):
         try:

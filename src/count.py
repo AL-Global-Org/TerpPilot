@@ -451,7 +451,7 @@ class Count:
 
     def clear(self):
         self.phrases, self.done, self.doubts, self.lost = queue.Queue(), [], [], []         # done: each number that is in, as Bag(row, value, was, text)
-        self.asking = self.last = self.at = self.col = self.old = None      # asking: the doubt he is being asked about, only at the end; last: the number or doubt that "no, sixteen" is about; at: the row that was filled last
+        self.asking = self.last = self.stood = self.at = self.col = self.old = None      # asking: the doubt he is being asked about, only at the end; last: the number or doubt that "no, sixteen" is about; at: the row that was filled last
         self.head, self.line, self.back = "", "", ""                        # line: what the bar shows; back: what is being said back
         self.waiting, self.unsaid, self.loud, self.over, self.ending, self.held, self.cut = [], {}, 0.0, False, False, False, False          # waiting: a row he named, whose number is still to come; unsaid: lines that were not heard to their end, because he talked (cut); held: he talks to somebody else
 
@@ -732,7 +732,7 @@ class Count:
                 self.reverse(before)
                 gone = f"{before.row.short} is out. "
         elif not name:
-            row = before.row if x.add and before else self.next()
+            row = self.stood or before.row if x.add and (self.stood or before) else self.next()
             hits, sure = [row] if row else [], bool(row)
         try:
             line = self.settle(name, hits, sure, x.value, x.add, fix=x.fix)
@@ -766,7 +766,7 @@ class Count:
             value = written(amount(now) + value)
             value = float(value) if "." in value else int(value)
         elif now and across.alike(self.form(value), now):
-            self.at, self.last = row, mine or self.last
+            self.at, self.last, self.stood = row, mine or self.last, row          # stood: it says that already, and "two more" is about this one
             return self.keep_line(row, value)
         if now and not mine and not self.over and ("filled", now) not in agreed:
             return doubt("filled", now=now)
@@ -823,7 +823,7 @@ class Count:
             return self.later(Bag(kind="refused", name=[], said=row.short, fits=[row], row=row, sure=True, value=value, add=False, tries=0))
         if mine:
             self.done.remove(mine)
-        self.last, self.at = entry, row
+        self.last, self.at, self.stood = entry, row, None
         self.doubts = [d for d in self.doubts if d.row is not row or d.kind == "twice"]
         self.show(f"{row.short}  {text}")
         return self.keep_line(row, value)
@@ -836,7 +836,7 @@ class Count:
 
     def later(self, doubt):
         self.doubts.append(doubt)
-        self.last, self.at = doubt, doubt.row or self.at
+        self.last, self.at, self.stood = doubt, doubt.row or self.at, None
         value = listed([told(v) for v in doubt.value], "or") if isinstance(doubt.value, list) else told(doubt.value)
         what = ", ".join(x for x in (doubt.row.short if doubt.row else doubt.said, value) if x)
         self.show(f"{what}: later")
@@ -863,7 +863,7 @@ class Count:
         else:
             good = self.reverse(what)
         self.at = rows[rows.index(what.row) - 1] if what.row in rows and rows.index(what.row) else None
-        self.last = self.done[-1] if self.done else None
+        self.last, self.stood = self.done[-1] if self.done else None, None
         with self.lock:
             what.row and self.unsaid.pop(what.row.label, None)
         line = f"Took out {name}" if good else f"{name} was changed since, so it stays"

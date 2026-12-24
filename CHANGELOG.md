@@ -13,10 +13,9 @@ What you ask for:
 - **Programs start by their name when their folder has a space in it**, as everything in `C:\Program Files` has. "Open Firefox" could end with "code 2", and nothing opened. Try this: "Open" and the name of a program you installed yourself.
 - **Alarms and reminders ring even when TerpPilot cannot start its brain,** for example because your plan is used up. Before, neither TerpPilot nor Windows rang. Now Windows does it until TerpPilot is up again.
 - **"Set a timer for five minutes and open YouTube" does both.** It set the timer and forgot the rest.
-- **"Remind me at 9 to call Ana in the evening", said early in the morning, is no longer set for 9 in the morning.**
 - **"Nein, stopp!", "No, para", "Non, arrête !", "Não, para!" and "No, ferma" stop a job that is running.** They did not. What you say behind it is done next.
 - **A muted call stays muted when it reconnects.** After "forget the last ten minutes", or when a connection took too long, the microphone was open again although you had muted it.
-- **"Forget the last ten minutes" and "delete everything you have on me" now include your background agents.** What you had asked them, and their answers, stayed in a file on your PC. The files they made for you stay.
+- **"Forget the last ten minutes" and "delete everything you have on me" now include your background agents.** What you had asked them, and their answers, stayed in a file on your PC. It works while agents are switched off, too, and you are told when one of those files could not be deleted. The files they made for you stay.
 - **"What's chat saying?" works when a lot is written.** With more than six messages in the chat it always ended in an error.
 - **"Tell me when the terminal has been quiet" no longer goes off when the PC wakes up.** The time it slept counted as quiet.
 - **A form that refuses a name because it is taken is noticed.** When the message began with the name you had just given, such as "Weekend in Barcelona already exists", TerpPilot took it for your own words and could tell you that it was saved.
@@ -68,6 +67,7 @@ And in Minecraft:
 - A speech server that is unsure of a part of a sentence can still make it lose that part.
 - Firefox is still worked like an ordinary program, which is slower and finds less. "Undo that" there puts the text back without its links.
 - Not tried in Brave, Opera and Vivaldi: tabs in groups, pinned tabs and a split view.
+- "Remind me at 9 to call Ana in the evening", said early in the morning, is set for 9 in the morning. Say "at 9 in the evening".
 
 ### Thanks
 

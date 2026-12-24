@@ -1152,6 +1152,20 @@ def every(name):
     return bool(re.fullmatch(r"(?i)(?:the |my )?(?:all|them|both|everything|everyone|agents|workers)(?: of them| (?:the |my )?(?:agents|workers))?", str(name or "").strip()))
 
 
+def clear(home, since, stay=()):
+    """Deletes the notes of the agents of this TerpPilot from then on. Also when background agents are switched off: the notes are still there. Gives those that another program holds."""
+    held = []
+    for file in (WORK / ".jobs").glob("*.*"):
+        try:
+            if file.stem not in stay and file.stat().st_mtime >= since and json.loads(file.read_text("utf-8")).get("home") == home:
+                file.unlink()
+        except ValueError:                              # nobody can tell whose it was
+            pass
+        except OSError:
+            held.append(file.name)
+    return held
+
+
 class Workers:
     DO, PAGE = {"work"}, ("work",)
     PROMPT = r"""{"do":"work","act":"start","name":"pricing","ask":"<the whole job>"}  a background agent does it while he goes on, and reports when it is done
@@ -1497,16 +1511,7 @@ After a start say in a few words that an agent is on it, never that the job is d
                 x.private = True
             x in gone and x.drop()
         self.push(do="gone", ids=[x.id for x in gone])
-        held, stay = [], {x.id for x in self.all if not x.private}
-        for file in (WORK / ".jobs").glob("*.*"):       # also of those that are on the list no more, and what is left of one that could not be written
-            try:
-                if file.stem not in stay and file.stat().st_mtime >= since and json.loads(file.read_text("utf-8")).get("home") == self.home:
-                    file.unlink()
-            except ValueError:                          # nobody can tell whose it was
-                pass
-            except OSError:
-                held.append(file.name)
-        return held
+        return clear(self.home, since, {x.id for x in self.all if not x.private})        # also of those that are on the list no more, and what is left of one that could not be written
 
     def stop(self):
         self.end_all(self.going())
