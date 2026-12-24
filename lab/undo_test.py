@@ -177,10 +177,10 @@ check("  and with one more of them since, it leaves it and says so", lambda: twi
 def worked_in(change):
     p, q = ROOT / f"copy {change.__name__}", []; (p / "sub").mkdir(parents=True); (p / "sub" / "draft.txt").write_text("one"); me = types.SimpleNamespace(past=undo.Past(), check=lambda: None); me.past.begin(); it = types.SimpleNamespace(terppilot=me, approve=lambda *a: q.append(a) and False)
     undo.made(it, p, "the copy"); undo.take(me, dict(do="undo")); same = len(q); change(p / "sub"); r = undo.take(me, dict(do="undo")); return same == 1 and len(q) == 1 and "changed" in r[1] or print("    ", same, q, r)
-def saved(sub): (sub / "draft.txt").write_text("one and an hour of work")
+def saved_in(sub): (sub / "draft.txt").write_text("one and an hour of work")
 def renamed(sub): os.rename(sub / "draft.txt", sub / "final.txt")
-def added(sub): (sub / "new.txt").write_text("")
-check("a copied folder he has worked in since: left alone, and he hears why", lambda: all([worked_in(x) for x in (saved, renamed, added)]))
+def added_in(sub): (sub / "new.txt").write_text("")
+check("a copied folder he has worked in since: left alone, and he hears why", lambda: all([worked_in(x) for x in (saved_in, renamed, added_in)]))
 
 if "plain" in sys.argv:
     print(f"{sum(good)}/{len(good)}"); sys.stdout.flush(); os._exit(0 if all(good) else 1)

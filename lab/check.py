@@ -222,7 +222,7 @@ def run(test, tmp, limit=170):
 def failures(text):
     """The lines that say what went wrong, or the end of it when it broke off."""
     rows = [x for x in text.splitlines() if re.match(r"\s*(FAIL|BAD|WRONG)\b", x)]
-    return "\n".join("      " + x[:500] for x in rows or text.splitlines()[-25:])
+    return "\n".join("      " + x[:500] for x in rows or (text[text.index("Timeout ("):].splitlines()[:160] if "Timeout (" in text else text.splitlines()[-25:]))
 
 
 def say(good, test, seconds, more=""):

@@ -260,7 +260,8 @@ class Redpen:
         if more:
             self.add(sheet, letter, more, window)
             threading.Thread(target=self.watch, args=(sheet, turn), daemon=True).start()
-        self.tell(self.sentences(more) if more else say("Dates, sums and names look right, but I could not check the spelling.") if more is None else say("I found no mistakes."))
+        self.tell(self.sentences(more) if more else say("Dates, sums and names look right, but I could not check the spelling.") if more is None else
+                  say("I found no mistakes, but I only checked the spelling of the first part. The rest was too long.") if letter.text[MOST:].strip() else say("I found no mistakes."))
 
     def words(self, letter, found, turn):
         """What the model sees. Nothing at all, not even an empty list, if it did not answer."""

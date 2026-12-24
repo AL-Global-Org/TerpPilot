@@ -546,7 +546,7 @@ class Choices:
         for who, sub in (("claude", "Goes to Anthropic, on your plan"), ("chatgpt", "Goes to OpenAI, on your plan")):
             if s["brain"]["use"] == who or s["thinker"]["use"] == who or f and f[who] != "missing":
                 how = f and f[who]
-                out.append(dict(id=who, name=f"{accounts.NAMES[who]} plan", about=sub if who != "claude" or not accounts.billed() else accounts.BILLED, usual=usual(who, who), fix=accounts.words(who, how)[0] if how in ("out", "key") else ""))
+                out.append(dict(id=who, name=f"{accounts.NAMES[who]} plan", about=sub if who != "claude" or not accounts.billed(s) else accounts.BILLED, usual=usual(who, who), fix=accounts.words(who, how)[0] if how in ("out", "key") else ""))
         for address, name in (f["places"] if f else {}).items():
             have, id = f[address], "at " + address
             if have is None and id not in self.known and id not in (source(s["brain"]), source(s["thinker"])):

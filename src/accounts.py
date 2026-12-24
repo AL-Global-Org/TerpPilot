@@ -44,10 +44,10 @@ def env():
     return {k: v for k, v in os.environ.items() if k not in off}
 
 
-def billed():
+def billed(setup=None):
     """Claude Code takes a key in Windows before the plan he is signed in with, and then every call costs money though he chose his plan. He has to know that, and decides himself.
     Not with an address of his own for the service: the key belongs to that one."""
-    s, have = parts.now(), env()
+    s, have = setup or parts.now(), env()
     chosen = "ANTHROPIC_API_KEY" in (s["brain"].get("key"), s["thinker"].get("key"))         # its agents may run on that then, too
     return bool(have.get("ANTHROPIC_API_KEY")) and (have.get("ANTHROPIC_BASE_URL") or "api.anthropic.com").split("//", 1)[-1].startswith("api.anthropic.com") and bool("claude" in used(s) or parts.addons(["workers"], s) and not chosen)
 

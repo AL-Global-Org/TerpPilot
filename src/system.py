@@ -1670,7 +1670,7 @@ class System:
             self.halt = False
             to, count = tidy.unzip(paths[0], lambda: self.halt)
             self.files.dirty |= {os.path.dirname(to), to}
-            self.found = [to]
+            self.found, self.fresh = [to], time.time()          # "open it" is what came out of it, and not the zip
             return f"Unpacked {count} files into {os.path.basename(to)}."
         if how == "show":
             return self.show(paths[0])

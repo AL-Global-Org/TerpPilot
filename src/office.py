@@ -478,7 +478,8 @@ class Excel:
         """The name under which formulas are read and written. An Excel that fills a whole list from one formula calls it Formula2. Under the old name it puts an @ into such a formula, and only one cell comes out."""
         if not self.way:
             try:
-                self.way = "Formula2" if isinstance(self.cells("A1").Formula2, str) else "Formula"
+                has = self.cells("A1").Formula2
+                self.way = "Formula" if has is None or callable(has) else "Formula2"          # a name that Excel does not know can come back as something to call
             except (AttributeError, pythoncom.com_error):       # 2019 and older
                 self.way = "Formula"
         return self.way
@@ -844,7 +845,7 @@ class Office:
     CELLS = """The cells are not among the controls. Work in them with these steps only; never click, type or press keys for them:
 {"do":"cells","put":[["Rent",900],["Food","=B2*2"]],"at":"A5"}   values from this cell on, row by row, all in one step. Also a single value. null leaves a cell as it is, "" empties it. Numbers without quotes, dates as "2026-03-31", formulas in English with commas.
 {"do":"cells","total":"C"}      the right formula under the last row of that column. Also "as":"average", "count", "max" or "min".
-{"do":"cells","sort":"B","down":true}    the whole table by a column; header and total row stay where they are.
+{"do":"cells","sort":"B","down":true}    the whole table by a column; header and total row stay where they are. "all":true when the first row is no header.
 {"do":"cells","look":{"bold":true,"fill":"#ffe08a"},"at":"A1:F1"}   also rows "3:3", columns "C:C", or no "at" for what is marked. Looks: bold, italic, underline, wrap, color, fill, size, align, width "fit", as: number, currency, €, percent, date, text, general.
 {"do":"cells","insert":"3:5"}   empty rows or columns there. {"do":"cells","delete":"C:C"} takes them out.
 {"do":"cells","sheet":"Budget"}  shows that sheet, or makes it. "on":"Budget" in any step works there without showing it.
@@ -1037,7 +1038,7 @@ They are checked here, so end with done and no checks. Answer questions about th
     def about(self, app, text):
         """The table with this column: its box, the first and last row of the data, the row with the totals or None, the column, and what it is called."""
         head, col = self.column(app, text)
-        end, marked = app.used(), app.marked()
+        end, marked, self.guessed = app.used(), app.marked(), False
         filled = [r for r, (v,) in enumerate(app.formulas((0, col, end[2], col))) if v != ""] if col <= end[3] else []
         if not filled:
             raise Trouble(f"column {letters(col)} is empty")
@@ -1053,6 +1054,7 @@ They are checked here, so end with done and no checks. Answer questions about th
             at = next((i for i in rows if not only_words(top[i + 1], 0)), None)           # the last one before the numbers begin
             if at is None:                      # there are none. In a single column of words nothing says that the first one is a header
                 at = rows[0] if rows and len(top[0]) > 1 else None
+                self.guessed = at is not None    # it may be the first of his rows as well, so he is told
             elif any(map(only_words, zip(top[at], top[at + 1]))):       # that can be one of the rows, with "tbd" for a price. The header is the fullest one then, and what is less full over it a title
                 at = max((i for i in rows if i <= at), key=lambda i: full(top[i]))
             head = None if at is None else box[0] + at
@@ -1087,6 +1089,9 @@ They are checked here, so end with done and no checks. Answer questions about th
 
     def cells_sort(self, app, text, step):
         box, first, last, _, col, name = self.about(app, text)
+        guessed = self.guessed and not step.get("named")
+        if guessed and step.get("all"):
+            first, name, guessed = first - 1, f"column {letters(col)}", False
         if last <= first:
             raise Trouble("there is nothing to sort there")
         down, column = bool(step.get("down")), (first, col, last, col)
@@ -1100,7 +1105,7 @@ They are checked here, so end with done and no checks. Answer questions about th
             order = [v for v in after if isinstance(v, (int, float))]
             if order != sorted(order, reverse=down) or len(after) - after.count("") != len(now) - now.count(""):
                 raise Trouble("it did not come out sorted. There may be merged cells, or formulas that point at other rows")
-            return f"Sorted {last - first + 1} rows by {name}."
+            return f"Sorted {last - first + 1} rows by {name}." + " The first row stayed on top as the heading." * guessed
         return None, go
 
     def where(self, app, at):
@@ -1303,7 +1308,7 @@ They are checked here, so end with done and no checks. Answer questions about th
             if total:
                 step = dict(total=meant(app, total), **({"as": "average"} if total["kind"] == "average" else {}))
             elif sort:
-                step = dict(sort=meant(app, sort), **({"down": True} if DOWN.search(sort["way"] or "") else {}))
+                step = dict(sort=meant(app, sort), **({"down": True} if DOWN.search(sort["way"] or "") else {}), **({} if sort["letter"] or sort.groupdict().get("alone") else {"named": True}))
             else:
                 step = make and self.quick_look(app, make)
             return step and dict(step, do="cells", quiet=True)

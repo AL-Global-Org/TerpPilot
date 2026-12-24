@@ -40,6 +40,14 @@ What you ask for:
 - **What is in your calendar stays out of the log when a scheduled summary comes during a call.** It was written there in full while TerpPilot kept it for after the call.
 - **The guide says who gets your town.** It said that the town stays on your PC. It is kept there, but the weather service gets it when you ask for the weather, and it goes along when a question needs a web search.
 
+Dictating:
+
+- **You can hold the dictation key again right after letting go.** While TerpPilot was still reading your last sentence, the next one was thrown away and the microphone closed. Now both are typed, one after the other. The end of a sentence is no longer cut off on a slow PC either.
+- **A slow page no longer swallows what you dictated.** When TerpPilot put an early word right, it could erase the whole text and lose most of it. Now it takes letters back only while it can see they are its own. If the page does not keep up, it stops, tells you and copies all of it.
+- **Correcting a date, a phone number or opening hours no longer garbles them.** "On 5/12/2027, no, 5/13/2027" became "On 5/12/5/13/2027", and "from 9 to 5, no, 9 to 6" became "from 9 to 9 to 6". Now such a sentence stays as you said it when it is not clear which part you mean, and "from 9 to 5, no, 6" still becomes "from 9 to 6".
+- **When a call drops while you dictate, the dictation ends with it.** What you had said is still typed. Before, it stayed on without a microphone.
+- **When a letter is too long to check in full, TerpPilot says so.** It said "I found no mistakes" although it had only checked the spelling of the first part.
+
 Lists, notes and undo:
 
 - **Your notes survive when another program has their file open.** If a backup or a sync program held `memory.md` for a tenth of a second while you said "remember that ...", every older note was gone. TerpPilot waits for it now, and tells you when it could not get at the file.
@@ -55,7 +63,7 @@ Lists, notes and undo:
 
 Documents, sheets and forms:
 
-- **"Sort by name" leaves the headings on top, also in a list of only words.** In a list of guests or contacts the row with the headings could be sorted in among the people, or the first rows were left out, and you were told it was sorted. The same happened when the first price or age was still open.
+- **"Sort by name" leaves the headings on top, also in a list of only words.** In a list of guests or contacts the row with the headings could be sorted in among the people, or the first rows were left out, and you were told it was sorted. The same happened when the first price or age was still open. When TerpPilot can only guess that the first row is a heading, it says that it left it on top.
 - **With two tables on one sheet, "put a total under amount" and "sort by amount" work on the table that has that column.** They worked on the lowest table, without a question.
 - **In a PDF form with a scale or a list of numbers, the number you say is the one that is chosen.** You could say 4 and the form said 3, because many forms count from 0 inside.
 - **A form you open straight out of a mail or a zip is saved in your Documents, and you hear that.** The filled-in copy went into a hidden folder that Windows clears, where you would not find it again.
@@ -103,6 +111,7 @@ Setting up and models:
 - It asks more often before it presses a button about money or deleting, above all on pages that are not in English. Buttons that only open a form, such as "Make a payment", are pressed without a question.
 - It cannot change the brightness of a laptop's own screen, only of a screen on a cable that allows it. It tells you so when you ask.
 - The new way to put formulas for a whole list into Excel was not tried in a real Excel, and answering mails not in a real Gmail or Outlook this time.
+- In a box that TerpPilot cannot read, "scratch that" is refused once you have used the mouse or the keys since the last sentence. It cannot tell its own letters from yours there.
 - Firefox is still worked like an ordinary program, which is slower and finds less. "Undo that" there puts the text back without its links.
 - "Remind me at 9 to call Ana in the evening", said early in the morning, is set for 9 in the morning. Say "at 9 in the evening".
 

@@ -124,7 +124,9 @@ def table(d, look=True):
     check("a table of one row gets one total", lambda: d.cells(put=[["Thing", "Cost"], ["Pen", 3]], at="Q1") and d.cells(total="Cost") and d.cells(total="Cost") == "There is a total in R3 already." or d.o.last); d.cells(yes=True, delete="Q:R")
     away = lambda: d.app(lambda a: a.show((40, 0, 40, 0)))          # with the cursor in a table, that one is meant anyway
     d.cells(put=[["Guest", "Town"], ["Mia", "Rome"], ["Adam", "Oslo"], ["Zoe", None], ["Ben", "Graz"]], at="W1"); away()
-    check("a list of only words: the heading stays on top", lambda: d.cells(sort="W") == "Sorted 4 rows by Guest." and d.grid("W1:W5") == [["Guest"], ["Adam"], ["Ben"], ["Mia"], ["Zoe"]] or (d.o.last, d.grid("W1:X5"))); d.cells(yes=True, delete="W:X")
+    check("a list of only words: the heading stays on top", lambda: d.cells(sort="W") == "Sorted 4 rows by Guest. The first row stayed on top as the heading." and d.grid("W1:W5") == [["Guest"], ["Adam"], ["Ben"], ["Mia"], ["Zoe"]] or (d.o.last, d.grid("W1:X5"))); d.cells(yes=True, delete="W:X")
+    d.cells(put=[["Zoe", "Rome"], ["Mia", "Oslo"], ["Adam", "Graz"]], at="W1"); away()
+    check("and without a heading, once he says so", lambda: d.cells(sort="W", all=True) == "Sorted 3 rows by column W." and d.grid("W1:W3") == [["Adam"], ["Mia"], ["Zoe"]] or (d.o.last, d.grid("W1:X3"))); d.cells(yes=True, delete="W:X")
     d.cells(put=[["Task", "Status"], ["Roof", "Open"], ["Door", "Paid"], ["Wall", "Open"], ["Attic", "Paid"]], at="W1"); away()
     check("a word that is only in the rows means its column, for the whole table", lambda: d.say("sort by paid") and d.grid("X1:X5") == [["Status"], ["Open"], ["Open"], ["Paid"], ["Paid"]] or d.grid("W1:X5")); d.cells(yes=True, delete="W:X")
     d.cells(put=[["Plan", None, "May"], ["Thing", "Shop", "Worth"], ["Rug", "Ikea", "tbd"], ["Desk", "Ikea", 120], ["Chair", "Otto", 40]], at="W1"); away()

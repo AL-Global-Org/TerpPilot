@@ -775,7 +775,9 @@ class Media:
                 much = sum(y - x for x, y in keep) / speed
                 room = 2e5 * much if kind in PLAIN else room * min(1, much / infos[0]["seconds"])       # ten seconds of a long recording need no room for all of it, and neither does its sound
             elif any(e.get(x) for x in MORE):   # joined first, and then what he wants is made of it: both lie there at once
-                room *= 2
+                keep, kind, speed = self.plan(e, dict(infos[0], seconds=much, sound=any(i["sound"] for i in infos)))
+                left = sum(y - x for x, y in keep) / speed
+                room += 2e5 * left if kind in PLAIN else room * min(1, left / much)
             if shutil.disk_usage(files[0].parent).free < room + 2e9:
                 raise trouble(f"drive {files[0].drive} is too full for another video")
         name = ", ".join(self.tags(e, e.get("as")))

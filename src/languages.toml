@@ -276,6 +276,7 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "Click into the text you are writing first, then ask me again." = "Haz clic primero en el texto que estás escribiendo y pídemelo otra vez."
 "Dates, sums and names look right, but I could not check the spelling." = "Las fechas, las cuentas y los nombres parecen bien, pero no he podido revisar la ortografía."
 "I found no mistakes." = "No he encontrado errores."
+"I found no mistakes, but I only checked the spelling of the first part. The rest was too long." = "No he encontrado errores, pero solo he revisado la ortografía de la primera parte. El resto era demasiado largo."
 
 [de]
 name = "Deutsch"
@@ -528,6 +529,7 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 "Click into the text you are writing first, then ask me again." = "Klick erst in den Text, den du schreibst, und frag mich dann noch einmal."
 "Dates, sums and names look right, but I could not check the spelling." = "Daten, Summen und Namen sehen richtig aus, aber die Rechtschreibung konnte ich nicht prüfen."
 "I found no mistakes." = "Ich habe keine Fehler gefunden."
+"I found no mistakes, but I only checked the spelling of the first part. The rest was too long." = "Ich habe keine Fehler gefunden, aber die Rechtschreibung habe ich nur im ersten Teil geprüft. Der Rest war zu lang."
 
 [fr]
 name = "Français"
@@ -780,6 +782,7 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 "Click into the text you are writing first, then ask me again." = "Clique d'abord dans le texte que tu écris, puis redemande-moi."
 "Dates, sums and names look right, but I could not check the spelling." = "Les dates, les calculs et les noms semblent justes, mais je n'ai pas pu vérifier l'orthographe."
 "I found no mistakes." = "Je n'ai pas trouvé de fautes."
+"I found no mistakes, but I only checked the spelling of the first part. The rest was too long." = "Je n'ai pas trouvé de fautes, mais je n'ai vérifié l'orthographe que de la première partie. Le reste était trop long."
 
 [pt]
 name = "Português"
@@ -1032,6 +1035,7 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "Click into the text you are writing first, then ask me again." = "Clique primeiro no texto que está a escrever e peça de novo."
 "Dates, sums and names look right, but I could not check the spelling." = "As datas, as contas e os nomes parecem certos, mas não consegui verificar a ortografia."
 "I found no mistakes." = "Não encontrei erros."
+"I found no mistakes, but I only checked the spelling of the first part. The rest was too long." = "Não encontrei erros, mas só verifiquei a ortografia da primeira parte. O resto era longo demais."
 
 [it]
 name = "Italiano"
@@ -1284,3 +1288,4 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 "Click into the text you are writing first, then ask me again." = "Clicca prima nel testo che stai scrivendo, poi chiedimelo di nuovo."
 "Dates, sums and names look right, but I could not check the spelling." = "Date, conti e nomi sembrano giusti, ma non ho potuto controllare l'ortografia."
 "I found no mistakes." = "Non ho trovato errori."
+"I found no mistakes, but I only checked the spelling of the first part. The rest was too long." = "Non ho trovato errori, ma ho controllato l'ortografia solo della prima parte. Il resto era troppo lungo."
