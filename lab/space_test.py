@@ -117,6 +117,13 @@ try:
     y_ = F.returned(row_); check("the newer one is gone from the bin: the draft does not come back instead of it", y_[0] == [str(twice)] and not twice.exists(), y_)
     legacy = dict(row_, at=then_ + 100, did=[["bin", str(twice)]]); y_ = F.returned(legacy); check("written down by an earlier version, without its note: one that lay there before is not it", y_[0] == [str(twice)] and not twice.exists(), y_)
     os.rename(aside[0], which); os.rename(aside[1], thing); y_ = F.returned(row_); check("there again: it is the good one that comes back", not y_[0] and twice.read_bytes() == b"the good one", y_); twice.unlink()
+    three = [put(f"Documents/held {i}.txt", b"%d" % i) for i in range(3)]; system.recycle(*map(str, three)); mine_, H.terppilot.past = H.terppilot.past, undo.Past(); undo.recycled(H, three); shut, move = [str(three[1])], os.rename
+    def holds(a, b):                        # one of the three stays open in another program
+        if str(b) in shut: raise PermissionError(13, "in use", str(a))
+        return move(a, b)
+    me_, os.rename = types.SimpleNamespace(past=H.terppilot.past, check=lambda: None), holds; a_ = undo.take(me_, {}); there_ = [p.exists() for p in three]; shut.clear(); b_ = undo.take(me_, {}); os.rename, H.terppilot.past = move, mine_
+    check("one of three is held: the others are back, and undo once more brings that one", there_ == [True, False, True] and not a_[0] and "2 of 3" in a_[1] and "held 1.txt is still in the Recycle Bin" in a_[1] and b_[0] and all(p.exists() for p in three), (a_, there_, b_))
+    for p in three: p.unlink(True)
     which = system.binned(str(twice), first_[str(twice)]); check("and the draft is still in there", which is not None)
     seen_, move = [], os.rename
     def moment(do, *a):                     # File Explorer or a virus scanner looks into it for a moment

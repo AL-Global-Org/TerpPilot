@@ -890,7 +890,7 @@ def binned(path, name=None, since=0, notes=None):
 
 def unbin(path, note):
     """Back from the Recycle Bin to where it was, by its note. False when it is not in there any more, or something else has its place now."""
-    if note is None or os.path.lexists(path) or not (thing := note.with_name("$R" + note.name[2:])).exists():
+    if note is None or os.path.lexists(path) or not os.path.lexists(thing := note.with_name("$R" + note.name[2:])):
         return False
     os.makedirs(os.path.dirname(path), exist_ok=True)
     patient(lambda: os.rename(thing, path))
