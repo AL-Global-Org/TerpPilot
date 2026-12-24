@@ -2,6 +2,16 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.6
+
+### New
+
+- **AI/ML API as a named key.** With a key in `AIMLAPI_API_KEY`, the settings page shows AI/ML API beside OpenRouter, with its chat models only, and says that what you ask goes to aimlapi.com. `configure.py` fills in the address by itself. Pick a model under AI/ML API on the settings page. Try this: "Open the calculator."
+
+### Known gaps
+
+- The list of models behind a key is only as good as the service says: AI/ML API marks what each model is for, others do not.
+
 ## 0.4.5
 
 ### Fixed

@@ -483,7 +483,7 @@ def removing():
 def choosing():
     """configure.py, in this Python, with servers that are not there."""
     os.environ["TERPPILOT_SETUP"] = str(HOME / "chosen.toml")
-    os.environ.pop("OPENROUTER_API_KEY", None)
+    os.environ.pop("OPENROUTER_API_KEY", None), os.environ.pop("AIMLAPI_API_KEY", None)
     sys.path.insert(0, str(first / "src"))
     import configure
     import parts
@@ -530,6 +530,8 @@ def choosing():
     check("8 GB card: it says which model is too big, and a wrong number is asked again", s["brain"]["model"] == "small:4b" and any("big:27b, 17 GB. Too big for your 8 GB card" in x for x in said) and len(asked) == 2, said)
     s = go("--brain", "api", "--voice", "none", answer=["OPENROUTER_API_KEY", "a/b"])
     check("an OpenRouter key goes to OpenRouter", s["brain"].get("address") == "https://openrouter.ai/api/v1" and any("not set on this PC" in x for x in said), (s, said))
+    s = go("--brain", "api", "--voice", "none", answer=["AIMLAPI_API_KEY", "a/b"])
+    check("an AI/ML API key goes to AI/ML API", (s["brain"].get("address"), s["brain"].get("maker"), s["brain"].get("key")) == ("https://api.aimlapi.com/v1", "openai", "AIMLAPI_API_KEY"), s)
     s = go("--brain", "api", "--voice", "none", answer=["sk-or-v1-0123"])
     check("a key itself is never taken", isinstance(s, SystemExit) and "sk-or" not in file.read_text("utf-8"), s)
     file.write_text("[brain\n", "utf-8")
