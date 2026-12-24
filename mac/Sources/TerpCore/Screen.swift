@@ -51,6 +51,11 @@ public struct Trouble: Error, CustomStringConvertible {
     public let description: String
     public init(_ why: String) { description = why }
 }
+/// It ran and ended with an error, so part of it may be done. What it printed is data and never part of the reason.
+public struct Failed: Error, CustomStringConvertible {
+    public let description: String, printed: String
+    public init(_ why: String, printed: String) { description = why; self.printed = printed }
+}
 /// It may have been done, or not. Nobody should do it a second time without looking.
 public struct Unsure: Error, CustomStringConvertible {
     public let description: String

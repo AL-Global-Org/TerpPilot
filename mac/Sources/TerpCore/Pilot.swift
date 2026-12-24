@@ -201,6 +201,7 @@ public final class Pilot: @unchecked Sendable {
         if let t = e as? Trouble { return t.description.capital + "." }
         if let n = e as? News { return n.description.capital + "." }
         if let u = e as? Unsure { return u.description.capital + "." }
+        if let f = e as? Failed { return f.description.capital + (f.printed.isEmpty ? "." : ": “\(f.printed.flat.cut(160))”.") }
         return "My brain stopped working on that. Ask me once more."
     }
 
@@ -229,7 +230,9 @@ public final class Pilot: @unchecked Sendable {
             case .menu(let path):
                 try await act(Step(["do": "menu", "path": path]))
             case .step(let raw):
+                let before = told.count
                 try await serve(Step(raw))
+                if raw["do"] == "pc", told.count > before { return finish(.done, told.last!) }          // "nothing is playing"
                 if raw["do"] == "timer", let s = raw["seconds"].flatMap(Int.init) {          // it was heard, so the user hears what was understood
                     let what = raw["for"] ?? "", long = Reflexes.lasting(s)
                     return finish(.done, what.hasPrefix("to ") ? "Okay, I'll remind you in \(long) \(what)" : "Okay, \(long)" + (what.isEmpty ? "" : " for \(what)"))
@@ -1121,7 +1124,8 @@ public final class Pilot: @unchecked Sendable {
                         if let s = screen, let why = Gate.ruledOut(step, s, goal: spoken) { throw Trouble(why) }
                         let grave = Gate.grave(step)
                         if let q = grave ?? Gate.planted(step, spoken: words) { try await ask(q, at: nil) }
-                        try await serve(step)
+                        // Also when it broke off: a part of it is done then, and "undo" must not reach behind it.
+                        do { try await serve(step) } catch { if let grave, !(error is Trouble) { seal(grave) }; throw error }
                         if let grave { seal(grave) }
                     }
                     else if Self.going.contains(step.act) || Self.endings.contains(step.act) { ending = step }
@@ -1134,6 +1138,9 @@ public final class Pilot: @unchecked Sendable {
                     brain.stop()
                     return finish(.unproven, u.description.capital + ". Please check it.")
                 } catch let n as News { asked = n.description
+                } catch let f as Failed {
+                    trouble = f.description
+                    if !f.printed.isEmpty { told.append("The command printed: " + f.printed); heard += " " + f.printed }
                 } catch { trouble = "\(error)" }
             }
             lock.withLock { asking = nil }

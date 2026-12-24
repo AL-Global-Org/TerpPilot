@@ -239,7 +239,7 @@ public final class MacServices: Services, @unchecked Sendable {
         let text = got.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let code = status & 0x7f == 0 ? status >> 8 & 0xff : status & 0x7f
         // What was to come after it may need what it did not do.
-        guard code == 0 else { throw Trouble("the command ended with error \(code)" + (text.isEmpty ? "" : ". It printed: " + (text.count > 1500 ? String(text.prefix(400)) + " … " + String(text.suffix(1000)) : text))) }
+        guard code == 0 else { throw Failed("the command ended with error \(code)", printed: text.count > 1500 ? String(text.prefix(400)) + " … " + String(text.suffix(1000)) : text) }
         return "The command worked." + (text.isEmpty ? "" : " It printed: " + (text.count > 3500 ? String(text.prefix(2000)) + " … " + String(text.suffix(1400)) : text))
     }
     private final class Got: @unchecked Sendable {
@@ -305,7 +305,10 @@ public final class MacServices: Services, @unchecked Sendable {
             guard Self.mute(act == "mute") else { throw Trouble("this sound device cannot be muted") }
             if let was, was != (act == "mute") { keep { Self.mute(was) } }
         case "play", "pause":
-            if let why = Self.leftAlone(act, Self.sounding()) { return why }
+            if let why = Self.leftAlone(act, Self.sounding()) {
+                if act == "play" { throw Trouble(why) }         // it does not play, so what was to come after it waits
+                return why.capital + "."
+            }
             Self.media(16)
         case "next": Self.media(17)
         case "previous": Self.media(18)
@@ -374,8 +377,8 @@ public final class MacServices: Services, @unchecked Sendable {
     /// The key only switches between playing and not. Pausing what is silent would start it, and playing what plays would stop it.
     static func leftAlone(_ act: String, _ sounding: Bool?) -> String? {
         switch (act, sounding) {
-        case ("pause", false): "Nothing is playing."
-        case ("play", true): "Another app has its sound on already. I can't tell whether that is your music, so I left it alone."
+        case ("pause", false): "nothing is playing"
+        case ("play", true): "another app has its sound on already. I can't tell whether that is your music, so I left it alone"
         default: nil
         }
     }

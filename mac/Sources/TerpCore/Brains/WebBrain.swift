@@ -36,7 +36,7 @@ public final class WebBrain: Brain, @unchecked Sendable {
         if ip.contains(":") { let a = ip.lowercased(); return a == "::1" || ["fc", "fd", "fe8", "fe9", "fea", "feb"].contains(where: a.hasPrefix) }
         let n = ip.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) ?? -1 }
         guard n.count == 4, n.allSatisfy({ (0...255).contains($0) }) else { return false }
-        return n[0] == 127 || n[0] == 10 || n[0] == 192 && n[1] == 168 || n[0] == 172 && (16...31).contains(n[1]) || n[0] == 100 && (64...127).contains(n[1])
+        return n[0] == 127 || n[0] == 10 || n[0] == 169 && n[1] == 254 || n[0] == 192 && n[1] == 168 || n[0] == 172 && (16...31).contains(n[1]) || n[0] == 100 && (64...127).contains(n[1])
     }
     /// The addresses a name stands for in this network. None if nobody knows it.
     static func stands(for host: String) -> [String] {
