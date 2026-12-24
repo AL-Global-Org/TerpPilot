@@ -79,7 +79,7 @@ def pretended():
 
 
 def names():
-    check("a drive that is not there", system.really_at("Q:\\no\\such.txt") == "Q:\\no\\such.txt", system.really_at("Q:\\no\\such.txt"))
+    check("a drive that is not there", system.really_at(none := "Q:" + "\\no\\such.txt") == none, system.really_at(none))
     at = AT / "a folder with a long name"; f = file("a letter to my landlord.txt", at=at); buf = system.c.create_unicode_buffer(500)
     if not k.GetShortPathNameW(f, buf, 500) or "~" not in buf.value:
         return print("    this drive has no short names, so that was not tried")
@@ -97,24 +97,25 @@ def really():
             return "in" if note and system.unbin(path, note) and os.path.exists(path) else "GONE"
         except Trouble as e:
             return "left" if os.path.exists(path) else f"GONE: {e}"
+    NAME = "\\TerpPilot bin test"
     for drive in ("C:", "D:"):
-        at = Path(drive + "\\TerpPilot bin test"); one, big, was = file("one.txt", at=at), file("big.bin", 3_000_000, at), key(drive)
+        at = Path(drive + NAME); one, big, was = file("one.txt", at=at), file("big.bin", 3_000_000, at), key(drive)
         got = way("on", one); check(f"{drive} in, and back again", got == "in", got)
         buf = system.c.create_unicode_buffer(500); k.GetShortPathNameW(one, buf, 500); got = way("short", buf.value); check(f"{drive} said with the short name {buf.value}", got == "in", got)
         put(was, NukeOnDelete=1, MaxCapacity=1000); got = way("off", one); check(f"{drive} switched off: left where it is", got == "left", got)
         put(was, NukeOnDelete=0, MaxCapacity=2); got = way("small", big); check(f"{drive} too big: left where it is", got == "left", got); got = way("fits", one); check(f"{drive}   and what fits still goes in", got == "in", got)
         put(was, NukeOnDelete=0, MaxCapacity=1000)
-    subprocess.run(["subst", "X:", "D:\\TerpPilot bin test"], check=True)
-    try: got = way("subst", "X:\\one.txt"); check("a letter that is only a folder: in, and back", got == "in", got)
+    there = "D:" + NAME; subprocess.run(["subst", "X:", there], check=True)
+    try: got = way("subst", "X:" + "\\one.txt"); check("a letter that is only a folder: in, and back", got == "in", got)
     finally: subprocess.run(["subst", "X:", "/d"])
-    file("one.txt", at=Path("D:\\TerpPilot bin test")); link = "C:\\TerpPilot bin test\\over there"; subprocess.run(f'mklink /j "{link}" "D:\\TerpPilot bin test"', shell=True, check=True, stdout=subprocess.DEVNULL)
+    file("one.txt", at=Path(there)); link = "C:" + NAME + "\\over there"; subprocess.run(f'mklink /j "{link}" "{there}"', shell=True, check=True, stdout=subprocess.DEVNULL)
     try:
         got = way("linked", link + "\\one.txt"); check("a folder that is really on the other drive: in, and back", got == "in", got)
         put(key("D:"), NukeOnDelete=1); got = way("linked, off there", link + "\\one.txt"); check("  the bin of that drive switched off: left where it is", got == "left", got)
         put(key("D:"), NukeOnDelete=0); put(key("C:"), NukeOnDelete=1); got = way("linked, off here", link + "\\one.txt"); check("  the one of this drive switched off: that does not matter", got == "in", got)
     finally:
         put(key("D:"), NukeOnDelete=0); put(key("C:"), NukeOnDelete=0)
-    got = way("the link itself", link); check("  and the link itself: only the link goes", got == "in" and os.path.exists("D:\\TerpPilot bin test\\one.txt"), got); os.path.lexists(link) and os.rmdir(link)
+    got = way("the link itself", link); check("  and the link itself: only the link goes", got == "in" and os.path.exists(there + "\\one.txt"), got); os.path.lexists(link) and os.rmdir(link)
 
 
 shutil.rmtree(AT, True); AT.mkdir(parents=True); start = time.time()
