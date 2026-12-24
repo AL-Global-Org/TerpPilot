@@ -200,6 +200,16 @@ def habits_():
     ask("every day at nine tell me about the news", act="schedule", request="tell me about the news", at="09:00", days="daily"); ask("every day at nine remind me to look and read me the mail", act="schedule", request="remind me to look and read me the mail", at="09:00", days="daily"); ok("one with work in it stays a schedule", len(h.state["schedules"]) == 2 and len(L()) == 1)
     h.state["schedules"][:] = [dict(id=1, request="remind me to drink", next=time.time() - 1)]; h.due(); ok("one from before rings too, and no brain is asked", until(lambda: host.timers.ringing) and not host.did, host.did)
     rows = [dict(id=2, request="remind me to drink", at="09:00", days=[0, 1, 2, 3, 4, 5, 6], next=time.time() - 1)]; h.state["schedules"][:] = rows; host.timers.answer(); h.due(); a = until(lambda: host.timers.ringing); host.timers.answer(); rows[0]["next"] = time.time() - 1; h.due(); ok("a daily one from before rings on the second day too", a and until(lambda: host.timers.ringing) and not host.did, host.did); h.close(); host.timers.close(); habits.undo.note = note
+    t, asked = timers("other", []), []
+    def drop(name, yes=False):
+        try: return t.cancel(name, lambda x: asked.append(when.at_times(x)) or yes)["what"]
+        except pc.Trouble: return None
+    try:
+        t.add(3600, "to call mom"); ok("cancel the pasta timer, and only another reminder is left: he is asked", drop("pasta") is None and len(asked) == 1 and asked[0].startswith("at ") and len(t.list) == 1, (asked, t.list)); ok("he says yes: gone", drop("pasta", True) == "to call mom" and not t.list)
+        t.add(3600, "to call mom"); asked.clear(); ok("by its own name it just goes", drop("mom") == "to call mom" and not asked, asked); t.add(3600, "to call mom"); ok("and as the reminder", drop("my reminder") == "to call mom" and not asked, asked)
+        t.add(600, None); ok("one without a name, by its length", drop("the 10 minute timer") == "Timer" and not asked, asked); t.add(600, None); ok("but not by the name of another", drop("pasta") is None and len(asked) == 1, asked); t.put([])
+        t.set(dict(at="07:00", alarm=True)); asked.clear(); ok("an alarm at another time than he said", drop("6 am") is None and len(asked) == 1 and drop("7 am") == "Alarm" and len(asked) == 1, asked)
+    finally: t.close()
 
 
 def planner_():

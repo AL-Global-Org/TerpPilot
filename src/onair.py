@@ -511,7 +511,7 @@ class Onair:
     def seen(hwnd, site):
         """The lines that chat shows now."""
         a, x = page.client(), SITES[site]
-        doc = a.ElementFromHandle(hwnd).FindFirst(4, a.document)
+        doc = page.showing(a.ElementFromHandle(hwnd), hwnd)
         if not doc or (talks(doc.GetCurrentPropertyValue(page.VALUE) or "") or [""])[0] != site:
             raise Trouble("the chat is not showing any more")
         if x.list:

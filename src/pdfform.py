@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import time
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
@@ -31,6 +32,7 @@ AGREE = re.compile(r"(?i)\b(?:agree|accept|declare|certif|consent|authori[sz]e|a
 TICK = re.compile(r"(?i)\b(?:(?:tick|check|cross|mark)(?: off)? (?:the|it|that|this|them|these|those|all|every|both|yes|no|my|box|\w+ box)\b|ankreuzen|kreuz|marca|coche)")          # with what it is about: Mark is a name as well
 TODAY = re.compile(r"(?i)\b(?:today|current date|heute|hoy|aujourd|oggi|dzisiaj|hoje)")
 HERE = re.compile(r"(?i)\b(?:this|here|screen|window|page|tab|from|e-?mail|mail|message|chat|document|table|sheet|diese[rmsn]?|hier|aus|von)\b")
+WORDY = re.compile(r"[^\W\d_]{5}|[^\W\d_]{2}[\s\-/.()]+[^\W\d_]|^\D*[^\W\d_][\s\-/.()]+[^\W\d_]{2}\D*$")          # a name or a street. Without its spaces it would be one word, while a date or a number can do without its marks
 COPY = re.compile(r" \(filled\)(?: \(\d+\))?$")
 ASK = '''Fill in a form for the user. First the form as it is printed, each blank as its number in brackets, then what each blank is, then WHAT IS KNOWN.
 Answer with one JSON list and nothing else, with one entry for every blank that WHAT IS KNOWN has something for: [{"n":4,"value":"Lisbon","from":"I live in Lisbon"}]
@@ -321,7 +323,8 @@ class Pdfform:
             if b.shut or b.sign:
                 continue
             now = copy.answers.get(n, b.has)
-            what = {"text": "text", "tick": "a tick", "one": "one of: ", "pick": "one of: "}[b.kind] + "; ".join(json.dumps(k, ensure_ascii=False) + (f" ({s})" if s and s != k else "") for k, s in b.choices[:80] if b.kind != "tick")
+            now = dict(b.choices).get(now, now) if b.mixed else now
+            what = {"text": "text", "tick": "a tick", "one": "one of: ", "pick": "one of: "}[b.kind] + "; ".join(json.dumps(s, ensure_ascii=False) if b.mixed else json.dumps(k, ensure_ascii=False) + (f" ({s})" if s and s != k else "") for k, s in b.choices[:80] if b.kind != "tick")
             rows.append(f"[{n}] {b.label}{f' / {b.near}' if b.near and b.near != b.label else ''}: {what}" + (" or any other text" if b.free else "") + (f", at most {b.most} letters" if b.most else "") + (f", as {b.hint}" if b.hint else "") +
                         (f", has {json.dumps(now, ensure_ascii=False)} in it" if now else ""))
         text = "\n\n".join([ASK, "THE FORM:\n" + form.text()[:40000], "THE BLANKS:\n" + "\n".join(rows), "WHAT IS KNOWN\n" + "\n\n".join(f"{who}:\n{x}" for who, x in known)])
@@ -350,7 +353,7 @@ class Pdfform:
                 value = value is True or str(value).casefold() in ("true", "yes", "x")
                 fine = has(everything, source)
             elif b.kind in ("one", "pick") and not (b.free or value == ""):
-                pick = [k for k, s in b.choices if flat(value).casefold() in (k.casefold(), s.casefold())]
+                pick = [c[0] for way in ((1,) if b.mixed else (0, 1)) for c in b.choices if flat(value).casefold() == flat(c[way]).casefold()]
                 value, fine = pick[0] if pick else "", bool(pick) and has(everything, source)
             else:
                 value = "\n".join(flat(x) for x in str(value).split("\n")) if b.many else flat(value)
@@ -361,7 +364,7 @@ class Pdfform:
                 no.append(f"{b.label!r} is for you to tick, or tell me to.")
                 continue
             if b.most and isinstance(value, str) and len(value) > b.most:
-                value = re.sub(r"[\s\-/.()]", "", value)
+                value = value if WORDY.search(value) else re.sub(r"[\s\-/.()]", "", value)
                 if len(value) > b.most:
                     no.append(f"{b.label} has room for {b.most} letters only, so I left it empty.")
                     continue
@@ -383,7 +386,11 @@ class Pdfform:
         """Our own copy is brought up to date, everything else becomes a new file. Gives the file, and where that is in words."""
         ours, why = copy is self.copies.get(key(path)), "it cannot be saved there"
         old = self.raw(path) if ours else b""
-        for folder in dict.fromkeys([copy.folder, *map(str, self.system().files.places.get("documents", []) if "system" in self.host.addons else [])]):
+        files, here = self.system().files if "system" in self.host.addons else None, key(copy.folder + "\\")
+        spots = [copy.folder, *map(str, files.places.get("documents", []) if files else [])]
+        # opened straight out of a mail or a zip: that folder is hidden, and Windows clears it
+        passing = not ours and ("\\appdata\\" in here or here.startswith(key(tempfile.gettempdir() + "\\"))) and not any(here.startswith(key(r + "\\")) for r in (files.roots if files else []))
+        for folder in dict.fromkeys(spots[1:] + spots[:1] if passing else spots):
             temp, dest = os.path.join(folder, f"~{os.getpid()}-{time.time_ns()}.tmp"), path
             try:
                 with open(temp, "xb") as f:
@@ -424,7 +431,7 @@ class Pdfform:
             undo.note(self.host, "files", f"Took back the last change in {os.path.basename(dest)}.", back)
         else:
             undo.made(self.host, dest, "the filled-in copy")
-        return dest, "next to the original" if folder == copy.folder else f"in {os.path.basename(folder)}, because Windows did not let me save beside the original"
+        return dest, "next to the original" if folder == copy.folder else f"in {os.path.basename(folder)}, because {'the original is only in a hidden folder that Windows clears' if passing else 'Windows did not let me save beside the original'}"
 
     def show(self, dest, window):
         """He sees the page. It says so only when it could not be shown."""

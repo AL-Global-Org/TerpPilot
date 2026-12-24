@@ -311,6 +311,7 @@ class Lesson:
         self.busy = threading.RLock()           # held while something is decided, so that a question is about one moment
         self.turn, self.asked, self.asks, self.wanted = 0, None, 0, 0       # turn: a new one makes older answers void
         self.what, self.skipped, self.owes, self.retried = "", [], False, False
+        self.vain = 0                           # the step about which an answer brought nothing, while another answer had foreseen it
         self.hot = self.noise = self.hidden = False
         self.sight = self.ear = self.drawn = None       # drawn: the address of the page a pointer is on, if one is showing
         self.looked = self.took = self.stirred = self.left = self.moved = self.dull = 0
@@ -592,6 +593,8 @@ class Lesson:
             if self.step and (not sure or not then or then.end and then.born < self.n):
                 self.ask(self.what)
             return
+        if self.vain == self.n and now - self.since > STUCK:        # and it has not come up either
+            return self.no_answer()
         if self.wanted != self.n and (now - max(self.moved, self.since) > .15 or now - self.since > 1.2) and (self.sight.blind or not self.sight.doc or len(self.sight.body) >= page.THIN or now - self.since > 1.5):
             if self.looked < max(self.since, self.stirred):
                 self.look()
@@ -653,7 +656,7 @@ class Lesson:
         if self.asks > 80:
             return self.finish("Let's stop here.", False)
         self.wanted, at = self.n, self.n
-        self.asked = None
+        self.asked, self.vain = None, 0
         if (self.step is None or urgent and (self.mind.busy or self.step.act == "scroll")) and not picture and not self.sight.blind:     # he is waiting: whoever is first points, and the deep one checks it
             self.spare.ask(lambda mind: self.question(mind, what, picture, at))
         self.mind.ask(lambda mind: self.question(mind, what, picture, at))
@@ -690,12 +693,11 @@ class Lesson:
             return
         if raw.get("over"):
             self.host.log("guide", do="brain", **{k: v for k, v in raw.items() if k != "over"})
-            if key == self.asked and self.step is None and self.n not in self.ahead:
-                if self.retried:
-                    return self.finish("I can't see the next step from here.", False)
-                self.retried = True
-                self.look()
-                self.ask(self.what)
+            if key == self.asked and self.step is None:
+                if self.n not in self.ahead:
+                    self.no_answer()
+                elif n == self.n:
+                    self.vain = n               # a slow page may still bring up what was foreseen, see arrive()
             return
         if "then" in raw:
             at = self.count[key] = self.count.get(key, n) + 1
@@ -729,6 +731,14 @@ class Lesson:
         if not {"on", "at", "say", "act"} & set(raw):       # nothing but the answer to what he said
             return self.tell(raw)
         self.take(raw, shown)
+
+    def no_answer(self):
+        """There is no step to show. It is asked once more, and then he is told."""
+        if self.retried:
+            return self.finish("I can't see the next step from here.", False)
+        self.retried = True
+        self.look()
+        self.ask(self.what)
 
     def aside(self, raw):
         """What there is to say about what he did or said, once: two brains may answer the same question."""

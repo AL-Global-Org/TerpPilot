@@ -281,6 +281,9 @@ def showing(root, window_id):
     The first one is not always his, and what is read or pressed there would happen where he is not looking."""
     a = client()
     first = root.FindFirst(4, a.document)
+    if first and native.kind(window_id) == "MozillaWindowClass":        # Firefox has the pages of all its tabs in there, and those behind say that they are off screen
+        deck = root.FindFirst(4, a.CreatePropertyCondition(AUTO, "tabbrowser-tabpanels")) or root
+        return deck.FindFirst(4, a.CreateAndCondition(a.document, a.CreatePropertyCondition(OFF, False))) or first
     if not first or native.kind(window_id) != MODERN + "1":
         return first
     if address_of(first).startswith(VIVALDI):   # what he sees stands in this part of it, and pages at its side do not

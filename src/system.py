@@ -123,6 +123,11 @@ def simple(name):
 
 
 # ---- windows ------------------------------------------------------------------
+def itself(h):
+    """The window itself, when h is only the picture Windows shows of one that hangs. That picture belongs to Windows and not to the program."""
+    return native.kind(h) == "Ghost" and pulse.u.HungWindowFromGhostWindow(h) or h
+
+
 def rect(h, seen=False):
     """Where a window is. seen: what can be seen of it, without the invisible edges Windows puts around it."""
     r = w.RECT()
@@ -1103,7 +1108,7 @@ class System:
                 name = c.create_unicode_buffer(300)
                 if u.GetWindowTextW(h, name, 300) and not u.GetWindowLongW(h, -20) & 0x80:
                     dwm.DwmGetWindowAttribute(h, 14, c.byref(cloak), 4)
-                    u.GetWindowThreadProcessId(h, c.byref(pid))
+                    u.GetWindowThreadProcessId(itself(h), c.byref(pid))
                     if not cloak.value and name.value != "Program Manager" and self.host.desktop.allowed(pid.value):
                         if pid.value not in self.exes:
                             self.exes[pid.value] = program(pid.value)
@@ -1561,6 +1566,11 @@ class System:
         """All that was found, as long as nothing else took its place."""
         return self.every if self.found and self.every[:len(self.found)] == self.found else self.found
 
+    def newer(self):
+        """The video that was ready after he had heard the list: (when, path). "It" is that one then, and the numbers are still those of the list."""
+        made = getattr(getattr(self.host, "media", None), "last", None)
+        return made if made and made[0] > self.fresh else None
+
     def open(self, path, app=None):
         start = lambda: os.startfile(path)
         if app:
@@ -1643,8 +1653,9 @@ class System:
 
     def do_file(self, step, window):
         n, how, to = step.get("n") or 1, str(step.get("how") or "open"), str(step.get("to") or "").strip()
+        n, made = (1, self.newer()) if n == "it" else (n, None)
         try:
-            paths = self.whole()[:] if n == "all" else [self.found[int(i) - 1] for i in (n if isinstance(n, list) else [n]) if int(i) > 0]
+            paths = [made[1]] if made else self.whole()[:] if n == "all" else [self.found[int(i) - 1] for i in (n if isinstance(n, list) else [n]) if int(i) > 0]
         except IndexError:
             paths = []
         if not paths:
@@ -1652,14 +1663,14 @@ class System:
         gone = [p for p in paths if not os.path.exists(p)]
         if gone:
             raise Trouble(f"{os.path.basename(gone[0])} is not there any more")
-        self.fresh, names = time.time(), listed(os.path.basename(p) for p in paths)
+        self.fresh, names = self.fresh if made else time.time(), listed(os.path.basename(p) for p in paths)
         if how == "open":
             return self.open(paths[0], step.get("with"))
         if how == "unzip":
             self.halt = False
             to, count = tidy.unzip(paths[0], lambda: self.halt)
             self.files.dirty |= {os.path.dirname(to), to}
-            self.found = [to]
+            self.found, self.fresh = [to], time.time()          # "open it" is what came out of it, and not the zip
             return f"Unpacked {count} files into {os.path.basename(to)}."
         if how == "show":
             return self.show(paths[0])
@@ -1908,7 +1919,10 @@ class System:
 
     def carry(self, a, b, move, did=None, new=None):
         """Move, rename or copy one thing. What is already there is never replaced without a yes, and then it goes to the Recycle Bin."""
-        same = os.path.normcase(a) == os.path.normcase(b)
+        real, ours = lambda p: os.path.normcase(os.path.realpath(p)), False
+        same = os.path.normcase(a) == os.path.normcase(b) or os.path.exists(b) and real(a) == real(b)       # the second: one of them is said through a short name or a linked folder
+        if same and not move:                   # it lies there already: the copy gets a name of its own beside it
+            b, same = tidy.free(b, folder=os.path.isdir(a)), False
         if os.path.exists(b) and not same:
             if not self.host.approve(f"Replace {os.path.basename(b)} in {os.path.basename(os.path.dirname(b))}", "The old one goes to the Recycle Bin"):
                 raise Declined(f"{os.path.basename(b)} already exists there, so I left both as they are")
@@ -1918,21 +1932,23 @@ class System:
                 did.append(["bin", b, notes.get(b)])
             else:
                 undo.recycled(self.host, [b])
-        size_, far = os.path.getsize(a), os.path.splitdrive(a)[0].casefold() != os.path.splitdrive(b)[0].casefold()
+        size_, far = os.path.getsize(a), not same and os.path.splitdrive(a)[0].casefold() != os.path.splitdrive(b)[0].casefold()
         try:
             if move and not far:
                 os.rename(a, b)
             elif os.path.isdir(a):
+                ours = not os.path.lexists(b)
                 shutil.copytree(a, b)
             else:
                 with open(a, "rb") as x, open(b, "xb") as y:
+                    ours = True
                     while piece := x.read(1 << 23):
                         if self.halt:
                             raise Trouble("stopped; the original is untouched")
                         y.write(piece)
                 shutil.copystat(a, b)
         except (OSError, Trouble) as e:
-            if far or not move:
+            if ours and not isinstance(e, FileExistsError):         # only the half copy that was begun here goes away again, never what was there before
                 shutil.rmtree(b, True) if os.path.isdir(b) else os.path.exists(b) and os.remove(b)
             raise e if isinstance(e, Trouble) else Trouble("another program has that file open" if getattr(e, "winerror", 0) == 32 else f"Windows said no: {e.strerror or e}")
         if not os.path.exists(b) or os.path.isfile(b) and os.path.getsize(b) != size_ or move and not far and not same and os.path.exists(a):
@@ -2022,13 +2038,13 @@ class System:
         if b is None:
             raise Trouble("OBS is open but hidden, so I cannot reach its record button; bring its window up once" if any(p[1].casefold() == self.obs[0] for p in procs()) else "OBS is not open")
         press = lambda e: e.GetCurrentPattern(10000).QueryInterface(page.U.IUIAutomationInvokePattern).Invoke()
-        on = lambda: b.CurrentName.startswith("Stop Rec")
+        on = lambda: bool(re.match(r"(?i)Stop Rec|Detener|Arr\u00eater|Parar|Interromper|Termina|.*beenden", b.CurrentName or ""))      # as OBS writes it in the languages TerpPilot speaks
         if to in ("start", "stop"):
             if on() == (to == "start"):
                 undo.note(self.host, "other", "", undo.gone("The recording was like that before you asked, so I leave it."))
                 return "It is already recording." if to == "start" else "It is not recording."
             press(b)
-            if not until(lambda: on() == (to == "start") and "ing..." not in b.CurrentName, 6, .05):
+            if not until(lambda: on() == (to == "start") and not re.search(r"\.\.\.|\u2026", b.CurrentName or ""), 6, .05):
                 raise Trouble("OBS did not " + to + " recording; look at its window, it may be asking something")
 
             def back():
@@ -2159,7 +2175,7 @@ class System:
     def do_brightness(self, step, window):
         every, to = self.lamps(), str(step.get("to") or "")
         if not every:
-            raise Trouble("your screens do not let Windows change their brightness; DDC/CI can be switched on in the screen's own menu")
+            raise Trouble("I cannot change the brightness of these screens. The built-in one of a laptop only follows its own keys and the Windows quick settings; one on a cable may need DDC/CI switched on in its own menu")
         if not to:
             return "Your screens are at " + listed(f"{100 * now / top:.0f} percent" for now, top, _ in every) + "."
         want = []
@@ -2303,13 +2319,15 @@ class System:
     def do_force_close(self, step, window):
         """End a stuck app, and what it started. Never Windows itself, and never this program."""
         h, name = self.pick(step, window)
-        pid = w.DWORD()
+        h, pid = itself(h), w.DWORD()
         u.GetWindowThreadProcessId(h, c.byref(pid))
         exe, every, mine = program(pid.value), procs(), {pid.value}
-        if simple(exe) in KEEP or pid.value == os.getpid() or not self.host.desktop.allowed(pid.value):
+        if not exe or simple(exe) in KEEP or pid.value == os.getpid() or not self.host.desktop.allowed(pid.value):
             raise Trouble(f"I do not end {nice(exe) if exe else 'that'}; Windows needs it")
+        shown = {u.GetWindowThreadProcessId(itself(x[0]), c.byref(pid)) and pid.value for x in native.titles()}
+        others = {p[0] for p in every if p[0] in shown and p[1].casefold() != exe.casefold()}      # a browser that a link in it started has windows of its own, and his yes is not about those
         for _ in range(4):
-            mine |= {p[0] for p in every if p[4] in mine and simple(p[1]) not in KEEP and p[0] != os.getpid()}
+            mine |= {p[0] for p in every if p[4] in mine and p[0] not in others and simple(p[1]) not in KEEP and p[0] != os.getpid()}
         if not self.host.approve(f"Force {nice(exe)} to close", "It is not responding" if u.IsHungAppWindow(h) else "Anything unsaved in it is lost"):
             raise Declined("the user said no, so it was left alone")
         for p in mine:
@@ -2343,7 +2361,12 @@ class System:
         if at is None:
             raise Trouble(f"I do not know a settings page for {step.get('to')!r}")
         native.launch("ms-settings:" + at)
-        there = lambda: next((x[0] for x in self.windows() if not u.IsIconic(x[0]) and (x[2].casefold() == "applicationframehost.exe" and "setting" in x[3].casefold() or x[2].casefold() == "systemsettings.exe")), None)
+
+        def inside(h):                          # its title is in the language of Windows, and the frame belongs to another program: what is in it tells
+            kids, pid = [], w.DWORD()
+            u.EnumChildWindows(h, native.PROC(lambda x, _: kids.append(x) or True), 0)
+            return any(u.GetWindowThreadProcessId(x, c.byref(pid)) and program(pid.value).casefold() == "systemsettings.exe" for x in kids)
+        there = lambda: next((x[0] for x in self.windows() if not u.IsIconic(x[0]) and (x[2].casefold() == "applicationframehost.exe" and ("setting" in x[3].casefold() or inside(x[0])) or x[2].casefold() == "systemsettings.exe")), None)
         if not until(there, 6, .04):
             raise Trouble("the settings window did not come up")
         self.front(there())
@@ -2426,9 +2449,12 @@ class System:
             where = m[5] or ("downloads" if m[4] == "downloaded" or m[3] == "download" else "recordings" if m[4] == "recorded" and m[3] in ("video", "clip", "file") else None)
             step = dict(do="sys", act="find", kind=m[3], **({"in": where} if where and (where in self.files.places) else {}), **(dict(when=m[6]) if m[6] else {}))
             return dict(step, open=True) if m[1] in ("open", "play", "pull up", "bring up", "show me") and (m[2] or m[6]) else step
-        if self.found and time.time() - self.fresh < 45 and (m := AGAIN.fullmatch(t)) and (n := self.which(m["kind"]) if m["kind"] else reflex.FIRSTS.get(m[2], 0)) is not None and n < len(self.found):
-            how = "show" if m[4] or t.startswith("show it in") else dict(play="open", show="open", unpack="unzip", extract="unzip").get(m[1], m[1])
-            return dict(do="sys", act="file", n=n + 1, how=how)
+        if self.found and (m := AGAIN.fullmatch(t)):
+            made = None if m[2] else self.newer()
+            n = None if made and m["kind"] else self.which(m["kind"]) if m["kind"] else reflex.FIRSTS.get(m[2], 0)
+            if n is not None and n < len(self.found) and time.time() - (made or [self.fresh])[0] < 45:
+                how = "show" if m[4] or t.startswith("show it in") else dict(play="open", show="open", unpack="unzip", extract="unzip").get(m[1], m[1])
+                return dict(do="sys", act="file", n="it" if made else n + 1, how=how)
         if re.fullmatch(r"(?:cancel|abort|stop) (?:the )?(?:shut ?down|restart|reboot)", t):
             return dict(do="sys", act="power", to="cancel")
         return None

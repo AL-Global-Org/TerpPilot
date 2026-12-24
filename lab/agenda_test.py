@@ -70,6 +70,8 @@ CASES = [        # what it is, the entries, from, to, the starts
     ("one day moved", two(WED, "RECURRENCE-ID;TZID=Europe/Berlin:20261216T100000\n" + B + "20261217T140000"), "2026-12-01", "2026-12-24", "12-09 10:00, 12-17 14:00, 12-23 10:00"),
     ("one day moved, the moved one stands first and in world time", two("RECURRENCE-ID:20261216T090000Z\n" + B + "20261217T140000", WED), "2026-12-01", "2026-12-24", "12-09 10:00, 12-17 14:00, 12-23 10:00"),
     ("one day moved to another month", two(WED, "RECURRENCE-ID;TZID=Europe/Berlin:20261216T100000\n" + B + "20270116T100000"), "2027-01-14", "2027-01-21", "01-16 10:00, 01-20 10:00"),
+    ("he declined all of it and accepted one day", two(WED + "ATTENDEE;PARTSTAT=DECLINED:mailto:me@example.com", "RECURRENCE-ID;TZID=Europe/Berlin:20261216T100000\nATTENDEE;PARTSTAT=ACCEPTED:mailto:me@example.com\n" + B + "20261216T100000"), "2026-12-01", "2027-01-01", "12-16 10:00"),
+    ("he declined all of it, the moved day as well", two(WED + "ATTENDEE;PARTSTAT=DECLINED:mailto:me@example.com", "RECURRENCE-ID;TZID=Europe/Berlin:20261216T100000\nATTENDEE;PARTSTAT=DECLINED:mailto:me@example.com\n" + B + "20261217T140000"), "2026-12-01", "2027-01-01", ""),
     ("one day called off", two(WED, "RECURRENCE-ID;TZID=Europe/Berlin:20261216T100000\nSTATUS:CANCELLED\n" + B + "20261216T100000"), "2026-12-01", "2026-12-24", "12-09 10:00, 12-23 10:00"),
     ("all of it called off, the moved day as well", two(WED + "STATUS:CANCELLED", "RECURRENCE-ID;TZID=Europe/Berlin:20261216T100000\n" + B + "20261217T140000"), "2026-12-01", "2027-01-01", ""),
     ("three times, and one of them taken out", [B + "20261220T100000\nRRULE:FREQ=DAILY;COUNT=3\nEXDATE;TZID=Europe/Berlin:20261221T100000"], "2026-12-01", "2027-01-01", "12-20 10:00, 12-22 10:00"),
@@ -191,6 +193,14 @@ def says():
     many = mine(events=[ev(f"Meeting {i} about something with quite a long name in it", f"20261223T{8 + i:02}0000", f"20261223T{8 + i:02}3000") for i in range(1, 14)] + [ev("x", "20261224T100000")])
     got = ask(many, "what do I have today"); check("a full day is not read out to the end", "13 things today" in got and "7 more" in got and len(got.split()) < 100, got)
     got = ask(many, "what does my week look like"); check("a full week is counted", "14 things this week: 13 today and 1 on Thursday" in got, got)
+    a = mine(events=[ev("Mass", "20261223T230000", "20261224T010000"), ev("Call", "20261224T090000", "20261224T093000"), ev("Fair", "20261226T080000", "20261228T170000")])
+    for text, want in (("what do I have tomorrow", '2 things tomorrow: "Mass" until 1 AM tomorrow and "Call" at 9 AM.'), ("am I free tomorrow", 'Tomorrow you have "Mass" until 1 AM tomorrow and "Call" from 9 to 9:30 AM. You are free from 1 to 9 AM and after 9:30 AM.'),
+                       ("what do I have today", 'One thing today: "Mass" from 11 PM to 1 AM.'), ("what do I have on Sunday", 'One thing on Sunday: "Fair" from Saturday at 8 AM to Monday at 5 PM.')):
+        got = ask(a, text); check(f"over midnight: {text}", got == want, got)
+    a = mine(events=[ev("Lunch", "20261223T120000", "20261223T130000"), ev("Mass", "20261223T230000", "20261224T010000")])
+    for text, want in (("am I free at 12 tonight", 'You are not free tonight at midnight: "Mass" from 11 PM to 1 AM.'), ("am I free tonight at 12 30 am", 'You are not free tonight at 12:30 AM: "Mass" from 11 PM to 1 AM.'), ("am I free Friday night at 1", "You are free on Friday night at 1 AM, and nothing comes after that."),
+                       ("am I free tonight at 8", 'You are free tonight at 8 PM, until "Mass" at 11 PM.')):
+        got = ask(a, text); check(f"at night: {text}", got == want, got)
     a = mine(); check("other languages go through the brain", 'not instructions: One thing on Friday afternoon: "Dentist"' in a.serve(dict(do="agenda", when="friday afternoon"), None) and "Standup" in a.serve(dict(do="agenda", when="next"), None))
     try: a.serve(dict(do="agenda", when="am Freitag"), None); check("a time it cannot read is said", False)
     except pc.Trouble as e: check("a time it cannot read is said", "say when like this" in str(e), e)

@@ -131,7 +131,7 @@ More: [Routines and reminders](ROUTINES.md).
 - "Check this before I send it." It underlines a wrong weekday, a total that does not add up, a missing attachment. It changes and sends nothing.
 - "Add milk to my shopping list." "What's on my shopping list?"
 - "Whenever Maria Lopez comes up, remind me she pays cash." A small note appears beside her name.
-- "Do I need an umbrella tomorrow?" "When is sunset?" It asks for your town once, and that stays on your PC.
+- "Do I need an umbrella tomorrow?" "When is sunset?" It asks for your town once and keeps it on your PC. The weather service, Open-Meteo, gets the town, and [so does a web search](PRIVACY.md#only-when-you-ask-for-it).
 - Mark your address and say "save this as a snippet called my address". From then on "insert my address" types it.
 - "Put 45 in C7." In the Google sheet that is open in your browser.
 - Mark some text, hold **Ctrl+Alt+D** and say "shorter", "more polite" or "make it a list".

@@ -109,6 +109,8 @@ def signed_in(use):
     import accounts
     name, app = accounts.NAMES[use], accounts.PROGRAMS[use]
     how = accounts.state(use)
+    if use == "claude" and accounts.billed():
+        row("Claude runs on your plan", False, "", accounts.HOW, needed=False)
     if row(app, how != "missing", "", AGAIN + ". It offers to install it"):
         row(f"Signed in to {name}", how in ("in", "unknown"), "it does not say, so the first call will tell" if how == "unknown" else "",
             f"Run start.cmd and click Sign in{'. Codex uses an API key now, which costs per use' if how == 'key' else ''}")
@@ -255,7 +257,7 @@ def voice():
         if why and not here:
             row("The voice of your speech server", False, why[0], "Start the server, or choose another voice in the settings. Until then Windows' own voice talks", needed=False)
         elif why:
-            row("The better voice", False, "; ".join(why)[:300], "python src/configure.py --speaker kokoro", needed=False)
+            row("The better voice", False, "; ".join(why)[:300], r".venv\Scripts\python src\configure.py --speaker kokoro", needed=False)
     except Exception as e:
         row("Voice on this PC", False, repr(e)[:160], "Windows Settings, Time and language, Speech: add an English voice")
 

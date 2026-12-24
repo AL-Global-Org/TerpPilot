@@ -133,6 +133,11 @@ def pretend():
     P.plan.clear(); b = local(); b.at_once(); b.ask("Draw"); check("a drawing is begun without thinking first", P.got[-1][2].get("reasoning_effort") == "none", P.got[-1][2])
     b = local(effort="high"); b.at_once(); b.ask("Draw"); check("unless the setup says how much", P.got[-1][2].get("reasoning_effort") == "high", P.got[-1][2])
     b = local(); b.at_once(); P.plan.update(picky=True); r = b.ask("Draw"); b.ask("Again"); check("a server that does not know the word is asked without it", r["text"] == "Hello." and "reasoning_effort" not in P.got[-1][2] and len(P.got[-1][2]["messages"]) == 4, P.got[-1][2])
+    import openai
+    m = parts.read(said=dict(brain=dict(use="api", key="GROQ_API_KEY", address=at + "/v1", model="llama")))["brain"]; n = len(P.got); words = lambda: [d.get("reasoning_effort") for _, _, d in P.got[n:]]
+    paid = lambda: brain.OpenBrain(m["model"], "Rules.", m["address"], m["key"], m["effort"], client=openai.OpenAI(base_url=m["address"], api_key="x", max_retries=0))
+    b = paid(); why = raises(brain.Down, lambda: [b.ask("Hi"), b.ask("Again")]); check("nor is a service with a key asked with it more than once", not why and words() == ["low", None, None], (why, words()))
+    P.plan.clear(); n = len(P.got); b = paid(); b.ask("Hi"); b.ask("Again"); check("one that knows the word gets it every time", words() == ["low", "low"], words())
     P.plan.clear(); check("nothing there at all", "Is it running?" in raises(brain.Down, lambda: brain.OpenBrain("qwen", "Rules.", "http://127.0.0.1:9/v1").ask("Hi")))
     b = local(sees=False); b.ask("Look", picture="AAAA"); check("a model without eyes is told so", "cannot see pictures" in P.got[-1][2]["messages"][-1]["content"], P.got[-1][2])
     b = local(); b.ask("Look", picture="AAAA"); check("a model with eyes gets the picture", P.got[-1][2]["messages"][-1]["content"][0]["image_url"]["url"].endswith("AAAA"), P.got[-1][2])

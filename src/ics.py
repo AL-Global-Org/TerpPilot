@@ -297,7 +297,7 @@ class Calendar:
         for (uid, again), (_, p) in last.items():
             if again is not None:
                 moved.setdefault(uid, set()).add(again)
-        gone = {uid for (uid, again), (_, p) in last.items() if again is None and self.off(p)}
+        gone = {uid for (uid, again), (_, p) in last.items() if again is None and one(p.get("STATUS"))[0].strip().upper() == "CANCELLED"}        # of one that he only declined he may still go to a single day
         for (uid, again), (_, p) in last.items():
             if uid in gone or self.off(p):
                 continue

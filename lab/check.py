@@ -206,6 +206,9 @@ def run(test, tmp, limit=170):
     """One test in a temp folder of its own: (exit code, seconds, what it printed)."""
     own = Path(tempfile.mkdtemp(prefix=name(test) + "-", dir=tmp)); env = {k: v for k, v in os.environ.items() if not k.startswith(("TERPPILOT_", "TERPPILOT_"))}
     env.update(TEMP=str(own), TMP=str(own), TERPPILOT_SETUP=str(own / "none.toml"), TERPPILOT_DATA=str(own / "data"), PYTHONUTF8="1", PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
+    # One that hangs says where: Python loads this file by itself, and shortly before the time is up it prints the line every thread stands on
+    (own / "late").mkdir(); (own / "late/sitecustomize.py").write_text(f"import contextlib, faulthandler\nwith contextlib.suppress(Exception): faulthandler.dump_traceback_later({max(limit - 5, 1)})\n", "utf-8")
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(own / "late"), env.get("PYTHONPATH"))))
     start = time.perf_counter()
     with open(own / "said.txt", "w+b") as said:
         p = subprocess.Popen([sys.executable, str(LAB / test.split()[0]), *test.split()[1:]], cwd=TOP, env=env, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT, creationflags=HIDE); GOING.add(p)
@@ -219,7 +222,7 @@ def run(test, tmp, limit=170):
 def failures(text):
     """The lines that say what went wrong, or the end of it when it broke off."""
     rows = [x for x in text.splitlines() if re.match(r"\s*(FAIL|BAD|WRONG)\b", x)]
-    return "\n".join("      " + x[:500] for x in rows or text.splitlines()[-25:])
+    return "\n".join("      " + x[:500] for x in rows or (text[text.index("Timeout ("):].splitlines()[:160] if "Timeout (" in text else text.splitlines()[-25:]))
 
 
 def say(good, test, seconds, more=""):

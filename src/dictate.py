@@ -118,6 +118,35 @@ def swapped(head, middle, after, number):
     return then[0] in JOINS or number and then[0] not in VERBS and (len(then) == 1 or then[1] in JOINS)
 
 
+JOINT = re.compile(r" (?:to|and|or|by|of|out of|through|until|till) | ?[\u2013-] ?", re.I)
+
+
+def pieced(kind, left, old, middle, new, after):
+    """Would only one piece of a date, a phone number or a range be changed? Out comes a number that nobody said: "5/12/2027, no, 5/13/2027" was 5/12/5/13/2027. When in doubt it stays as he said it."""
+    near, joint = last_of(kind, left), JOINT.match(after)
+    if near and joint and JOINT.fullmatch(left, near[1]) and KINDS[kind].match(after, joint.end()):
+        return True                                     # "9 to 5, no, 9 to 6"
+    if kind != 2:
+        return False
+    more = re.match(rf"([ /.:\u2013-])(?:\d|{NUMBER}\b)", after, re.I)
+    piece = re.search(r"(\d+)( ?[/\u2013-] ?| )$" if re.search(r"\d", old) else rf"(\b{NUMBER}|hundred|thousand|million|billion) $", left, re.I)
+    month = last_of(1, left)
+    if re.match(r"[/.:\u2013-]\d", middle):               # "2.1.3, no, 2.1.4"
+        return True
+    if not piece:                                       # "5/12 at 3, no, 5/13 at 3" is not about the 3. But "at 9, no, 9:30" and "10, no, 10-20" are plain
+        sign = more and more[1].strip()
+        return bool(sign) and bool(re.search(rf"\d{re.escape(sign)}\d", re.split(r"[.!?]\s+|\n", left)[-1]) or sign == "/" and month and not left[month[1]:].strip())
+    a, b = re.search(r"\d+", old), re.search(r"\d+", new)
+    if more or not a or not b:                          # "555-1234, no, 555-1235", "nine thirty, no, ten"
+        return True
+    sign, same, long = piece[2].strip(), len(a[0]) == len(b[0]), max(len(a[0]), len(b[0]))
+    if sign == "/":                                     # "5/12/2026, no, 2027" and "on 5/9, no, 10", but not "1/2 cup, no, 1 cup"
+        return not (same and long > 1 or long < 3 and re.search(r"\b(?:on|until|till|before|after|since) \d\d?/$", left, re.I))
+    if sign:                                            # "9-5, no, 6", "555-1234, no, 1235"
+        return not (same or long < 3)
+    return not (same and long > 2 or len(piece[1]) == 4 and long < 3 or month and month[1] == piece.end(1) and not (old.isdigit() or new.isdigit()))      # "May 3 1990, no, 1991", "in 2027 3 of us, no, 4 of us", "May 3 5 pm, no, 6 pm"
+
+
 def corrected(text):
     at = 0
     while m := CUE.search(text, at):
@@ -141,6 +170,8 @@ def corrected(text):
         middle, after = head[spot[1]:], rest[size:]
         if middle.split() and after.split() and words.clean(middle.split()[0]) == words.clean(after.split()[0]):
             middle = ""                                 # "five chairs, no, make that six chairs"
+        if kind in (0, 1, 2) and pieced(kind, head[:spot[0]], head[slice(*spot)], middle, rest[:size], after):
+            continue
         if not cue.startswith(("make", "change", "that should")) and not swapped(head[:spot[0]], middle, after, kind == 2):
             continue
         if m[1] == "," and not middle:
@@ -327,6 +358,7 @@ class Box:
             raise NoBox("Not into a terminal")
         self.reads = self.before(1) is not None
         self.typed, self.whole, self.fresh, self.wrote = "", "", True, 0        # what stands in it, what that was written from, and when
+        self.due = None                         # letters were taken back, and the page has not shown it yet: see caught_up()
         self.style, self.had, self.lead, self.small, self.first = styles.kept.style(window, *self.called()), {}, "", False, True
 
     @classmethod
@@ -450,25 +482,61 @@ class Box:
             time.sleep(.01)
         return True
 
+    def take_back(self, n):
+        """The last n letters that were typed here go, a few at a time, and only those that are seen to stand there. A slow page gets no more before it has caught up: it would lose what is typed next, or take letters of his. False: they do not stand there, and nothing was touched."""
+        was, want = self.before(n + 40) or "", self.typed[-n:]
+        if not was.endswith(want if self.many else want.replace("\n", " ")):
+            return False
+        while n:
+            part = min(n, 32)
+            self.erase(part)
+            n, self.typed, self.due, was = n - part, self.typed[:-part], (was[:-part], was, min(n - part, 32) + 8), was[:-part]
+            if not self.caught_up():
+                self.whole = ""                 # nobody knows what stands there now, so all he said counts as not typed
+                raise NoBox(SLOW)
+        return True
+
+    def caught_up(self, wait=2.0):
+        """Has the page taken back what it was told to? It gets time as long as it is still at it."""
+        want, was, sure = self.due              # what should stand before the cursor now, what stood there, and how many of these letters have to be right
+        tight, last = lambda text: "".join(text.split()), None
+        begun = moved = time.perf_counter()
+        while (now := self.before(48)) is None or now[-40:] != want[-40:]:
+            at = time.perf_counter()
+            if now != last:
+                last, moved = now, at
+            elif now is not None and at - moved > .4:           # it has come to rest. Some show blanks in their own way, or words of their own in an empty box
+                end = tight(want[-sure:])
+                if tight(now).endswith(end) if end else not now.strip() or not tight(was).startswith(tight(now)):
+                    break
+            if at - moved > wait or at - begun > 10:
+                return False
+            time.sleep(.01)
+        self.due = None
+        return True
+
     def untouched(self):
         """Nobody has touched keys or mouse since the last letter was typed here, so it still stands before the cursor."""
         last = (c.c_uint * 2)(8)
         return bool(native.u.GetLastInputInfo(last)) and c.c_int(last[1] - self.wrote).value <= 0
 
-    def show(self, text, sure=False):
+    def show(self, text):
         """Make the box say this in place of what was typed so far. Only the part that differs is touched. False when his own letters may be in the way."""
+        if self.due and not self.caught_up(.4):
+            raise NoBox(SLOW)
         same = next((i for i, (a, b) in enumerate(zip(self.typed, text)) if a != b), min(len(self.typed), len(text)))
         back = len(self.typed) - same
         if back:
-            if not (self.owns(min(back + 8, len(self.typed))) if self.reads else sure or self.untouched()):
+            if not (self.owns(min(back + 8, len(self.typed))) if self.reads else self.untouched()):
                 return False
             if self.at_once:
                 self.swap(self.typed[same:], text[same:])
                 self.typed, self.wrote = text, c.windll.kernel32.GetTickCount()
                 return True
-            self.erase(back)
-            self.typed = self.typed[:same]
-            if self.reads and not self.owns(min(8, same)):          # a page takes letters that come too soon for part of the backspace, and loses them
+            if not self.reads:
+                self.erase(back)
+                self.typed = self.typed[:same]
+            elif not self.take_back(back):
                 return False
         if len(text) > same:
             self.put(text[same:])
@@ -546,6 +614,7 @@ def newest(text):
 PASS, HOLD = {8, 13, 16, 17, 18, 0xE7} | set(range(0xA0, 0xA6)), set()       # held with another key, or possibly pressed by the typing itself; and the key for dictation
 STOP = re.compile(r"(?:please )?stop(?: (?:it|now|that))?(?: please)?$")
 AWAY, CARD = "Another window came up. Click back into the box", "Yes or no first, on the card"
+SLOW, STAYS = "The page did not keep up", "I could not change it. It stays as it was"
 
 
 def touched(session):
@@ -570,17 +639,31 @@ class Dictation:
         self.where, self.lock = None, threading.RLock()                 # the window he is in; add() and watch() are two threads
         self.kept = ""                              # all of it up to the last sentence that had to wait
         self.cur, self.now = [], []                 # the sound of the last sentences, one piece per breath: [quiet frames before it, sound]; and of the piece he is saying
+        self.shut = False                           # the call dropped, and the microphone went with it. What he has said is still written
+        self.after, self.taken, self.until = None, 0, 0     # the one before it, while that is still being written; how many pieces of sound were taken from the queue, and how many he had said when he let go
 
-    def start(self, key=False, settings=None, model=None):
-        """A model means: listen to the sound that comes in. Without one, whole phrases are handed over with add()."""
+    def start(self, key=False, settings=None, model=None, after=None):
+        """A model means: listen to the sound that comes in. Without one, whole phrases are handed over with add(). after: the one before it. If that is still being read and written, it comes first, and what he says meanwhile waits."""
         self.on, self.key, self.model, settings = True, key, model, settings or {}
         self.own, self.neat = word_list(settings.get("words")), settings.get("tidy") is True
-        self.where = self.front()
+        self.where = self.front()               # what he says is meant for this window, however long the one before it takes
         threading.Thread(target=self.watch, daemon=True).start()
-        if key:
+        if after and after.on:
+            self.after = after
+            threading.Thread(target=self.begin, args=(key,), daemon=True).start()
+        else:
+            self.begin(key)
+
+    def begin(self, key):
+        while self.after and self.after.on:
+            time.sleep(.01)
+        self.after = None
+        if not self.on:
+            return
+        if key and self.front() in (None, self.where):
             self.looked = threading.Thread(target=self.look, daemon=True)
             self.looked.start()
-        if model:
+        if self.model:
             threading.Thread(target=self.listen, daemon=True).start()
 
     def look(self):
@@ -619,12 +702,18 @@ class Dictation:
         last = -9
         while self.on:
             time.sleep(.03)
-            if touched(self.s):
+            if self.gone():
+                last = -9
+            elif touched(self.s):
                 last = time.monotonic()
             if time.monotonic() - last < 1.5:
                 self.where = self.front()
             if not self.model:
                 self.again()                        # else listen() does it, between two readings
+
+    def gone(self):
+        """Has he let go of the key? Then he may go on in another window while this is still being read, and it does not follow him there."""
+        return self.ending and time.perf_counter() - self.ending > .3          # a click just before that may still bring its window up
 
     def again(self):
         """He is back, or has answered: what was kept goes in at once. Not into another box: that click may only have been to read it, or to close it."""
@@ -641,13 +730,16 @@ class Dictation:
 
     def end(self):
         """He let the key go, or pressed the button. The last word may still be on its way."""
-        self.ending = self.ending or time.perf_counter()
+        if not self.ending:
+            self.until, self.ending = self.taken + self.sound.qsize(), time.perf_counter()
 
     def drop(self, why=""):
         """Stop. Nothing more is typed."""
         if self.on:
-            self.on = False
-            self.s.dictated(why or ("Stopped" if self.text else ""))
+            said, one = self.text or self.after, self
+            while one:                          # and the one before it, if that is still being written
+                one.on, one = False, one.after
+            self.s.dictated(why or ("Stopped" if said else ""))
 
     # ---- words ------------------------------------------------------------
     def all(self, raw):
@@ -711,7 +803,8 @@ class Dictation:
         return True
 
     def tell(self, text, sub=None):
-        self.s.push(t="mode", to="dictate", text=text, sub=("Let go to type it" if self.key else "Say \"done\" to end") if sub is None else sub)
+        if self.on and not self.shut:           # stopped in the middle of a reading, or the call is gone: this would open the microphone again
+            self.s.push(t="mode", to="dictate", text=text, sub=("Let go to type it" if self.key else "Say \"done\" to end") if sub is None else sub)
 
     # ---- the box ----------------------------------------------------------
     def show(self, text, whole=False, back=False):
@@ -728,13 +821,16 @@ class Dictation:
             if box and box.here(self.s):
                 if not (whole or box.reads):
                     return self.tell(newest(text))
-                if box.show(box.fit(text, whole=whole), back):
+                if box.show(box.fit(text, whole=whole)):
                     box.whole = text
                     if self.wrong:
                         self.wrong = ""
                         self.tell("Dictating")
                     return
             if box:                             # he went on in another box, or wrote something himself: what is new goes where the cursor is now
+                if back and box.whole:          # his last sentence cannot be taken back, so it still counts
+                    self.text = self.old = box.whole
+                    self.tell(STAYS)
                 if not whole or back:
                     return
                 n = len(box.whole.split())
@@ -744,6 +840,9 @@ class Dictation:
                     text = text[len(self.kept):].lstrip(" ")
                     self.wrong = ""
                 else:
+                    there = words.clean(box.whole)
+                    if words.clean(self.text)[:len(there)] != there:        # he put a word right, and that did not get there
+                        self.tell(STAYS)
                     text = self.rest()
                 self.count += n
                 self.box, self.text, self.old, self.raw, self.cur = None, text, text, "", []
@@ -825,9 +924,13 @@ class Dictation:
         except Exception as e:
             self.s.log("note", text=f"tidy: {e!r}"[:200])
             return "Could not tidy it up. It is as you said it"
-        if self.on and same_meaning(text, neat) and self.box.here(self.s) and self.box.show(self.box.fit(neat)):
-            self.text = self.old = self.box.whole = neat
-            return "Tidied up"
+        try:
+            if self.on and same_meaning(text, neat) and self.box.here(self.s) and self.box.show(self.box.fit(neat)):
+                self.text = self.old = self.box.whole = neat
+                return "Tidied up"
+        except NoBox as e:
+            if not self.box.whole:              # it was partly taken back by then
+                return self.copied(str(e))
         return "Left as you said it"
 
     # ---- sound ------------------------------------------------------------
@@ -849,6 +952,7 @@ class Dictation:
             self.again()
             try:
                 rest = np.concatenate((rest, self.sound.get(timeout=.03)))
+                self.taken += 1
             except queue.Empty:
                 pass
             while len(rest) >= FRAME and self.on:
@@ -889,7 +993,8 @@ class Dictation:
                 if sum(len(p[1]) for p in self.cur) + FRAME * len(self.now) > MOST:
                     self.split()
                     last = ""
-            ended = self.ending and (not self.now or quiet > 2 or at - self.ending > .35)
+            more = self.taken - self.until      # pieces of sound since he let go. What came in during a slow reading was said before that, and is still to be heard
+            ended = self.ending and more >= 0 and (not self.now or quiet > 2 or more > 10 or at - self.ending > .35 and self.sound.empty())
         if self.on:
             if self.now and loud > 2 or everything and not self.text and not self.raw:
                 loud = loud if self.now else 0

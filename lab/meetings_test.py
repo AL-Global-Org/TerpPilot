@@ -78,6 +78,27 @@ def words_alone():
     t = clock(); [m.quick("could you please tell me what the weather will be like in the mountains", None) for _ in range(500)]; check("and that costs nothing", (each := (clock() - t) / 500 * 1000) < 2, f"{each:.3f} ms each")
 
 
+def firefox():
+    """It has the pages of all its tabs in its window, the one of the first tab first, and those behind say that they are off screen."""
+    import page
+    button = lambda name: Fake(CachedIsEnabled=True, CachedName=name, GetCachedPropertyValue=lambda _: None)
+    class Part:
+        """A part of a window. on: is it on the screen."""
+        def __init__(s, kind, *kids, id="", url="", on=True, names=()): s.kind, s.kids, s.id, s.url, s.on, s.names, s.CurrentName = kind, kids, id, url, on, names, ""
+        def under(s): return [y for x in s.kids for y in (x, *x.under())]
+        def FindFirst(s, _, rule): return next(filter(rule, s.under()), None)
+        def FindAllBuildCache(s, *_): return Fake(Length=len(s.names), GetElement=[button(n) for n in s.names].__getitem__)
+        def GetCurrentPropertyValue(s, _): return s.url
+    document = lambda x: x.kind == "page"; ways = {page.AUTO: lambda x, v: x.id == v, page.OFF: lambda x, v: x.on != v}
+    mail, meet = Part("page", url="https://mail.google.com/mail/u/0/", on=False, names=["Compose"]), Part("page", url="https://meet.google.com/abc-defg-hij", names=["Turn off microphone (ctrl + d)", "Leave call"])
+    top = Part("window", Part("page", url="chrome://browser/content/sidebar.xhtml"), Part("deck", Part("tab", mail), Part("tab", meet), id="tabbrowser-tabpanels"))
+    a = Fake(document=document, wanted=1, ElementFromHandle=lambda _: top, CreatePropertyCondition=lambda k, v: lambda x: ways[k](x, v), CreateAndCondition=lambda one, two: lambda x: one(x) and two(x))
+    him = Fake(addons={}, data=OUT / "none", said="", live=False, s=Fake(mode=""), desktop=Fake(allowed=lambda p: True), push=lambda **k: None, log=lambda *a, **k: None); m = meetings.Meetings(him); m.windows = lambda: [(5, 1, "Meet - Mozilla Firefox", "firefox.exe")]
+    was = page.client, page.native.kind, page.tabs, page.modern, meetings.buttons; page.client, page.native.kind, page.tabs, page.modern, meetings.buttons = lambda: a, lambda _: "MozillaWindowClass", lambda _: [], lambda _: False, lambda _: 1
+    try: got = [(x.app, sorted(x.parts)) for x in m.calls()]; check("Firefox: a call that is not in the first tab is found", got == [("Meet", ["leave", "mic"])], got)
+    finally: page.client, page.native.kind, page.tabs, page.modern, meetings.buttons = was
+
+
 # (what is so, how the program and Windows say it). Nobody's real programs are looked at: these rows take their place.
 STATES = {"a Zoom call": dict(mic=["zoom.exe"]), "a Teams call, through its helper": dict(mic=["msedgewebview2.exe", "ms-teams.exe"]), "a Discord call": dict(mic=["discord.exe"]), "a Slack huddle": dict(mic=["slack.exe"]), "a call in Chrome": dict(mic=["chrome.exe"]), "a call in Edge": dict(mic=["msedge.exe"]),
           "a WhatsApp call": dict(mic=["whatsapp.exe"]), "Zoom, muted, with the microphone closed": dict(windows=[("zoom.exe", "Zoom Meeting", "ConfMultiTabContentWndClass")]), "live in OBS": dict(windows=[("obs64.exe", "OBS", "Qt")], obs="live"), "recording in OBS": dict(windows=[("obs64.exe", "OBS", "Qt")], obs="recording"),
@@ -125,6 +146,12 @@ def news():
     s.told.clear(); s.terppilot.brain.lines = [[dict(do="answer", say="Rain at nine.")]]; s.host.do("what is the weather over there"); until(lambda: m.kept); check("a schedule does not talk into it", not s.told and any("Rain at nine" in x[0] for x in m.kept), (s.told, m.kept))
     s.terppilot.brain.lines = [[dict(do="answer", say="Rain at ten.")]]; s.errand("what is the weather over there"); until(lambda: s.told); check("he himself gets his answer", any("Rain at ten" in x for x in s.told), s.told); s.errand("what came in"); stand_in(m, {}); until(lambda: not m.waiting)
     s.terppilot.brain.lines = [[dict(do="answer", say="Rain at six.")]]; s.told.clear(); s.host.do("what is the weather over there"); until(lambda: s.told); check("outside a call the schedule talks as always", any("Rain at six" in x for x in s.told), s.told)
+    # what is in his calendar and comes from a schedule: written before him, and in no log, now or when it is said later, also after another request
+    import io
+    def private(say, ask): s.terppilot.brain.lines = [[dict(do="answer", say=say)]]; ask("what is the weather over there")
+    until(lambda: not m.waiting); stand_in(m, STATES["a Zoom call"]); s.told.clear(); s.seen.clear(); s.secrets, s.file, run = (), io.StringIO(), s.terppilot.run; s.terppilot.run = lambda *a, **k: (s.host.private(), run(*a, **k))[1]
+    private("The oncologist is at nine.", s.host.do); until(lambda: m.kept); s.terppilot.run = run; private("It is noon.", s.errand); until(lambda: any("noon" in x for x in s.told)); stand_in(m, {}); said = until(lambda: any("oncologist" in x for x in s.told), 8); until(lambda: not m.waiting); log, s.file = s.file.getvalue(), None
+    check("what is private comes from a schedule: he reads it, hears it after the call, and it is in no log", said and any("oncologist" in x.get("text", "") for x in s.seen) and "oncologist" not in log and '"held"' in log and "noon" in log, (s.told, log)); s.secrets = ()
     # what rings until he answers stands on its card without a sound; an alarm has to wake him, also when he fell asleep in a call
     stand_in(m, STATES["a Discord call"]); row = dict(at=time.time(), rang=time.time(), what="Tea", kind="reminder"); s.told.clear(); s.seen.clear(); s.timers.ringing = [row]; s.ring("Tea", 0, row); card = next((x for x in s.seen if x["t"] == "ring"), {}); s.timers.ringing = [dict(row, kind="alarm")]; loud = s.rings()["loud"]
     check("a reminder stands there silently, an alarm still rings", card.get("on") and card.get("quiet") and card["loud"] == 0 and loud > 500 and not s.told, (card, loud, s.told)); stand_in(m, {}); s.timers.ringing = [row]; check("outside a call it rings", s.rings()["loud"] > 500); s.timers.ringing = []; until(lambda: not m.waiting)
@@ -214,5 +241,5 @@ def desk():
 
 
 if __name__ == "__main__":
-    desk() if "desk" in sys.argv else (words_alone(), news())
+    desk() if "desk" in sys.argv else (words_alone(), firefox(), news())
     print("FAILED: " + ", ".join(bad) if bad else "meetings: all good", flush=True); sys.stdout.flush(); os._exit(bool(bad))

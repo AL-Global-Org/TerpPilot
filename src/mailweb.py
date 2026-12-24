@@ -445,6 +445,16 @@ class Mailweb:
         """The box for a mail: the one with more than one line."""
         return next((r for r in reversed(window.body) if r["role"] in ("Edit", "Document") and r["web"] and not r.get("is_password") and window.lines(r)), None)
 
+    def of_another(self, window, box):
+        """Does this empty box belong to a mail to somebody else? A new mail has a line for its subject over it. In an answer there is none, or it says "Re:" and the subject of the open mail."""
+        boxes = [r for r in window.body if r["web"] and r["role"] in ("Edit", "ComboBox")][1:]          # without the one to search in
+        line = next((a for a, b in zip(boxes, boxes[1:]) if b["id"] == box["id"]), None)
+        if not line or line["role"] != "Edit":
+            return False
+        about, name = re.match(r"\s*\w{1,7} ?[:\uff1a] ?(.*\S)", str(window.value_of(line) or "")), SUBJECT.match(window.title)
+        here = [name[1]] if name and site(window.url)[0] == "google" else [m["label"] for m in mails(window) if m["row"]["selected"]]
+        return not about or not any(flat(about[1]) in flat(x) for x in here)
+
     def reply(self, step, window):
         text, asked = str(step.get("text") or "").replace("\r", "").strip(), False
         if not text:
@@ -456,8 +466,8 @@ class Mailweb:
                 raise Trouble("several mails fit, so nothing was written: " + "; ".join(f"{m['row']['id']}: {short(m['label'], 80)}" for m in got) if got else "no mail was found for that")
             asked = self.open(window, one, " and write a reply there, without sending it")
         box = self.editor(window.steady())
-        if box and window.value_of(box).strip():
-            raise Trouble("a reply is begun there already, so I did not touch it")
+        if box and (any(self.of(step)) or window.value_of(box).strip() or self.of_another(window, box)):        # a mail that was opened only just now has no box yet, so even an empty one belongs to another mail
+            raise Trouble("a reply or another mail is begun there already, so I did not touch it")
         if not box:
             rule = REPLY_ALL if step.get("all") else REPLY
             last = lambda: next(reversed(buttons(rule, window.steady())), None)        # the one under the newest mail
@@ -500,7 +510,7 @@ class Mailweb:
         above = [r for r in window.body if r["at"][3] <= box["at"][1] + 4 and "@" in f"{r['label']}{r.get('value')}"]
         line = next((str(r.get("value") or r["label"]) for r in reversed(above) if r["role"] in ("Edit", "ComboBox", "Text")), "")
         names = re.findall(r"([^\W\d_][\w.'-]*(?: [^\W\d_][\w.'-]*){0,2}) ?[(<]\S+@\S+[)>]", line[-200:])
-        return undo.listed(names[-3:])
+        return undo.listed(names[-3:]) if names else ""
 
     # ---- several senders
     def senders(self, step):

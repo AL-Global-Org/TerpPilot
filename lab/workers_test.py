@@ -286,6 +286,10 @@ def results():
     for text, want in (("API Error: 529 Overloaded", "overloaded"), ("You've hit your limit \u00b7 resets 5pm (Europe/Oslo)", "until 5pm. Say try again then"), ("Not logged in \u00b7 Please run /login", "Sign in to Claude Code"),
                        ("API Error: Connection error.", "internet"), ("Traceback: KeyError 'x'", "broke off in the middle")):
         check(f"says why: {text[:30]}", want in W.sorry(text) and "Error" not in W.sorry(text), W.sorry(text))
+    import brain, sent
+    for text in ("You've hit your limit \u00b7 resets 5pm", "You've reached your Opus limit \u00b7 resets 5pm", "You're out of extra usage \u00b7 resets 5pm", "You're out of usage credits", "Your org is out of usage", "Credit balance is too low"):
+        e = RuntimeError(text); check(f"a plan that is used up is called that: {text}", brain.plainly(e) == text + "." and "used up" in W.sorry(text) and sent.wrong(e) == "It ran out", (brain.plainly(e), W.sorry(text), sent.wrong(e)))
+    check("and an ordinary crash is not", "once more" in brain.plainly(RuntimeError("KeyError 'x'")))
     t, spoke = Pretend(host), host.spoke
     x = begun(t, name="report", ask="look into https://given.example.net/a and write a report")
     (x.own / "r.md").write_text("[a](https://www.real.org/Page/) [b](https://made.up/x) [c](https://example.com/1)")

@@ -766,6 +766,12 @@ class Session:
         if p and kept:                          # it was heard in this call. In the next one a yes may be about anything, so it is asked again first
             p.update(put=None, heard=None, anew=True)
         self.no_head() if kept else self.stop(quiet=True)
+        self.before_it = ""
+        if self.dictation.on and not self.held:         # its microphone went with the call, and nothing else would ever end it. What he has said is still written. A held key ends it when he lets go
+            self.dictation.end() if self.dictation.model else self.dictation.drop()
+            one = self.dictation
+            while one:                          # and the one before it, if that is still being written
+                one.shut, one = True, one.after
         held.let_go()                           # nobody hears his "stop" any more
         self.voice.hang_up()
         self.mode = ""
@@ -995,11 +1001,12 @@ class Session:
             kept = dict(json.loads((self.data / "settings.json").read_text("utf-8")))
         except (OSError, ValueError, TypeError, AttributeError):
             kept = {}
-        self.before_it, self.dictation = self.mode if self.mode != "dictate" else "", dictate.Dictation(self)
+        last = self.dictation                   # may still be reading and writing what he said before
+        self.before_it, self.dictation = self.mode if self.mode != "dictate" else self.before_it if last.on else "", dictate.Dictation(self)
         model = getattr(self.ears, "model", None)
         while model and not key and self.ears.sound.qsize():        # he has begun already: that is still waiting at the usual ears
             self.dictation.sound.put(self.ears.sound.get()[1])
-        self.dictation.start(key, kept, model)
+        self.dictation.start(key, kept, model, last)
 
     def no_ears(self):
         if getattr(self.ears, "model", self) is None:
@@ -1007,6 +1014,8 @@ class Session:
 
     def dictated(self, line, sub=None):
         """It is over."""
+        if self.dictation.on:                   # that was the one before: he holds the key again already, so the microphone stays open
+            return self.dictation.tell(line or "Listening", sub)
         self.set_mode(self.before_it, line, sub)
 
     def key_held(self, down):
@@ -1020,7 +1029,7 @@ class Session:
                     d.key = False
                     d.tell("Dictating", "Press the key again to end")
             self.held = 0.0
-        elif d.on:
+        elif d.on and not d.ending:             # while the last one is still being read and written, this is the next one
             d.end()
         elif self.pending:
             self.push(t="note", text="Yes or no first")
@@ -2713,7 +2722,7 @@ class Session:
                 known = (r.get("quick") or seen or routine) and not any(s.get("do") in ("timer", "hello") or s.get("aloud") for s in r.get("steps") or [])       # a timer he may not see, and "help" wants an answer, so that is said
                 if known and not narrates(self):           # he can see it; saying it as well would only be in the way
                     self.done_quietly(goal, r["say"])
-                elif not (errand and errand.waits and self.aside() and pc.held(self.host, r["say"])):
+                elif not (errand and errand.waits and self.aside() and pc.held(self.host, r["say"], self.hush and "secret")):          # what is private stays out of the log here too, and when it is said after the call
                     text = self.narrate.result(r["say"]) if known and self.narrate else r["say"]
                     if text:
                         self.tell(gaming.brief(self, text) if r["status"] in ("done", "answer") else text)
@@ -3425,6 +3434,8 @@ class Server:
             self.push(**dict(getattr(self.session, "rings", dict)() or dict(t="ring"), text=" ".join(early)))
         if self.lost:
             self.push(t="note", text=self.lost)
+        if accounts.billed():
+            self.push(t="note", text=accounts.BILLED)
 
     @property
     def url(self):

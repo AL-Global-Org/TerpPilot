@@ -7,7 +7,7 @@ from here import LAB, ROOT, SCRATCH
 import functools, http.server, json, os, shutil, sys, threading, time, types, urllib.request
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
 from pathlib import Path
-import habits, pilot, page, reflex, teach
+import guide, habits, pilot, page, reflex, teach
 from guide import Sight
 from pc import Trouble
 
@@ -126,6 +126,52 @@ def test_words():
     ok("a step stays one request, whatever he typed", all(reflex.parts(reflex.gist(x)) == [x] for x in odd), odd)
     ok("scratch that, with nothing being watched", "not watching" in (refused(lambda: t.serve(dict(do="teach", act="undo"))) or ""))
     t.draft = None; host.terppilot.spoken = "watch me do this"; mine = host.addons.pop("habits"); ok("without routines it does not start", "switched off" in (refused(lambda: t.serve(dict(do="teach", act="watch"))) or "") and not t.watch); host.addons["habits"] = mine
+
+    # a step done again
+    d = dict(seen(box(1, "Edit", "Notes", 0, 0), []), do="set", text="short", add=False, empty=False, **{"as": "notes"}); did, yes = [], host.yes; host.asked.clear(); host.yes = False
+    t.place, t.reach, t.act = lambda d, wait=6: ("w", dict(box(1, "Edit", "Notes", 0, 0), value="x" * 900)), lambda s, r: (s, 1), lambda L, d, step, window: did.append(step)
+    try: t.fill(host.terppilot, d)
+    except PermissionError: pass
+    del t.place, t.reach, t.act; host.yes = yes
+    ok("a long text that is in the box today is not replaced without a yes", not did and "Replace what is in Notes" in str(host.asked), (did, host.asked)); host.asked.clear()
+    had, got = host.desktop, []; open_ = (9, "chrome.exe", "News"), (2, "notepad.exe", "todo.txt - Notepad"), (1, "notepad.exe", "*log.txt - Notepad")
+    host.desktop = types.SimpleNamespace(front=9, windows=lambda: [dict(window_id=n, app_name=a, title=x, minimized=False) for n, a, x in open_]); t.see, t.hwnd = lambda n, app="": n, None
+    d = dict(seen(box(1, "Edit", "Text Editor", 0, 0), []), app="notepad.exe", title="log.txt - Notepad"); got.append(list(t.looks(d))); host.desktop.front = 2; got.append(list(t.looks(d))); del t.see; host.desktop = had
+    ok("of two windows the one it was shown in, unless he looks at the other", got == [[1, 2], [2, 1]], got)
+    to = dict(seen(box(1, "Edit", "Search", 0, 0), []), of=1, nth=0, do="set", text="Sam", add=False, empty=True, **{"as": "search"}); host.terppilot.spoken = "send the invoice to Priya"
+    r = dict(steps=["Type ... in Search", "open Sam's last invoice"], taught={"Type ... in Search": to}, blanks={"search": "Sam"}, order=["search"]); got = [x for x, _ in t.ready("send the invoice to ...", r, {"search": "priya"})]
+    ok("what he said in between is about Priya now, too", got == ['Type "Priya" in Search', "open Priya's last invoice"], got)
+    import tongue
+    tongue.use("de"); did = []; t.step = lambda _: did.append(t.armed[0]); lines = ['Press "\u00d6ffnen"', 'Press "Datei \u00f6ffnen"', 'Press "Speichern"']
+    for line in lines: t.armed = line, dict(do="click"); host.terppilot.run(line, None, 1, types.SimpleNamespace(windows=lambda: []), quick=True)
+    del t.step; t.armed = None; tongue.use("en"); ok("a step he showed is not translated", did == lines, did)
+
+    # what he showed, and its name
+    def chosen(*xs): return [x["path"] for x in teach.joined([dict(seen(box(1, "MenuItem", name, 0, 0), []), app="a.exe", hwnd=hwnd) for name, hwnd in xs])]
+    got = chosen(("File", 1), ("Save", 11), ("File", 1), ("Close", 12)); ok("two choices from the menu bar are two steps", got == [["File", "Save"], ["File", "Close"]], got)
+    got = [chosen(("View", 1), ("Zoom", 11), ("100%", 12)), chosen(("View", 1), ("Zoom", 1), ("100%", 1))]; ok("a menu in a menu is one, also when all of it is drawn in the window", got == [[["View", "Zoom", "100%"]]] * 2, got)
+
+    def typed(after, frame="Win32"):
+        W, keep = teach.Watch.__new__(teach.Watch), (page.client, page.written, page.modern); W.left_out, W.texts = [], {}
+        el = types.SimpleNamespace(CachedControlType=50030, CurrentFrameworkId=frame, GetCachedPropertyValue=lambda p: (42, 7)); page.client = lambda: types.SimpleNamespace(wanted=0, GetFocusedElementBuildCache=lambda _: el); page.modern = lambda h: False
+        for x in ("Dear", after): page.written = lambda _: x; W.again = 0; W.focused(1)
+        page.client, page.written, page.modern = keep; return W.left_out
+    got = typed("Dear Sam"), typed("Dear"), typed("Dear Sam", "Chrome"); ok("what he writes in Word or the new Notepad is named as missing, once he writes", [len(x) for x in got] == [1, 0, 0], got)
+    host.habits.state["routines"]["message ..."] = dict(steps=["x"], taught={"x": dict(do="click")}, blanks={"name": "Sam"}, order=["name"]); t.draft, t.fresh = None, ("message ...", time.time())
+    got = [t.quick(x) for x in ("save it as budget", "save it as pdf", "call it text ...")]; t.fresh = None; t.draft = dict(steps=[to], blanks={}, order=[], out="", at=time.time()); got.append(t.quick("save it as budget")); t.draft = None
+    ok("once it has a name, save it as is about his file", got[:2] == [None, None] and got[2] and got[3], got)
+
+    # the guide, which has no window here
+    def answer(ahead, late, about=2, there=""):
+        """Two answers that bring nothing, each this many seconds after he did step 1."""
+        L, did, key = guide.Lesson.__new__(guide.Lesson), [], (0, about, 2, "deep", None); L.host = types.SimpleNamespace(log=lambda *a, **k: None); L.turn, L.n, L.step, L.open, L.retried, L.what, L.count, L.wanted, L.asks, L.vain, L.since = 0, 2, None, True, False, "", {}, 2, 0, 0, 100
+        L.sight = types.SimpleNamespace(rows={5: box(5, "Button", there, 0, 0)}, blind=False); L.ahead = {n: guide.Step(dict(on=x, act="click", say="Press it.")) for n, x in ahead.items()}
+        L.look = lambda: None; L.mind, L.spare = types.SimpleNamespace(ask=lambda _: did.append("asked"), busy=False), types.SimpleNamespace(ask=lambda _: None); L.finish = lambda say, good: did.append(say); L.show = lambda s, row: did.append("shown")
+        for _ in range(2): L.asked = key; L.hear(key, dict(over=True, broken="no internet")); L.arrive(100 + late)
+        return did
+    ends = ["asked", "I can't see the next step from here."]
+    got = answer({2: "Colors"}, 13), answer({}, 1); ok("a foreseen step that never comes up: asked once more, then said", got == (ends, ends), got)
+    got = answer({2: "Colors"}, 3), answer({2: "Colors"}, 3, there="Colors"), answer({2: "Colors"}, 13, about=1); ok("but a slow page gets its time", got == ([], ["shown"] * 2, []), got)
     host.close()
 
 

@@ -84,6 +84,12 @@ WRITTEN = {        # as the listener writes it down -> as it should stand in the
     "I had had enough of that that day.": "I had had enough of that that day.",
     "He plays the drum, um.": "He plays the drum.",
     "The album is out.": "The album is out.",
+    # a number is put right only when it is clear which part of it he means
+    "On 5/12/2027, no, 5/13/2027.": "On 5/12/2027, no, 5/13/2027.", "My number is 555-1234, no, 555-1235.": "My number is 555-1234, no, 555-1235.",
+    "The shop is open from 9 to 5, no, 9 to 6.": "The shop is open from 9 to 5, no, 9 to 6.", "At nine thirty, no, ten.": "At nine thirty, no, ten.",
+    "It costs $5 to $10, no, $6 to $10.": "It costs $5 to $10, no, $6 to $10.", "Open Monday to Friday, no, Monday to Saturday.": "Open Monday to Friday, no, Monday to Saturday.",
+    "Take version 2.1.3, no, 2.1.4.": "Take version 2.1.3, no, 2.1.4.", "Add 1/2 cup, no, 1 cup.": "Add 1/2 cup, no, 1 cup.", "On 5/9, no, make that 10.": "On 5/10.", "Come on 12/9, no, 10.": "Come on 12/10.", "Until 5/12, no, 9.": "Until 5/9.",
+    "On 5/12/2026, no, 2027.": "On 5/12/2027.", "Open from 9 to 5, no, 6.": "Open from 9 to 6.", "Read pages 10, no, 10-20.": "Read pages 10-20.", "On May 3 5 pm, no, 6 pm.": "On May 3 6 pm.",
 }
 PROSE = """Thanks for the call yesterday. I went over the numbers again and I think we should wait until the end of the month before we sign anything. The planner said the carton boxes are too small, so somebody has to
 measure them, no matter how long it takes. My sister is coming on Sunday and we will make it a long weekend. If you want, I can change it to two rooms. That's all right for me, either way. No worries if not, I mean, we have time.
@@ -131,12 +137,12 @@ def pad(tidy=None, **settings):
 
 
 def go():
-    s, d, p = pad()
+    s, d, p = pad(); dictate.Box.untouched, was = lambda b: True, dictate.Box.untouched
     for t in ("Hello Sam.", "The lamp is here.", "Scratch that."): d.add(t)
     check("scratch that takes the last sentence", p.text, "Hello Sam."); d.s.desktop.front = None
-    dictate.Box.untouched, was = lambda b: True, dictate.Box.untouched
     d.add("No, make that Tom."); check("a correction reaches back", p.text, "Hello Tom."); dictate.Box.untouched = lambda b: False
-    p.text += " (mine)"; d.add("No, make that Jerry."); check("but never through what he wrote himself", p.text.startswith("Hello Tom. (mine)"), True); dictate.Box.untouched = was
+    p.text += " (mine)"; d.add("No, make that Jerry."); check("but never through what he wrote himself", p.text.startswith("Hello Tom. (mine)"), True)
+    s, d, p = pad(); d.add("Hello Sam."); d.add("The lamp is here."); p.text += " (mine)"; d.add("Scratch that."); d.add("Now go on please and call me."); check("nor does scratch that: he is told, and the next sentence is all there", (p.text, [m["text"] for m in s.pushed if m["t"] == "mode"][-1:]), ("Hello Sam. The lamp is here. (mine) Now go on please and call me.", ["I could not change it. It stays as it was"])); dictate.Box.untouched = was
     d.add("I'm done."); check("done ends it", d.on, False)
     s, d, p = pad(); p.row = None; d.add("Nobody is here."); d.add("Done.")
     check("no box: nothing is lost", [m["text"] for m in s.pushed if m["t"] == "clip"], ["Nobody is here."]); check("and he is told", s.over, ["Click into the box first. It is copied"])
@@ -159,8 +165,46 @@ def go():
         real.moded("Type what I say.", "here"); check("words right behind \"type what I say\" are not lost", ([int(x[0]) for x in real.dictation.sound.queue], real.ears.sound.qsize()), ([1, 2], 0))
         real.moded("Open the door.", "here"); check("what the ears heard before is not typed", p.text, ""); real.dictation.drop("Stopped"); check("and the call goes on", real.mode, "")
         real.key_held(True); check("the key in a call: half a sentence is ended there", (real.mode, len(late), any(late[0])), ("dictate", 1, False)); real.dictation.drop(); real.key_held(False)
+        modes = lambda: [m["to"] for m in sent if isinstance(m, dict) and m.get("t") == "mode"]
+        real.key_held(True); one = real.dictation; real.held -= 1; real.key_held(False); sent.clear(); real.key_held(True); two = real.dictation; two.feed(bytes(1024)); one.on = False; real.dictated("Done")
+        check("held again while the last one is still being read: both count, and the microphone stays open", (two is not one, two.on, two.sound.qsize(), real.mode, set(modes())), (True, True, 1, "dictate", {"dictate"}))
+        two.drop(); check("and after that it is as it was before both", (real.mode, modes()[-1]), ("", "")); real.key_held(False)
+        real.key_held(True); one = real.dictation; real.held -= 1; real.key_held(False); real.key_held(True); two = real.dictation; two.drop(); real.key_held(False); check("stopped with two of them going: both end", (one.on, two.on, real.mode), (False, False, ""))
+        real.voice.hang_up, real.file = lambda: None, None; real.key_held(True); real.key_held(False); one = real.dictation; real.finish("The connection dropped", kept=True)
+        check("the call drops while he dictates: the dictation ends as well", (bool(one.ending), real.mode), (True, "")); one.drop()
+        real.state = "live"; both = []
+        for _ in (1, 2): real.key_held(True); real.held -= 1; real.key_held(False); both.append(real.dictation)
+        real.finish("The connection dropped", kept=True); sent.clear(); both[0].tell("Dictating"); both[0].on = False; real.dictated("Done"); both[1].tell("Dictating")
+        check("it drops with two of them still being written: nothing opens the microphone again", (both[0] is not both[1], both[1].on, modes()), (True, True, [])); both[1].drop(); check("  and then it is over", real.dictation.on, False)
     finally:
         dictate.Dictation.listen = begun
+    # two of them, and he goes to another window meanwhile
+    hand, dictate.touched = dictate.touched, lambda s: getattr(s.desktop, "front", None)
+    def moves(let_go_first):
+        s, d, p = pad(); d.drop(); s.over.clear(); s.pushed.clear(); s.desktop.front = 2; one, two = dictate.Dictation(s), dictate.Dictation(s); one.on = True; two.start(True, {}, None, one)
+        if let_go_first: two.end(); time.sleep(.4)
+        s.desktop.front = 1; time.sleep(.15); two.end(); one.on = False; time.sleep(.1); two.raw = "This is for the letter."; two.finish(); return p.text, [m["text"] for m in s.pushed if m["t"] == "clip"]
+    check("he has let go and goes to a chat while the one before it is still being read: not into the chat", moves(True), ("", ["This is for the letter."])); check("but while he holds the key it goes where he goes", moves(False), ("This is for the letter.", [])); dictate.touched = hand
+    # a reading that takes long
+    s, d, p = pad(); d.drop(); d, r, heard, hear = dictate.Dictation(s), np.random.default_rng(1), [], dictate.hear; dictate.hear = lambda model, x: (time.sleep(0 if heard else .6), heard.append(len(x) // 512), "All of it.")[2]
+    talk = lambda: [d.feed((r.normal(0, .05 if i % 6 < 4 else .0005, 512) * 32767).astype(np.int16).tobytes()) for i in range(25)]; d.start(True, {}, object()); talk(); time.sleep(.15); talk(); d.end(); end = time.time() + 5
+    while d.on and time.time() < end: time.sleep(.01)
+    dictate.hear = hear; check("he lets go while a slow reading is on: what waited meanwhile is heard as well", heard[-1] > 45)
+    # a page that takes its keys one after the other
+    before = dictate.Box.before; had = "Hi Ana, I looked at the offer again and I think we should take it, because the paper is better and they can deliver it long before the fair begins in May"; want = had.replace("Ana", "Anna") + ". Tell me."
+    def slow(most=9999):
+        """most: after that many backspaces it hangs."""
+        s, d, p = pad(); todo, write, key = queue.Queue(), p.write, p.key; dictate.Box.before = lambda b, k: b.window.text[-k:] if k else ""
+        p.write, p.key = lambda text, many: todo.put((0, write, text, many)), lambda k: todo.put((.005, key, k))
+        def slowly():
+            while x := todo.get():
+                time.sleep(x[0])
+                if x[1] is not key or p.keys < most: x[1](*x[2:])
+        threading.Thread(target=slowly, daemon=True).start(); d.show(had); time.sleep(.1); d.add(want)
+        while todo.qsize(): time.sleep(.01)
+        time.sleep(.05); todo.put(None); return s, d, p
+    s, d, p = slow(); check("a slow page, and an early word is put right: nothing is lost", p.text, want); d.drop()
+    s, d, p = slow(20); d.finish(); check("a page that hangs in the middle of it: no more is taken away, he is told, and all of it is copied", (p.text, s.over, [m["text"] for m in s.pushed if m["t"] == "clip"]), (had[:-20], ["The page did not keep up. It is copied"], [want])); dictate.Box.before = before
 
 
 def speech():
