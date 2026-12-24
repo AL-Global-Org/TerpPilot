@@ -252,7 +252,7 @@ class Speakers:
                 self.held = {}
             for k, _, power in new * handed_on:
                 self.held[k], self.loud.power[k % KEEP] = power, 0
-                self.held.pop(k - 32, None)         # half a second
+                self.held = {i: p for i, p in self.held.items() if i > k - 32}         # half a second, also when steps are missing
         if handed_on:
             self.piece, self.run = self.piece[:0], 0
             return

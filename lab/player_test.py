@@ -34,6 +34,10 @@ def main():
     r, t = timed(P.glance); check("it still wakes up: not waited for", r == {} and t < .55, f"{t:.2f} s"); time.sleep(.8)
     r, t = timed(P.glance); check("awake it tells at once what is playing", r.get("title") == "Slow river" and t < .2, (r, f"{t:.3f} s"))
     r, t = timed(lambda: P.ask("now")); check("and whoever asks directly gets it, too", isinstance(r, dict) and r["playing"], r); check("one helper for all of it", len(starts) == 1, len(starts)); P.close()
+    P = helper("for x in sys.stdin: time.sleep(.7); say(ok=True, title='Slow river', by='Mara', playing=True)")
+    timed(lambda: P.ask("now")); r, t = timed(P.glance); check("a PC that always takes too long: nothing yet", r == {} and t < .55, (r, f"{t:.2f} s")); time.sleep(.6)
+    r, t = timed(P.glance); check("the next request gets what the last one did not wait for", r.get("title") == "Slow river" and t < .55, (r, f"{t:.2f} s")); time.sleep(.6)
+    P.GOOD = 0; r, t = timed(P.glance); check("but nothing old", r == {}, r); time.sleep(.5); P.close()
     P = helper("for x in sys.stdin: say(ok=False, why='nothing is playing')"); timed(lambda: P.ask("pause")); check("that nothing plays is an answer", not P.quiet()); P.close()
     pc.subprocess.Popen = real; print("all good" if not failed else f"{len(failed)} failed: {failed}"); sys.exit(bool(failed))
 

@@ -65,6 +65,15 @@ def uncover(hwnd):
     return True
 
 
+def above(a, b):
+    """Is window a nearer the front than window b?"""
+    for _ in range(2000):
+        b = u.GetWindow(w.HWND(b), 3)
+        if not b or b == a:
+            return bool(b)
+    return False
+
+
 def options(hwnd, rows):
     """Options of each native drop-down, read without opening it. Other kinds are left out."""
     boxes = {i: e["frame"] for i, e in rows.items() if e["role"] == "ComboBox" and e.get("frame")}

@@ -83,10 +83,12 @@ class Player:
     """A warm helper that talks to Windows' own media controls, so it works for Spotify, YouTube and anything else that plays."""
 
     REST = 60                                   # seconds it is left alone after it gave no answer, by whoever only wants to know
+    GOOD = 30                                   # seconds an answer that came too late for one request is still good enough for the next
 
     def __init__(self):
         self.p, self.lock, self.lines = None, threading.Lock(), None
         self.silent, self.door, self.look = None, threading.Lock(), None         # when it last gave no answer; the look that is under way
+        self.last = None                        # when it last told what is playing, and what that was
 
     def quiet(self):
         """Did Windows not answer a moment ago? Then it is no use to wait for it again."""
@@ -102,14 +104,19 @@ class Player:
 
                 def see():
                     try:
-                        look.set_result(self.ask("now"))
+                        got = self.ask("now")
+                        self.last = time.monotonic(), got
+                        look.set_result(got)
                     except Exception as e:
                         look.set_exception(e)
                 threading.Thread(target=see, daemon=True).start()
             look = self.look
         try:
             return dict(look.result(wait))
-        except Exception:                       # not there yet, or not at all
+        except concurrent.futures.TimeoutError:  # not there yet. On a slow PC it never would be, but the last request's answer is
+            last = self.last
+            return dict(last[1]) if last and time.monotonic() - last[0] < self.GOOD else {}
+        except Exception:                       # nothing is playing, or no answer at all
             return {}
 
     def ask(self, what, wait=5):
