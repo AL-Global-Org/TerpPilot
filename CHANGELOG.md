@@ -11,6 +11,7 @@ Two careful looks at everything: one by a contributor who set TerpPilot up from 
 What you ask for:
 
 - **Programs start by their name when their folder has a space in it**, as everything in `C:\Program Files` has. "Open Firefox" could end with "code 2", and nothing opened. Try this: "Open" and the name of a program you installed yourself.
+- **"Print this" and "find that word" go through in ordinary programs.** TerpPilot took the windows Print, Find, Replace, Font and Run for windows in which a file is chosen, and could get stuck there.
 - **Alarms and reminders ring even when TerpPilot cannot start its brain,** for example because your plan is used up. Before, neither TerpPilot nor Windows rang. Now Windows does it until TerpPilot is up again.
 - **"Set a timer for five minutes and open YouTube" does both.** It set the timer and forgot the rest.
 - **"Nein, stopp!", "No, para", "Non, arrête !", "Não, para!" and "No, ferma" stop a job that is running.** They did not. What you say behind it is done next.
