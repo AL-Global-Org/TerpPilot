@@ -194,6 +194,7 @@ def read(paths, tmp, top=TOP, public=SRC != TOP):
 # ---- the tests ---------------------------------------------------------------------
 GOING = set()
 TESTS.append("oneword_test.py")
+TESTS.append("launch_test.py")
 TESTS.append("idle_test.py")
 TESTS += ["been_test.py", "scribe_test.py", "truth_test.py"]
 
