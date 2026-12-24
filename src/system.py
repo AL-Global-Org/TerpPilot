@@ -2289,6 +2289,12 @@ class System:
         """An app name exactly as he said it, if it is plain which open window that is. "this" is the current one."""
         return "" if re.fullmatch(IT, name) else re.sub(r"^(?:the|my) ", "", name) if self.match(re.sub(r"^(?:the|my) ", "", name)) else None
 
+    def which(self, kind):
+        """The one he means with "open the picture", among what was found: the first there is of that kind, unless it is one of several further down. Then he has to say which."""
+        kind = CALLED.get(kind, kind)
+        fits = [n for n, p in enumerate(self.found) if os.path.isdir(p) == (kind == "folder") and (not KINDS[kind] or os.path.splitext(p)[1].lstrip(".").lower() in KINDS[kind])]
+        return fits[0] if fits and (fits[0] == 0 or len(fits) == 1) else None
+
     def quick(self, text, window):
         t = " ".join(text.split())
         if not t or len(t) > 110:
@@ -2356,7 +2362,7 @@ class System:
             where = m[5] or ("downloads" if m[4] == "downloaded" or m[3] == "download" else "recordings" if m[4] == "recorded" and m[3] in ("video", "clip", "file") else None)
             step = dict(do="sys", act="find", kind=m[3], **({"in": where} if where and (where in self.files.places) else {}), **(dict(when=m[6]) if m[6] else {}))
             return dict(step, open=True) if m[1] in ("open", "play", "pull up", "bring up", "show me") and (m[2] or m[6]) else step
-        if self.found and time.time() - self.fresh < 45 and (m := AGAIN.fullmatch(t)) and (n := reflex.FIRSTS.get(m[2], 0)) < len(self.found) and (not m["kind"] or (m["kind"] == "folder") == os.path.isdir(self.found[n])):
+        if self.found and time.time() - self.fresh < 45 and (m := AGAIN.fullmatch(t)) and (n := self.which(m["kind"]) if m["kind"] else reflex.FIRSTS.get(m[2], 0)) is not None and n < len(self.found):
             how = "show" if m[4] or t.startswith("show it in") else dict(play="open", show="open", unpack="unzip", extract="unzip").get(m[1], m[1])
             return dict(do="sys", act="file", n=n + 1, how=how)
         if re.fullmatch(r"(?:cancel|abort|stop) (?:the )?(?:shut ?down|restart|reboot)", t):

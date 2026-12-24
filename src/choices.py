@@ -554,7 +554,7 @@ class Choices:
         """The speech servers as the page shows them, for the ears and for the voice: the one in the setup, those he typed, and what was found on this PC."""
         out = {}
         for what, lists in (("ears", "hears"), ("voice", "says")):
-            named = [a for a in (s[what].get("address"), *self.at[what]) if a]
+            named = [a for a in (s[what].get("address"), *self.at[what]) if a and parts.web(a)]        # one that is not in use may be half written
             out[what], here = [], [a.replace("//localhost:", "//127.0.0.1:") for a in named]
             for at in dict.fromkeys(named + [a for a in SPEECH if a not in here and (self.offers.get(a) or {}).get(what)]):
                 mine, has = s[what] if s[what].get("address") == at else {}, self.offers.get(at, {})

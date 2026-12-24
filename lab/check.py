@@ -123,6 +123,10 @@ def lint(path, text):
         for name in {n.id for t in getattr(x, "targets", []) for n in ast.walk(t) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id.isupper() and len(n.id) > 1}:
             if name in had and not any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(x.value)): out.append((x.lineno, f"'{name}' is already something else since line {had[name]}"))
             had.setdefault(name, x.lineno)
+    for c in [x for x in ast.walk(tree) if isinstance(x, ast.ClassDef)]:                 # self.name = ... takes the place of a method of that name, and calling it breaks only when it comes to that
+        methods = {x.name for x in c.body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and not x.decorator_list}
+        out += [(x.lineno, f"self.{x.attr} is a method of {c.name}, and this puts something else there") for x in ast.walk(c)
+                if isinstance(x, ast.Attribute) and isinstance(x.ctx, ast.Store) and isinstance(x.value, ast.Name) and x.value.id == "self" and x.attr in methods]
     return out
 
 

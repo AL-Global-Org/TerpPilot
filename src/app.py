@@ -2998,9 +2998,9 @@ class Server:
         return True
 
     def other_ears(self):
-        """Can this PC hear other languages? None if somebody else listens, so that it does not matter."""
+        """Can this PC hear other languages? None if somebody else listens, ChatGPT or a speech server, so that it does not matter."""
         s = parts.shown()                       # the settings open with a mistake in the setup file as well
-        return bool(ears.many(s["ears"]["use"], s["ears"]["device"])) if s["voice"]["use"] == "local" else None
+        return bool(ears.many(s["ears"]["use"], s["ears"]["device"])) if s["voice"]["use"] == "local" and s["ears"]["use"] != "server" else None
 
     def history(self, days=7, limit=300):
         """What was asked lately, what came of it and how long it took, from the call logs."""

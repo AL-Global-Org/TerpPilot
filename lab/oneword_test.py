@@ -104,7 +104,7 @@ def pretend():
     check("after his part he is not told that nothing was changed", r["status"] == "unverified" and "changed nothing" not in r["say"], r["say"])
 
     # he says no
-    for steps, said, k in ((['click 2\ndone shows "x" "y"'], "Nothing was sent or changed.", {}), (['click 2\ndone shows "x" "y"'], "What I had done before that stays.", dict(went=went())), (['set 1 "Ada"\nclick 2\ndone shows "x" "y"'], "What I had done before that stays.", {})):
+    for steps, said, k in ((['click 2\ndone shows "x" "y"'], "Nothing was sent or changed.", {}), (['click 2\ndone shows "x" "y"'], "What I had done before that stays.", dict(went=went())), (['set 1 "Ada"\nclick 2\ndone shows "x" "y"'], 'Nothing was sent, but it still has what I filled in: Name: "Ada".', {})):
         risk = pilot.TerpPilot.risk; pilot.TerpPilot.risk = lambda self, step, window: "Press Save" if step["do"] == "click" else None
         try: r, w, b = run("Save it", steps, yes=False, **k)
         finally: pilot.TerpPilot.risk = risk

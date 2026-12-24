@@ -37,8 +37,10 @@ def ready(*answers):
 
 
 look_it_up, finish = '{"do":"window","window":2,"say":"Opening the letter."}', '{"do":"done","expect":[],"say":"Filled in."}'
-l = ready(look_it_up, finish); r = l.run("Fill in this claim from the letter and save it.", people, 8, desk)
+l = ready(look_it_up, finish); r = l.run("Fill in this claim from the letter.", people, 8, desk)
 check("a window on the way does not end the job", len(l.brain.asked) == 2 and r["say"] == "Filled in.", (r, shown))
+l = ready(look_it_up, finish, finish); r = l.run("Fill in this claim from the letter and save it.", people, 8, desk)
+check("nor does \"done\" when nothing was saved yet: it is asked about that, once", len(l.brain.asked) == 3 and "save it" in str(l.brain.asked[2]) and r["say"] == "Filled in.", (r, l.brain.asked[2:]))
 for goal in ("Zeig mir den Brief", "I need the letter up here"):         # other words for the same: one more turn, but it is on his screen at once, and saying it twice is enough
     l = ready(look_it_up, look_it_up); r = l.run(goal, people, 8, desk); check(f"{goal!r} shows it at once and ends when it says so again", len(l.brain.asked) == 2 and r["say"] == "Opening the letter." and shown == [True, True], (r, shown))
 for goal in ("Show me the letter", "okay, can you go back to the letter", "Switch to the letter please", "Let me get back to the letter"):

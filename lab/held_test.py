@@ -100,7 +100,7 @@ def corners(S, b, hold):
         Path(d, "Trips").mkdir()
         try:
             strokes.carry.folders = lambda: [(b.hwnd, d, [])]
-            for where, label, want in (("CabinetWClass", "setup", "Run setup"), ("CabinetWClass", "setup.exe", "Run setup.exe"), ("CabinetWClass", "notes", None), ("CabinetWClass", "Trips", "Open Trips"), ("CabinetWClass", "Some program", "Open Some program"), ("Progman", "Bin", "Open Bin"), ("Tool", "tool.exe", "Run tool.exe"), ("Tool", "Ada", None), ("Tool", "notes.txt", None)):
+            for where, label, want in (("CabinetWClass", "setup", "Run setup"), ("CabinetWClass", "setup.exe", "Run setup.exe"), ("CabinetWClass", "notes", None), ("CabinetWClass", "Trips", None), ("CabinetWClass", "Some program", "Open Some program"), ("Progman", "Bin", "Open Bin"), ("Tool", "tool.exe", "Run tool.exe"), ("Tool", "Ada", None), ("Tool", "notes.txt", None)):
                 strokes.kind = lambda h: where
                 got = S.opens(win, row(label)); check(f"a double click on {label} in {where}: {want or 'nothing to ask'}", got == want, got)
         finally: strokes.kind, strokes.carry.folders = kind, folders
