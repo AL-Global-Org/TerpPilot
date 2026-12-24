@@ -203,7 +203,7 @@ Measured on one Mac (M5 Ultra, macOS 27.2), in practice windows that the tests o
 | Longer requests with Apple's model | 14 of 14, about 2 s in the middle |
 | Requests that Apple's model had not seen before | 10 of 16 right, 3 asked back, 3 wrong. The causes of those three were then fixed |
 | Longer requests with a DeepSeek model in the network | 14 of 14, 0.8 s in the middle, before the last changes |
-| Unit tests | 305 of 305 |
+| Unit tests | 319 of 319 |
 
 **Read these with care.** The app was tuned on the 14 tasks, so your own apps will do worse. The row with unseen requests is the more honest one.
 

@@ -75,6 +75,8 @@ public protocol Screen: AnyObject {
     func set(_ row: Row, _ value: String, add: Bool) throws
     func type(_ text: String) throws
     func key(_ combo: String) throws
+    /// Puts the cursor on it, without pressing it.
+    func focus(_ row: Row) throws
     func scroll(_ way: String) throws
     func menu(_ path: [String]) throws
     func menuCommands() -> [[String]]
@@ -119,6 +121,7 @@ public protocol Screen: AnyObject {
 
 public extension Screen {
     func whole(_ row: Row) -> String { row.value }
+    func focus(_ row: Row) throws { throw Trouble("\(row.name.json) does not take the cursor") }
     var selection: String? { nil }
     func replace(_ text: String) throws -> () throws -> Void { throw Trouble("nothing is selected") }
     func shortcut(_ path: [String]) -> String? { nil }

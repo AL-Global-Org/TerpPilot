@@ -53,7 +53,7 @@ extension Reflexes {
     static func ponders(_ text: String) -> Bool { (onPage.full(Words.joined(text)) ?? onPage.full(civil(text)))?[1].map(idea.has) ?? false }
     // The end of the page, and not a heading such as "Start here".
     private static let edge = Rule(#"^(?:very )?(?:top|bottom|end|start|beginning)(?: of (?:(?:the|this|that|my) )?(?:page|document|file|window|text|list|article|screen|site|website))?$"#)
-    private static let atEdge = Rule(#"^(?:very )?(?:top|bottom|end|start|beginning)(?: of\b.*)?$"#)
+    private static let atEdge = Rule(#"^(?:very )?(?:top|bottom|end|start|beginning)(?: of\b.*)?$|^(?:very )?(?:top|bottom) (?:and|then)\b"#)
     // These are not written there. Somebody has to read the text and think.
     private static let idea = Rule(#"^(?:typos?|mistakes?|errors|bugs|problems|issues|all|every\w*|some\w*|any\w*|how|what|who|why|when|which|whether|if|most|least|best|worst|(?:big|large|high|low|small|long|short|cheap|new|old|late)(?:g|r)?est|latest|(?:first|second|third|fourth|fifth|last|next|\d+(?:st|nd|rd|th)) (?:paragraph|section|part|heading|image|picture|chapter|row|table))\b"#)
     /// "Until you reach the end" needs no search.

@@ -28,6 +28,7 @@ public enum Reflex: Equatable {
     case watch(String?)                     // the words that will show up, or a progress bar
     case unwatch
     case how(String, [String])              // asked for, and the menu command
+    case film(Film)                         // a YouTube video: ahead, back, to a moment, or past an advert
 }
 
 public enum Reflexes {
@@ -67,8 +68,8 @@ public enum Reflexes {
         (#"(?:refresh|reload)(?: (?:it|this|that|the page|this page|the tab|this tab))?"#, .page("reload")),
         (#"(?:scroll|keep scrolling|page|go)(?: down| further down)"# + bit + "|scroll", .scroll("down")),
         (#"(?:scroll|page|go)(?: back)? up"# + bit, .scroll("up")),
-        (#"(?:scroll |go )?(?:all the way |back )?(?:up )?to the (?:very )?top(?: of (?:the|this) page)?"#, .scroll("top")),
-        (#"(?:scroll |go )?(?:all the way )?(?:down )?to the (?:very )?bottom(?: of (?:the|this) page)?"#, .scroll("bottom")),
+        (#"(?:scroll |go )?(?:all the way |back )?(?:up )?to the (?:very )?top(?: of (?:the|this) page)?|(?:scroll |go )all the way (?:back )?up"#, .scroll("top")),
+        (#"(?:scroll |go )?(?:all the way )?(?:down )?to the (?:very )?bottom(?: of (?:the|this) page)?|(?:scroll |go )all the way down"#, .scroll("bottom")),
         (#"(?:next|skip)(?: (?:to the )?(?:next )?(?:song|track))|skip(?: this| this one| that)?"#, pc("next")),
         (#"(?:previous|last) (?:song|track)|go back a (?:song|track)"#, pc("previous")),
         ("pause" + song, pc("pause")), ("(?:resume|unpause)" + song + "|play(?: (?:it|music|the music|my music))", pc("play")),
@@ -114,7 +115,8 @@ public enum Reflexes {
     // MARK: timers
 
     private static let span = #"(?:[\w.]+(?: [\w.]+)? and a half (?:hours?|minutes?|mins?)|(?:half an|an?|[\d.]+|\w+(?: \w+)?) (?:hours?|minutes?|mins?|seconds?|secs?)(?: and a half)?)"#
-    private static let spans = "(\(span)(?:(?: and)? \(span)){0,2})", oneSpan = Rule(span), allSpans = Rule(spans), dashed = Rule(#"(?<=\w)-(?=(?:hour|minute|min|second|sec))"#)
+    static let spans = "(\(span)(?:(?: and)? \(span)){0,2})"
+    private static let oneSpan = Rule(span), allSpans = Rule(spans), dashed = Rule(#"(?<=\w)-(?=(?:hour|minute|min|second|sec))"#)
     private static let begin = "(?:(?:set|start|make|put on|give me|add|create) )?(?:me )?", named = "(?: (?:for|called|named|labeled) (?:the |my |an? )?(.+))?"
     /// Each with the time, and before or after it what it is for.
     private static let clocks = [
@@ -130,9 +132,19 @@ public enum Reflexes {
     static func clock(_ text: String) -> (seconds: Int, what: String)? {
         let said = dashed.replace(text, " ")
         guard let m = clocks.lazy.compactMap({ $0.full(said) }).first, let i = m.groups.indices.dropFirst().first(where: { m[$0].map { allSpans.full($0) != nil } ?? false }) else { return nil }
+        guard let total = seconds(m[i]!) else { return nil }
+        var what = m.groups.indices.dropFirst().filter { $0 != i }.compactMap { m[$0] }.first ?? ""
+        if what.hasPrefix("about ") || what.hasPrefix("that ") { what = Rule(#"^(?:about|that) (?:the |my |an? )?"#).replace(what, "") }
+        guard (1...86400).contains(total), !twice.has(what) else { return nil }          // two of them, or something else as well: that is for the brain
+        return (Int(total.rounded()), what)
+    }
+    /// "An hour and ten minutes", in seconds. Nothing unless all of it is such a time.
+    static func seconds(_ text: String) -> Double? {
+        let text = dashed.replace(text, " ")
+        guard allSpans.full(text) != nil else { return nil }
         var total = 0.0
-        for x in oneSpan.all(m[i]!) {
-            var s = String(m[i]![x.range])
+        for x in oneSpan.all(text) {
+            var s = String(text[x.range])
             let more = s.contains(" and a half") ? 0.5 : 0
             s = s.replacingOccurrences(of: " and a half", with: "")
             guard let cut = s.lastIndex(of: " ") else { return nil }
@@ -140,10 +152,7 @@ public enum Reflexes {
             guard let many = n == "half an" ? 0.5 : n == "a" || n == "an" ? 1 : Double(n) ?? number(n).map(Double.init) else { return nil }
             total += (many + more) * (["h": 3600, "m": 60, "s": 1][s[s.index(after: cut)]] ?? 0)
         }
-        var what = m.groups.indices.dropFirst().filter { $0 != i }.compactMap { m[$0] }.first ?? ""
-        if what.hasPrefix("about ") || what.hasPrefix("that ") { what = Rule(#"^(?:about|that) (?:the |my |an? )?"#).replace(what, "") }
-        guard (1...86400).contains(total), !twice.has(what) else { return nil }          // two of them, or something else as well: that is for the brain
-        return (Int(total.rounded()), what)
+        return total
     }
     /// 90 is "1 minute 30 seconds".
     static func lasting(_ s: Int) -> String {
@@ -227,7 +236,7 @@ public enum Reflexes {
     private static let whereTo = engines.keys.sorted { $0.count > $1.count }.joined(separator: "|")
     private static let inBox = "(?: (?:in|on|with|using) (?:the |this |that )?search (?:box|bar|field))?", boxed = Rule(#"\bsearch (?:box|bar|field)\b"#)
     private static let trails = Rule(#"(?:\.\.+|…)\W*$|\b(?:for|some|a|an|the|to|and|or|like|uh|um|uhm)\W*$"#, .caseInsensitive)
-    private static let hunt = Rule("(?:search|look)(?: up)?(?: (?:on )?(\(whereTo)))?\(inBox) for (.+?)\(inBox)(?: on (\(whereTo)))?|search(?: up)? (?!for\\b)(.+?)(?: on (\(whereTo)))?|look up (.+?) on (\(whereTo))|(google) (.+)")
+    private static let hunt = Rule("(?:search|look)(?: up)?(?: (?:on )?(\(whereTo)))?\(inBox) for (.+?)\(inBox)(?: on (\(whereTo)))?|search(?: up)? (?!for\\b)(.+?)\(inBox)(?: on (\(whereTo)))?|look up (.+?) on (\(whereTo))|(google) (.+)")
     private static let odd = Rule(#"[+#@$%&/\\*=<>]"#)           // "C++" does not survive being cut to plain words
     private static let question = Rule(#"^(?:what|who|how|why|where|when|which|is|are|do|does|did|can|could|will|would|should|tell|read)\b"#)
     private static let spelledOut = Rule(#"^\W*(?:(?:hey|terp|can you|could you|please|just|now|ok|okay)[ ,]+)*(?:open|go to|take me to|bring up|pull up)(?: up)? ((?:[a-z0-9-]+(?:\.| dot ))+(?:com|org|net|io|ai|gg|dev|app|fun|tv|xyz|co|so|us|uk|edu|gov))(?: (?:for me|please))*\W*$"#, .caseInsensitive)
@@ -249,7 +258,10 @@ public enum Reflexes {
 
     // MARK: more than one thing in a sentence
 
-    private static let then = Rule(#"[\s,.;]*\b(?:and then|and|then)\b,?\s+(?=(?:(?:can|could) you |please |also |just |go ahead and |maybe )*(tell|open|go|click|play|search|scroll|refresh|reload|pause|read|write|close|quit|show|find|type|press|turn|what|give|like|check|look|summarize|explain|mute|skip|drag|move|switch|let me know|see|describe|full ?screen|maximize|minimize|put|make|set|start|post|send|reply|delete|buy|follow)\b)"#, .caseInsensitive)
+    /// One of what was found: "pick a song", "choose the second one". But "compare and choose a laptop" is all one search.
+    private static let aResult = #"(?:(?:the|a|an|any|some|me|one of) )*(?:\w+ )?(?:ones?|songs?|videos?|results?|links?|tracks?|playlists?|albums?|mix|something|whatever|first|second|third|last)\b"#
+    private static let quoted = Rule(#"["“”]([^"“”]+)["“”]"#), hums = Rule(#"(?<![\w'’])(?:[Uu]m+|[Uu]h+m*|[Ee]rm+|[Hh]mm+)(?![\w'’])\s*"#)
+    private static let then = Rule(#"[\s,.;]*\b(?:and then|and|then)\b,?\s+(?=(?:(?:can|could) you |please |also |just |go ahead and |maybe )*((?:hit|press) (?:play|pause|enter|return)|(?:pick|choose|select)(?= "# + aResult + #")|rewind|fast forward|unmute|unpause|tell|open|go|click|play|search|scroll|refresh|reload|pause|read|write|close|quit|show|find|type|press|turn|what|give|like|check|look|summarize|explain|mute|skip|drag|move|switch|let me know|see|describe|full ?screen|maximize|minimize|put|make|set|start|post|send|reply|delete|buy|follow)\b)"#, .caseInsensitive)
     private static let sentence = Rule(#"[.!;]+\s+(?=(?:(?:can|could) you |please |also |just |then |now )*(open|go to|click|play|pause|search|scroll|close|switch|mute|refresh|reload|tell me|read|show me|press)\b)"#, .caseInsensitive)
     private static let firm = Rule(#"^(?:open|go to|go back|click|play|pause|search|scroll|close|switch to|mute|unmute|refresh|reload)\b"#)
     private static let more = Rule(#"(?:\b(?:and|then)\b|,)(?: (?:and|then|also|please|just|there|in it|can you|could you))* (?:draw|sketch|paint|write|type|jot|put|add|make|create|set|start|play|pause|search|find|look|go|open|close|click|press|scroll|read|tell|show|send|post|save|copy|paste|fill|turn|move|change|rename|delete|remove|pick|select|calculate|check|give|summarize|explain)\b"#, .caseInsensitive)
@@ -259,7 +271,7 @@ public enum Reflexes {
         let t = hello.replace(text, "")
         return more.find(t).map { Words.clean(String(t[..<$0.range.lowerBound])).count > 1 } ?? false          // "No, just open the folder" is one thing
     }
-    private static let afterSearch: Set<String> = ["tell", "open", "click", "play", "read", "scroll", "what", "summarize", "explain", "give"]
+    private static let afterSearch: Set<String> = ["tell", "open", "click", "play", "read", "scroll", "what", "summarize", "explain", "give", "pick", "choose", "select", "hit play", "press play"]
 
     /// "Open Hacker News and tell me the top story" is two requests, "search for salt and pepper" is one.
     public static func parts(_ text: String) -> [String] {
@@ -268,7 +280,8 @@ public enum Reflexes {
         var out: [String] = [], at = text.startIndex, hunting = hunt.start(plain(text)) != nil
         // "Open Discord. Click general." The first has to be a command: "my sister moves on Monday. Write her a card" is one request.
         let ends = firm.has(plain(text)) ? sentence.all(text) : []
-        for m in (then.all(text) + ends).sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where m.range.lowerBound > at {
+        let word = quoted.all(text).map(\.range)                      // what stands in quotation marks is not taken apart
+        for m in (then.all(text) + ends).sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where m.range.lowerBound > at && !word.contains(where: { $0.contains(m.range.lowerBound) }) {
             if hunting, out.isEmpty, !afterSearch.contains((m[1] ?? "").lowercased()) { continue }
             out.append(String(text[at..<m.range.lowerBound]))
             at = m.range.upperBound
@@ -290,7 +303,7 @@ public enum Reflexes {
     public static func shaped(_ text: String) -> Bool {
         let said = plain(text), w = said.split(separator: " ").map(String.init)
         if said.isEmpty { return false }
-        if spelled(text) != nil || rolls(said) || paces.full(said) != nil { return true }
+        if Film.complete(said) || spelled(text) != nil || rolls(said) || paces.full(said) != nil { return true }
         if fixed.contains(where: { $0.0.full(said) != nil }) || longer(said) { return true }
         if let a = arrange(said) { return a.count == 2 }               // after one window there may come another
         if parts(text).count > 1 || w.count > 6 || joinedUp.has(said) || unfinished.contains(w.last!) || hunt.full(said) != nil { return false }
@@ -359,6 +372,13 @@ public enum Reflexes {
         if let want = asksHow(said), let s = screen, let path = command(want, s.menuCommands()) { return .how(want, path) }
         if desktop?.has(said) != true, let url = homes[said], said.contains(" ") { return .go(url, said) }          // "Google Maps" is a place, not a search for maps
         if screen != nil, ponders(text) { return nil }
+        if let s = screen, s.isBrowser, let f = Film.asked(said) {
+            let rows = look()                               // first, or the address is the one of the tab before
+            if Film.isOpen(s.url) { return .film(f) }
+            if f == .ad, let r = Film.skipButton(rows) { return .click(r) }
+        }
+        let quotes = quoted.all(text)
+        if quotes.count == 1, let q = quotes[0][1], let m = hunt.full(plain(quoted.replace(text, " \(stand) "))), m.groups.contains(stand) { return hunting(m, text, screen, look, exactly: q) }
         if let m = hunt.full(said) { return hunting(m, text, screen, look) }
         if let (seconds, what) = clock(said) { return .step(["do": "timer", "seconds": String(seconds), "for": what]) }
         if screen != nil, rolls(said) { return .roll(Rule(#"\bup\b"#).has(said) ? "up" : "down", said.contains("slow")) }
@@ -402,6 +422,11 @@ public enum Reflexes {
         }
         if theirs { return nil }
         let rows = look()
+        if press, let other = ["play": "pause", "pause": "play"][want], named(want, rows) == nil {          // "hit play": the button of the video, or else whatever is playing
+            func button(_ w: String) -> Row? { rows.first { $0.kind.pressable && $0.enabled && Rule("\(w)(?: video)?(?: \\(\\w+\\))?", .caseInsensitive).full($0.label) != nil } }
+            if let r = button(want) { return .click(r) }
+            return button(other) == nil && candidates(want, rows).isEmpty ? pc(want) : nil          // it plays already, and the key would stop it
+        }
         if let r = named(want, rows, going: !press) ?? named(bare, rows, going: !press) { return .click(r) }
         let several = [want, bare].lazy.map { candidates($0, rows, going: !press) }.first { $0.count > 1 } ?? [], which = (2...9).contains(several.count) ? Reflex.choose(inOrder(several)) : nil
         return press && which != nil ? which : screen.flatMap { menuMatch(said, $0) ?? menuMatch(want, $0) } ?? which
@@ -422,11 +447,13 @@ public enum Reflexes {
         return hits.count == 1 ? .menu(hits[0]) : nil
     }
 
-    private static func hunting(_ m: Rule.Match, _ text: String, _ screen: Screen?, _ look: () -> [Row]) -> Reflex? {
-        if odd.has(text) || trails.has(text) || parts(text).count > 1 { return nil }          // "search for some...": the rest is still to come
-        guard let what = [m[2], m[4], m[6], m[9]].compactMap({ $0 }).first.map({ Words.original($0, in: text) }) else { return nil }
+    private static let stand = "quotedwords", entered = Rule(" and (?:hit|press) (?:enter|return)$")
+    /// `exactly`: these words stood in quotation marks, so they are taken as they are.
+    private static func hunting(_ m: Rule.Match, _ text: String, _ screen: Screen?, _ look: () -> [Row], exactly: String? = nil) -> Reflex? {
+        if parts(text).count > 1 || exactly == nil && (odd.has(text) || trails.has(text)) { return nil }          // "search for some...": the rest is still to come
+        guard let what = exactly ?? [m[2], m[4], m[6], m[9]].compactMap({ $0 }).first.map({ hums.replace(Words.original(entered.replace($0, ""), in: text), "").trimmingCharacters(in: .whitespaces) }), !what.isEmpty else { return nil }
         let site = [m[1], m[3], m[5], m[7], m[8]].compactMap { $0 }.first
-        if question.has(Words.joined(what)) || what.split(separator: " ").count > 12 || itself.contains(Words.joined(what)) { return nil }      // an answer is wanted, not results
+        if exactly == nil, question.has(Words.joined(what)) || what.split(separator: " ").count > 12 || itself.contains(Words.joined(what)) { return nil }      // an answer is wanted, not results
         let rows = screen == nil ? [] : look()               // first, or the address is the one of the tab before
         let host = screen.flatMap { URL(string: $0.url)?.host } ?? ""
         let here = engines.first { URL(string: $0.value)?.host.map { host == $0 || ("." + host).hasSuffix("." + $0.replacingOccurrences(of: "www.", with: "")) } ?? false }?.key

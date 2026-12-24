@@ -17,7 +17,9 @@ final class Fake: Screen {
     func press(_ r: Row) throws { if let failing { throw failing }; did.append("press \(r.label)"); pressed.append(r.id); onPress(self, r) }
     func set(_ r: Row, _ v: String, add: Bool) throws { did.append("set \(r.label)=\(v)"); let i = rows.firstIndex { $0.id == r.id }!; rows[i].value = add ? rows[i].value + v : v; at = r.id }
     func type(_ t: String) throws { did.append("type \(t)") }
-    func key(_ c: String) throws { did.append("key \(c)") }
+    var onKey: (Fake, String) -> Void = { _, _ in }, takes = true
+    func key(_ c: String) throws { did.append("key \(c)"); onKey(self, c) }
+    func focus(_ r: Row) throws { if takes { at = r.id } }
     var onScroll: (Fake) -> Void = { _ in }, selection: String?, place: CGRect?, stuck = false
     var scrolling: Error?
     func scroll(_ w: String) throws { if let scrolling { throw scrolling }; did.append("scroll \(w)"); onScroll(self) }

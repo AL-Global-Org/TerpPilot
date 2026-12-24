@@ -43,6 +43,7 @@ Mac Gatekeeper blocks it until you do that.
 
 - **At once, without a model:** open and quit apps, press a button by its name, menu commands, tabs, scrolling, volume, playing, dark mode,
   timers and reminders ("remind me in ten minutes to call mom"), "search YouTube for lofi", "where is the search field?", "remember that …"
+- **Videos on YouTube:** "skip ahead 30 seconds", "go back a minute", "jump to 2:30", "start it over", and "skip the ad", which waits for the Skip button. No model is needed.
 - **Half a sentence:** after "Open…" Terp waits longer, then asks "Open what?" and puts the rest to it. It never guesses the other half.
 - **Numbers:** when two buttons have the same name, each gets a number, and you say "the second one". "Show numbers" puts one on every control.
 - **Looking for something:** "scroll down until you see the refund policy", then "next one".
@@ -162,7 +163,7 @@ The code as it is now:
 | The practice window made private | Not read, not pressed by name, by an older step or by its place. Pressed again once it was allowed |
 | Dragging the bar about with a made-up mouse | 33 of 33 in two runs. Two other runs had two misses each, at different places, probably from the real mouse being moved |
 | Longer requests, Apple's model on this Mac | 14 of 14 on the last run, 2 s in the middle. Of seven runs before that, six had all 14 right and one had 13. The app was tuned on these tasks. Of 16 requests it had not seen, in other windows, 10 were right, 3 asked back and 3 were wrong; the causes of those three were then fixed |
-| Unit tests | 305 of 305 |
+| Unit tests | 319 of 319 |
 
 In the first game row, a script chose the moves. A model needs about 2 to 7 s for each move there, more when it is busy.
 
@@ -191,6 +192,7 @@ If Terp disappears, open it again, and look at what your last request has done b
 - the current version on the real accessibility path, and in it: replacing selected text, taking back dictation, moving windows, and the ring that
   points at a menu command
 - other apps and real websites, which need the Accessibility permission
+- moving a YouTube video, and skipping an ad, through the app itself. The keys were tried on the real page, the rest on a stand-in
 - a live microphone and a real voice
 - Claude Code and a Claude API key: only the reading of their answers, finding Claude Code, and what it says when signed out
 - the **Sign in** button to its end, for Claude Code and for Antigravity

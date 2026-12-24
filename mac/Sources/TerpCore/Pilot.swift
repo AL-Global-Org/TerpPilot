@@ -215,7 +215,7 @@ public final class Pilot: @unchecked Sendable {
         let again = sought.flatMap { Reflexes.onward.full(Reflexes.plain(text)) != nil && $0.screen.key == screen?.key ? $0 : nil }
         guard let hit = again != nil ? .onward : Reflexes.find(text, screen: screen, desktop: desktop, rolling: rolling, rows: look) else { return nil }
         // Nobody else can do these better. What goes wrong with them is told, not handed to a brain, which would set the timer twice, or undo what it should not.
-        let own = switch hit { case .scroll, .arrange, .seek, .onward, .watch, .unwatch, .numbers, .aloud, .how, .step: true; default: false }
+        let own = switch hit { case .scroll, .arrange, .seek, .onward, .watch, .unwatch, .numbers, .aloud, .how, .step, .film: true; default: false }
         emit(.began); dropNumbers(); endGuide()
         if case .scroll = hit {} else if case .pace = hit {} else if case .roll = hit {} else { stopRolling() }
         let t = Date()
@@ -250,6 +250,9 @@ public final class Pilot: @unchecked Sendable {
                     try s.key("return")
                 } else if let address { screen = try desktop.go(address, from: screen) } else { return nil }
                 note("Searched for \(what)")
+            case .film(let f):
+                guard let said = try await film(f) else { return nil }
+                if !said.isEmpty { note(said) }
             case .quit(let name):
                 try desktop.quit(name); note("Quit \(name.capital)")
             case .erase:
@@ -305,6 +308,76 @@ public final class Pilot: @unchecked Sendable {
             if halted { return finish(.stopped, "", aloud: false) }
             if own || held { return finish(.fail, plainly(error)) }          // after a yes, nobody begins again from the start
             return nil                                      // the brain may know another way
+        }
+    }
+
+    // MARK: videos
+
+    /// How long to wait for the Skip button of an advert.
+    var patience = 8.0
+    /// Moves the YouTube video in front. Gives what was done, or nothing when its controls are not there.
+    private func film(_ f: Film) async throws -> String? {
+        guard let s = screen else { return nil }
+        try s.read()
+        let there = try await pastAd(s)
+        if there, f == .ad || f == .next { return "Skipped the ad" }
+        if f == .ad { throw Trouble("I see no ad to skip") }
+        if f == .next { try await serve(Step(["do": "pc", "act": "next"])); return "" }
+        guard let bar = Film.slider(s.rows) else { return nil }
+        let length = Film.length(s.rows), before = Double(bar.value)
+        if case .to(let n) = f, let length, n > length { throw Trouble("the video is only \(Reflexes.lasting(length)) long") }
+        // Anywhere else these keys would be letters.
+        try s.focus(bar)
+        for _ in 0..<10 where s.focused()?.id != bar.id { try check(); try? await Task.sleep(for: .milliseconds(40)) }
+        func press(_ keys: [String]) async throws {
+            for k in keys {
+                try check()
+                guard s.focused()?.id == bar.id else { throw Trouble("the video did not keep the cursor, so I stopped") }
+                try s.key(k); try? await Task.sleep(for: .milliseconds(15))
+            }
+        }
+        func now() -> Double? { try? s.read(); return Film.slider(s.rows).flatMap { Double($0.value) } }
+        var aim: Double?
+        switch f {
+        case .by(let n):
+            if let keys = Film.keys(by: n) { try await press(keys) }
+            else {                                          // far: one step wakes the clock of the video, and from there it is a moment
+                try await press([n < 0 ? "left" : "right"]); try? await Task.sleep(for: .milliseconds(300))
+                guard let at = now(), let keys = Film.keys(to: max(0, Int(at) + n), of: length) else { throw Trouble("that is too far for me to move it") }
+                if let length, Int(at) + n > length { throw Trouble("the video is only \(Reflexes.lasting(length)) long") }
+                try await press(keys)
+            }
+        case .to(let n):
+            guard let keys = Film.keys(to: n, of: length) else { throw Trouble("that is too far for me to move it") }
+            aim = Double(n); try await press(keys)
+        case .ad, .next: break
+        }
+        let end = Date().addingTimeInterval(1.5)
+        while true {                                        // done is only said of what was seen
+            try check()
+            guard let at = now(), let before else { break }          // no clock to see it by
+            if let aim { if abs(at - aim) < 15 { break } } else if at != before || at < 1 || length.map({ Int(at) >= $0 - 1 }) == true { break }
+            if Date() > end { throw Trouble("I pressed the video's keys, and it did not move") }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        switch f {
+        case .by(let n): return "Moved \(n < 0 ? "back" : "ahead") \(Reflexes.lasting(Film.near(n)))"
+        case .to(let m): let n = m < 3 ? 0 : Film.near(m); return n == 0 ? "Started it over" : "Moved to \(n >= 3600 ? "\(n / 3600):\(String(format: "%02d", n % 3600 / 60))" : "\(n / 60)"):\(String(format: "%02d", n % 60))"
+        case .ad, .next: return ""
+        }
+    }
+    /// Presses Skip once there is one. Most adverts have it after five seconds, and short ones are over by then. Was there an advert?
+    private func pastAd(_ s: Screen) async throws -> Bool {
+        var was = false, pressed = false
+        let end = Date().addingTimeInterval(patience)
+        while true {
+            try check()
+            let button = Film.skipButton(s.rows)
+            if button == nil, !Film.hasAd(s.rows) { return was }
+            was = true
+            if let button, !pressed { try s.press(button); pressed = true }
+            if Date() > end { throw Trouble(pressed ? "I pressed Skip, and the ad is still there" : "an ad is playing, and YouTube does not let me skip it yet") }
+            try? await Task.sleep(for: .milliseconds(200)); try s.read()
         }
     }
 

@@ -437,6 +437,11 @@ public final class AXScreen: Screen, @unchecked Sendable {
 
     // MARK: keys. They go to this app only, so they work while it is behind another window.
 
+    public func focus(_ r: Row) throws {
+        try check(); try mine()
+        guard AX.set(try element(r), kAXFocusedAttribute, kCFBooleanTrue) == .success else { throw Trouble("\(r.name.json) does not take the cursor") }
+    }
+
     public func key(_ combo: String) throws {
         guard let c = Chord(combo), let code = Keys.code(c.key) else { throw Trouble("there is no key called \(combo.json)") }
         try check(); try mine()
