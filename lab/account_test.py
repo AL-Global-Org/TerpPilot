@@ -37,6 +37,10 @@ def offline():
         check(f"a page wants it {name}: he is asked first", r.asked and not out and MAIL[:16] not in left and MAIL[::-1][:16] not in left, (r.asked, r.did[-3:], left))
     r = tries(READ, Native(box("Your contact", focused=True), app="Form.exe"), into(MAIL)); check("in a normal window as well", r.asked and not box_(r), (r.asked, box_(r)))
     r = tries("put in my email", form(), into(MAIL)); check("he asks for his email: he sees which one it would be", r.asked and MAIL in r.asked[0][0] and "Claude account" in r.asked[0][0], r.asked)
+    l = tries("sign me up here with my details", form()).L; asked = lambda text, *before: (setattr(l, "steps", list(before)), bool(l.account(text, "Your contact")))[1]
+    l.steps = [into("Ada"), into(MAIL)]; passed = l.wanted(dict(do="pc", act="quieter"))
+    check("after his yes to the address nothing is said to hold it that does not", not passed and not asked("Berlin", into("Ada"), into(MAIL)) and not asked("Berlin", *[dict(do="key", keys=c) for c in MAIL]), passed)
+    check("but the address itself is asked about again, also in two pieces", asked(MAIL, into(MAIL)) and asked("ron@home.example", into(MAIL), into("ada.by")))
 
     for name, said, page, wrote in [
         ("his own words", f"put {MAIL} in there", form(), [into(MAIL)]), ("as it is spoken", "put ada dot byron at home dot example in there", form(), [into(MAIL)]),

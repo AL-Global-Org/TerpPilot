@@ -41,7 +41,7 @@ Setup asks what you want to run on, installs what is missing after you say yes, 
 
 **Then start it with `start.cmd`, press Ctrl+Alt+L and talk.** Press the keys again to hang up. **[Ten things to say first](docs/FIRST.md)** shows you around.
 
-Say "update yourself" to get a new version, or run `update.cmd`. Both keep your settings. `remove.cmd` removes it and asks about each thing first.
+Say "update yourself" to get a new version (from 0.5.0 on), or run `update.cmd`. Both keep your settings. `remove.cmd` removes it and asks about each thing first.
 
 ### Pick what it runs on
 

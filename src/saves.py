@@ -176,7 +176,9 @@ class Save:
         self.process = None if self.page else native.k.OpenProcess(0x1000, False, self.pid or 0)      # how it ended can only be asked by who held on to it
         self.title = title = native.title(self.top)
         self.star = not self.page and bool(STAR.search(title))
-        self.file = None if self.page else of_title(title, self.pid)
+        file = None if self.page else of_title(title, self.pid)
+        self.other = file if self.hwnd != self.top and any(r["role"] in BOXES for r in window.rows.values()) else None      # "Save as" asks for a name: the file in the title is the old one then, and it stays as it is
+        self.file = None if self.other else file
         self.was, self.text = self.file and stamp(self.file), None if self.page else written(self.top)
         self.boxes = set(boxes(self.hwnd, self.top))
         self.since, self.began = time.time(), time.perf_counter()        # right before the press
@@ -214,12 +216,14 @@ class Save:
     def titled(self):
         """Has the title lost its mark, or does it say "Letter - Saved to this PC" by now?"""
         now = native.title(self.top)
+        if self.star and not self.alone and not STAR.search(now) and flat(STAR.sub("", self.title)) != flat(now) and not (self.text and written(self.top) == self.text):
+            return False                        # he is in another tab by now. That one has no mark, and says nothing about this text
         return not STAR.search(now) if self.star else bool(KEPT.search(now)) and not OPEN.search(now) and not KEPT.search(self.title)
 
     def on_disk(self):
         """True: the file holds what was to be saved. False: it is still the old one. Nothing: no file is known."""
         file = self.file or not self.page and of_title(native.title(self.top), self.pid)        # a new text has its name only now
-        if not file:
+        if not file or file == self.other:
             return None
         now = stamp(file)
         if (file, now) != getattr(self, "looked", None):        # a large file is not read again sixty times a second
@@ -249,7 +253,7 @@ class Save:
             return ""                           # the page asks something first: "Overwrite Rome?" is not Rome in the list
         mine, offers = [flat(t) for _, t in self.filled if len(flat(t)) > 2], {flat(r.get("label")) for r in window.body if r["role"] == "ListItem" and r.get("selected") is not None} if self.page else ()        # what a box offers to pick from is no list of his
         lines = Counter(now)                    # one more order for Ada is one more line, also when it says the same
-        if hit := next((t for t in now if lines[t] > self.lines[t] and (t in new or self.lines[t]) and t not in offers and any(proof.within(x, t) for x in mine)), None):
+        if hit := next((t for t in now if lines[t] > self.lines[t] and (t in new or self.lines[t]) and t not in offers and any(proof.within(x, t) for x in mine) and not proof.bad(proof.around(t, mine))), None):
             return "it is listed: " + hit
         labels = {flat(l) for l, _ in self.filled}
         boxes = [r for r in rows.values() if r["role"] in BOXES and flat(r.get("label")) in labels]
@@ -386,7 +390,7 @@ class Save:
         def check():
             if not free():
                 raise Gone
-        was, end = self.state, time.perf_counter() + (wait if self.state != "yes" else 2.5)
+        was, how, end = self.state, self.how, time.perf_counter() + (wait if self.state != "yes" else 2.5)
         while time.perf_counter() < end:
             time.sleep(.1)
             if not free():
@@ -395,6 +399,8 @@ class Save:
                 self.asked()
                 if self.state == "no":
                     return f"It was not saved after all: {self.why}."
+                if self.state == "asks" and how == "closed" and not any(r["role"] in BOXES for r in self.press.rows.values()):
+                    return self.say()           # "Save the changes?" had closed, and only now the program asks for a name
                 self.state = "yes"
             elif not native.u.IsWindow(self.hwnd):
                 return ""

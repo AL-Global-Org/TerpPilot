@@ -4,7 +4,7 @@ All of it is in .update, beside src: new/ holds the files that change, old/ what
 One file after the other is replaced, each in one step, so there is never a moment without something to start. Whatever was cut off (the power, a crash) is settled at the next start,
 before anything of the program is loaded: start.py asks settle(). Then either all of the old version is there or all of the new one.
 
-    ready -> switching -> trying -> done        the new one said within a minute that it is up
+    ready -> switching -> trying -> done        the new one said in time that it is up
                       \\--------\\-> back        and here all files are as before
 
 The next version reads the plan that this one wrote, so its words stay as they are. Only what comes with Python is used here: the program's own packages may be what is broken.
@@ -211,13 +211,13 @@ def ended(pid, wait):
 
 
 def run(home):
-    """The switch itself, in a program of its own. The one that is to be replaced ends as soon as this one is there."""
+    """The switch itself, in a program of its own. The one that is to be replaced ends once this one is there and it has finished what he is at."""
     root, why = home.parent, ""
     with lock(home, 10) as mine:
         plan = read(home)
         if not mine or not plan or plan["state"] != "ready":
             return
-        if not ended(plan["pid"], 60):          # it goes on running, so nothing is changed and nothing started
+        if not ended(plan["pid"], 700):         # longer than leave() in renew.py takes. It goes on running, so nothing is changed and nothing started
             return back(home, plan, "I did not close in time")
         try:
             forth(home, plan)

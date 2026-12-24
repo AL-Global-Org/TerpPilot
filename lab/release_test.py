@@ -73,6 +73,7 @@ check("get.ps1 can read it", (m := re.search(looks, sums)) and m[2] == "1.2.0", 
 with zipfile.ZipFile(path) as z:
     check("Windows line ends for PowerShell and cmd, and nothing else is changed", b"\r\n" in z.read("TerpPilot/get.ps1") and z.read("TerpPilot/start.cmd").endswith(b"\r\n") and z.read("TerpPilot/VERSION") == b"1.2.0\n", z.read("TerpPilot/VERSION"))
 notes = (out / "notes.md").read_text("utf-8")
+check("who has a version from before 0.5.0 learns that only update.cmd brings a new one", "(from 0.5.0 on)" in notes.split("\n")[0] and "before 0.5.0 only that" in NOTES.split("\n## ")[0], (notes[:200], NOTES[:300]))
 check("links in the notes lead to that release, and those to other places stay", "](https://github.com/OnlyTerp/TerpPilot/blob/v1.2.0/docs/MODELS.md)" in notes and "](https://example.com/a)" in notes and "1.1.9" not in notes, notes)
 (top / "src/app.py").write_text("half done\n")
 check("something is not committed: refused", "src/app.py" in stops(release.make, top, out))

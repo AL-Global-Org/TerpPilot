@@ -797,7 +797,7 @@ class TerpPilot:
         self.lines = None                   # what the brain is writing right now, step by step
         self.meant = None                   # what a yes was asked for that no longer counts, and what was selected then
         self.read_up = None, 0, set()       # the abilities this brain was told in full: which brain, how much it had forgotten, and their names
-        self.shown = self.telling = None    # the window as the brain knows it: which brain, how much it had forgotten, how much it had been told by then, the text, and how often only changes since; the same for the question that is being written
+        self.shown = self.telling = None    # the window as the brain knows it: which brain, how much it had forgotten, how much it had been told by then, the text, how often only changes since, and in which question all of it stood; the same for the question that is being written
         self.near = {}                      # when the goal reaches into other windows: those that were read along with this one, by number
         self.sheet = self.pictured = None   # the picture that goes with the next question, and the last one the brain got
         self.open = False                   # the last job ended with a question of ours, so a bare name can be his answer
@@ -949,8 +949,13 @@ class TerpPilot:
         mail = getattr(getattr(self, "brain", None), "knows", "") if text else ""
         if not mail or mail.casefold() in there.casefold():
             return ""
-        bits = "".join(str(s.get("value") or s.get("text") or (len(str(s.get("keys", ""))) == 1 and s["keys"]) or "") for s in self.steps[-60:] if s.get("do") in ("set", "type", "key"))
-        return mail if disguise.address(text, self.spoken, mail, there) or bits and disguise.address(bits[-200:] + text, self.spoken, mail, there) else ""
+        found, bits = lambda x: disguise.address(x, self.spoken, mail, there), ""
+        if found(text):
+            return mail
+        sent_ = [str(s.get("value") or s.get("text") or (len(str(s.get("keys", ""))) == 1 and s["keys"]) or "") for s in self.steps[-60:] if s.get("do") in ("set", "type", "key")]
+        for bit in sent_ if sent_ and found("".join(sent_)[-200:] + text) else ():
+            bits = "" if found((bits + bit)[-200:]) else bits + bit         # it was whole there already and had its yes, so only what came after that counts
+        return mail if bits and found(bits[-200:] + text) else ""
 
     def hidden(self, text, seen, host=None, talk=False, also=""):
         """What of this is a number or an address from the screen, whatever it is written like, also spread over several steps of this request.
@@ -1311,6 +1316,8 @@ class TerpPilot:
                 raise Stop(f"{row.get('label')!r} is disabled")
             if hasattr(window, "his") and window.his(row) or do == "set" and secret(row, window) or row.get("is_password"):
                 raise His()
+            if do == "set" and step.get("add") and str(row.get("value") or "").strip() and not hasattr(window, "tap") and knobs.rich(window, row):
+                raise Stop("nothing was changed: this box only takes all of its text anew, and the links, pictures and bold words in it would be lost. Click into it, press ctrl+end, then use type")
             if do == "click" and row["role"] == "ComboBox":
                 raise Stop("do not open a drop-down; use set with one of its options")
         page, has = hasattr(window, "tap"), lambda: getattr(window, "painted", None)        # has: something was found in its picture
@@ -1579,6 +1586,8 @@ class TerpPilot:
 
     def follow(self, save, press):
         """Look what comes of a press that saves, or of the answer to what such a press asked."""
+        for s in self.saves.values():           # pressing something that was there before is no answer to that saving, and what the window shows after it no news of it
+            s.alone = s.alone and (press.window != s.press.window or press.step["do"] == "click" and proof.flat(press.name) not in {t[:60].rstrip() for t in s.press.words})
         if save:
             self.saves[save.top] = self.kept = save
         elif (was := next((s for s in self.saves.values() if s.state == "asks" and s.top == saves.root(press.window)), None)):
@@ -1592,7 +1601,8 @@ class TerpPilot:
     def unsaved(self, shows=()):
         """What was to be saved, and nobody can say that it is. shows: the checks of the brain that hold, which may show it in their own way."""
         holds = [x for x in shows or () if self.saves and self.window and self.window.holds(x)]
-        return next((s for s in self.saves.values() if s.state != "yes" and not (s.state != "no" and s.shown(holds))), None)
+        since = lambda s: holds if s.alone else [x for x in holds if any(len(t) > 2 and proof.flat(t) in proof.flat(x) for _, t in s.filled)]       # something else was pressed after it: then only what names something that was filled in
+        return next((s for s in self.saves.values() if s.state != "yes" and not (s.state != "no" and s.shown(since(s)))), None)
 
     def spot(self, step, window, row):
         """The place in the picture that a step means. Raises when that is not clear."""
@@ -2025,8 +2035,8 @@ class TerpPilot:
             """What needs no model. Gives how it ended, or nothing if there is something left for the brain."""
             nonlocal second
             pieces = tongue.parts(goal)
-            if len(pieces) > 1 and any(when.asked(reflex.plain(tongue.en(x))) for x in pieces[:-1]):
-                return None                     # "wake me at seven and play music": the music is for seven, too
+            if len(pieces) > 1 and any(when.asked(x) or reflex.clock(x) for x in (reflex.plain(tongue.en(p)) for p in pieces[:-1])):
+                return None                     # "wake me at seven and play music": the music is for seven, too. "Ein Timer auf 1 Stunde und 30 Minuten" is one timer
             if quick and len(pieces) > 1:
                 return None
             if len(pieces) > 1 and self.recollect("knows", goal):       # "set the customer to Theo and set the quantity to two" was one way
@@ -3322,7 +3332,7 @@ class TerpPilot:
         may = (not (doubt and len(now) < 5000) if slow else len(now) >= LARGE) if may is None else may        # what went wrong is found sooner in the whole of it than in what changed
         may = may and last and last[:2] == (self.brain, cut) and self.sent - last[2] < AGAIN
         less = may and (slow or last[4] < PARTS and not (doubt and last[4]) and self.sent < 1.5 * self.brain.long) and changes(last[3], now) or None         # long: Claude Code sums up a very long talk by itself, and then the window is gone from it
-        self.telling = self.brain, cut, last[2] if less else self.sent + len(now), now, last[4] + (last[3] != now) if less else 0
+        self.telling = self.brain, cut, last[2] if less else self.sent + len(now), now, last[4] + (last[3] != now) if less else 0, last[5] if less else None
         return less
 
     def drop(self):
@@ -3349,18 +3359,24 @@ class TerpPilot:
                 getattr(self.brain, "drop", bool)()
             put(steps.add(text))
 
-        more, sheet = {}, self.sheet
-        if sheet and sheet != self.pictured:        # never the same picture twice
-            more = dict(picture=sheet[2].drawn(self.window.painted))
-        self.sent += len(prompt) + 6000 * bool(more)        # how much the brain has been told so far; long memories are slow
         try:
+            more, sheet = {}, self.sheet
+            if sheet and sheet != self.pictured:        # never the same picture twice
+                more = dict(picture=sheet[2].drawn(self.window.painted))
+            self.sent += len(prompt) + 6000 * bool(more)        # how much the brain has been told so far; long memories are slow
             with self.busy:             # one answer after the other: the old one ends first, and with some brains it runs on to its end
+                told, extra = getattr(lines, "telling", None), "" if prompt.startswith("Problem") else getattr(self.brain, "hurry", "")
+                if told and self.shown and told[:5] == self.shown[:5]:
+                    told = self.shown           # "as described before"
+                if told and told[5] is not None and self.brain.forgets(told[5], len(prompt + extra) + 6000 * bool(more)):       # to make room for this question it would forget the window that the changes belong to
+                    prompt, told = f"{prompt}\nAll of the window, as it is now:\n{told[3]}\n", told[:4] + (0, None)
+                    self.sent += len(told[3])
                 with self.posing:
                     if getattr(lines, "unwanted", False):
                         return lines.put(("end", 0))
                     self.posed, self.pictured = lines, sheet if more else self.pictured
-                    self.shown = getattr(lines, "telling", None)        # only now: one that is never put tells the brain nothing
-                self.thought = self.brain.ask(prompt + ("" if prompt.startswith("Problem") else getattr(self.brain, "hurry", "")), feed, **more)
+                    self.shown = told and told[:5] + (getattr(self.brain, "place", None) if told[5] is None else told[5],)       # only now: one that is never put tells the brain nothing
+                self.thought = self.brain.ask(prompt + extra, feed, **more)
                 if not getattr(self.brain, "dropped", False):       # cut off in the middle, the last line is half a step
                     put(steps.end())
                     if not steps.all or any(str(s.get("do")).startswith("unreadable") for s in steps.all):
@@ -3368,8 +3384,9 @@ class TerpPilot:
                     getattr(self.brain, "wrote", str)("\n".join(self.written(s) for s in steps.all if not str(s.get("do")).startswith("unreadable")))
             lines.put(("end", len(steps.all)))
         except Exception as e:
-            self.shown = self.pictured = None       # a question that broke off is not in its memory
-            self.read_up = None, 0, set()
+            if self.posed is lines:
+                self.shown = self.pictured = None       # a question that broke off is not in its memory
+            self.read_up = None, 0, set()           # nor are the abilities that stood in it
             lines.put(("error", e))
         finally:
             steps.cut()

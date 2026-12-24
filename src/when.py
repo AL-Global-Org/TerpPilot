@@ -48,6 +48,7 @@ ALARMS = [re.compile(x) for x in (r"(?:wake|get) me(?: up)? (?P<rest>.+)", rf"{G
 REMINDERS = [re.compile(x) for x in (r"remind me (?P<rest>.+)", rf"{GO}reminder(?: for me)? (?P<rest>.+)", r"(?P<when>.+?) remind me (?P<a>(?:to|about|that) .+)")]
 SPAN = re.compile(rf"(?:in|for) (?P<span>{reflex.SPANS})(?: from now)?")
 VAGUE = re.compile(r"\b(?:this|these|those|every|each|next|weekly|monthly|yearly)\b|\b(?:to|about) (?:that|it)\b")       # the brain sees what he means and can write it down
+OPEN = re.compile(r" (?:in the (?:morning|afternoon|evening)|this (?:morning|afternoon|evening)|at night)$")
 SPEAKS = re.compile(r"\b(?:wake|get me up|alarm|remind|reminder)\b")
 
 
@@ -198,6 +199,8 @@ def asked(said, now=None):
             got = read("every " + first.replace("daily", "day") + " " + got["time"][0]) if set(got) == {"time"} else None
         elif first and first != "new":
             name = name or first
+        if got and "time" in got and not (got["time"]["part"] or got["time"]["noon"]) and OPEN.search(name):
+            return None                         # "at nine to call Ana in the evening": is that nine in the evening, or what the call is?
         if got and (name or alarm) and not (reflex.JOINED.search(name) or VAGUE.search(name) or SPEAKS.search(name) or first in ("recurring", "repeating")):
             step = meant(got, alarm, "wake me" in said or "get me up" in said, now)
             return step and dict(step, **({"alarm": True} if alarm else {}), **({"for": name} if name else {}))

@@ -75,6 +75,8 @@ def rules():
     for text, want in (("Blue mugs, fourteen.", [("blue mugs", 14)]), ("Tea towels, 6, no, 16.", [("tea towels", 16)]), ("Fourteen blue mugs, six tea towels", [("blue mugs", 14), ("tea towels", 6)]), ("Screws 5 mm, 40", [("screws 5 mm", 40)]),
                        ("a hundred and five", [("", 105)]), ("two dozen", [("", 24)]), ("1,200", [("", 1200)]), ("one four", [("", 14)]), ("napkins, for.", [("napkins", 4)]), ("napkins 14, 6", [("napkins", [14, 6])]), ("Napkins none", [("napkins", 0)])):
         check(f"{text!r}", get(text) == want, get(text))
+    for text, want in (("Napkins five, six", [("napkins", [5, 6])]), ("Napkins five. And two more.", [("napkins", 5), ("", 2)]), ("Napkins five and two more", [("napkins", 5), ("", 2)]), ("Napkins, one, four.", [("napkins", 14)]), ("Napkins two fifty.", [("napkins", 250)])):
+        check(f"two counts in one breath are not one number: {text!r}", get(text) == want, get(text))
     check("numbers that sound alike are said digit by digit", [count.told(x) for x in (12, 14, 40, 45, 113)] == ["twelve", "one four", "four zero", "45", "one one three"])
     q = count.Count(Fake(said="")); asked = lambda t: q.quick(reflex.plain(t), None)
     check("ways to begin", all(asked(t) for t in ("Let me count into this table.", "I'll count out loud into the counted column", "Fill in the grades as I say them", "I want to count the stock out loud", "Let's do the stock count", "I'll read the marks out loud")))
@@ -86,6 +88,7 @@ def rules():
     tell(c, "Scratch that."); check("the last one goes out again", "Napkins" not in col(c)); tell(c, "Creme pots 3"); check("letters that English does not have", col(c)["Crème pots"] == "3", col(c))
     said = tell(c, "red mugs", "no, thirteen"); check("a correction after only a name does not touch the row before", col(c)["Crème pots"] == "3" and col(c).get("Red mugs") == "13", (col(c), said))
     tell(c, "Napkins two more"); tell(c, "two more"); check("so many more", col(c)["Napkins"] == "4", col(c))
+    tell(c, "Red mugs thirteen and two more"); check("it stood there already, and so many more go to it, not to the one before", col(c)["Red mugs"] == "15" and col(c)["Napkins"] == "4", col(c)); tell(c, "Red mugs", "no, thirteen")
     said = tell(c, "Done."); check("done says what is still empty", said == ["6 are in. Screws 8 mm is still empty."] and s.mode == "" and not c.on, said)
     s.terppilot.past.jobs()[0][0].back(); check("undo that: all of it", col(c) == {}, col(c))
 
@@ -124,6 +127,11 @@ def rules():
     check("a program where each line needs a yes", refuses(lambda: counting(stock(), risk="Type it in PowerShell")))
     c, s = counting([["Maya Ortiz", ""], ["Leo Brandt", "Absent"], ["Lea Brandt", ""]], "fill in the marks as I say them", ["Student", "Mark"]); tell(c, "Maya seventeen", "Lea absent"); check("a teacher's list, marks written as the others are", col(c) == {"Maya Ortiz": "17", "Leo Brandt": "Absent", "Lea Brandt": "Absent"}, col(c)); tell(c, "Brandt 12"); check("a family name that two have", len(c.doubts) == 1 and c.doubts[0].kind == "two"); c.stop()
     rows = [[f"Part {i}", "10", str(i)] for i in range(1, 9)]; c, s = counting(rows); check("a full column is asked about first", "8 numbers in it already" in c.voice.said[-1]); tell(c, "yes", "part 3, 13", "eleven"); check("and then counted over, a number alone too", [r[2] for r in rows] == ["1", "2", "13", "11", "5", "6", "7", "8"], (rows, c.voice.said)); c.stop()
+    got = []
+    for no in ("No, change nothing.", "no, don't touch that one", "Yes, that one.", "No, not that one, eighteen"): rows = stock(); rows[1][2] = "8"; c, s = counting(rows); tell(c, "red mugs 15", "done", no); got.append(rows[1][2])
+    check("a no with 'nothing' or 'that one' in it is no number, and 'yes, that one' is a yes", got == ["8", "8", "15", "18"], got); got = []
+    for heads, had in ((["Item", "Counted", "Notes"], "5 "), (["Item", "Counted", "Shelf"], "5 "), (["Item", "Count", "Oct"], "54")): c, s = counting([["Mugs", had[0], ""], ["Jugs", had[1].strip(), ""]], heads=heads); got.append(c.fitting([True] * 3, {})); c.stop()
+    check("a list that is filled in part: its own column, or he is asked. A new month beside a full one is still taken", got == [[1], [1, 2], [2]], got)
 
 
 def names():
@@ -158,6 +166,7 @@ def names():
     import gdocs; o = object.__new__(count.Online); o.window, o.key, o.home = Fake(at=dict(window_id=1), url="https://example.com/"), ("x", "spreadsheets", ""), gdocs.Gdocs(Fake()); o.window.read = lambda: o.window; check("another tab is in front of the Google sheet: that is said, and nothing breaks", refuses(o.again))
 
     c, s = counting(some("Flour 500g", "Sugar 1kg", "Salt")); said = tell(c, "Flour 500 g, 12", "Sugar 1 kg, 3"); check("grams in a name are no class and no count", col(c) == {"Flour 500g": "12", "Sugar 1kg": "3"}, (said, col(c), c.doubts)); c.stop()
+    c, s = counting([[x, "", ""] for x in ("Flour 500g", "Coke 2L", "Coke 330ml", "Sugar", "Cable 5 meter 3 mm")]); said = tell(c, "Flour 500 grams, 12", "Coke two liters, five", "Sugar, six kilos", "Cable 5 meters 3 millimeters, 4"); check("grams and liters said in full", col(c) == {"Flour 500g": "12", "Coke 2L": "5", "Sugar": "6", "Cable 5 meter 3 mm": "4"} and not c.doubts, (said, col(c), c.doubts)); c.stop()
     c, s = counting(stock()); tell(c, "Blue mugs 5", "Red mugs 6", "done"); there, c.there = c.there, lambda row: (_ for _ in ()).throw(pc.Trouble("that sheet is not showing")); back = s.terppilot.past.jobs()[0][0].back; check("undo while the sheet is not showing says so", refuses(back)); c.there = there; back(); check("and the next undo still takes back all of it", col(c) == {}, col(c))
 
     c, s = counting(stock()); tell(c, "Red mugs, five"); said = tell(c, "Do you have five of the blue mugs?", "six"); check("a customer asks: nothing is written, not even by the next number alone", col(c) == {"Red mugs": "5"} and said == ["Blue mugs, five, later.", "Tea towels, six, later."], (col(c), said))

@@ -221,7 +221,7 @@ def until(test, wait):
 def typing(hwnd):
     """Wait until he is not typing in this very window: his letters would get the ctrl. Moving the mouse is not typing."""
     last, end = (c.c_uint * 2)(8), time.perf_counter() + 2
-    pressed = lambda: any([u.GetAsyncKeyState(k) & 1 for k in range(8, 256) if k not in MODS])          # since it was asked last, and all of them are asked
+    pressed = lambda: any([native.since(k, "chords", u.GetAsyncKeyState) & 1 for k in range(8, 256) if k not in MODS])          # since it was asked last, and all of them are asked
     if u.GetForegroundWindow() != hwnd or not u.GetLastInputInfo(last) or (native.k.GetTickCount() - last[1]) & 0xFFFFFFFF > 250:
         return
     pressed()

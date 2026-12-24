@@ -18,6 +18,9 @@ from pathlib import Path
 import psutil
 
 import copies
+import late
+import native
+import pc
 import scheduler
 import tidy
 import undo
@@ -297,9 +300,13 @@ class Backup:
         if not step.get("to") and not at and (same := [p for p in self.plans.values() if set(folders) <= {f for f, _ in p["from"]}]):
             return self.go(same[0])             # "back up my documents": as it is set up
         root, drive, where = self.target(step.get("to"))
-        below = f"Backup of {platform.node() or 'this PC'}" if Path(root).parent == Path(root) else ""        # two PCs can share a drive
+        below = f"Backup of {platform.node() or 'this PC'}" if Path(root).parent == Path(root) or root.startswith("\\\\") else ""        # two PCs can share a drive, and a folder in the network
         base, names, pairs = os.path.join(root, below) if below else root, {copies.EARLIER.casefold()}, []
-        known = {f: n for p in self.plans.values() if p["root"] == root for f, n in p["from"]}         # two folders of one name must not end up in one, also when they come from two plans
+        try:
+            ever = json.loads((self.dir / "names").read_text("utf-8"))          # {folder: what its copy is called}, also of backups that are over: their copies are still there
+        except (OSError, ValueError):
+            ever = {}
+        known = {**ever, **{f: n for p in self.plans.values() if p["root"] == root for f, n in p["from"]}}         # two folders of one name must not end up in one, also when they come from two plans
         names |= {n.casefold() for n in known.values()}
         for f in folders:
             if Path(base).is_relative_to(f) or Path(f).is_relative_to(base):
@@ -322,6 +329,7 @@ class Backup:
             return "Okay, nothing is set up."
         with self.lock:
             self.put(p)
+            copies.write(self.dir / "names", {**ever, **dict(pairs)})
         undo.note(self.host, "setting", f"{what}: {'backed up as before' if old else 'not backed up any more'}. The copies that are there stay.", lambda: self.back(p, old))
         if not at:
             return self.go(p)
@@ -458,7 +466,7 @@ class Backup:
         text = f"{name} copied {some(n, 'file')}, {size(r['bytes'])}" if n else f"{name} found nothing new"
         if m:
             text += f", but {some(m, 'file')} could not be copied: " + "; ".join(f"{os.path.basename(f)}, {why}" for f, why in r["left"][:2]) + f"; and {m - 2} more" * (m > 2)
-        return text + "." + f" {some(r['cloud'], 'file is', 'files are')} only in the cloud and not in it." * bool(r["cloud"]) + f" {some(r['newer'], 'copy is', 'copies are')} newer than the file here and stayed." * bool(r["newer"])
+        return text + "." + f" {some(r['cloud'], 'file is', 'files are')} only in the cloud and not in it." * bool(r["cloud"]) + f" {some(r.get('links', 0), 'link in it leads', 'links in it lead')} somewhere else, and what is there was left out. Name that place if you want it backed up too." * bool(r.get("links")) + f" {some(r['newer'], 'copy is', 'copies are')} newer than the file here and stayed." * bool(r["newer"])
 
     def look(self, windows=False):
         """Tells what he has not heard yet. windows: also ask the scheduler whether every one is still on its list, and came to something."""
@@ -470,7 +478,7 @@ class Backup:
                 if "ended" not in r:
                     r = dict(r, ended=r["began"], trouble="it broke off before it was done")
                     copies.write(self.dir / f"{p['id']}.result.json", r)
-            if r.get("ended") and r["ended"] != p.get("told"):
+            if r.get("ended") and r["ended"] != p.get("told") and (not self.bad(r) or self.is_there()):
                 asked = p.pop("asked", False)
                 said, loud, p["told"] = self.words(p, r), self.bad(r) or asked, r["ended"]
                 if not self.bad(r):
@@ -485,8 +493,12 @@ class Backup:
             with self.lock:
                 if self.plans.get(str(p["id"])) is not p:           # he stopped or changed it this moment
                     continue
-                self.back(p) if r.get("ended") and not self.bad(r) and not p.get("days") else self.save(p)         # once was all he wanted
+                self.back(p) if r.get("ended") and not self.bad(r) and not self.ahead(p) else self.save(p)         # once was all he wanted, and its time is over
             self.tell(said, loud)
+
+    def is_there(self):
+        """Is he there to hear it? Until then Windows' own notification stands for it, and he hears it when he is back."""
+        return getattr(self.host, "live", False) or not native.locked() and late.quiet() < late.AWAY
 
     def tell(self, text, loud):
         self.host.log("backup", text=text)
@@ -495,7 +507,7 @@ class Backup:
         end = time.time() + 120
         while loud and getattr(self.host, "engaged", False) and time.time() < end and not self.over.wait(.5):
             pass
-        self.host.say(text) if loud else self.host.push(t="note", text=text)
+        pc.news(self.host, text) if loud else self.host.push(t="note", text=text)
 
     def watch(self):
         """Looks at the result files now and then, as long as there is a plan."""
@@ -507,7 +519,7 @@ class Backup:
     def loop(self):
         self.over.wait(self.wait)               # starting up comes first
         while not self.over.is_set():
-            windows = time.time() - self.checked > 1800
+            windows = time.time() - self.checked > 1800 and self.is_there()         # what Windows' list has to tell is told once, too
             try:
                 self.look(windows)
             except Exception as e:

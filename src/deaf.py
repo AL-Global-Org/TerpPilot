@@ -319,7 +319,7 @@ def send(tool, args, check=lambda: None):
 def quiet(check, wait=15):
     """Until he is not typing and holds no mouse button: what he presses while another window is in front would go there. Moving the mouse is no harm."""
     keys = [k for k in range(1, 255) if k not in (3, *chords.MODS)]
-    down = lambda: any([u.GetAsyncKeyState(k) & 0x8001 for k in keys]) or any(u.GetAsyncKeyState(k) & 0x8000 for k in chords.MODS)      # all of them are asked, or an old press would count at the next look
+    down = lambda: any([native.since(k, "deaf", u.GetAsyncKeyState) for k in keys]) or any(u.GetAsyncKeyState(k) & 0x8000 for k in chords.MODS)      # all of them are asked, or an old press would count at the next look
     down()
     since = begun = time.perf_counter()
     while time.perf_counter() < since + .5:
@@ -374,6 +374,8 @@ def deliver(me, window, tool, args):
     hwnd, what = window.at["window_id"], "mouse" if tool == "click" else "keys"
     how = way(hwnd, what)
     if tool in ("press_key", "hotkey") and not chords.read(args.get("key") or "+".join(args["keys"])):          # the menu key and the like, which only the driver knows
+        how = None
+    if native.kind(hwnd) == terminal.MINTTY and (tool == "type_text" or tool != "click" and terminal.pressed(args.get("keys") or [args.get("key")])):         # Git Bash takes these as letters, see terminal.py
         how = None
     if how == "front":
         return front(me, window, tool, args)

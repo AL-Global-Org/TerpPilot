@@ -172,6 +172,22 @@ def element(window, row):
     return None
 
 
+def mixed(el):
+    """Is there more in this box of Firefox's than one piece of bare text, such as a link, a picture or a bold word? Given its text anew it would lose all that."""
+    walk = uia()[0].RawViewWalker
+    kid = walk.GetFirstChildElement(el)
+    return bool(kid) and bool(kid.CurrentControlType not in (50020, 50004) or walk.GetNextSiblingElement(kid) or walk.GetFirstChildElement(kid))
+
+
+def rich(window, row):
+    """The same for a Firefox that is worked through the driver. No if nobody can tell."""
+    try:
+        el = native.kind(window.at["window_id"]) == "MozillaWindowClass" and element(window, row)
+        return bool(el) and mixed(el)
+    except COMError:
+        return False
+
+
 # ---- reading ------------------------------------------------------------------
 def fix(window):
     """What the driver does not tell about a window: what a slider really stands at, and which parts of a tree are open."""
@@ -652,6 +668,8 @@ def seek(window, words, check=lambda: None, wait=25):
         spots = [i for i, e in window.rows.items() if "scroll" in (e.get("actions") or [])]
         window.hands.call("scroll", **window.at, direction="down", amount=1, by="page", **(dict(element_token=f"{window.snapshot}:{spots[0]}") if spots else {}))
         time.sleep(.05)
+    if native.kind(window.at["window_id"]) == "MozillaWindowClass":       # it tells of the whole page at once, so that nothing new came is no sign of its end
+        raise ValueError(f"{words!r} is not in what Firefox holds of this page right now. If it loads more further down, scroll down and look again")
     raise ValueError(f"I went down {'to the end' if time.perf_counter() < end else 'for a while'} and did not see {words!r}")
 
 

@@ -247,6 +247,7 @@ class Sight:
             old, had = self.rows, self.read
             self.words = "\n".join(" ".join(t[0] for t in line) for line in (level(lines, cursor) if shell else lines))
             self.rows, left, near = {}, dict(old), 14 * self.size * self.k
+            other = differ(had, now) if left and had is not None and had.shape == now.shape else None          # once for all things: on a wide screen it takes 14 ms
             for role, label, value, box in things(now, pieces(lines), self.size, [tuple(round((v - self.corner[i % 2]) / self.k) for i, v in enumerate(b)) for b in tk.boxes(window.at["window_id"])]):
                 at = self.outer(box)
                 mid = middle(at)
@@ -258,7 +259,7 @@ class Sight:
                     row["id"] = n = window.number(next(self.count))
                 else:
                     was = left.pop(n)
-                    same = had is not None and was["box"] == box and had.shape == now.shape and not self.part(differ(had, now), box).any()
+                    same = other is not None and was["box"] == box and not self.part(other, box).any()
                     row["look"] = was["look"] + (not same)
                 self.rows[n] = row
             self.image, self.read, self.cursor, self.reads = now, now, cursor, self.reads + 1

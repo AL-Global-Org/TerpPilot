@@ -3,6 +3,7 @@
     python lab/real_test.py list [part ...]       what each part would do. Changes nothing, runs everywhere. --whole: every command in full
     python lab/real_test.py jobs [part ...]       the names of the parts, for .github/workflows/real.yml
     python lab/real_test.py table FOLDER          one table from the results that lie there
+    python lab/real_test.py record FOLDER FILE RUN     the same as a file for results/, with the address of the run it came from
     python lab/real_test.py PART ...              does it. Refuses everywhere but on a machine of GitHub's own
 
 It installs and removes programs, stops services and fills a drive, so it may never run on somebody's PC. TerpPilot is the real program with its real windows. Only the
@@ -405,9 +406,21 @@ def inside(out):
 
 
 # ---- the table ------------------------------------------------------------------------------------------
+def rows_in(folder):
+    return [r for f in sorted(Path(folder).rglob("result.json")) for r in json.loads(f.read_text("utf-8"))]
+
+
+def record(folder, to, run):
+    rows = rows_in(folder); right, tried = [r for r in rows if r["ok"] is True], [r for r in rows if r["ok"] is not None]
+    parts = {p: [r for r in tried if r["part"] == p] for p in dict.fromkeys(r["part"] for r in rows)}
+    whole = dict(version=(ROOT / "VERSION").read_text("utf-8").strip(), day=time.strftime("%Y-%m-%d"), run=run, how="lab/real_test.py on machines of GitHub that are thrown away. The model is a script; every line is what Windows or the program answered afterwards.",
+                 parts=len(parts), parts_all_right=sum(all(r["ok"] for r in x) for x in parts.values()), right=len(right), of=len(tried), not_tested=[f"{r['part']}: {r['what']}" for r in rows if r["ok"] is None],
+                 programs={r["asked"].strip("()"): r["says"] for r in rows if r["what"] == "version"}, rows=rows)
+    Path(to).write_text(json.dumps(whole, indent=1, ensure_ascii=False) + "\n", "utf-8"); return f"{len(right)} of {len(tried)}, {whole['parts_all_right']} of {len(parts)} parts, in {to}"
+
+
 def table(folder):
-    rows, cell = [], lambda x: str(x).replace("|", "\\|").replace("<", "&lt;").replace("\n", " ")
-    for f in sorted(Path(folder).rglob("result.json")): rows += json.loads(f.read_text("utf-8"))
+    rows, cell = rows_in(folder), lambda x: str(x).replace("|", "\\|").replace("<", "&lt;").replace("\n", " ")
     out = ["| | part | what was asked | what Windows says afterwards | seconds |", "|---|---|---|---|---|"]
     out += [f"| {'ok' if r['ok'] else 'not tested' if r['ok'] is None else '**not so**'} | {r['part']} | {cell(r['asked'])} | {cell(r['what'])}: {cell(r['says'])} | {r['seconds']} |" for r in rows]
     gone = [p for p in PARTS if p not in {r["part"] for r in rows}]
@@ -429,6 +442,7 @@ def main():
             t = Plan(a.whole); PARTS[n](t); print(f"{n}: {PARTS[n].__doc__}", *t.lines, "", sep="\n")
     elif first == "jobs": print(json.dumps(chosen(rest)))
     elif first == "table" and rest: print(table(rest[0]))
+    elif first == "record" and len(rest) == 3: print(record(*rest))
     elif first == "app" and rest: inside(Path(rest[0]))
     else:
         allowed()

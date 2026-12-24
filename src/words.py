@@ -626,7 +626,7 @@ def called_off(text, doing="", asked=False):
         thing, word = FORGETS.match(said), front[-1] if front else ""
         if joined and (word in ("cancel", "abort") or (word == "stop" or len(front) == 1) and not has_order(rest)) or word in ("stop", "cancel", "abort") and PIECE.match(" ".join(clean(rest))):
             continue                            # "cancel and refund it", "stop and think", and "Stop . the music", as the voice service writes it
-        if is_stop(said) and front[-2:] != ["hold", "on"] or not asked and (DROPS.match(said) or thing and set(thing[1].split()) <= set(clean(doing))):
+        if is_stop(text[:m.start()]) and front[-2:] != ["hold", "on"] or not asked and (DROPS.match(said) or thing and set(thing[1].split()) <= set(clean(doing))):
             rest = re.sub(r"(?i)^(?:(?:and|then|so|just|instead)\b[\s,]*)+", "", rest)
             if ONWARD.match(" ".join(clean(rest))):
                 return None

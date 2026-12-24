@@ -8,7 +8,7 @@ import queue, re, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import app, bulk, dictate, ears, gaming, pilot, narrate, reflex, rest, speech, system, tongue, redpen, renew, undo, words
+import app, bulk, dictate, ears, gaming, lists, pilot, narrate, reflex, rest, speech, system, tongue, tunes, redpen, renew, undo, when, words
 import quiz
 
 import gamefeed
@@ -137,6 +137,68 @@ ok("dictation", dictate.written("Hola Ana, nueva línea ¿qué tal?") == "Hola A
 ok("nothing was said", tongue.has("nothing", "¡Gracias por ver el video!") and tongue.has("nothing", "Subtítulos realizados por la comunidad de Amara.org") and not tongue.has("nothing", "Gracias a Ana por el regalo"))
 ok("words of other scripts are gone", words.clean("Открой почту — 你好, ¿Sí?") == ["открой", "почту", "你好", "sí"] and words.clean("Foo™ 3²") == ["foo", "3"])
 ok("say", tongue.say("Something of the brain's.") == "Something of the brain's." and tongue.say("tea: time's up.") == "tea: se acabó el tiempo.")
+
+# reminders at a time of day, said at ten in the morning on a Thursday: what is set, or None if the brain has to look at the time
+NOW = time.mktime((2026, 12, 24, 10, 0, 0, 0, 0, -1))
+def rings(c, said):
+    tongue.use(c); return [(s["at"], s.get("on") or s.get("days"), s.get("for")) if (s := when.asked(reflex.plain(p), NOW)) else None for p in tongue.parts(said)]
+for c, said, *want in (("es", "Recuérdame a las 9 de la noche llamar a mamá", "21:00", "2026-12-24", "to llamar a mamá"), ("es", "Recuérdame a las 8 de la mañana llamar al médico", "08:00", "2026-12-25", "to llamar al médico"),
+                       ("es", "Recuérdame todos los días a las 9 de la noche tomar la pastilla", "21:00", list(range(7)), "to tomar la pastilla"), ("es", "Recuérdame a las 9 de llamar a mamá", "21:00", "2026-12-24", "to llamar a mamá"),
+                       ("es", "Recuérdame el lunes a las 9 llamar a Ana", "09:00", "2026-12-28", "to llamar a ana"), ("es", "Recuérdame a las 7 y media llamar a Ana", "19:30", "2026-12-24", "to llamar a ana"), ("es", "Pon la alarma para el lunes a las 8", "08:00", "2026-12-28", None),
+                       ("fr", "Rappelle-moi à 3 heures de l'après-midi d'appeler maman", "15:00", "2026-12-24", "to appeler maman"), ("pt", "Me lembra amanhã às 8 de ligar pro João", "08:00", "2026-12-25", "to ligar pro joão"), ("pt", "Põe um alarme para a uma da tarde", "13:00", "2026-12-24", None),
+                       ("it", "Ricordami alle 9 di sera di chiamare", "21:00", "2026-12-24", "to chiamare"), ("de", "Erinnere mich um 9 am Montag an den Anruf", "09:00", "2026-12-28", "to den anruf")):
+    ok(f"{c}: {said!r} rings {rings(c, said)}", rings(c, said) == [tuple(want)])
+for c, some in dict(es="a las 12 de la noche apagar el horno|a las 9 de la noche|a las 9 en la noche llamar a Ana|a las 5 de madrugada salir|el 15 de marzo a las 9 llamar a Ana|el 3 de enero pagar el alquiler|el 15 pagar el alquiler|a las 7 y a las 9 tomar la pastilla|a las 9 del lunes llamar a Ana|a las 9 llamar a Ana mañana|a las 9 llamar a Ana el 15",
+                    pt="a 15 de março de pagar a renda|a 15 de pagar a renda|às 8 de amanhã de ligar pro João|às 9 de ligar pro João à noite", it="alle 8 di domani di chiamare Anna|alle 2 di notte di controllare il server|alle 11 di notte di spegnere tutto",
+                    fr="à 9 heures d'appeler Anna le 15 mars|à 9 heures d'appeler Anna demain|à 2 heures de la nuit de vérifier le serveur", de="um 9 an den Anruf morgen|um 9 an den Anruf am 15. März").items():
+    for x in some.split("|"): said = dict(es="Recuérdame ", pt="Lembra-me ", it="Ricordami ", fr="Rappelle-moi ", de="Erinnere mich ")[c] + x; ok(f"{c}: {said!r} rings {rings(c, said)}", rings(c, said) == [None])
+for c, said in (("es", "Pon una alarma para el 15"), ("it", "Svegliami alle 5 di notte")): ok(f"{c}: {said!r} rings {rings(c, said)}", rings(c, said) == [None])
+
+# no song is meant
+def song(c, said): tongue.use(c); return [w for p in tongue.parts(said) if (w := tunes.wish(reflex.plain(p)))]
+for c, some in dict(de="Spiel meine Playlist|Spiel den nächsten Song auf Spotify|Mach Untertitel auf YouTube an", es="Pon mi playlist|Pon la siguiente canción en Spotify|Pon un comentario en YouTube|Pon una alarma en Spotify", fr="Mets ma playlist|Mets les sous-titres sur YouTube",
+                    pt="Toca minha playlist|Toca a próxima no Spotify", it="Metti la mia playlist|Metti pausa su YouTube|Metti mi piace su YouTube").items():
+    for said in some.split("|"): ok(f"{c}: {said!r} plays {song(c, said)}", not song(c, said))
+for c, said, what in (("de", "Spiel etwas Jazz auf Spotify", "jazz"), ("es", "Pon Rosalía en YouTube", "rosalía"), ("fr", "Mets Stromae sur Spotify", "stromae"), ("pt", "Toca Anitta no Spotify", "anitta"), ("it", "Metti Vasco Rossi su Spotify", "vasco rossi")):
+    ok(f"{c}: {said!r} plays {song(c, said)}", [w["what"] for w in song(c, said)] == [what])
+
+# what goes on a list: things, and no word that only stands for them
+def put(c, said): tongue.use(c); return [lists.Lists.__new__(lists.Lists).meant(p, None) for p in tongue.parts(said) if p.startswith("add ")]
+for c, some in dict(de="Setz die Zutaten auf die Einkaufsliste|Setz die Zutaten für Lasagne auf die Einkaufsliste|Setz das auf die Einkaufsliste|Setz sie auf die Einkaufsliste|Setz alles auf die Einkaufsliste|Schreib das mal auf die Einkaufsliste", es="Añade los ingredientes a la lista de la compra|Pon todo en la lista de la compra|Añade lo que falta a la lista de la compra",
+                    fr="Ajoute les ingrédients à la liste de courses|Ajoute-les à ma liste de courses|Ajoute ce qui manque à la liste de courses|Ajoute ce qu'il faut à la liste de courses", pt="Adiciona tudo à lista de compras|Adiciona os ingredientes à lista de compras", it="Aggiungi gli ingredienti alla lista della spesa|Aggiungi tutto alla lista della spesa").items():
+    for said in some.split("|"): ok(f"{c}: {said!r} writes {put(c, said)}", not put(c, said))
+for c, said, want in (("de", "Schreib bitte Milch auf die Einkaufsliste", ["Milch"]), ("de", "Setz bitte Milch und die Eier auf die Einkaufsliste", ["Milch", "Eier"]), ("fr", "Ajoute du lait à la liste de courses", ["lait"]), ("es", "Añade la leche a la lista de la compra", ["leche"])):
+    ok(f"{c}: {said!r} writes {put(c, said)}", [x["items"] for x in put(c, said)] == [want])
+
+# a timer and something behind it: the brain gets all of it, or the second half would be lost
+class Thinks(Exception): pass
+def brain(): raise Thinks
+def first(said):
+    """What is done of it at once, or nothing if the brain gets all of it."""
+    L = pilot.TerpPilot(None, None, None); L.reflex = lambda piece, *a: dict(status="done", quick=False, did=piece); L.roll = Fake(stop=brain)       # a timer ends the request: quick=False
+    try: return L.run(said, None, desktop=Desktop())["did"]
+    except Thinks: return None
+for c, said in dict(de="Stell einen Timer auf 1 Stunde und 30 Minuten", es="Pon un temporizador de una hora y 30 minutos", fr="Mets un minuteur de 1 heure et 15 minutes", pt="Coloca um timer de 1 hora e 30 minutos", it="Metti un timer di 1 ora e 15 minuti", en="Set a timer for five minutes and open YouTube").items():
+    tongue.use(c); ok(f"{c}: of {said!r} only {first(said)!r} is done", first(said) is None)
+tongue.use("de"); ok("one timer alone is still set at once", first("Stell einen Timer auf 10 Minuten") == "set a timer for 10 minutes")
+
+# a stop with a no in front, and what only looks like one: without a mark between them "não para" is "don't stop"
+for c, some in dict(de="Nein, stopp!|Nein, nein, hör auf|Warte, stopp|Nein. Stopp.", es="No, para|No, detente|Espera, para", fr="Non, arrête !|Attends, arrête", pt="Não, para!|Não, pare", it="No, ferma|No, basta").items():
+    tongue.use(c)
+    for said in some.split("|"): ok(f"{c}: {said!r} does not stop", words.is_stop(said) and words.called_off(said, "job") == "")
+for c, some in dict(de="Nein|nicht aufhören|Nein, nicht aufhören|Morgen, stopp", es="No para|no pares|No basta|No, para mañana", fr="n'arrête pas|Non, n'arrête pas", pt="Não para|Não pare|Não esquece|Não cancela", it="non fermarti|Non basta").items():
+    tongue.use(c)
+    for said in some.split("|"): ok(f"{c}: {said!r} stops", not words.is_stop(said) and words.called_off(said, "job") is None)
+tongue.use("de"); ok("what stands behind it is his next request", words.called_off("Nein, stopp! Mach das Fenster zu", "job") == "Mach das Fenster zu")
+
+# what is made up out of quiet, and his own words about subtitles
+for c, his, made in (("de", "Untertitel an|Untertitel aus|Untertitel auf Deutsch", "Untertitel der Amara.org-Community|Untertitel im Auftrag des ZDF für funk, 2017|Untertitelung des ZDF, 2020|Untertitel von Stephanie Muster"),
+                     ("es", "Subtítulos en español|Subtítulos, por favor", "Subtítulos por la comunidad de Amara.org|Subtítulos en español de Amara.org"), ("fr", "Sous-titres en français|Sous-titres", "Sous-titres réalisés par la communauté d'Amara.org|Sous-titrage Société Radio-Canada"),
+                     ("pt", "Legendas em português|Legendas, por favor", "Legendas pela comunidade Amara.org|Legenda Adriana Exemplo"), ("it", "Sottotitoli in italiano|Sottotitoli", "Sottotitoli creati dalla comunità Amara.org|Sottotitoli e revisione a cura di QTSS")):
+    tongue.use(c)
+    for x in his.split("|"): ok(f"{c}: {x!r} counts as nothing", not tongue.has("nothing", x))
+    for x in made.split("|"): ok(f"{c}: {x!r}, made up out of quiet, is taken for his words", tongue.has("nothing", x))
+tongue.use("en")
 
 # held on the button itself, in a program of another language than its user's
 class Window(Fake):

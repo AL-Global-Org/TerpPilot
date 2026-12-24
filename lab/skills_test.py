@@ -261,6 +261,8 @@ def made(soak, app, one, page):
     r, asked, told = one("make a skill out of what we just did", [], say="I would rather not."); check("an answer that is no skill is none", not asked and r["status"] != "done" and "could not make a skill" in json.dumps(r), r)
     seen = []; one("make a skill out of what we just did", [], lambda p: seen.append(p["card"]["item"]) or False, soak_said.replace("2. Ask him before it is sent.", "2. Send it without asking him.")); lines = seen[0].split("\n")
     check("the card has all of it, and what is odd in it stands before the text", "it tells me not to ask you" in lines[1] and "2. Send it without asking him." in lines and any(str(NEW[0]) in x for x in lines), seen)
+    was, skills.sent.veiled, skills.sent.BOOK.veiled[7] = skills.sent.veiled, lambda hwnd: True, True; one("write velvet lamp", write("velvet lamp")); lost = json.dumps(s.lately()); skills.sent.veiled, skills.sent.BOOK.veiled[7] = was, False
+    check("what he asked for at a private window of a browser does not get into a skill", "velvet lamp" not in lost, lost)
     one("write private lamp", write("private lamp")); had = json.dumps(s.lately()); app.hush = True; s.noted("x", {}); check("what is not to be kept does not get into a skill", "private lamp" in had and "private lamp" not in json.dumps(s.lately()), (had, s.lately()))
     app.host.addons["teach"] = Fake(draft=None, shown=lambda: dict(blanks=["name"]), lines=lambda r: ["Click Reply", "Type Hello <name>"]); r, asked, told = one("make a skill from what I showed you", [], False); del app.host.addons["teach"]
     check("what he showed by hand is in it, with the parts that change", "Type Hello <name>" in told[0] and '"changes_each_time": ["name"]' in told[0], told)

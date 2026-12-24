@@ -41,6 +41,13 @@ within = lambda a, b: bool(plain(a)) and f" {plain(a)} " in f" {plain(b)} "     
 bad = lambda t: bool(WRONG.search(FINE.sub("", t)))
 
 
+def around(text, typed):
+    """What stands beside his own words there: in "Rome already exists" the no is not his."""
+    for t in typed:
+        text = text.replace(t, " ")
+    return text
+
+
 def turned_on(was, now):
     """Do these two names of one button say that it was pressed: "Play" and then "Pause"? True if it is on now, False if it is off, nothing if they say neither."""
     a, b = bare(was), bare(now)
@@ -421,7 +428,7 @@ class Press:
             out = [" ".join(t for t in new.values() if t not in ("OK", "Cancel") and not t.endswith(" says"))]      # a page's own message box: nothing else can be read behind it
         if not out and len(new) <= (3 if how == "few" else 14):         # a whole new page is news, not an answer to the press
             links = {flat(r.get("label")) for r in window.rows.values() if r["role"] == "Hyperlink"}        # "Why the launch failed" is something to read
-            mine = lambda k: any(k in t or t in k and 2 * len(t) > len(k) for t in self.typed)       # his own words, now shown as a post, can say "wrong" as well
+            mine = lambda k: any(k in t or t in k and 2 * len(t) > len(k) and not bad(around(k, self.typed)) for t in self.typed)       # his own words, now shown as a post, can say "wrong" as well
             out = [t for k, t in new.items() if len(t) <= 240 and k not in links and bad(t) and not mine(k) and (how != "loud" or page and loud(window, t))]
             here = [r for i, r in window.rows.items() if r.get("wrong") and i not in self.bad]
             if not out and here and self.spot(window)[0] == self.place[0] and any(flat(r.get("value")) in self.typed for r in window.rows.values() if r["role"] == "Edit"):

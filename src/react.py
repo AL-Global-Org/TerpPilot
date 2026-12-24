@@ -96,6 +96,8 @@ def several(text):
         return None
     if "colour" in g and not ("but" in g or "each" in g or re.search(r"\b(?:only|just)\b", text)) or "name" in g and not (g["name"] == "target" or many or "fast" in g):
         return None
+    if not ({"span", "fast", "each", "but"} & g.keys() or "until i" in text) and (g.get("name") == "dot" and many and many < 10 or "colour" in g and not re.search(rf"\b{g['colour']} \w+s\b", text)):
+        return None                             # "the three dots" and "the nine dots" are a menu, and "only click the green button" is about one that is there
     step = dict(do="react", **({"press": g["name"], "each": "moves"} if "name" in g else {"each": True}), **{k: g[k] for k in ("colour", "but", "numbers") if k in g}, **({"times": many} if many else {}))
     return dict(step, all=True, **({"for": LONGEST} if "until i" in text else {"for": span} if span else {"more": True}))
 

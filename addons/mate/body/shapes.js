@@ -7,6 +7,7 @@ const MOST = 1500, WIDE = 48            // blocks, and how far from one end to t
 const WOODS = 'oak spruce birch jungle acacia dark_oak mangrove cherry pale_oak bamboo crimson warped'.split(' ')
 const SAID = { wood: 'planks', plank: 'planks', boards: 'planks', wooden: 'planks', wooden_planks: 'planks', wood_planks: 'planks', stone: 'cobblestone', cobble: 'cobblestone', logs: 'log', earth: 'dirt', grass: 'dirt', grass_block: 'dirt', window: 'glass', windows: 'glass', nothing: 'air', empty: 'air' }
 const SOIL = /^(dirt|grass_block|podzol|mycelium|coarse_dirt|rooted_dirt)$/, KEEPS = /chest$|^barrel$|shulker_box$|furnace$|^smoker$|_bed$|^(hopper|dropper|dispenser|brewing_stand|lectern|jukebox|spawner|beacon)$/          // with something in it, or somebody's place to sleep
+const PANE = /glass(_pane)?$|_bars$/, ROOM = /_table$|shelf$|anvil$|cauldron$|lantern$|carpet$|candle$|cake$|campfire$|chain$|_rod$|_gate$|^(loom|stonecutter|grindstone|composter|crafter|bell|beehive|note_block)$/          // windows, and what stands or hangs in a room: no wall, floor or roof
 const LAND = /^(bedrock|obsidian|dirt_path|farmland|(packed_|blue_)?ice|pumpkin|melon|cactus|sugar_cane|bamboo|kelp.*|bee_nest|mossy_cobblestone|infested_.*|amethyst.*|budding_.*|.*_amethyst_bud|pointed_dripstone|cocoa|hanging_roots|glow_lichen|sculk.*|.*_mushroom_block|mushroom_stem|cave_vines.*|big_dripleaf.*|small_dripleaf|spore_blossom|azalea|flowering_azalea|moss_carpet|sweet_berry_bush|cobweb|lily_pad|sea_pickle|.*seagrass|.*coral.*|magma_block|creaking_heart|resin_clump|(red_|brown_)?terracotta)$/
 const id = (x, y, z) => `${x},${y},${z}`, whole = (n, or = 0) => { n = Math.trunc(Number(n)); return Number.isFinite(n) ? Math.max(-WIDE, Math.min(WIDE, n)) : or }
 const fail = why => { throw new Error(why) }
@@ -194,12 +195,13 @@ function mirror (w, old, him) {
   fail('both sides are the same')
 }
 
-/* The part of a building that he names: its roof is the highest block of every column, its floor the lowest layer, its walls the rest. */
+/* The part of a building that he names: its roof is the highest block of every column, its floor the lowest layer, its walls the rest. Windows and what stands in the rooms stay, unless there is nothing else. */
 function part (old, which) {
   const b = bounds(old), top = new Map()
   for (const c of old) { const k = c.x + ',' + c.z; if (!(top.get(k) >= c.y)) top.set(k, c.y) }
   const roof = c => top.get(c.x + ',' + c.z) === c.y && c.y >= Math.min(b.y[0] + 2, b.y[1])
-  return old.filter(c => !KEEPS.test(c.name) && copied(c.name) && copied(c.name) !== 'door' && (which === 'roof' ? roof(c) : which === 'floor' ? c.y === b.y[0] : which === 'walls' ? !roof(c) && c.y > b.y[0] : true))
+  const all = old.filter(c => !KEEPS.test(c.name) && copied(c.name) && copied(c.name) !== 'door' && (which === 'roof' ? roof(c) : which === 'floor' ? c.y === b.y[0] : which === 'walls' ? !roof(c) && c.y > b.y[0] : true)), bare = all.filter(c => !ROOM.test(c.name)), rest = bare.filter(c => !PANE.test(c.name))
+  return rest.length ? rest : bare.length ? bare : all
 }
 
 module.exports = { MOST, id, stuff, same, line, compile, bounds, solid, stretch, natural, built, ground, wall, bridge, settle, scan, copy, copied, mirror, part, KEEPS, SOIL, SIDES }

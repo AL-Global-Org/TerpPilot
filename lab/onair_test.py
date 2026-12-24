@@ -8,7 +8,7 @@ import http.server, json, os, re, shutil, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
-import host, onair, page, pc, undo
+import brain, host, onair, page, pc, undo
 from pilot import No
 good, WHAT = [], sys.argv[1] if len(sys.argv) > 1 else ""
 
@@ -79,6 +79,10 @@ def words_():
     boxes = lambda *names: [dict(role="Edit", label=n, web=True) for n in names]
     f = onair.form_in(boxes("Go Live Notification", "Stream-Titel", "Kategorie", "Tags")); check("the form in German, and never the notice to his followers", f.title["label"] == "Stream-Titel" and f.category["label"] == "Kategorie")
     check("two boxes for a title are a question", refuses("two boxes", lambda: onair.form_in(boxes("Title", "Video title")))); check("no box, no form", onair.form_in(boxes("Search")) is None)
+    o = bare(site="twitch"); o.host = Fake(brain=lambda kind: Fake(ask=lambda text, *a: brain.Timed(None).done(" They ask for your rank. "))); o.open_chat = lambda step: ((True, "twitch", "", None), [("ada", f"line {n}") for n in range(9)])
+    try: got = o.do_chat(dict(act="chat", sum=True))
+    except Exception as e: got = repr(e)
+    check("a long chat is summed up, with the answer as a brain really gives it", got == "They ask for your rank.", got)
 
 
 # ---- the practice pages ---------------------------------------------------------

@@ -57,7 +57,7 @@ def asked(s, said, going=""):
     if words.is_stop(said) or words.stops_all(said): return ["stop"]
     if going == "ringing": return [x] if (x := when.answer(said)) is not None else [None]
     pieces, out = tongue.parts(said), []
-    if len(pieces) > 1 and any(when.asked(reflex.plain(tongue.en(x))) for x in pieces[:-1]): return [None]
+    if len(pieces) > 1 and any(when.asked(x) or reflex.clock(x) for x in (reflex.plain(tongue.en(p)) for p in pieces[:-1])): return [None]
     for p in pieces:
         page = Page(); step = s.terppilot.past.meant(reflex.plain(p), p) or s.host.quick(p, page)
         if not step: hit = reflex.find(p, page, desktop=Desktop()); step = hit and [hit.kind, hit.value]

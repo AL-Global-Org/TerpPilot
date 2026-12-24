@@ -103,6 +103,7 @@ class Words:
         polite, yes = either(d["please"]), either(d["yes"])
         self.front, self.back = re.compile(rf"(?:(?:{polite}) )+(?=\S)"), re.compile(rf"(?: (?:{polite}))+$")
         self.yes, self.no = re.compile(rf"(?=(?:.* )?(?:{yes})(?: |$))(?:(?:{yes}|{polite})(?: |$))+"), re.compile(rf"\b(?:{either(d['no'])})\b")
+        self.nay = re.compile(rf"(?:(?:{either(d['no'])}|{polite})(?: |$))+")
         self.go = {plain(x) for x in d["go"]}
         self.answer = re.compile(rf"(?:(?:{yes}|{polite}|{either(d['no'] + d['stop'])})(?: |$))+")
         self.orders, self.tells = (re.compile(rf"(?:{either(d[k])})(?: |$)") for k in ("orders", "tells"))
@@ -121,6 +122,9 @@ class Words:
         self.amid = re.compile(rf" (?:{either(d.get('amid', []))})(?: (?:{either(d.get('amid', []))}))*(?= )")
         self.some = re.compile("(?:" + "|".join(re.escape(plain(x)) + ("" if x.endswith("'") else " ") for x in sorted(d["the"] + d.get("some", []), key=len, reverse=True)) + ")")
         self.through = {plain(x) for x in d.get("through", [])}
+        self.unsung = re.compile(rf"\b(?:{either(d.get('unsung', []))})\b")
+        alone, within = ([x for x in d.get("refers", []) if x.startswith("=") is whole] for whole in (True, False))
+        self.refers = re.compile(rf"(?:{either(alone)})$|(?:.* )?(?:{either(within)})(?: |(?<=')|$)")
         self.brings = {name: re.compile(r"\b(?:" + "|".join(".*".join(re.escape(plain(b)) + r"\w*" * b.endswith("*") for b in x.split("...")) for x in d["brings"][name]) + r")\b") for name in d.get("brings", ())}
         self.fixed, self.open = {}, []          # whole sentences, and those with something in them to fill in
         for english, patterns in d["do"].items():
@@ -165,9 +169,12 @@ class Words:
             for slot, got in m.groupdict().items():
                 a, b = (first + i for i in m.span(slot))
                 if slot == "when":
-                    fill[slot] = self.clock.read(got)
+                    all_of_it = self.clock.whole.match(said, m.start(slot)).end() <= m.end(slot)      # "a las 9" with "de la noche" behind it is not
+                    fill[slot] = self.clock.read(got) if all_of_it else None
                     continue
                 if slot == "items":             # "du lait et des œufs": what goes on a list, each without its article
+                    if self.amid.search(f" {got} ") or self.refers.match(got):
+                        return None             # "schreib bitte Milch auf" is asked again without the "bitte", and "das" or "die Zutaten" is for the brain
                     bare = a == first and (self.tells.match(got) or "?" in text and not first)       # no order in front: "kommt Milch auf die Einkaufsliste?" only asks
                     fill[slot] = None if bare or self.no.search(got) or self.points.search(got) or self.orders.match(got) or self.asking.match(got) else self.things(got, text, where[a:b])
                     continue
@@ -175,12 +182,14 @@ class Words:
                     fill[slot] = self.numbers.get(got, got)
                     continue
                 if slot == "x":                 # "the browser" is the browser
-                    if self.amid.match(f" {got} "):
-                        return None             # "drück bitte auf Teilen" is asked again without the "bitte"
+                    if self.amid.match(f" {got} ") or english.startswith("play {x}") and self.unsung.search(got):
+                        return None             # "drück bitte auf Teilen" is asked again without the "bitte". "Spiel meine Playlist" and "metti pausa su YouTube" name no song
                     skip = re.match(rf"(?:{self.front.pattern}|{self.the.pattern})*", got).end()
                     a, got = a + skip, got[skip:]
                     if self.no.search(got) or self.join.search(got) or self.points.search(got):
                         return None             # more than a name, or a name that is none
+                elif "when" in fill and (self.join.match(got) or self.clock.left.match(got)):
+                    return None                 # some of the time is still in there: "y a las 9 ...", "marzo a las 9 ...", "... mañana"
                 elif self.asking.match(got) or english == "search for {words}" and (self.the.match(got) or self.no.match(got)):
                     return None                 # he wants an answer or a thing of his, not a page of results, or no search at all
                 if not got or self.more.search(got):
@@ -249,6 +258,9 @@ class Clock:
 
         one = "|".join([either([*self.days, *self.part]), *(re.sub(r"\(\?P<\w>", "(?:", rule.pattern.removesuffix("(?: |$)")) for rule, _ in self.clocks), *(re.escape(x) for x in sorted(some(d["at"]), key=len, reverse=True))])
         self.words = rf"(?:{one})(?:(?: |(?<='))(?:{one}))*"          # as many of these as stand there: "mañana a las siete y media llamar a Ana"
+        self.whole = re.compile(rf"(?:{self.words})(?= |$)")
+        # what still belongs to the time, though it stands among the words behind it: "de amanhã ...", "... 15 de marzo ...", "... demain", "... le 15"
+        self.left = re.compile(rf"(?:{either([*self.days, *d.get('left', [])])})(?: |$)|(?:.*\d (?:\w+ )?)?(?:{either(d.get('months', []))})\b|.* (?:{either([*self.days, *self.part])}|\d\d?)$")
 
     def read(self, said):
         """In English, or nothing if there is anything else in it, or no time of day."""
@@ -316,7 +328,11 @@ STOPS = {plain(x) for d in ALL.values() for x in d["stop"]}
 def stops(text):
     """The stop of every language works in every language."""
     said = plain(text)
-    return said in STOPS or code != "en" and known(code).peel(said)[0] in STOPS
+    if said in STOPS or code == "en":
+        return said in STOPS
+    *front, last = [plain(p) for p in re.split(r"[,.;:!\u2026\u2014]+", text) if plain(p)] or [""]        # "Nein, stopp!". Without a mark "não para" is "don't stop"
+    w = known(code)
+    return w.peel(said)[0] in STOPS or bool(front) and w.peel(last)[0] in STOPS and all(map(w.nay.fullmatch, front))
 
 
 def verdict(text):

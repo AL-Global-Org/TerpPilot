@@ -15,6 +15,7 @@ import time
 from types import SimpleNamespace as Bag
 
 import carry
+import door
 import gaming
 import native
 import page
@@ -42,6 +43,7 @@ ROWS = {"ListItem", "DataItem", "TreeItem"}
 CALLED = dict(Button="button", SplitButton="button", Hyperlink="link", Image="picture", Edit="box", ComboBox="box", CheckBox="box to tick", ListItem="entry", DataItem="entry", TreeItem="entry", TabItem="tab", MenuItem="menu entry", Text="text")
 DELETES = re.compile(r"(?i)\b(?:delete|remove|trash|erase|discard|bin|löschen|entfernen|eliminar|borrar|supprimer|excluir|remover|elimina|verwijderen)\b")
 SHUTS = re.compile(r"(?i)\W*(?:close|dismiss|×|x|✕|✖|got it|no thanks|not now|hide)\b.{0,20}|[×✕✖]")
+SHUT = re.compile(r"(?i)\b(?:close|dismiss|got it|no thanks|not now|hide)\b")          # anywhere in the name of a button: "Click to close"
 
 # ---- his words ------------------------------------------------------------------
 COUNTS = dict(zip("two three four five six seven eight nine ten".split(), range(2, 11)), both=2, couple=2)
@@ -155,9 +157,9 @@ def hurry(path, a, b):
     return sum(speed(path, a + (b - a) * i / steps) for i in range(steps + 1)) / (steps + 1) > SLOW * .75
 
 
-def idle(word, rest):
-    """Did the mouse only lie there when he said it? rest: how long it had not moved."""
-    return (rest or 0) > (THAT if word.split()[0] == "that" else STILL)
+def idle(word, rest, other=False):
+    """Did the mouse only lie there when he said it? rest: how long it had not moved. other: it is on another window than the one he works in, so it has to be known that he moved it."""
+    return other and rest is None or (rest or 0) > (THAT if word.split()[0] == "that" else STILL)
 
 
 def there(path, at):
@@ -415,7 +417,7 @@ class Pointat:
 
     def home(self, text, window):
         """The window this sentence is about: another one than that in front, if all he pointed at is there."""
-        self.turn = threading.get_ident()
+        self.turn = door.me()
         if not (self.question or POINTS.search(text) or tongue.has("points", text)) or getattr(self.host.terppilot, "guest", None):
             return window
         try:
@@ -423,10 +425,10 @@ class Pointat:
                 return self.win(plan.what[0].top, window) or window
             if not command(text):               # "turn that up": which window is all there is to know now, and that needs nothing read. The rest is looked up if the brain gets it
                 said, _, spans = self.places(text)
-                here = {self.over_window(s) for s, *_ in spans} if spans and time.perf_counter() - spans[-1][0][1] < GONE and not any(idle(said[a], self.trail.moved(s[1] + .9)) for s, a, _ in spans) else {None}
+                here = {self.over_window(s) for s, *_ in spans} if spans and time.perf_counter() - spans[-1][0][1] < GONE and not any(idle(said[a], self.trail.moved(s[1] + .9), True) for s, a, _ in spans) else {None}
                 return len(here) == 1 and (top := here.pop()) and self.win(top, window) or window
             got = self.look(text, window)
-            tops = {t.top for r in got.refs for t in r.things[:1]} if got and got.late < GONE and all(r.things and not idle(r.word, r.rest) for r in got.refs) else set()        # a mouse left lying on the other screen means nothing
+            tops = {t.top for r in got.refs for t in r.things[:1]} if got and got.late < GONE and all(r.things and not idle(r.word, r.rest, True) for r in got.refs) else set()        # a mouse left lying on the other screen means nothing
             return len(tops) == 1 and self.win(tops.pop(), window) or window
         except Exception as e:                  # then it is a sentence like any other
             self.host.log("note", text=f"pointat: {e!r}"[:200])
@@ -590,7 +592,9 @@ class Pointat:
 
     def beside(self, up, it, rule):
         """The Delete of the line he points at: the only one in the smallest box around it that has any."""
-        if up[0].role in PRESS and rule.search(up[0].name) and (n := self.number(up[0], it)) is not None:
+        name = up[0].name
+        says = rule.search(name) if rule is DELETES else rule.fullmatch(name) or up[0].role == "Button" and SHUT.search(name)        # "Inbox" and "Share on X" end in an x and close nothing
+        if up[0].role in PRESS and says and (n := self.number(up[0], it)) is not None:
             return [self.thing(up[0], it, id=n, line=self.line(it, n))]
         those = [r for r in self.rows(it) if r["role"] in ("Button", "SplitButton", "Hyperlink", "MenuItem") and (rule.fullmatch if rule is SHUTS else rule.search)(r.get("label") or "") and len(r["label"]) < 60 and r["id"] in it.rows]
         all_ = big(frame(it))
@@ -622,7 +626,7 @@ class Pointat:
 
     # ---- what comes of it ---------------------------------------------------------------
     def quick(self, text, window):
-        hasty = getattr(window, "hasty", False) or self.turn != threading.get_ident()       # what listens only wants to know whether these words are for here: nothing is outlined, asked or used up for that
+        hasty = getattr(window, "hasty", False) or self.turn is not door.me()       # what listens only wants to know whether these words are for here: nothing is outlined, asked or used up for that
         if getattr(self.host.terppilot, "guest", None):        # another program has no hand on his mouse, and does not answer for him
             return None
         if self.question:
@@ -642,7 +646,7 @@ class Pointat:
             return Sure(do="pointed") if None not in spans and not idle(cmd.said[cmd.what[0]], self.trail.moved(spans[-1][1] + .9)) else None
         if cmd.act == "copy" and not cmd.noun and window is not None and self.marked(window):
             return None                         # what he marked is what he means, wherever the mouse came to lie
-        plan = window is not None and self.plan(cmd, self.look(text, window))
+        plan = window is not None and self.plan(cmd, self.look(text, window), window.at["window_id"])
         return self.go(plan, window) if plan else None
 
     def now(self, t, window):
@@ -694,8 +698,8 @@ class Pointat:
             return []
         return [t for t, n in zip(ref.things, ref.weight) if n > .45 * ref.weight[0]][:3]
 
-    def plan(self, cmd, got):
-        if not got or got.used or got.late > LATE or any(idle(r.word, r.rest) for r in got.refs):
+    def plan(self, cmd, got, front):
+        if not got or got.used or got.late > LATE or any(idle(r.word, r.rest, any(t.top != front and not t.ours for t in r.things[:1])) for r in got.refs):
             return None
         more = dict(act=cmd.act, verb=cmd.verb, noun=cmd.noun, many=cmd.many, to=None)
         if cmd.many:
@@ -704,7 +708,7 @@ class Pointat:
         what = self.sure(got.refs[0])
         if cmd.side:
             what = self.beyond(what[0], cmd.side) if len(what) == 1 else []
-        if not what or cmd.act == "copy" and len(what) == 1 and not self.text(what[0], cmd.noun) or any(t.role == "Window" and getattr(self.win(t.top, None), "tabs", ()) for t in what):       # "close this" on a page can be its tab and all of the browser
+        if not what or cmd.act == "copy" and len(what) == 1 and not self.text(what[0], cmd.noun) or any(t.role == "Window" and (getattr(it := self.win(t.top, None), "tabs", ()) or str(getattr(it, "app", "")).casefold() in reflex.BROWSERS) for t in what):       # "close this" on a page can be its tab and all of the browser. By its name as well: the window in front is not read here, and a full screen video hides the tabs
             return None
         if cmd.to:
             to = self.sure(got.refs[1])
@@ -983,7 +987,7 @@ class Pointat:
             says = " or just as well on ".join(self.name(t, self.win(t.top, window), window is not None and t.top == window.at["window_id"]) for t in some)
             there = "" if window is not None and some[0].top == window.at["window_id"] or it is None else f" in another window, {short(it.title or it.app)!r}"
             out.append(f'When he said "{ref.word}" his mouse was on {says}{there}.' + (" Ask which one, if it matters." if len(some) > 1 else "") +
-                       (f" It had not moved for {ref.rest:.0f} s, so he may mean something else." if idle(ref.word, ref.rest) else ""))
+                       (f" It had not moved for {ref.rest:.0f} s, so he may mean something else." if idle(ref.word, ref.rest) else " It may have been lying there since before he called, so he may mean the window in front." if there and ref.rest is None else ""))
             if len(some) == 1 and not idle(ref.word, ref.rest):
                 self.host.terppilot.touch(dict(at=some[0].at))
         return out

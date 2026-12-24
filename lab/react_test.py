@@ -46,6 +46,8 @@ def words_alone():
     for u, ok in (("https://lichess.org/abc", 1), ("https://www.chess.com/play/online", 1), ("https://agar.io/", 1), ("https://play2048.co/", 0), ("https://notlichess.org/", 0), ("http://127.0.0.1:81/2048.html", 0)): check(f"{u} is {'' if ok else 'not '}played with others", bool(react.SHARED.search(react.site(u))) == bool(ok))
     L = Fake(spoken="", window=web); r = react.React(Fake(terppilot=L, said="Scroll down please")); none = r.around(); r.host.said = "Press Start as soon as the countdown is over"
     check("the planner hears of it only when his words call for it", not none and "react" in r.around() and not react.React.PROMPT)
+    for t in ("Click the three dots.", "press the 3 dots", "can you click the three dots for me", "click on the nine dots", "only click the green button", "click only the blue button", "press just the red light"): check(f"about one that is there, no game: {t}", quick(t) is None, quick(t))
+    for t, want in {"hit three dots for ten seconds": dict(press="dot", each="moves", times=3, all=True, **{"for": 10}), "hit twenty dots": dict(press="dot", each="moves", times=20, all=True, more=True), "hit the three targets": dict(press="target", each="moves", times=3, all=True, more=True), "only press the green ones": dict(colour="green", each=True, all=True, more=True), "only click the green button when it appears": dict(colour="green", each=True, all=True, more=True)}.items(): check(f"still a game: {t}", quick(t) == dict(want, do="react"), quick(t))
 
 
 def again():

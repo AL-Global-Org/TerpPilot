@@ -101,6 +101,19 @@ test('tear that down, or another roof on it: he is asked first even when it is s
   assert.equal(play(4, { do: 'raze' }).last.why, 'does not see what he means')
 })
 
+test('other walls of something it neither has nor finds: his old ones stay where they are', () => {
+  const r = play(4, { do: 'remake', part: 'walls', of: 'birch_planks' }, { before: w => { hut(w, 20, 18); w.him.look = { x: 20, z: 20, y: Y + 1, at: { x: 20, y: Y + 1, z: 20 } } }, minutes: 12 })
+  assert.ok(r.stages.includes('ask')); assert.notEqual(r.last.is, 'done'); assert.equal(count(r, [20, 24], [Y, Y + 2], [18, 22], 'cobblestone'), 46)
+})
+
+test('other walls: his windows and what stands in the room stay, and a house of glass is meant as it stands', () => {
+  const old = [], names = (cells, which) => [...new Set(shapes.part(cells, which).map(c => c.name))].sort().join(' '), of = name => old.map(c => ({ ...c, name: c.name === 'oak_planks' ? name : c.name }))
+  for (let x = 0; x < 6; x++) for (let z = 0; z < 6; z++) for (let y = 0; y < 5; y++) if (y % 4 === 0 || x % 5 === 0 || z % 5 === 0) old.push({ x, y, z, name: y === 2 && z === 2 && x === 0 ? 'glass_pane' : y === 2 && z === 3 && x === 5 ? 'iron_bars' : 'oak_planks' })
+  for (const [i, name] of ['bookshelf', 'crafting_table', 'enchanting_table', 'chipped_anvil', 'red_carpet', 'lantern', 'loom', 'chest'].entries()) old.push({ x: 1 + i % 4, y: 1, z: 1 + (i >> 2), name })
+  for (const which of ['walls', 'floor', 'roof', undefined]) assert.equal(names(old, which), 'oak_planks', which)
+  assert.equal(shapes.part(old, 'walls').length, 3 * 20 - 2); assert.equal(names(of('glass'), 'walls'), 'glass glass_pane iron_bars'); assert.equal(names([{ x: 0, y: 0, z: 0, name: 'bookshelf' }]), 'bookshelf')
+})
+
 test('tearing down is asked every time, also its own, and that yes is only for what stood there then', () => {
   const asks = r => r.stages.concat(r.said.slice(r.stages.length).map(m => m.what)).filter(x => x === 'ask').length
   const r = play(4, { do: 'build', shape: 'wall', high: 2 }, { before: w => { w.him.look = { x: 22, z: 20 } }, on: (m, w) => { leaves(m, w); if (m.kind === 'raze') { w.put(20, Y, 20, CODE.air); w.put(20, Y, 20, CODE.planks) } } })          // while it asks, he puts another block there

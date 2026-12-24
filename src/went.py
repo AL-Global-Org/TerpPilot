@@ -32,7 +32,7 @@ def pointer():
 
 def pressed():
     """What was pressed since the last look, or still is."""
-    return {k for k in (*MOUSE, TAB, ENTER, ESC, ALT, *WINS) if u.GetAsyncKeyState(k) & 0x8001}
+    return {k for k in (*MOUSE, TAB, ENTER, ESC, ALT, *WINS) if native.since(k, "went")}
 
 
 class Went:

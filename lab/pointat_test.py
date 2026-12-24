@@ -217,8 +217,58 @@ def cost():
     check("an ordinary sentence: next to nothing", statistics.median(took) < 60, f"{statistics.median(took):.1f} microseconds, middle of 100")
 
 
+# ---- the whole way through the program ---------------------------------------------------------------
+class Shop:
+    """A window as the desktop gives it: nothing in it is read yet. strip: how many tabs it shows once it is."""
+    tabs, title, body, tap = (), "Shop", (), 1
+    def __init__(self, id, app, strip=0): self.at, self.app, self.strip, self.rows, self.known_page = dict(window_id=id), app, strip, {}, Fake(number=lambda key: 7)
+    def recent(self): self.tabs = [dict(id=n, role="TabItem", label=f"T{n}", selected=n == 1) for n in range(1, self.strip + 1)]; self.body = [dict(id=7, role="Button", label="Add", at=(100, 100, 200, 140))]; self.rows = {7: self.body[0]}; return self
+    read = recent
+
+
+def through(text, name="Autumn sale", role="Text", app="notes.exe", strip=0, other=False, begun=20.0, moves=True):
+    """His words as the program takes them: home(), Host.quick with its hands, door.step. other: the mouse is on the window behind. begun: so long ago the call began. moves: he moved the mouse there.
+    Gives which window it was about, the step, what was done, and what the brain would hear."""
+    import door, host as hosts, native
+    was = native.kind, pointat.fresh, pointat.above, pointat.frame; native.kind, pointat.fresh, pointat.above, pointat.frame = lambda h: "Chrome_WidgetWin_1", lambda t: t, lambda t, most=14: iter([t]), lambda it: (0, 0, 1900, 1000)
+    did, now, said, top = [], clock(), text.split(), 9 if other else 5; done = lambda step, w: did.append((step["do"], step.get("act") or step.get("id"), w.at["window_id"]))
+    system = Fake(selected=lambda w: "", copied=lambda t: did.append(("copied", t))); host = Fake(live=True, s=Fake(ears=None), system=system, log=lambda *a, **k: print("     ", a, k), broken=lambda *a: did.append(a), desktop=Fake(known=lambda h: Shop(h, app, strip)), terppilot=Fake(guest=None, check=lambda: None, touch=lambda r: None, serve=done, act=done))
+    P = pointat.Pointat(host, lambda: None); host.addons = dict(pointat=P, system=system); P.trail.words.extend((x, now - 1.4 - .3 * (len(said) - i), now - 1.15 - .3 * (len(said) - i)) for i, x in enumerate(said))
+    P.trail.path.extend((now - begun + k * .03, 130 - 9 * max(0, min(6, (begun - 2.6 - k * .03) / .03)) * moves, 120) for k in range(int(begun / .03))); P.trail.spots.append((now - 2.5, *P.trail.path[-1][1:], pointat.Bag(top=top, ours=[], leaf=pointat.Bag(el=Fake(GetCurrentPropertyValue=lambda n: 0), key=(1,), role=role, name=name, at=(100, 100, 200, 140), value="", secret=False, can=True))))
+    try:
+        front = Shop(5, app, strip); window = P.home(text, front); step = hosts.Host.quick(host, text, window)
+        if isinstance(step, dict):
+            try: door.step(host, P, step, window, lambda: False)
+            except Exception as e: did.append(repr(e))
+        return window.at["window_id"], step, did, P.tell(text, front)
+    finally: native.kind, pointat.fresh, pointat.above, pointat.frame = was
+
+
+def whole_way():
+    import door, reflex
+    from host import Host
+    got = through("copy this"); check("copy this, the whole way through the parts: it is copied", got[2] == [("copied", "Autumn sale")], got)
+    got = through("press this", "Add", "Button"); check("press this, the whole way: a press like any short command, and no part is said to have a fault", getattr(got[1], "kind", "") == "click" and not got[2], got)
+    # who asks is told apart through the door as well: the one who does it, and the one who only listens
+    P = pointat.Pointat(Fake(addons={}, terppilot=Fake(guest=None), log=lambda *a, **k: None), lambda: None); window = Fake(at=dict(window_id=1), hasty=False); asked, out = [], []; P.ready, P.look, P.trail.moved = lambda *a: (clock() - .5, clock() - .3), lambda *a: asked.append(a), lambda t: 0.0
+    ask = lambda: door.each(Fake(addons=dict(pointat=P), log=lambda *a, **k: None), "quick", own=lambda a: ("delete this", window), enough=bool); P.home("delete this", window); asked.clear(); got = ask(); check("his own request, through the door: it is looked up, not only nodded at", len(asked) == 1 and got[-1][1] != dict(do="pointed"), got)
+    asked.clear(); t = threading.Thread(target=lambda: out.append(ask())); t.start(); t.join(); check("the listening side, through the door: only a yes, and nothing is looked up", out[0][0][1] == dict(do="pointed") and not asked, out)
+    h, told, press = Host.__new__(Host), [], reflex.Reflex("click", dict(id=1, label="Send"), "Send"); h.log, h.broken = lambda *a, **k: None, lambda *a: told.append(a)
+    for gives, ok in ((press, True), (("click", 1), False)): h.addons = dict(pointat=Fake(WHOLE=True, quick=lambda text, window: gives)); got = h.quick("open this", None); check("a press comes through the door as it is" if ok else "any other kind of answer is still a fault", (got is press and not told) if ok else (got is None and told), (got, told))
+    # "close this"
+    for what, app, strip in (("two tabs", "chrome.exe", 2), ("a full screen video hides the tabs", "chrome.exe", 0), ("Firefox", "firefox.exe", 2)): got = through("close this", app=app, strip=strip); check(f"close this, on a page, {what}: the browser is not closed, the brain decides", got[1:3] == (None, []) and "his mouse was on" in got[3][0], got)
+    got = through("close this"); check("close this, in another program: its window", got[2] == [("pc", "close", 5)], got)
+    for name, role in (("Inbox", "TreeItem"), ("Fix issue 12", "Hyperlink"), ("Dropbox", "Button"), ("Share on X", "Button"), ("1920 \u00d7 1080", "Button"), ("The shop will close early", "ListItem")): got = through("close this", name, role, "mail.exe"); check(f"close this, on {name.encode('ascii', 'replace').decode()}: that is not pressed", got[2] == [("pc", "close", 5)], got)
+    for name in ("Close", "X", "Close (Esc)", "Click to close", "Close the message about the parcel"): got = through("close this", name, "Button", "mail.exe"); check(f"close this, on {name}: that is pressed", getattr(got[1], "kind", "") == "click" and not got[2], got)
+    # the call is so young that nobody knows how long the mouse has been there
+    for text in ("fix the spelling in this", "close this"):
+        got = through(text, "Hello", "Button", "word.exe", other=True, begun=5, moves=False); check(f"{text}: the mouse has lain on the other window since before the call: the window in front, and nothing is done", got[0] == 5 and got[2] == [] and "lying there" in got[3][0], got)
+        got = through(text, "Hello", "Button", "word.exe", other=True, begun=5); check(f"{text}: he moved it there in this call: that window", got[0] == 9 and got[2] == [("pc", "close", 9)] * (text == "close this") and "lying there" not in got[3][0], got)
+    got = through("close this", app="word.exe", begun=5, moves=False); check("close this, in a young call, the mouse lies on the window in front: that one", got[2] == [("pc", "close", 5)], got)
+
+
 def plain():
-    words_(); arithmetic(); screens(); folders(); drawings(); watch(); cost()
+    words_(); arithmetic(); screens(); folders(); drawings(); watch(); cost(); whole_way()
 
 
 # ---- the sentences -------------------------------------------------------------------------------

@@ -349,7 +349,7 @@ class Host:
         """The step an add-on is certain about, without a model."""
         self.asked = said = reflex.smooth(text); plainly = reflex.plain(said)
         steps = door.each(self, "quick", own=lambda a: (said if getattr(a, "WHOLE", False) else plainly, window), enough=bool, wait=wait or 2 * door.WAIT,
-                          right=lambda step: not step or isinstance(step, dict) and isinstance(step.get("do"), str))
+                          right=lambda step: not step or isinstance(step, reflex.Reflex) or isinstance(step, dict) and isinstance(step.get("do"), str))
         return steps and steps[-1][1] or None
 
     def doing(self, text):

@@ -22,6 +22,19 @@ u.SetProcessDpiAwarenessContext(c.c_void_p(-4))
 CB_GETCOUNT, CB_GETLBTEXT, CB_GETLBTEXTLEN = 0x146, 0x148, 0x149
 
 
+LOOKS, PRESSES, TOLD = threading.Lock(), {}, {}
+
+
+def since(key, who, ask=None):
+    """Is this key down (0x8000), and was it pressed since `who` asked last (1)? Windows says "since" only to the first who asks, whoever that is, so everybody here asks through this."""
+    with LOOKS:
+        state, before = (ask or u.GetAsyncKeyState)(key), PRESSES.get(key, 0)
+        PRESSES[key] = count = before + (state & 1)
+        new = count != TOLD.get((who, key), before)
+        TOLD[who, key] = count
+    return state & 0x8000 | new
+
+
 def send(hwnd, message, a=0, b=0):
     out = c.c_size_t()
     if not u.SendMessageTimeoutW(hwnd, message, a, b, 2, 60, c.byref(out)):
@@ -190,6 +203,18 @@ class keep_focus:
         return False
 
 
+def program(command):
+    """The program in a command that has its full path and no quotes, as many Start menu entries say it: C:\\Program Files\\... has a space in it.
+    What comes after it is for the program. A file without an ending, such as "Program", is none. Where two could be meant, neither is started."""
+    if not os.path.isabs(command) or os.path.isdir(command):
+        return command if os.path.isabs(command) else None
+    found = [at for at in (command[:i] for i in [i for i, x in enumerate(command) if x == " "] + [len(command)]) if os.path.splitext(at)[1] and os.path.isfile(at)]
+    on = command.find("\\", len(found[0])) if found else -1
+    if len(found) > 1 or on > 0 and os.path.isdir(command[:on]):            # "Suite.exe" beside a folder "Suite.exe Tools"
+        raise OSError("its path could mean two programs")
+    return found[0] if found else None
+
+
 def launch(command):
     """Start an installed app from its Start menu entry, the way a click on it would."""
     shell = c.windll.shell32
@@ -197,6 +222,10 @@ def launch(command):
         raise OSError(f"a test wanted to open {command[:80]} in the browser of whoever uses this PC. Give its Desktop an opener of its own")
     if command.lower().startswith(("shell:", "https://", "http://")):
         exe, rest = command, None
+    elif exe := program(command):
+        rest = command[len(exe):].strip() or None
+    elif " " in command and os.path.isabs(command):         # Windows would try what stands before the first space, and that is something else
+        raise OSError("that program is not on this PC any more")
     else:
         n = c.c_int()
         shell.CommandLineToArgvW.restype = c.POINTER(w.LPWSTR)

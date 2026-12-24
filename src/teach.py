@@ -235,7 +235,7 @@ class Keys:
 
     def fell(self, code, seen=0x8001):
         """seen: what counts as pressed. The low bit says "since somebody asked last", and nobody asks about letters until ctrl is down: there it would bring up all he typed before."""
-        now = pressed_now(code)
+        now = native.since(code, "teach", pressed_now)
         new = bool(now & seen) and code not in self.held
         (self.held.add if now & 0x8000 else self.held.discard)(code)
         return new

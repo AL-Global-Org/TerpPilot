@@ -109,7 +109,7 @@ def flat(text):
 
 def tabbed():
     """Has the tab key been pressed since this was last asked?"""
-    return bool(u.GetAsyncKeyState(9) & 1)
+    return bool(native.since(9, "guide", u.GetAsyncKeyState) & 1)
 
 
 def line_of(text, most=14):

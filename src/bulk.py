@@ -23,10 +23,10 @@ from pc import Trouble
 PRESS = {"Button", "CheckBox", "RadioButton", "MenuItem", "Hyperlink", "SplitButton", "ListItem", "DataItem", "TreeItem", "TabItem", "Image"}
 NAMED = {"CheckBox", "RadioButton", "ListItem", "DataItem", "TreeItem"}         # these are called what the item is called, not what a press does
 FIELDS = {"Edit", "ComboBox", "Spinner", "Slider", "CheckBox"}
-WRONG = re.compile(r"\b(?:error|wrong|failed|try again|too (?:many|fast|often)|limit|invalid|required|must|cannot|can't|could not|couldn't|not (?:allowed|complete|valid|found))\b", re.I)
+WRONG = re.compile(r"\b(?:error|wrong|failed|try again|too (?:many|fast|often)|limit|invalid|required|must|cannot|can't|could not|couldn't|not (?:allowed|complete|valid|found)|(?:was|were) not (?:saved|sent|added|created)|already (?:exists?|registered|taken|been|in use|used|booked|a member)|exists already|duplicate (?:entry|record|value)|(?:name|e-?mail|address|number) is taken|session (?:has |is )?expired)\b", re.I)
 BAD = tongue.Risky(WRONG, "wrong")        # these words tell that a step went wrong, in every language: a page can be in another one than its user
 bad = lambda text: bool(BAD.search(text))
-SHEET = re.compile(r"(?i)(?:google )?sheet(?:[: ]+((?!.*\.(?:csv|tsv|txt|xlsx?|ods)$).*))?")         # "sheet music.csv" is a file
+SHEET = re.compile(r"(?i)(?:google )?sheet(?:[: ]+((?!.*\.(?:csv|tsv|txt)$).*))?")         # "sheet music.csv" is a file. An Excel file that is open in Google Sheets keeps its .xlsx
 LISTS = re.compile(r"\b(?:(?:spread)?sheets?|lists?|tables?|rows?|every(?:body|one)|each|tabellen?|listen?|zeilen?|alle[ns]?|jede[nmrs]?|hojas?|listas?|tablas?|filas?|tod[oa]s|cada|feuilles?|tableaux?|lignes?|tous|toutes|chaque|planilhas?|tabelas?|linhas?|fogli[oa]?|tabell[ae]|rig(?:a|he)|tutt[ie]|ogni)\b", re.I)
 AGO = re.compile(r"\b(?:just now|\d+ ?(?:s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)(?: ago)?)\b", re.I)
 COUNT = re.compile(r"[\d.,]+ ?[KMB]?%?(?: \w+)?", re.I)

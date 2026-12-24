@@ -8,7 +8,7 @@ import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]; sys.stdout.reconfigure(encoding="utf-8")
-import desktop, dictate, gaming, gecko, pilot, native, page, pickers, privacy, reflex, sent, system, words
+import desktop, dictate, gaming, gecko, pilot, native, page, pickers, privacy, reflex, roll, sent, surf, system, words
 bad = []
 
 
@@ -146,6 +146,54 @@ class El:
     def FindAllBuildCache(self, how, rule, _): return self.FindAll(how, rule)
 
 
+def adding():
+    """Only bare text may be put into a box anew. What has a link in it is written on at its end, and behind other windows it is left alone."""
+    walk = Fake(GetFirstChildElement=lambda e: (e.kids + [Null()])[0], GetNextSiblingElement=lambda e: (e.up.kids[e.up.kids.index(e) + 1:] + [Null()])[0] if e.up else Null())
+    was = page.gecko.ours, page.client, page.u.GetForegroundWindow; page.gecko.ours, page.client = lambda _: True, lambda: Fake(RawViewWalker=walk)
+    text, link = lambda t="Hi Tom": El(50020, t), lambda: El(50005, "this", [El(50020, "this")])
+    try:
+        for what, front, kids, had, more, want in (
+                ("a link in it", True, [text(), link()], "Hi Tom\nsee this", "see you", ["tap", "ctrl+end", ("\nsee you", True)]), ("the same, behind other windows", False, [text(), link()], "Hi Tom\nsee this", "see you", ["Stop"]),
+                ("all of it in one paragraph", True, [El(50020, "", [text(), link()])], "Hi Tom, see this", "See you.", ["tap", "ctrl+end", (" See you.", False)]), ("more lines for it", True, [text(), link()], "see this", "one\ntwo", ["tap", "ctrl+end", ("\none\ntwo", True)]),
+                ("bare text", True, [text()], "Hi Tom", "see you", ["anew Hi Tom see you"]), ("bare text, behind other windows", False, [text()], "Hi Tom", "see you", ["anew Hi Tom see you"]), ("only an empty line in it, behind other windows", False, [El(50026)], "\n", "see you", ["anew \nsee you"])):
+            page.u.GetForegroundWindow = lambda: 5 if front else 6; did, now, P = [], [had], page.Page.__new__(page.Page); P.at = dict(window_id=5)
+            P.value_of, P.pictures, P.lines, P.reach, P.tap, P.chord, P.set = lambda r: now[-1], lambda r: 0, lambda r: False, lambda r: (1, 1), lambda *_: did.append("tap"), did.append, lambda r, v: did.append("anew " + v)
+            P.write = lambda v, many: (did.append((v, many)), now.append(now[-1] + v))
+            try: P.add(dict(id=1, role="Edit", label="Message", plain=False, el=El(50004, "Message", kids)), more)
+            except pilot.Stop as e: did.append("Stop" if "front" in str(e) else str(e))
+            check(f"words added to a box: {what}", did == want, did)
+    finally: page.gecko.ours, page.client, page.u.GetForegroundWindow = was
+
+
+def honest():
+    """What Firefox does not tell is not said to him as a fact, and no wheel is turned for it: that would go to whatever lies under his own pointer."""
+    was, did = (page.gecko.ours, page.u.PostMessageW), []; page.gecko.ours, page.u.PostMessageW = lambda _: True, lambda *a: did.append("wheel") or 1
+    try:
+        S = surf.Surf(Fake(desktop=None)); W = Fake(tap=1, app="firefox.exe", fox=True, doc=1, at=dict(window_id=1), chord=did.append); S.level, S.notch = lambda _: None, lambda *_: did.append("wheel")
+        for said in ("reset the zoom", "zoom in", "zoom to 150 percent"):
+            did.clear()
+            try: S.zoom(W, S.quick(said, W)["to"]); got = "said: Zoomed to " + S.where
+            except Exception as e: got = type(e).__name__
+            check(f"it does not say its size: {said!r} goes on to the brain, and nothing was pressed", got == "Unsure" and not did, (got, did))
+        rows = [dict(id=n, label=x, selected=not n, el=Fake(CachedName=x)) for n, x in enumerate(("Mail", "Song - YouTube"))]; W.glance = lambda: Fake(tabs=rows)
+        try: S.tab("playing music", W); got = None
+        except Exception as e: got = e
+        check("it does not say which tab makes sound: nobody claims that none does", isinstance(got, pilot.Unsure), repr(got))
+        P, asked = page.Page.__new__(page.Page), []; P.at, P.doc, P.body = dict(window_id=5), None, [dict(id=1, role="Text", label="Ada", at=(0, 0, 9, 9))]; P.read = P.steady = lambda: P; P.told_of = lambda *_: False; P.parts = lambda *_: asked.append(1) or []
+        got = P.find("Theo"); check("what is not loaded yet is not called missing, and nothing is scrolled for it", got is None and "Firefox" in P.far and not asked, (got, P.far, asked))
+        W.steady, W.url, real, surf.places = lambda: W, "https://news.test/", surf.places, lambda *_: []; S.further = lambda *_: []
+        try: S.find(dict(text="Theo"), W); got = ""
+        except surf.Trouble as e: got = str(e)
+        finally: surf.places = real
+        check("  nor when it is looked for by its words", "as far as Firefox has loaded it" in got, got)
+        did.clear(); R = roll.Roll(); F = Fake(fox=True, at=dict(window_id=5), body=[dict(id=1, at=(0, 0, 9, 9))], doc=Fake(CurrentBoundingRectangle=Fake(left=0, top=0, right=900, bottom=600))); F.steady = lambda: F
+        try: R.start(F); got = ""
+        except RuntimeError as e: got = str(e)
+        finally: R.stop()
+        check("\"keep scrolling\" says that it cannot do that there", "Firefox" in got and not did and not R.on, (got, len(did)))
+    finally: time.sleep(.05); page.gecko.ours, page.u.PostMessageW = was
+
+
 def trees():
     rule = lambda p, v: {page.CLASS: lambda e: e.CurrentClassName == v, page.KIND: lambda e: e.CurrentControlType == v, gecko.ID: lambda e: e.id == v, gecko.OFF: lambda e: e.off == v}[p]
     a = Fake(CreatePropertyCondition=rule, CreateAndCondition=lambda x, y: lambda e: x(e) and y(e), document=rule(page.KIND, 50030), tab=rule(page.KIND, 50019), edit=rule(page.KIND, 50004), CompareElements=lambda x, y: x is y, wanted=None, ControlViewWalker=Fake(GetParentElement=lambda e: e.up), RawViewWalker=Fake(GetParentElement=lambda e: e.up), CreateTrueCondition=lambda: lambda e: True, raw=None, showing=lambda e: True, visible=lambda e: True)
@@ -173,6 +221,8 @@ def trees():
         page.rows_of = lambda found, *_: [dict(label=e.CurrentName, selected=False) for e in map(found.GetElement, range(found.Length))]
         kids = root.kids[0].kids; tabs, root.kids[0].kids = kids[0], kids[1:]; one = page.tabs(5); root.kids[0].kids = kids; return one, [t["label"] for t in page.tabs(5)]
     got = ask(ui(row, deck_), slow); check("Vivaldi: tabs that come up a moment later are found by the next look", got == ([], ["News", "Mail"]), got)
+    P, gaps = page.Page.__new__(page.Page), []; P.at = dict(window_id=5); P.tap = lambda x, y, hwnd=None, pause=.012: gaps.append((x, y, pause)); P.click(dict(web=False, role="TabItem", el=Fake(CurrentBoundingRectangle=Fake(left=100, top=6, right=280, bottom=36), CurrentIsOffscreen=False)))
+    check("a tab is pressed without a pause, or a mouse that moves meanwhile drags it out of the window", gaps == [(182, 21, 0)], gaps)
     def read(root):
         """A whole look at the window, as each request takes it."""
         P = page.Page.__new__(page.Page); P.at = dict(window_id=5); P.allow = lambda *_: None; P.now = lambda: 0; P.paints_in = lambda _: False; P.choices, P.painted = lambda: [], {}
@@ -332,5 +382,5 @@ def window():
 
 
 if "window" in sys.argv: window()
-else: names(); filling(); came(); patience(); first(); ways(); trees()
+else: names(); filling(); came(); patience(); first(); ways(); adding(); honest(); trees()
 print(f"{len(bad)} wrong: {bad}" if bad else "gecko: all good"); sys.stdout.flush(); os._exit(bool(bad))

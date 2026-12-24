@@ -198,7 +198,8 @@ module.exports = {
     const w = this.w, me = s.me
     if (this.perch && (me.x !== this.perch.x || me.z !== this.perch.z)) this.perch = null
     const item = j => j.any ? PILLAR.find(x => w.stock(x) > 0) : j.of !== 'air' && w.stock(j.of) > 0 && j.of
-    const can = j => j.do === 'dig' ? !w.holds(j.at) : item(j) && w.fits(j.at, item(j)) && !(/^(sand|red_sand|gravel)$|concrete_powder$/.test(j.of) && w.open(j.at.x, j.at.y - 1, j.at.z))
+    const owes = j => j.of && j.of !== 'air' && g.plan.told.has(j.k) && !w.stock(j.of)          // his old wall stays until it has what the new one is made of
+    const can = j => j.do === 'dig' ? !w.holds(j.at) && !owes(j) : item(j) && w.fits(j.at, item(j)) && !(/^(sand|red_sand|gravel)$|concrete_powder$/.test(j.of) && w.open(j.at.x, j.at.y - 1, j.at.z))
     const able = jobs.filter(can), free = able.filter(j => j.do === 'dig' || !w.taken(j.at)), next = free.find(j => j.k === g.next) || free[0]          // one after the other: which is nearest changes with every step
     if (!able.length) return false
     this.part('building')

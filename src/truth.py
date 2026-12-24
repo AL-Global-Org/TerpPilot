@@ -216,7 +216,7 @@ def gap(goal, job):
     if job.led and deeds[-1].startswith("opened ") and job.steps[-1]["do"] == "menu" and not MENU.search(goal):
         return ("the last menu step only opened a menu, and nothing in it was chosen yet. If the goal needs a command from it, choose that one now with its whole path",
                 so_far(deeds) + tongue.say(f"I only opened {deeds[-1][7:]}, and chose nothing in it."), False)
-    if unsaved(goal, press, window):
+    if unsaved(goal, press, window) and not any(s.press is press and s.state == "yes" and s.how == "the file" for s in getattr(job, "saves", {}).values()):      # it stands in the file, also when the window shows nothing of it
         return (f"nothing in the window changed after {press.name}, so nobody knows whether this program saves with that. If there is a button or a menu command that saves, use it. If not, end the same way again",
                 so_far(deeds[:-1]) + tongue.say(f"I pressed {press.name}, but nothing in the window changed, so I cannot tell whether it worked."), True)
     if not english:

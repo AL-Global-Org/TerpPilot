@@ -1,6 +1,6 @@
 # What is new
 
-Every release, the newest first. To get it, say "update yourself", or close TerpPilot and run `update.cmd` (up to 0.4.1 only that): your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
+Every release, the newest first. To get it, say "update yourself", or close TerpPilot and run `update.cmd` (before 0.5.0 only that): your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
 ## 0.5.0
 
@@ -12,7 +12,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - **Everyday requests in five more languages, at once.** German, Spanish, French, Portuguese and Italian need no model for them any more, and what it asks you a yes for is in your language. Choose it in Settings, Language. Try this: "Weck mich morgen um halb acht."
 - **Captions on anything that plays.** Small white lines at the bottom of the screen, made on your PC, also translated into English. They stay until you stop them or it goes quiet. "Hear what the PC plays" has to be on in Settings. Try this: "Put captions on this video."
 - **It presses what moves.** One target after another as they appear, without a model. Try this: "Press the green ones, not the red ones."
-- **Firefox, and browsers made from it.** From about version 143 on. Tabs, pages and scrolling work as they do in Chrome. Try this: "Go to the tab with my mail."
+- **Firefox, and browsers made from it.** From about version 143 on. Tabs, pages and scrolling work much as they do in Chrome. What is missing there is under Known gaps. Try this: "Go to the tab with my mail."
 - **Your terminals.** It types into Git Bash and into the Windows Terminal tab you see while you work in another window, and shows you the text first. Never into vim, less or a question for a password. Try this: "Paste that into the terminal."
 - **Drag and drop that arrives.** It holds on until the page shows the thing over its target, also when that is far down the list, and tells you where it really ended up. Try this: "Put the film card under Doing."
 - **Count into a Google sheet.** Every number is said back. A name you said without its number is asked for at the end. Try this: "Let me count into this sheet."
@@ -32,7 +32,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - **"Saved" is only said when it is true.** It looks at the file on the disk or at what the window itself says. If it cannot tell, or the program refused, it says that and why.
 - **What it did is compared with what you said before "done".** Half of it done, Friday chosen when you said Monday, or a field changed that you never mentioned: it looks once more and puts it right, or tells you what is missing.
 - **A video, a stream or another PC in the room cannot say yes for you.** When TerpPilot is not sure that it was you, it asks you to say it again or to click. A "stop" that a stream alert reads out stops nothing, and yours still does.
-- **While you are live in OBS or share your screen, notes, lists, your day and your notifications are hidden,** and it asks before it reads any of them out. Anything that cannot be taken back needs a click or a key then, not a spoken yes. You can switch that off in Settings.
+- **While you are live in OBS or share your screen, notes, lists, your day and your notifications are hidden,** and it asks before it reads any of them out. While you are live in OBS, anything that cannot be taken back also needs a click or a key, not a spoken yes. You can switch both off in Settings.
 - **What you had copied is still there** after it draws or pastes for you: text, pictures, files and Excel cells, also when you stop it halfway.
 - **Short commands start sooner,** "set the copies to twelve" and "check the gift wrap box" need no model any more, and the bar says at once what it is opening.
 - **Its name can stand in front of anything, and an uh in the middle does no harm.** "Hey TerpPilot, uh, next song."
@@ -55,6 +55,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - It asks a little more often than before, above all while something else is speaking on the PC. A voice much like yours, as loud as you, can still pass for you.
 - No native speaker has checked the five languages yet, and most words on the bar and in Settings stay English.
 - Firefox, Brave, Vivaldi and Opera were tried in their newest versions, each with a new profile on a fresh Windows. Not tried: tabs in groups, pinned tabs, a split view, Zen and Arc. Please [tell us](https://github.com/OnlyTerp/TerpPilot/issues) how it does in yours.
+- In Firefox it cannot keep a page scrolling by itself, find words that a page only loads further down, or tell which tab makes sound. To a box with links or pictures in it, it adds words only while Firefox is in front.
 - Windows Terminal was tried with a stand-in. Git Bash is read from its picture, so a letter can be wrong.
 - Screen sharing was tried for real in Chrome only. Zoom, Teams, Discord and Firefox are recognised by their windows, and it takes about two seconds.
 - Counting cannot tell voices apart: what somebody else in the room says clearly is counted too.
@@ -65,6 +66,77 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - "Test me" leaves out words that stand in more than 8 places on the page, and on long pages the first question can take several seconds.
 - A change of mind is noticed between steps, not in the middle of a long one such as a drawing.
 - Missed plans and long sleeps were tried with a made-up clock and Windows' own messages, not with a PC that really slept.
+
+## 0.4.11
+
+Two careful looks at everything: one by a contributor who set TerpPilot up from scratch, and one by us through all of the code. More than thirty faults came out of it.
+
+### Fixed
+
+What you ask for:
+
+- **Programs start by their name when their folder has a space in it**, as everything in `C:\Program Files` has. "Open Firefox" could end with "code 2", and nothing opened. Try this: "Open" and the name of a program you installed yourself.
+- **Alarms and reminders ring even when TerpPilot cannot start its brain,** for example because your plan is used up. Before, neither TerpPilot nor Windows rang. Now Windows does it until TerpPilot is up again.
+- **"Set a timer for five minutes and open YouTube" does both.** It set the timer and forgot the rest.
+- **"Nein, stopp!", "No, para", "Non, arrête !", "Não, para!" and "No, ferma" stop a job that is running.** They did not. What you say behind it is done next.
+- **A muted call stays muted when it reconnects.** After "forget the last ten minutes", or when a connection took too long, the microphone was open again although you had muted it.
+- **"Forget the last ten minutes" and "delete everything you have on me" now include your background agents.** What you had asked them, and their answers, stayed in a file on your PC. It works while agents are switched off, too, and you are told when one of those files could not be deleted. The files they made for you stay.
+- **"What's chat saying?" works when a lot is written.** With more than six messages in the chat it always ended in an error.
+- **"Tell me when the terminal has been quiet" no longer goes off when the PC wakes up.** The time it slept counted as quiet.
+- **A form that refuses a name because it is taken is noticed.** When the message began with the name you had just given, such as "Weekend in Barcelona already exists", TerpPilot took it for your own words and could tell you that it was saved.
+
+Agents and the terminal:
+
+- **A background agent no longer deletes files from a USB stick, a memory card or a network drive.** Those have no Recycle Bin, so the files were gone for good although TerpPilot said they were in it. Now it leaves them there and tells you.
+- **When an agent wants to move or delete your files, the question names them and all their folders,** and it asks each time. One yes used to cover every later file between the same folders.
+- **Your yes to a script that a background agent wrote counts for one run.** The agent could change the script afterwards and run it again without asking.
+- **A question about a command says every Enter that goes with it.** You said yes to "npm init", and more presses of Enter could go in behind it and answer whatever it asked next.
+
+In the browser:
+
+- **In Firefox, adding a line to a mail no longer wipes out its links, pictures and bold words.** Such a box is not overwritten any more. TerpPilot types behind what is there, or tells you that it could not.
+- **In Firefox it no longer says that it went down to the end of a page that loads more further down.** It says that it looked through what is loaded so far.
+- **In Vivaldi, going to another tab while your mouse moves no longer pulls that tab out into a window of its own.**
+
+Counting and lists:
+
+- **Two counts said in one breath are kept apart.** "Blue mugs five, and two more" wrote 52. Now it writes 7, and after "five, six" it asks at the end which one you meant.
+- **"No, change nothing" leaves your number alone.** It put a 0 over it, and "No, don't touch that one" a 1.
+- **"Flour 500 grams, twelve" writes 12.** It took the 500 for the count. Grams, kilos, liters, meters, feet, pounds and watts belong to the name now.
+- **Going on with a list that is partly filled stays in its column.** The numbers could land in an empty Notes, Email or Shelf column beside it.
+- **A form that answers "already registered" or "already exists" counts as not saved** when a whole list is filled in, and you hear why.
+
+Settings and models:
+
+- **The model you pick in the settings is the one that is used.** With several models on a server, or a name typed for a service with a key, the choice jumped back to the old one, and "Try" asked that. Try this: Settings, Planning, Change, and pick another model.
+- **"Try" in the settings says "Works." when it did**, and has a button "Use it" beside the answer.
+- **A sentence from your own speech server stays whole when the server does not say how sure it is of every part.** Such parts were dropped, and "Do not send" could arrive as "send". They count now, as unsure as the weakest part.
+- **With the voice on your own PC and another language than English, sentences that begin with "Untertitel", "Subtítulos", "Sous-titres", "Legendas" or "Sottotitoli" are heard.** All of them were thrown away without an answer. Now that only happens to the credits that the speech model makes up out of silence.
+- **A request no longer hangs for ever when the picture of a window cannot be made.** It ends and asks you to say it once more.
+- **A local model with a small context (about 16K) still knows your window after a few requests.** It was told only what had changed in a window that it had forgotten by then.
+- **Programs that paint themselves are looked at faster on wide screens.** With 60 things in the window, each look took two thirds of a second longer than it had to.
+- **The settings name LibreOffice instead of Outlook** where they say which office programs it works in.
+
+Setting up and taking away:
+
+- **`install.cmd -Gpu on` and `-Gpu off` do what they say.** The setup stopped at the speech models instead.
+- **"Remove TerpPilot" takes all of it away.** One folder of the program, `mac`, stayed behind even after yes to everything, and got in the way of a new installation in the same place.
+
+And in Minecraft:
+
+- **Your teammate does nothing in the wrong world.** If it was still in the practice world and you asked for something in your own, it did it in the practice world without saying so, and the same the other way round. Now it says that it has to leave the one it is in first.
+
+### Known gaps
+
+- When dictation breaks off in the middle of a text, the last words can be missing, although it says that what is typed stays. Look at the end of it before you go on.
+- A speech server that is unsure of a part of a sentence can still make it lose that part.
+- Firefox is still worked like an ordinary program, which is slower and finds less. "Undo that" there puts the text back without its links.
+- Not tried in Brave, Opera and Vivaldi: tabs in groups, pinned tabs and a split view.
+- "Remind me at 9 to call Ana in the evening", said early in the morning, is set for 9 in the morning. Say "at 9 in the evening".
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) sent in nine of these, each with its test, after setting TerpPilot up from scratch and running it with four different models.
 
 ## 0.4.10
 

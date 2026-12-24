@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import types
 import zipfile
 from pathlib import Path
@@ -169,6 +170,14 @@ def cut_off():
     said, code, _ = setup(root, "-Keep", "-Yes")
     check("the Python it came from was uninstalled: made again", code == 0 and "is gone" in said, said)
     check("  the settings are still there", (root / "data/setup.toml").is_file())
+
+
+def the_ears():
+    """-Gpu, as PROBLEMS.md says to somebody whom it mishears. Without the network there is no model to fetch, but the setting is written first."""
+    root = tree("the ears", first)
+    said, _, _ = setup(root, "-Brain", "claude", "-Voice", "local", "-Gpu", "off", "-Yes")
+    s = tomllib.loads((root / "data/setup.toml").read_text("utf-8"))
+    check("-Gpu off gets as far as the settings", s["ears"].get("device") == "cpu" and "unrecognized" not in said, f"{s} {said}")
 
 
 def no_python():
@@ -489,6 +498,10 @@ def removing():
     (root / "data").mkdir()
     r = cmd(root / "remove.cmd", answers="y\ny\n" + "n\n" * 6, cwd=root, env=dict(os.environ, USERPROFILE=str(me), LOCALAPPDATA=str(me / "nothing"), HF_HOME=str(me / "nothing")))
     check("remove.cmd: everything, itself included", not (root / "remove.cmd").exists() and not (root / "data").exists() and "Done" in r.stdout and "cannot be found" not in r.stderr, r.stdout + r.stderr)
+    names = subprocess.run([shutil.which("git") or "git", "-C", str(PUBLIC), "ls-tree", "--name-only", "HEAD"], **HIDDEN).stdout.split() if shutil.which("git") else []
+    script = (PUBLIC / "src/remove.ps1").read_text("utf-8-sig")
+    left = [n for n in {"mac", *names} if f"'{n}'" not in script]          # mac: not in the project itself, but in every release
+    check("  it knows by name all that a release brings", not left, left)
 
 
 def choosing():
@@ -717,7 +730,7 @@ def the_proxy():
 
 if __name__ == "__main__":
     want = sys.argv[1:]
-    for part in (clean_install, by_hand, cut_off, no_python, no_way_through, wrong_places, running, the_card, the_window, starting, getting, removing, choosing, the_health_check, the_proxy):
+    for part in (clean_install, by_hand, cut_off, the_ears, no_python, no_way_through, wrong_places, running, the_card, the_window, starting, getting, removing, choosing, the_health_check, the_proxy):
         if part is clean_install or not want or any(w in part.__name__ for w in want):
             print(f"\n{part.__name__.replace('_', ' ')}", flush=True)
             try:

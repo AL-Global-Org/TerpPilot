@@ -26,8 +26,8 @@ SURE, OVER = 2, 3               # looks in a row until it counts, and until it i
 SAYS = re.compile(r"(?:https?://)?(?:[\w-]+\.)+[\w-]+(?::\d+)?\W? ?\S|.*\bis sharing (?:your|a|the) (?:screen|window)", re.I)
 # What shows or says something of his: what he is asked first, and by which acts of that step
 READS = {"agenda": ("Look up your day", lambda act: True), "inbox": ("Read out your notifications", lambda act: act != "leave"), "recall": ("Say what I know about you", lambda act: True),
-         "list": ("Say what is on your lists", lambda act: act in ("", "read", "has", "lists", "open")), "pin": ("Show your sticky notes", lambda act: act in ("show", "list")),
-         "habit": ("Say what your reminders and routines are", lambda act: act in ("list", "timers"))}
+         "list": ("Say what is on your lists", lambda act: act in ("", "read", "has", "lists", "open", "clear")), "pin": ("Show your sticky notes", lambda act: act in ("show", "list")),
+         "habit": ("Say what your reminders and routines are", lambda act: act in ("list", "timers")), "backup": ("Say what is scheduled", lambda act: act == "list")}
 HIDDEN = "Your sticky notes, lists, day and notifications are hidden, and I ask before I read any of them out."
 
 
@@ -135,6 +135,8 @@ class Veil:
     def asks(self, step):
         """What he is asked before this step runs, or nothing. The question itself says nothing of what will be shown."""
         what, those = READS.get(step["do"], ("", None))
+        if step["do"] == "backup" and not step.get("jobs"):         # how his backups went is nothing private. With "jobs" his reminders come too
+            return ""
         return f"{what} while {self.why}" if self.why and what and those(str(step.get("act") or "")) else ""
 
     def quick(self, text, window=None):

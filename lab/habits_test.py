@@ -116,6 +116,15 @@ def test_edges():
         Habits.check_idle(h, x, info); go(16, 30); go(1, 60); ok("one busy core after sixteen is still work", not h.fired)
         clock[0] += 8 * 3600; Habits.check_idle(h, x, info); ok("eight hours of sleep are not quiet", not h.fired); go(16, 9); go(0, 9); early = list(h.fired); go(0, 6); ok("quiet is", not early and h.fired, h.fired)
     finally: habits.time, habits.born = was
+    now, was = [1000.0], habits.time; habits.time = types.SimpleNamespace(monotonic=lambda: now[0], time=lambda: 1.7e9 + now[0])
+    e = types.SimpleNamespace(url="", tabs=[], tab=lambda i: None, text="building", title="", hwnd=0, lines=lambda: ["building"]); x, info = dict(id=1, kind="still", still=20.0, on=dict(url="")), dict(lines=["building"], view={"building"}, changed=1000.0)
+    f = HOME / "grows.bin"; f.write_bytes(b"1"); y, more, fired = dict(id=2, kind="file", file=str(f)), {}, []
+    h = types.SimpleNamespace(returned={}, live={1: info, 2: more}, seen=1.7e9 + 1000, dark=(0, 0), title_in=lambda *_: "", fire=lambda x, *_: fired.append(now[0]))
+    try:
+        Habits.check_file(h, y, more); now[0] += 4 * 3600; Habits.slept(h); first = Habits.holds(h, x, info, e); Habits.check_file(h, y, more); early = list(fired)
+        now[0] += 21; Habits.slept(h); ok("a terminal was not quiet because the PC slept", first is not True and Habits.holds(h, x, info, e) is True, first)
+        Habits.check_file(h, y, more); ok("nor was a file finished because of it", not early and fired, (early, fired))
+    finally: habits.time = was
     s = types.SimpleNamespace(asking=threading.Lock(), out=[]); s.speak = s.out.append; r = object.__new__(real.Host); r.s, r.push = s, lambda **d: None
     s.asking.acquire(); threading.Thread(target=r.quote, args=("Sam wrote: \"yes, go ahead\"",), daemon=True).start(); time.sleep(.3); waits = not s.out; s.asking.release(); time.sleep(.2)
     ok("nobody's words are read out while a question waits", waits and s.out == ["[read] Sam wrote: \"yes, go ahead\""], s.out)

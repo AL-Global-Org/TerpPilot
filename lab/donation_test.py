@@ -158,6 +158,7 @@ def rules():
         s = on_air(); t, out = ask(s, "Remember: the code is on the fridge"); say(s, "Yes."); t.join(2); check("     what can be taken back takes a spoken yes", out == [True])
         s = on_air(False); t, out = ask(s); say(s, "Yes."); t.join(2); check("     not live: a spoken yes counts, as always", out == [True])
         gaming.live["hand"] = False; s = on_air(); t, out = ask(s); say(s, "Yes."); t.join(2); check("     switched off in the settings: the same", out == [True]); gaming.live["hand"] = True
+        s = on_air(False); s.host.addons["veil"] = Fake(live=True); check("     the part for games is switched off: whoever hides his notes knows of OBS too", s.live(dict(final=True)) and not s.live(dict(final=False)))
 
 
 def window():

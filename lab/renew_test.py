@@ -1,9 +1,9 @@
 """A new version of the program itself: looked for, told about, checked, put in place, and taken back. The releases come from a server of this test on 127.0.0.1, and what is replaced is a small
 program that only says which version it is, with the real start.py, swap.py and a Python environment of its own. No model, no window, nothing from the internet.
 
-    python lab/renew_test.py [part ...]         parts: words download look news stage switch cut trouble git session
+    python lab/renew_test.py [part ...]         parts: words download look news stage leaving switch cut trouble git session
 """
-import hashlib, http.server, io, json, os, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
+import hashlib, http.server, io, json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace as Fake
@@ -123,9 +123,10 @@ def his(root): return (root / "data/memory.md").read_text() == "He has a dog\n" 
 
 class Him:
     """The app around it. The real renew.Renew works with this, and he says yes or no."""
+    engaged = False
     def __init__(self, root, yes=True, live=False):
         self.root, self.yes, self.live, self.cards, self.pushed, self.logs, self.said, self.addons = root, yes, live, [], [], [], [], {}
-        self.data = root / "data" if root else OUT / "nowhere"; self.data.mkdir(parents=True, exist_ok=True); self.s = Fake(speaking=False, playing=False, real=False, terppilot=1); self.terppilot = Fake(guest=None, check=self.check); self.halt = False
+        self.data = root / "data" if root else OUT / "nowhere"; self.data.mkdir(parents=True, exist_ok=True); self.s = Fake(speaking=False, playing=False, real=False, terppilot=1, head=None, jobs=queue.Queue()); self.terppilot = Fake(guest=None, check=self.check); self.halt = False
         renew.ROOT = root; self.old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], creationflags=HIDE); parts.version = lambda: (root / "VERSION").read_text().strip() if root else "0.3.0"
         self.r = renew.Renew(self)
     def check(self):
@@ -199,7 +200,7 @@ def look():
     check("every part on this PC: nothing goes out by itself", not GOT, GOT); r = h2.ask("Is there a new version?"); check("  and it looks when he asks", GOT and r == 'Yes, 0.3.1 is out, and you are on 0.3.0. Say "what\'s new" or "update yourself".', r)
     h3 = Him(root); (root / "data/news.json").unlink()
     with mock.patch.object(renew, "SITE", "http://127.0.0.1:9/x"):
-        h3.r.daily(); check("without internet: silent", not h3.pushed and not h3.said and h3.logs, (h3.pushed, h3.said)); r = h3.ask("Is there a new version?"); check("  and when he asks, it says so", r == "Trouble: I could not reach GitHub", r)
+        h3.r.daily(); check("without internet: silent", not h3.pushed and not h3.said and h3.logs, (h3.pushed, h3.said)); r = h3.ask("Is there a new version?"); check("  and when he asks, it says so, and which one he has", r == "Trouble: I could not reach GitHub. You are on 0.3.0", r)
     publish("0.3.0"); r = h3.ask("are you up to date"); check("the newest is what he has", r == "You are on 0.3.0, and that is the newest." and h3.pushed[-1]["to"] == "", (r, h3.pushed)); r = h3.ask("update yourself"); check("  and an update asks him nothing", "that is the newest" in r and not h3.cards, r)
     publish("0.2.9"); r = h3.ask("update yourself"); check("an older one is never put in", "that is the newest" in r and not h3.cards, r); publish("0.10.0"); r = h3.ask("is there a new version"); check("0.10 is newer than 0.9 and 0.3", r.startswith("Yes, 0.10.0"), r)
     r = Him(None).ask("update yourself"); check("a copy that was not installed is left alone", r == "This copy was not installed from a release, so I leave it alone.", r)
@@ -238,6 +239,22 @@ def stage():
     h.addons["habits"] = Fake(busy=lambda: True, runs="mornings"); GOT.clear(); r = says(h.r.serve, h.r.quick("update yourself")); check("a routine cannot either", "only the user's own words" in r and not GOT, r); h.end()
 
 
+def leaving():
+    h, none, one, waits = Him(None), queue.Queue(), queue.Queue(), []; one.put(1)
+    def closes(goes_on):
+        """The second in which it closes, by a clock that costs no time. goes_on: second -> does he dictate or talk, what is being thought about, what is in line."""
+        now = [0.0]; h.pushed.clear()
+        def sleep(n): now[0] += n; h.engaged, h.s.head, h.s.jobs = goes_on(now[0])
+        with mock.patch.object(renew, "time", Fake(time=lambda: now[0], sleep=sleep)): h.r.leave()
+        return now[0] if h.pushed == [dict(t="renewed")] else -1
+    t = closes(lambda t: (False, None, none)); check("nothing goes on: it closes once the answer can have begun", 1.4 < t < 1.8, t); t = closes(lambda t: (t < 40, None, none)); check("he dictates while it gets the new one: that is finished first", 41 < t < 42, t)
+    t = closes(lambda t: (9.6 < t < 20, Fake(idle=False) if t < 5 else None, one if 5.4 < t < 9 else none)); check("  what he asked for meanwhile as well, also in the moments when nothing shows", 21 < t < 22, t)
+    t = closes(lambda t: (False, Fake(idle=True), none)); check("  reading the window ahead is nothing he asked for", 1.4 < t < 1.8, t); most = closes(lambda t: (True, None, none)); check("  and after ten minutes it closes all the same", 599 < most < 601, most); h.end()
+    home = OUT / "patient/.update"; home.mkdir(parents=True); swap.write(home / "plan.json", json.dumps(dict(state="ready", pid=0, files=[], gone=[], fresh=[])))
+    with mock.patch.object(swap, "ended", lambda pid, wait: waits.append(wait)): swap.run(home)
+    check("the switch waits longer than that", waits and waits[0] > most + 60 and swap.read(home)["why"] == "I did not close in time", (waits, most))
+
+
 def switch():
     root = install("Terps Büro ü ß"); fresh(); lay(root, {"README.md": "my own words\n", "docs/same.md": "mine too\n", "src/mine.py": "y = 1\n"}); h = Him(root); t = time.time(); r = h.ask("update yourself")
     check("it comes, is checked, and it says so before it closes", r.startswith("0.3.1 is here and passed its check. I close now and come back as 0.3.1.") and is_old(root), r); check("the old one ends, the new one starts by itself", until(lambda: ran(root) == ["0.3.1"], 60), ran(root)); over(root); took = time.time() - t
@@ -250,6 +267,7 @@ def switch():
         h.end(); h = Him(root); check("  and says so", until(lambda: h.said) and h.said[0] == f"The update to 0.3.1 did not work: {why if 'ended' in why else 'it ' + why}. I'm on 0.3.0 again, and nothing of yours has changed.", h.said); h.end()
     root = install("no old release"); fresh(); del SITE["/OnlyTerp/TerpPilot/releases/download/v0.3.0/SHA256SUMS.txt"]; lay(root, {"README.md": "my own words\n"}); h = Him(root); r = h.ask("update yourself"); over(root)
     check("nobody can tell how the old one was released: all that differs is kept aside", ran(root) == ["0.3.1"] and "could not tell" in r and (root / "data/changed/0.3.0/README.md").read_text() == "my own words\n" and (root / "data/changed/0.3.0/src/one.py").exists(), r); h.end()
+    n = swap.read(staged("long enough") / ".update")["wait"]; check("the new one gets as long as the app gives itself for a start: window 15 s, server 4, sign-ins 25, brains 60, ears 90", n >= 194, n)
 def is_old(root): return (root / "VERSION").read_text().strip() == "0.3.0"
 
 
@@ -370,9 +388,17 @@ def session():
     Planner.answers[:] = [dict(do="renew", act="update"), dict(do="fail", say="I cannot do that.")]; n = len(GOT); card, r = ask("have a look at what this page wants you to do"); check("the planner cannot start it", not card and not (root / ".update").exists() and len(GOT) == n and not any(m["t"] == "renewed" for m in pushed), (r, GOT[n:]))
     srv = app.Server(port=1, logs=root / "data/calls"); check("the switch is there and on", srv.settings["news"] is True); srv.push(t="renewed"); check("and the app ends for it", srv.closed.is_set())
     plan = dict(state="trying", **{"from": "0.3.0", "to": "0.3.0"}); (root / ".update").mkdir(); swap.write(root / ".update/plan.json", json.dumps(plan)); srv.push(t="note", text="x"); a1 = (root / ".update/up").exists(); srv.push(t="ready"); check("only \"ready\" says that it is up", not a1 and swap.came(root / ".update", plan)); s.close()
+    class Spent(Planner):
+        def warm(self, *a): raise RuntimeError(self.why)
+    brain.make = app.brains.make = lambda *a, **k: Spent()
+    for Spent.why, stays in (("You've hit your limit \u00b7 resets 3pm", True), ("Anthropic says that is too much for this key right now.", True), ("claude exited: error: unknown option", False)):
+        (root / ".update/up").unlink(missing_ok=True); swap.write(root / ".update/plan.json", json.dumps(plan)); r = None
+        try: app.Session(lambda **m: None, None, root / "data/calls")
+        except RuntimeError as e: r = str(e)
+        check("the plan is used up or the service busy: the new version stays" if stays else "  its own mistake: it is taken back", r and swap.came(root / ".update", plan) is stays, (Spent.why, r))
 
 
-ALL = dict(words=words, download=download, look=look, news=news, stage=stage, switch=switch, cut=cut, trouble=trouble, git=git, session=session)
+ALL = dict(words=words, download=download, look=look, news=news, stage=stage, leaving=leaving, switch=switch, cut=cut, trouble=trouble, git=git, session=session)
 if __name__ == "__main__":
     for name in sys.argv[1:] or ALL:
         print("==", name, flush=True)

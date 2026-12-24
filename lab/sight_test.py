@@ -2,10 +2,12 @@
 
     TERPPILOT_LAB=sight python lab/aside.py lab/sight_test.py            a pretend brain that writes the steps it is given
     TERPPILOT_LAB=sight python lab/aside.py lab/sight_test.py claude     a real one, on the same page: does it find things by itself?
+    python lab/sight_test.py rules                                   only what needs no window
 """
 from here import LAB, ROOT, SCRATCH
-import base64, ctypes, functools, http.server, json, re, statistics, subprocess, sys, threading, time
+import base64, ctypes, functools, http.server, itertools, json, re, statistics, subprocess, sys, threading, time
 from pathlib import Path
+from types import SimpleNamespace as Fake
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
 import cv2, numpy as np
 import lab_chrome as lc, native, sight
@@ -66,6 +68,19 @@ def rules():
             self.n += 1
             if self.n > 1: raise OSError("no picture")
             return np.full((90, 90, 3), 255, np.uint8)
+    class Wide(sight.Sight):                        # a wide window with 60 buttons that paints itself
+        size, k, corner, at = 1.0, 1.0, (0, 0), [(60 + 400 * (i % 10), 60 + 200 * (i // 10)) for i in range(60)]
+        def shot(self, window):
+            page = np.full((1300, 4100, 3), 255, np.uint8)
+            for i, (x, y) in enumerate(self.at): cv2.rectangle(page, (x, y), (x + 200, y + 60), (200, 120, 40) if i in self.pressed else (225, 225, 225), -1); cv2.rectangle(page, (x, y), (x + 200, y + 60), (90, 90, 90), 2)
+            return page
+    s, count = Wide(), itertools.count(1); w.number = lambda n: n; s.pressed = {}; words = Fake(words=lambda png: [[(f"Open {i}", x + 60, y + 20, 80, 20)] for i, (x, y) in enumerate(s.at)]); real, runs = sight.differ, []
+    s.look(w, words); had = {r["label"]: (i, r["look"]) for i, r in s.rows.items()}; s.pressed = {7}; sight.differ = lambda a, b: runs.append(1) or real(a, b); t = time.perf_counter()
+    try: s.look(w, words)
+    finally: sight.differ = real
+    ms = 1000 * (time.perf_counter() - t); now = {r["label"]: (i, r["look"]) for i, r in s.rows.items()}
+    check("only the button that looks different counts as changed, and all keep their numbers", len(had) >= 60 and had.keys() == now.keys() and [x for x in now if now[x] != had[x]] == ["Open 7"] and now["Open 7"] == (had["Open 7"][0], 1), {x: (had.get(x), now[x]) for x in now if now[x] != had.get(x)})
+    check("the two pictures are compared once, not for each of the 60", len(runs) == 1, (len(runs), round(ms)))
     out = []; w.at = dict(window_id=ctypes.windll.user32.GetDesktopWindow())
     t = threading.Thread(target=lambda: out.append(Gone().after(w, (np.zeros((90, 90, 3), np.uint8), np.zeros((90, 90), bool)), wait=.3)), daemon=True); t.start(); t.join(5)
     check("a window that gives no picture any more is not waited for without end", out == ["elsewhere"], out)
@@ -223,5 +238,5 @@ def with_model(brain, L, d, hwnd, url):
 
 if __name__ == "__main__":
     "claude" in sys.argv or rules()
-    main()
+    "rules" in sys.argv or main()
     print(f"{good} good, {bad} bad"); sys.exit(bool(bad))

@@ -952,6 +952,8 @@ After these, end with done and no expect.'''
         now = time.time()
         if now - self.seen > 60:
             self.dark = self.seen, now
+            for info in list(self.live.values()):       # what is watched slept as well: that was no quiet, so it is counted from now on
+                info.update({n: time.monotonic() for n in ("changed", "since") if n in info})
         self.seen = now
 
     def due(self):
@@ -1550,7 +1552,7 @@ After these, end with done and no expect.'''
     @staticmethod
     def own_doing(info, eye, had, has):
         """Is what is new in that chat his own message, or an older one that he scrolled to or opened?"""
-        enter, came, gone = u.GetAsyncKeyState(0x0D) & 0x8001, collections.Counter(has), collections.Counter(had)      # pressed now, or since the last look
+        enter, came, gone = native.since(0x0D, "habits", u.GetAsyncKeyState), collections.Counter(has), collections.Counter(had)      # pressed now, or since the last look
         came, gone = came - gone, gone - came
         was, info["place"] = info.get("place"), (eye.url, page.depth(page.showing(eye.root, eye.hwnd)) if eye.web else None)
         # what he wrote stood in the box below before it was sent

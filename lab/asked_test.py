@@ -6,11 +6,21 @@ import json, sys
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import knobs, pilot, native, tongue, truth
+import knobs, pilot, native, proof, tongue, truth
 good = []
 
 
 def check(name, ok, seen=""): good.append(bool(ok)); print("PASS" if ok else "FAIL", name, "" if ok else f"| {str(seen)[:900]}", flush=True)
+
+
+# ---- ctrl+s in a program that shows nothing for it
+def pressed(state, how=""):
+    pad = Fake(at=dict(window_id=1), rows={1: dict(id=1, role="Edit", label="Text", value="milk")}, title="a.txt - Pad", text="", labels=())
+    step = dict(do="key", keys="ctrl+s"); press = proof.Press(step, "ctrl+s", pad); job = Fake(deeds=["pressed ctrl+s"], steps=[step], window=pad, pressed=press, led=False, looked={}, waited=0, touched={}, before=False, saves={1: Fake(press=press, state=state, how=how)})
+    return (truth.gap("Save this.", job) or [""])[0]
+was, truth.native.u = truth.native.u, type("U", (), dict(IsWindow=lambda s, h: 1, IsWindowEnabled=lambda s, h: 1))()
+check("the file has it, so a window that shows nothing is no reason to doubt; else it is", not pressed("yes", "the file") and "nothing in the window changed" in pressed("open") and "nothing in the window changed" in pressed("yes", "closed"), (pressed("yes", "the file"), pressed("open")))
+truth.native.u = was
 
 
 # ---- his words and the names in a window
@@ -115,6 +125,24 @@ f, r, m = job("Write new into the note and save it.", put(5, "new") + keys + don
 check("a shortcut that did nothing is not called saved: the button is pressed", f.v["said"] == "Saved: new" and r["status"] == "done" and "nobody knows whether this program saves" in m.asked[1], (f.v, r))
 f, r, m = job("Write new into the note and save it.", put(5, "new") + keys + done("It is saved.", id=5, value="new"), done("It is saved.", id=5, value="new"))
 check("and he does not hear that it is saved", r["status"] == "unproven" and r["say"] == "I set Note to new. I pressed ctrl+s, but nothing in the window changed, so I cannot tell whether it worked.", r)
+
+class Dead(Form):
+    """Save does nothing here. "New note" empties the box. With asks, Save puts a question into the window first, and "Replace" is the answer."""
+    asks = opened = False
+    def rows(s): return [dict(r, label="New note") if r["label"] == "Up" else r for r in super().rows()] + [dict(role="Button", label="Replace")] * s.opened
+    def call(s, what, **k):
+        i = int(k["element_token"].split(":")[1]) if what == "click" else None
+        if i == 6: s.opened = s.asks
+        elif i == 7: s.v.update(note="", said="Note 2 of 2")
+        elif i == 12: s.v.update(note="", said="Notes: buy milk"); s.opened = False
+        else: return super().call(what, **k)
+        return dict(ok=True, ms=1, text="", data={}, image=None)
+Plain, Form = Form, Dead; type(native.u).IsWindowVisible = lambda s, h: 1        # else its window counts as closed
+end = done("It is saved.", shows="Note 2 of 2"); f, r, m = job("Write buy milk into the note, save it, and start a new note.", put(5, "buy milk") + click(6) + click(7) + end, end)
+check("a form that the next press emptied does not say that the one before was saved", r["status"] == "unproven" and r["say"] == "I pressed Save, and nothing shows whether it worked.", r)
+Dead.asks = True; end = done("It is saved.", shows="Notes: buy milk"); f, r, m = job("Write buy milk into the note and save it, replace the old one.", put(5, "buy milk") + click(6) + '{"do":"look"}', click(12) + end, end, yes=True)
+check("the answer to what the saving asked is part of the saving", r["status"] == "done" and r["say"] == "It is saved.", r)
+Form = Plain; del type(native.u).IsWindowVisible
 
 f, r, m = job("Move the budget to the top.", *[click(7) + done("It is first now.", id=8, shows="Budget")] * 2)
 check("moved once is not first yet", f.list[0] == "Budget" and r["status"] == "done" and "number 2 of 3" in m.asked[1], (f.list, r, m.asked[2:]))

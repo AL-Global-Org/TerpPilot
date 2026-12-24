@@ -166,7 +166,7 @@ class Surf:
         page.steady()
         hits = places(page, text) or self.further(page, text, 6 if step.get("loose") else SPREAD)      # when it may not be meant like that, the brain should not wait long
         if not hits:
-            raise (Unsure if step.get("loose") else Trouble)(f"{text!r} is not on this page")
+            raise (Unsure if step.get("loose") else Trouble)(f"{text!r} is not on this page" + ", as far as Firefox has loaded it" * page.fox)
         way, last, at = step.get("step"), self.last, 0
         if way and last and last.text == text and last.url == page.url:
             at = (last.at + way) % len(hits)
@@ -221,6 +221,8 @@ class Surf:
                 self.host.terppilot.window = desk.tab(far[0], far[1]["id"], page, stay=False)
                 self.where = far[1]["label"][:80]
                 return None
+        if SOUND.fullmatch(want) and not hit and page.fox:
+            raise Unsure("Firefox does not say which of its tabs makes sound. Go by their names, or ask him which one he means")
         if SOUND.fullmatch(want) and not hit:
             raise Trouble("no tab is making sound right now" if not loud else f"{len(loud)} tabs are making sound: " + ", ".join(repr(t["label"][:40]) for t in loud[:4]))
         if hit:
@@ -362,6 +364,8 @@ class Surf:
             page.steady()
         if not page.doc:
             raise Trouble("there is no page to zoom here")
+        if page.fox:                            # it does not say its size the way Chrome does, and the wheel would turn whatever lies under his own pointer
+            raise Unsure("Firefox does not say how far it is zoomed, so nothing was done. Press its own keys instead: ctrl+plus, ctrl+minus, or ctrl+0 for the normal size")
 
         def shows(test, wait):
             end = time.perf_counter() + wait

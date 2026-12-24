@@ -70,7 +70,9 @@ def team():
     for note in (W.WORK / ".jobs").glob("*.json"): note.write_text(json.dumps(dict(json.loads(note.read_text("utf-8")), by=[999999, 1.0])), "utf-8")
     again.recall(); v = BOOK.view(key)["turns"]
     check("after a restart: his words and the result, and that the exact text is gone", v and v[0]["lost"] and not v[0]["sent"] and "seven" in v[0]["answer"] and v[0]["said"] == "find out how the bakery opens", v); v = BOOK.view(f"work/{y.id}")["turns"]
-    check("one that ran beside a private window is still not read out or shown", v and v[0]["shut"] and "private window" in agentlog.told(dict(act="told", of=f"work/{y.id}")), v); check("and those of before the restart are not said to be from after it", agentlog.day().startswith("Today, 2 agents"), agentlog.day()); again.close()
+    check("one that ran beside a private window is still not read out or shown", v and v[0]["shut"] and "private window" in agentlog.told(dict(act="told", of=f"work/{y.id}")), v); check("and those of before the restart are not said to be from after it", agentlog.day().startswith("Today, 2 agents"), agentlog.day())
+    import privacy; p = privacy.Privacy.__new__(privacy.Privacy); p.host, p.fresh = soak.Fake(data=s.host.data, s=s, addons=dict(workers=again)), lambda s: None; held = p.lately(0)
+    check("forget: his words to the agents are in no note, on no list and on no page, and a new start finds none", not held and not list((W.WORK / ".jobs").glob("*")) and not BOOK.list() and not again.all and (again.recall(), again.all)[1] == [], (held, [x.name for x in again.all])); again.close()
 
 
 def hidden():
@@ -128,9 +130,25 @@ def offer():
     check("but for another folder it is not his yes", x.yes == {x.enters()} and (x.enters()[0], str(HOME)) not in x.yes, x.yes); check("the question is in the history of that chat", "You clicked yes" in flat(BOOK.view("Codex/c")), BOOK.view("Codex/c")); t.close(); a.close()
 
 
+def page():
+    """What the panel gets when he opens a history (page Agents) and a background agent (page Last request): both ask for "sent"."""
+    import asyncio, re
+    from types import SimpleNamespace as Plain
+    BOOK.forget(); t = BOOK.add("Codex/x1", "Codex", "Fix flaky test", agentlog.Turn("run the tests", windows=({}, {}))); t.tell("Run the tests"); t.end("All passed")
+    sent.BOOK.agent(Plain(id="a1b2c3d4", name="flowers", ask="Find flowers", private=False, ended=None, model="claude-opus-5-5"), "told", "Job: Find flowers")
+    s, got = object.__new__(app.Server), []; s.session, s.loop = None, asyncio.new_event_loop(); threading.Thread(target=s.loop.run_forever, daemon=True).start()
+    async def send(m): got.append(m)
+    s.send = send
+    def ask(agent): got.clear(); s.asks(dict(t="sent", agent=agent)); return until(lambda: got and got[0], 5)
+    m = ask(""); check("the page is told which agents have a history", m and m["agent"] == "" and [x["key"] for x in m["all"]] == ["Codex/x1"], m)
+    m = ask("Codex/x1"); check("History of Codex: its key, and what went to it", m and m["agent"] == "Codex/x1" and "Run the tests" in flat(m.get("turns")), m)
+    m = ask("a1b2c3d4"); check("a background agent on Last request: all that it was sent", m and m["agent"]["id"] == "a1b2c3d4" and "Find flowers" in flat(m["agent"]["rows"]), m)
+    html = (Path(app.__file__).parent / "ui/panel.html").read_text("utf-8"); way = re.search(r"case'sent':(.+?)\?booked\(m\):came\(m\)", html); check("the panel tells the two apart by what is in it: a key, or one agent", way and way[1] == "typeof m.agent==='string'", way and way[0]); s.loop.call_soon_threadsafe(s.loop.stop)
+
+
 if __name__ == "__main__":
     want = sys.argv[1:]
-    for part in (apps, team, hidden, words_, hook, offer):
+    for part in (apps, team, hidden, words_, hook, offer, page):
         if not want or part.__name__.strip("_") in want: print("--", part.__name__.strip("_"))
         else: continue
         try: part()

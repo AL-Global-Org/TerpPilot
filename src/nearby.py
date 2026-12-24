@@ -318,9 +318,15 @@ class Hears:
         if self.less > 1:                       # once can be bad luck
             self.sure, self.tongues, self.less = sure, tongue if language else self.tongues, 0
         rows = got["segments"] if isinstance(got.get("segments"), list) else []
-        rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("text"), str) and isinstance(r.get("avg_logprob"), (int, float))]
-        if not rows and got["text"].strip():    # no word on how sure it is
-            rows = [dict(text=got["text"], avg_logprob=0)]
+        rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("text"), str)]
+        sure = [r["avg_logprob"] for r in rows if isinstance(r.get("avg_logprob"), (int, float))]
+        if not got["text"].strip() and len(sure) < len(rows):       # all of it is nothing, and the parts are something: half of them would be worse than none
+            rows = []
+        elif not sure and got["text"].strip():  # no word on how sure it is
+            rows = [dict(text=got["text"])]
+        for r in rows:                          # a part that says nothing of it still counts, and is as sure as the weakest: without its "Do not", "Do not send" was "send"
+            if not isinstance(r.get("avg_logprob"), (int, float)):
+                r["avg_logprob"] = min(sure, default=0)
         number = lambda r, key: r[key] if isinstance(r.get(key), (int, float)) else 0
         # Some put every part on a line of its own. Dictated, that is a new line nobody asked for, and in some boxes the enter key
         found = [SimpleNamespace(text=re.sub(r"\s+", " ", r["text"]), avg_logprob=r["avg_logprob"], tokens=[], **{k: number(r, k) for k in ("no_speech_prob", "compression_ratio", "start")}) for r in rows]

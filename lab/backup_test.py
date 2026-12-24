@@ -9,6 +9,7 @@ os.environ["TERPPILOT_LAB"] = f"{os.environ.get('TERPPILOT_LAB') or 'lab'} backu
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]; sys.stdout.reconfigure(encoding="utf-8")
 import backup, copies, host, pilot, pc, reflex, scheduler, undo
 from pc import Trouble
+backup.Backup.is_there = lambda s: True          # or it depends on somebody who moves the mouse
 
 OUT, good, PARTS = Path(os.path.realpath(tempfile.mkdtemp(prefix="backup-", dir=os.environ.get("TERPPILOT_OUT") or None))), [], set(sys.argv[1:])
 def check(name, ok, more=""): print(("ok    " if ok else "FAIL  ") + name + (f"   {more}" if more != "" and not ok else ""), flush=True); good.append(bool(ok))
@@ -104,6 +105,15 @@ def files():
     def fails(*a): seen.append(a); raise ctypes.WinError(112)
     put(src / "big 2.bin", bytes(9000)); copies.copy = fails; full = refuses(lambda: copies.run(p), "was full after 0 of 2 files", copies.Away); copies.copy = real; check("full in the middle: it ends there, and says how far it came", full and len(seen) == 1, seen)
     f = OUT / "f/7.json"; f.write_text(json.dumps(plan(src, to / "gone")), "utf-8"); code = copies.main(str(f)); r = json.loads((OUT / "f/7.result.json").read_text("utf-8")); check("a run that failed writes down why", code == 2 and r["ended"] and "was not there" in r["trouble"], r)
+    stay = ctypes.windll.kernel32.SetThreadExecutionState; stay(0x80000000); copies.main(str(f)); was = stay(0x80000000) & 0xFFFFFFFF; check("the PC does not go to sleep while it copies", was == 0x80000001, hex(was))
+    far = put(OUT / "cloud/src/a.txt").parent; (OUT / "cloud/to").mkdir(); ctypes.windll.kernel32.SetFileAttributesW(str(far / "a.txt"), 0x1000); check("nothing but files that are only in the cloud: that is no good backup", refuses(lambda: copies.run(plan(far, OUT / "cloud/to")), "only in the cloud", copies.Away))
+    two = {"from": [[str(far), "Documents"], [str(OUT / "nowhere"), "Pictures"]]}; got = copies.run(plan(far, OUT / "cloud/to", **two)); check("and with a folder that is gone as well, both are said", got["cloud"] == 1 and got["missing"] == 1 and "was not there" in got["left"][0][1], got)
+    one, away, films = (put(OUT / "links" / x).parent for x in ("src/a.txt", "D/b.txt", "Films/c.txt")); (OUT / "links/to").mkdir(); two = {"from": [[str(one), "Documents"], [str(films), "Films"]]}; LINKS = {"Work": away, "My Music": away, "loop": one, "Films": films}
+    for name, where in LINKS.items(): subprocess.run(["cmd", "/c", "mklink", "/J", str(one / name), str(where)], capture_output=True, creationflags=0x08000000)
+    ctypes.windll.kernel32.SetFileAttributesW(str(one / "My Music"), 6); got = copies.run(plan(one, OUT / "links/to", **two)); said = backup.Backup.words(dict(what="Documents"), dict(got, began=time.time())); real = os.path.realpath
+    def broken(path): raise ctypes.WinError(1231)
+    os.path.realpath = broken; off = copies.run(plan(one, OUT / "links/to", **two)); os.path.realpath = real; [os.rmdir(one / x) for x in LINKS]
+    check("a link to another place: left out, and said. Not Windows' own ones, nor one to what is copied anyway", got["links"] == 1 and got["new"] == 2 and "1 link in it leads somewhere else" in said, (got, said)); check("a link into a network that is not there does not end the backup", off["same"] == 2 and off["missing"] == 0, off)
     one = OUT / "f/at once"; (one / "to").mkdir(parents=True); want = {f"{n}/{i}.bin": put(one / n / f"{i}.bin", bytes([k]) * r_(i)).read_bytes() for k, n in enumerate(("Documents", "Pictures")) for i in range(150)}         # two plans, due at the same hour for the same drive
     for k, n in enumerate(("Documents", "Pictures")): (one / f"{k}.json").write_text(json.dumps(plan(one / n, one / "to", id=k + 1, **{"from": [[str(one / n), n]]})), "utf-8")
     ran = [subprocess.Popen([sys.executable, copies.__file__, str(one / f"{k}.json")]) for k in (0, 1)]; codes = [x.wait(60) for x in ran]; got = {x: (one / "to" / x).read_bytes() if (one / "to" / x).is_file() else None for x in want}
@@ -140,6 +150,18 @@ def plans():
     W.rows.clear(); check("and the list says it as well", "gone from Windows' scheduler" in h.ask("what backups do I have")); (top / "data/backups/9.json").write_text("{", "utf-8"); h2 = Host(top / "data", {}); b2 = backup.Backup(h2, W, wait=9999); check("a damaged plan does not take the others with it", list(b2.plans) == ["1"], b2.plans)
     n = len(b.plans); h.ask("once", what="pictures", to=to); h.ask("once more", what="pictures", to=to); check("one that did not work the first time is not listed twice", len(b.plans) == n + 1, b.plans)
     b.forget(); check("delete everything: the plans go from Windows' list", not W.rows and not b.plans)
+    h, b, top = rig("names", start=False); to = top / "drive"; ran = lambda b, top: (time.sleep(.05), copies.main(str(top / "data/backups/1.json")), b.look())
+    for x, age in (("Oak", 100), ("Elm", 5000)): h.ask("back up these", what=str(put(top / x / "Invoices/1.txt", x.encode(), age).parent), to=str(to)); ran(b, top)
+    got = {str(p.relative_to(to)): p.read_bytes() for p in to.rglob("*.txt")}; check("two folders of one name, the second when the first backup is long over: still not in one", not b.plans and got == {"Invoices\\1.txt": b"Oak", "Invoices 2\\1.txt": b"Elm"}, (got, h.spoke))
+    h, b, top = rig("ahead", start=False); put(top / "Documents/a.txt"); h.ask("back up my documents", what="documents", to=str(top / "drive"), on=(dt.date.today() + dt.timedelta(3)).isoformat(), at="20:00"); h.ask("run the backup now", act="now", what=""); ran(b, top)
+    check("one for a later day still stands on Windows' list after it ran now as well", list(b.plans) == list(b.tasks.rows) == ["1"], (b.plans, h.spoke)); [p.update(on=dt.date.today().isoformat(), at="00:00") for p in b.plans.values()]; ran(b, top); check("and it goes when its day is over", not b.plans and not b.tasks.rows, b.plans)
+    h, b, top = rig("call", start=False); kept = []; h.addons["meetings"] = Fake(hold=lambda text, exact=False, of=None: kept.append(text) or text); b.tell("The backup of Documents did not work.", True); check("in his video call it is written and kept, not said", len(kept) == 1 and not h.spoke, (kept, h.spoke))
+    h, b, top = rig("away", start=False); off = []; h.ask("back up my documents", what="documents", to=str(top / "drive"), days="daily"); b.bell = Fake(keep=off.append); copies.write(top / "data/backups/1.result.json", dict(began=time.time() - 5, ended=time.time(), trouble="the drive was full")); b.is_there = lambda: False; b.look()
+    check("nobody there: it is not told to an empty room, and Windows' notification stays", not h.spoke and not off, h.spoke); b.is_there = lambda: True; b.look(); b.look(); check("he is back: told, once", len(h.spoke) == 1 and off == [{}], h.spoke)
+    h, b, top = rig("nobody", start=False); asked = []; b.look, b.wait, b.stir = asked.append, 0, Fake(wait=lambda s: b.over.set(), clear=lambda: None, set=lambda: None)
+    for here in (False, True): b.is_there = lambda: here; b.over.clear(); b.loop()
+    check("what Windows' list has to tell waits for him, too", asked == [False, True], asked)
+    h, b, top = rig("network", start=False); nas = r"\\nas\home\backup"; b.target = lambda to: (nas, [1, ""], nas); h.ask("back up my documents", what="documents", to=nas, days="daily"); check("a folder in the network: each PC has one of its own in it", b.plans["1"]["below"].startswith("Backup of ") and "Backup of " in h.cards[-1][1], h.cards[-1])
 
 
 def windows():

@@ -676,6 +676,19 @@ class OpenBrain(Web):
     def size(m):
         return len(m["content"]) if isinstance(m["content"], str) else sum(len(p.get("text", "")) or 6000 for p in m["content"])
 
+    @property
+    def place(self):
+        """The number of the question that comes next. Only a brain that has to forget some by itself has this."""
+        return self.cut + len(self.talk) // 2
+
+    def forgets(self, number, more):
+        """Does it have to forget this question to make room for so many characters more?"""
+        sizes = list(map(self.size, self.talk))
+        while number >= self.cut and len(sizes) > 2 and sum(sizes) + more > self.room:
+            del sizes[1:3]
+            number -= 1
+        return number < self.cut
+
     def ask(self, text, on_text=None, picture=None):
         if picture and not self.sees:
             text, picture = text + "\n(There is a picture with this, but you cannot see pictures. If the answer needs it, say so.)", None

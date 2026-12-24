@@ -30,6 +30,8 @@
 #   amid      politeness that also stands in the middle of a command: "drück bitte auf Teilen"
 #   some      what stands in front of a thing on a list, besides "the": "du lait"
 #   through   what else means "I did my part" while a request waits for him, and only then: "c'est bon"
+#   refers    said instead of a thing for a list: "alles", "die Zutaten". These the planner has to work out. With = in front only if it is all that is said
+#   unsung    words that no song is meant with: "play my playlist", "put on the next one", "turn on the subtitles". With one of these in it, music is for the planner
 #   cards     what it asks a yes for. gaps: what may stand in the {} of those. A name there stays as it is
 #   edits     may be left out. How an order about marked text begins: "shorter", "make it", "translate it". Said while something is marked, the text is changed instead of typed over
 #   wrong     may be left out. What a page says when a press or a form did not work. A list that is being worked through counts that one as not done.
@@ -114,15 +116,17 @@ orders = ["abre", "abra", "cierre", "ponga", "suba", "baje", "busque", "vaya", "
 asks = ["qué", "cuál", "cuáles", "quién", "quiénes", "cómo", "cuándo", "dónde", "cuánto", "cuánta", "cuántos", "cuántas", "por qué", "dime", "lee", "léeme", "explica", "explícame", "resume", "describe", "comprueba", "hay"]
 tells = ["yo", "estoy", "tengo", "creo", "pienso", "he", "había", "nosotros", "estamos", "es", "esto", "eso", "mi", "resulta"]
 points = ["esto", "eso", "este", "esta", "ese", "esa", "aquí", "ahí", "seleccionado", "marcado", "ratón"]
+refers = ["=lo", "=la", "=los", "=las", "todo", "lo mismo", "lo que", "el resto", "ingredientes"]
 more = ["el", "la", "los", "las", "un", "una", "de", "del", "a", "al", "en", "con", "para", "por", "y", "o", "que", "mi", "tu", "su", "pero", "porque", "si", "como", "llamado", "eh"]
-nothing = ["gracias", "muchas gracias", "gracias por ver*", "subtítulos*", "suscríbete*", "no olvides suscribirte*", "hasta la próxima", "nos vemos en el próximo video*"]
+nothing = ["gracias", "muchas gracias", "gracias por ver*", "subtítulos realizados*", "subtítulos creados*", "subtítulos hechos*", "subtítulos por la comunidad*", "subtítulos en español de amara*", "suscríbete*", "no olvides suscribirte*", "hasta la próxima", "nos vemos en el próximo video*"]
 line = ["nueva línea", "línea nueva", "otra línea"]
 paragraph = ["nuevo párrafo", "párrafo nuevo", "punto y aparte"]
 edits = ["más (corto|corta|breve|largo|larga|amable|educado|educada|formal|informal|simple|sencillo|claro|directo|profesional|cercano)", "menos (formal|agresivo|largo)", "(hazlo|hazla|ponlo|ponla|conviértelo|conviértela|cámbialo) (más|menos|en|a|como|con)", "(haz|pon|convierte) (esto|este texto|el texto) (más|menos|en|como)", "(tradúcelo|tradúcela|traduce|traducir|acórtalo|acorta|resúmelo|resume|simplifícalo|simplifica|reescríbelo|reescribe|corrígelo|corrige) [esto|este texto|el texto|la ortografía|los errores]", "en (inglés|alemán|francés|italiano|portugués|español)", "como [una ]lista"]
 amid = ["por favor", "porfa"]
 some = ["algo de", "un poco de", "unos", "unas"]
 through = ["continúa", "sigue", "puedes seguir", "puedes continuar", "seguir", "continuar", "adelante", "listo", "ya está", "hecho", "ya he terminado", "he terminado", "ya terminé", "ya estoy", "ya estoy dentro", "estoy dentro", "ya he entrado", "ya entré", "ya he iniciado sesión", "terminado"]
-wrong = ["error", "errores", "incorrecto", "incorrecta", "falló", "ha fallado", "fallido", "inténtalo (de nuevo|más tarde|otra vez)", "intenta (de nuevo|más tarde)", "vuelve a intentarlo", "vuelva a intentarlo", "demasiados", "demasiadas", "demasiado rápido", "límite", "inválido", "inválida", "no válido", "no válida", "obligatorio", "obligatoria", "requerido", "requerida", "debe", "debes", "no se (puede|pudo|ha podido)", "no puedes", "no pudimos", "no (permitido|encontrado|encontrada|disponible)", "bloqueado", "falló al", "algo salió mal", "algo ha salido mal", "inténtelo de nuevo", "demasiados intentos", "demasiadas veces", "demasiadas solicitudes", "no es válido", "no es válida", "no está permitido", "no se encontró"]
+unsung = ["mi", "mis", "siguiente", "anterior", "próximo", "próxima", "último", "última", "pausa", "me gusta", "like", "comentario", "subtítulos", "vídeo", "video", "vídeos", "videos", "pantalla", "modo", "volumen", "sonido", "velocidad", "calidad", "alarma", "despertador", "temporizador"]
+wrong = ["error", "errores", "incorrecto", "incorrecta", "falló", "ha fallado", "fallido", "inténtalo (de nuevo|más tarde|otra vez)", "intenta (de nuevo|más tarde)", "vuelve a intentarlo", "vuelva a intentarlo", "demasiados", "demasiadas", "demasiado rápido", "límite", "inválido", "inválida", "no válido", "no válida", "obligatorio", "obligatoria", "requerido", "requerida", "debe", "debes", "no se (puede|pudo|ha podido)", "no puedes", "no pudimos", "no (permitido|encontrado|encontrada|disponible)", "bloqueado", "falló al", "algo salió mal", "algo ha salido mal", "inténtelo de nuevo", "demasiados intentos", "demasiadas veces", "demasiadas solicitudes", "no es válido", "no es válida", "no está permitido", "no se encontró", "ya existe", "ya está (registrado|registrada|en uso)", "ya ha sido (registrado|registrada|invitado|invitada)"]
 
 [es.numbers]
 words = ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve", "veinte"]
@@ -242,7 +246,9 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "i don't know" = ["no lo sé", "no sé", "ni idea"]
 
 [es.when]          # "mañana a las siete y media" is "tomorrow at 7:30". The clock: the minutes to add, m for those that he says
-at = ["a para", "a", "para", "las", "la", "el"]
+at = ["a para", "a", "para", "las", "la"]
+left = ["del", "o", "día", "el día", "el próximo", "viene", "noche", "madrugada", "en la", "por la"]        # may be left out: what stands behind a time and still belongs to it, so that the planner has to take it. A date does too
+months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 am = ["de la mañana", "de la madrugada"]
 pm = ["de la tarde"]
 evening = ["de la noche"]
@@ -846,15 +852,17 @@ orders = ["öffne", "öffnen", "mach", "mache", "machen", "schließ", "schließe
 asks = ["was", "welche", "welcher", "welches", "wer", "wen", "wem", "wie", "wann", "wo", "wohin", "wieso", "warum", "wieviel", "sag", "lies", "erklär", "erkläre", "fass", "beschreib", "beschreibe", "prüf", "gibt es", "ob"]
 tells = ["ich", "wir", "mein", "meine", "es", "das", "er", "sie", "eigentlich"]
 points = ["das hier", "das da", "was ist das", "dies", "diese", "dieser", "dieses", "diesen", "hier", "markierte", "markierten", "ausgewählt", "maus"]
+refers = ["=das", "=die", "=den", "=es", "=sie", "=ihn", "=beides", "alles", "das gleiche", "dasselbe", "den rest", "zutaten"]
 more = ["der", "die", "den", "dem", "ein", "eine", "einen", "von", "zu", "zum", "zur", "in", "im", "mit", "für", "nach", "und", "oder", "aber", "dass", "weil", "wenn", "mein", "meine", "äh", "ähm", "namens"]
-nothing = ["danke", "vielen dank", "danke schön", "vielen dank fürs zuschauen*", "danke fürs zuschauen*", "untertitel*", "bis zum nächsten mal", "copyright wdr*", "das war's für heute*"]
+nothing = ["danke", "vielen dank", "danke schön", "vielen dank fürs zuschauen*", "danke fürs zuschauen*", "untertitel der amara*", "untertitel im auftrag*", "untertitel von stephanie*", "untertitelung*", "bis zum nächsten mal", "copyright wdr*", "das war's für heute*"]
 line = ["neue zeile", "nächste zeile"]
 paragraph = ["neuer absatz", "nächster absatz"]
 edits = ["(kürzer|länger|höflicher|freundlicher|förmlicher|formeller|lockerer|einfacher|klarer|direkter|professioneller)", "(mach|mache) (das|es|den text|diesen text|ihn|sie) (kürzer|länger|höflicher|freundlicher|förmlicher|formeller|lockerer|einfacher|klarer|direkter|zu|etwas|ein bisschen|weniger|als)", "(übersetze|übersetz|kürze|kürz|vereinfache|korrigiere|korrigier|verbessere) (das|es|den text|diesen text|die fehler|die rechtschreibung)", "(schreib|schreibe|formuliere|formulier) (das|es|den text) (um|neu|kürzer|höflicher|freundlicher|anders|auf|als)", "fasse (das|es|den text) zusammen", "auf (englisch|deutsch|spanisch|französisch|italienisch|portugiesisch)", "als [aufzählung|liste]"]
 amid = ["bitte", "mal", "eben", "kurz", "doch"]
 some = ["etwas", "ein paar", "ein bisschen"]
 through = ["weiter", "mach weiter", "du kannst weitermachen", "weitermachen", "fertig", "ich bin fertig", "ich bin so weit", "erledigt", "hab's erledigt", "hab's gemacht", "hab ich", "hab ich gemacht", "ich bin drin", "ich bin eingeloggt", "ich bin angemeldet", "eingeloggt", "angemeldet", "geht weiter", "jetzt weiter", "passt", "so fertig"]
-wrong = ["fehler", "falsch", "fehlgeschlagen", "gescheitert", "versuche es (erneut|später|noch einmal)", "versuch es (erneut|später|noch einmal)", "bitte (erneut|später|noch einmal)", "zu (viele|schnell|oft)", "limit", "ungültig", "ungültige", "ungültiger", "ungültiges", "erforderlich", "pflichtfeld", "muss", "müssen", "darf nicht", "kann nicht", "konnte nicht", "konnten nicht", "können nicht", "nicht (erlaubt|gültig|gefunden|möglich|vollständig|verfügbar)", "gesperrt", "schiefgegangen", "schiefgelaufen", "versuchen sie es erneut", "erneut versuchen", "versuchen sie es noch einmal"]
+unsung = ["mein", "meine", "meinen", "nächste", "nächsten", "nächstes", "letzte", "letzten", "letztes", "vorherige", "vorherigen", "neueste", "neuesten", "neues", "pause", "like", "kommentar", "untertitel", "video", "videos", "ton", "vollbild", "wecker", "timer"]
+wrong = ["fehler", "falsch", "fehlgeschlagen", "gescheitert", "versuche es (erneut|später|noch einmal)", "versuch es (erneut|später|noch einmal)", "bitte (erneut|später|noch einmal)", "zu (viele|schnell|oft)", "limit", "ungültig", "ungültige", "ungültiger", "ungültiges", "erforderlich", "pflichtfeld", "muss", "müssen", "darf nicht", "kann nicht", "konnte nicht", "konnten nicht", "können nicht", "nicht (erlaubt|gültig|gefunden|möglich|vollständig|verfügbar)", "gesperrt", "schiefgegangen", "schiefgelaufen", "versuchen sie es erneut", "erneut versuchen", "versuchen sie es noch einmal", "existiert (bereits|schon)", "(bereits|schon) (registriert|vorhanden|vergeben|eingeladen|in verwendung)"]
 
 [de.numbers]
 words = ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "dreizehn", "vierzehn", "fünfzehn", "sechzehn", "siebzehn", "achtzehn", "neunzehn", "zwanzig"]
@@ -975,6 +983,7 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 
 [de.when]          # "morgen um halb acht" is "tomorrow at 7:30". The clock: the minutes to add, m for those that he says
 at = ["um", "auf", "für", "gegen"]
+months = ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"]
 am = ["morgens", "am morgen", "in der früh", "früh", "vormittags", "am vormittag"]
 pm = ["nachmittags", "am nachmittag"]
 evening = ["abends", "am abend"]
@@ -1578,15 +1587,17 @@ orders = ["ouvre", "ouvrez", "fermez", "mettez", "montez", "baissez", "cherchez"
 asks = ["que", "quoi", "quel", "quelle", "quels", "quelles", "qui", "comment", "quand", "où", "combien", "pourquoi", "qu'est-ce", "dis-moi", "lis", "explique", "explique-moi", "résume", "décris", "vérifie", "y a-t-il", "est-ce que"]
 tells = ["je", "j'ai", "nous", "on", "mon", "ma", "c'est", "il", "elle", "ça", "en fait"]
 points = ["ça", "ceci", "cela", "cette", "ici", "là", "sélectionné", "souris", "qu'est-ce que c'est"]
+refers = ["=le", "=la", "=les", "tout", "la même chose", "ce qui", "ce que", "ce qu'", "ce dont", "le reste", "ingrédients"]
 more = ["le", "la", "les", "un", "une", "de", "du", "des", "à", "au", "aux", "dans", "avec", "pour", "par", "et", "ou", "que", "mon", "ma", "mes", "mais", "parce", "si", "comme", "euh", "sur"]
-nothing = ["merci", "merci beaucoup", "merci d'avoir regardé*", "sous-titres*", "sous-titrage*", "abonnez-vous*", "à la prochaine"]
+nothing = ["merci", "merci beaucoup", "merci d'avoir regardé*", "sous-titres réalisés*", "sous-titres fait*", "sous-titres par*", "sous-titrage*", "abonnez-vous*", "à la prochaine"]
 line = ["à la ligne", "nouvelle ligne"]
 paragraph = ["nouveau paragraphe"]
 edits = ["plus (court|courte|long|longue|poli|polie|aimable|formel|formelle|simple|clair|claire|direct|professionnel)", "moins (formel|formelle|long|agressif)", "(rends|rend|mets|mettez|fais) (le|la|ça|ce texte|le texte) (plus|moins|en|au|comme)", "(rends-le|mets-le|fais-en|transforme-le|raccourcis-le|traduis-le|corrige-le|résume-le|réécris-le|simplifie-le)", "(traduis|raccourcis|résume|simplifie|réécris|reformule|corrige) (ça|ce texte|le texte|les fautes|l'orthographe)", "en (anglais|allemand|espagnol|italien|portugais|français)", "[sous ]forme de liste"]
 amid = ["s'il te plaît", "s'il vous plaît", "stp"]
 some = ["du", "de la", "de l'", "des", "un peu de", "de", "d'"]
 through = ["continue", "tu peux continuer", "continuer", "vas-y", "c'est bon", "c'est fait", "c'est fini", "j'ai fini", "j'ai terminé", "terminé", "fini", "ça y est", "je suis connecté", "je suis connectée", "je suis dedans", "j'y suis"]
-wrong = ["erreur", "erreurs", "incorrect", "incorrecte", "échec", "échoué", "a échoué", "réessayez", "réessaie", "réessayer", "trop (de|vite|souvent|rapide)", "limite", "invalide", "invalides", "non valide", "obligatoire", "requis", "requise", "doit", "doivent", "devez", "impossible", "ne peut pas", "ne peuvent pas", "n'a pas pu", "n'avons pas pu", "pas (autorisé|valide|trouvé|disponible)", "introuvable", "bloqué", "ont échoué", "un problème est survenu", "trop de tentatives", "trop de demandes", "trop de requêtes", "n'est pas valide", "impossible de", "impossible d", "n'ont pas pu", "non autorisé"]
+unsung = ["mon", "ma", "mes", "suivant", "suivante", "précédent", "précédente", "prochain", "prochaine", "dernier", "dernière", "pause", "j'aime", "like", "commentaire", "sous-titres", "vidéo", "vidéos", "écran", "mode", "volume", "vitesse", "qualité", "alarme", "réveil", "minuteur"]
+wrong = ["erreur", "erreurs", "incorrect", "incorrecte", "échec", "échoué", "a échoué", "réessayez", "réessaie", "réessayer", "trop (de|vite|souvent|rapide)", "limite", "invalide", "invalides", "non valide", "obligatoire", "requis", "requise", "doit", "doivent", "devez", "impossible", "ne peut pas", "ne peuvent pas", "n'a pas pu", "n'avons pas pu", "pas (autorisé|valide|trouvé|disponible)", "introuvable", "bloqué", "ont échoué", "un problème est survenu", "trop de tentatives", "trop de demandes", "trop de requêtes", "n'est pas valide", "impossible de", "impossible d", "n'ont pas pu", "non autorisé", "existe déjà", "déjà (utilisé|utilisée|enregistré|enregistrée|inscrit|inscrite|pris|invité|invitée)"]
 
 [fr.numbers]
 words = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf", "vingt"]
@@ -1707,6 +1718,8 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 
 [fr.when]          # "demain à sept heures et demie" is "tomorrow at 7:30". The clock: the minutes to add, m for those that he says
 at = ["à", "pour", "vers"]
+left = ["la nuit", "après-midi"]
+months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 am = ["du matin", "le matin"]
 pm = ["de l'après-midi", "l'après-midi"]
 evening = ["du soir", "le soir"]
@@ -2310,15 +2323,17 @@ orders = ["abre", "abra", "abrir", "fecha", "feche", "fechar", "coloca", "coloqu
 asks = ["que", "o que", "qual", "quais", "quem", "como", "quando", "onde", "quanto", "quanta", "quantos", "quantas", "por que", "porque", "me diz", "me diga", "diz", "lê", "leia", "explica", "explique", "resume", "resuma", "descreve", "verifica", "tem algum"]
 tells = ["eu", "estou", "tô", "tenho", "acho", "nós", "a gente", "meu", "minha", "isso", "isto", "é", "na verdade"]
 points = ["isso", "isto", "este", "esta", "esse", "essa", "aqui", "aí", "ali", "selecionado", "marcado", "mouse", "rato"]
+refers = ["=o", "=a", "=os", "=as", "tudo", "o mesmo", "a mesma coisa", "o resto", "ingredientes"]
 more = ["o", "a", "os", "as", "um", "uma", "de", "do", "da", "dos", "das", "em", "no", "na", "com", "para", "pra", "por", "e", "ou", "que", "meu", "minha", "mas", "porque", "se", "como", "chamado", "é"]
-nothing = ["obrigado", "obrigada", "muito obrigado", "obrigado por assistir*", "legendas*", "legenda*", "inscreva-se*", "se inscreva no canal*", "até a próxima", "até o próximo vídeo"]
+nothing = ["obrigado", "obrigada", "muito obrigado", "obrigado por assistir*", "legendas pela comunidade*", "legenda adriana*", "legenda por sônia*", "legendas por sônia*", "inscreva-se*", "se inscreva no canal*", "até a próxima", "até o próximo vídeo"]
 line = ["nova linha", "próxima linha"]
 paragraph = ["novo parágrafo", "próximo parágrafo"]
 edits = ["mais (curto|curta|longo|longa|educado|educada|formal|informal|simples|claro|direto|profissional|amigável)", "menos (formal|agressivo|longo)", "(deixa|deixe|faz|faça|coloca|coloque|transforma|transforme) (isso|isto|o texto|esse texto|este texto) (mais|menos|em|como|numa|uma)", "(traduz|traduza|encurta|encurte|resume|resuma|simplifica|simplifique|reescreve|reescreva|corrige|corrija) (isso|isto|o texto|esse texto|este texto|os erros|a ortografia)", "em (inglês|alemão|francês|italiano|espanhol|português)", "como [uma ]lista"]
 amid = ["por favor"]
 some = ["um pouco de", "uns", "umas"]
 through = ["continua", "continue", "podes continuar", "pode continuar", "pode seguir", "continuar", "segue", "vai em frente", "feito", "pronto", "já está", "está pronto", "terminei", "já terminei", "acabei", "já acabei", "já entrei", "entrei", "estou dentro", "já fiz", "já estou"]
-wrong = ["erro", "erros", "incorreto", "incorreta", "errado", "errada", "falhou", "falha", "tente (novamente|de novo|mais tarde|outra vez)", "tenta (novamente|de novo|mais tarde|outra vez)", "muitas tentativas", "demasiados", "demasiadas", "muito rápido", "limite", "inválido", "inválida", "obrigatório", "obrigatória", "necessário", "deve", "não é possível", "não foi possível", "não pode", "não podes", "não (permitido|encontrado|encontrada|disponível)", "bloqueado", "algo deu errado", "algo correu mal", "rápido demais", "muitas solicitações", "demasiados pedidos", "demasiadas tentativas", "vezes demais", "não é válido", "não é válida"]
+unsung = ["meu", "meus", "minha", "minhas", "próximo", "próxima", "anterior", "último", "última", "pausa", "like", "comentário", "legenda", "legendas", "vídeo", "vídeos", "tela", "ecrã", "modo", "volume", "velocidade", "qualidade", "alarme", "despertador", "timer"]
+wrong = ["erro", "erros", "incorreto", "incorreta", "errado", "errada", "falhou", "falha", "tente (novamente|de novo|mais tarde|outra vez)", "tenta (novamente|de novo|mais tarde|outra vez)", "muitas tentativas", "demasiados", "demasiadas", "muito rápido", "limite", "inválido", "inválida", "obrigatório", "obrigatória", "necessário", "deve", "não é possível", "não foi possível", "não pode", "não podes", "não (permitido|encontrado|encontrada|disponível)", "bloqueado", "algo deu errado", "algo correu mal", "rápido demais", "muitas solicitações", "demasiados pedidos", "demasiadas tentativas", "vezes demais", "não é válido", "não é válida", "já existe", "já está (registado|registada|registrado|registrada|cadastrado|cadastrada|em uso)", "já foi (convidado|convidada)"]
 
 [pt.numbers]
 words = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove", "vinte"]
@@ -2438,7 +2453,9 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "i don't know" = ["não sei", "não faço ideia"]
 
 [pt.when]          # "amanhã às sete e meia" is "tomorrow at 7:30". The clock: the minutes to add, m for those that he says
-at = ["às", "as", "à", "a", "para", "pra", "para as", "para às"]
+at = ["às", "as", "à", "para a", "pra a", "para", "pra", "para as", "para às"]        # not "a" alone: "a 15" is a date
+left = ["dia", "noite", "madrugada"]
+months = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 am = ["da manhã", "de manhã"]
 pm = ["da tarde", "à tarde"]
 evening = ["da noite", "à noite"]
@@ -3042,15 +3059,17 @@ orders = ["apri", "aprire", "aprimi", "chiudi", "chiudere", "metti", "mettere", 
 asks = ["che", "cosa", "che cosa", "quale", "quali", "qual", "chi", "come", "quando", "dove", "dov'è", "quanto", "quanta", "quanti", "quante", "perché", "dimmi", "leggi", "leggimi", "spiega", "spiegami", "riassumi", "descrivi", "controlla", "c'è", "ci sono"]
 tells = ["io", "sono", "sto", "ho", "penso", "credo", "noi", "abbiamo", "mio", "mia", "questo", "questa", "è", "in realtà"]
 points = ["questo", "questa", "questi", "queste", "quello", "quella", "qui", "qua", "lì", "là", "selezionato", "mouse"]
+refers = ["=lo", "=la", "=li", "=le", "tutto", "ciò che", "lo stesso", "la stessa cosa", "il resto", "ingredienti"]
 more = ["il", "lo", "la", "i", "gli", "le", "un", "una", "di", "del", "della", "dei", "a", "al", "alla", "in", "nel", "nella", "con", "per", "da", "su", "e", "o", "che", "mio", "mia", "ma", "perché", "se", "come", "chiamato", "ehm"]
-nothing = ["grazie", "grazie mille", "grazie per la visione*", "grazie per aver guardato*", "sottotitoli*", "iscriviti al canale*", "iscrivetevi*", "alla prossima", "ci vediamo nel prossimo video*"]
+nothing = ["grazie", "grazie mille", "grazie per la visione*", "grazie per aver guardato*", "sottotitoli creati*", "sottotitoli e revisione*", "sottotitoli a cura*", "iscriviti al canale*", "iscrivetevi*", "alla prossima", "ci vediamo nel prossimo video*"]
 line = ["nuova riga", "a capo", "nuova linea"]
 paragraph = ["nuovo paragrafo"]
 edits = ["più (corto|corta|breve|lungo|lunga|gentile|educato|formale|informale|semplice|chiaro|diretto|professionale|cordiale)", "meno (formale|aggressivo|lungo)", "(rendilo|rendila|fallo|falla|mettilo|mettila|trasformalo) (più|meno|in|come)", "(traducilo|accorcialo|riassumilo|semplificalo|riscrivilo|correggilo)", "(traduci|accorcia|riassumi|semplifica|riscrivi|correggi) (questo|questo testo|il testo|gli errori|l'ortografia)", "in (inglese|tedesco|francese|spagnolo|portoghese|italiano)", "come [un ]elenco"]
 amid = ["per favore", "per piacere"]
 some = ["del", "dello", "della", "dell'", "dei", "degli", "delle", "un po' di", "dei"]
 through = ["continua", "puoi continuare", "continuare", "vai avanti", "vai pure", "puoi andare avanti", "procedi", "prosegui", "fatto", "ecco fatto", "finito", "ho finito", "sono dentro", "sono entrato", "sono entrata", "ho fatto", "ci sono", "ho fatto l'accesso"]
-wrong = ["errore", "errori", "sbagliato", "sbagliata", "non riuscito", "non riuscita", "fallito", "fallita", "riprova", "riprovare", "troppi", "troppe", "troppo (veloce|spesso|velocemente)", "limite", "non valido", "non valida", "obbligatorio", "obbligatoria", "richiesto", "richiesta", "deve", "impossibile", "non (può|puoi|possiamo|è possibile|è stato possibile|è consentito|consentito|trovato|trovata|disponibile)", "bloccato", "qualcosa è andato storto", "troppi tentativi", "troppe richieste", "troppe volte", "non è valido", "non è valida"]
+unsung = ["mio", "mia", "miei", "mie", "prossimo", "prossima", "successivo", "successiva", "precedente", "ultimo", "ultima", "pausa", "mi piace", "like", "commento", "sottotitoli", "video", "schermo", "modalità", "volume", "velocità", "qualità", "sveglia", "timer"]
+wrong = ["errore", "errori", "sbagliato", "sbagliata", "non riuscito", "non riuscita", "fallito", "fallita", "riprova", "riprovare", "troppi", "troppe", "troppo (veloce|spesso|velocemente)", "limite", "non valido", "non valida", "obbligatorio", "obbligatoria", "richiesto", "richiesta", "deve", "impossibile", "non (può|puoi|possiamo|è possibile|è stato possibile|è consentito|consentito|trovato|trovata|disponibile)", "bloccato", "qualcosa è andato storto", "troppi tentativi", "troppe richieste", "troppe volte", "non è valido", "non è valida", "esiste già", "già (registrato|registrata|in uso|utilizzato|utilizzata)", "già stato invitato", "già stata invitata"]
 
 [it.numbers]
 words = ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove", "venti"]
@@ -3171,6 +3190,8 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 
 [it.when]          # "domani alle sette e mezza" is "tomorrow at 7:30". The clock: the minutes to add, m for those that he says
 at = ["alle", "all'", "per", "per le", "le", "l'", "a"]
+left = ["notte"]          # "alle 5 di notte" is early and "alle 11 di notte" is late
+months = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"]
 am = ["di mattina", "del mattino", "della mattina"]
 pm = ["di pomeriggio", "del pomeriggio"]
 evening = ["di sera", "della sera"]

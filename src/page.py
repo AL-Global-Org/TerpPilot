@@ -1532,7 +1532,7 @@ class Page(Window):
         if not r["web"] and r["role"] == "TabItem":
             b = r["el"].CurrentBoundingRectangle
             if not self.fox and b.right - b.left > 24 and not u.IsIconic(w.HWND(self.at["window_id"])) and not r["el"].CurrentIsOffscreen:
-                return self.tap((b.left + b.right) // 2 - 8, (b.top + b.bottom) // 2)      # left of its close button
+                return self.tap((b.left + b.right) // 2 - 8, (b.top + b.bottom) // 2, pause=0)      # left of its close button. No pause: if his mouse moved in it, Vivaldi took the press for a drag and tore the tab off into a window of its own
             p = r["el"].GetCurrentPattern(10010)
             if p:
                 self.stir()
@@ -1675,18 +1675,28 @@ class Page(Window):
         hit, many = same(text, now, part), len(re.findall(EMOJI, text, re.I))
         return hit if hit and (not many or len(re.findall(EMOJI, now, re.I)) + self.pictures(r) >= many) else ""
 
+    def mixed(self, r):
+        """Firefox: would this box lose something if it were given its text anew? Of an editor of the page's own only the beginning is read."""
+        try:
+            return bool(r.get("plain")) or knobs.mixed(r["el"])
+        except comtypes.COMError:
+            return True
+
     def add(self, r, value):
         """Type after what is already in the box."""
         had = self.value_of(r)
-        if self.fox:
+        if self.fox and not ((had.strip() or self.pictures(r)) and self.mixed(r)):
             return self.set(r, had + ("" if not had or had[-1:].isspace() or value[:1] in "\n ,.;:!?" else "\n" if "\n" in had else " ") + value)
+        if self.fox and u.GetForegroundWindow() != self.at["window_id"]:
+            raise Stop("behind other windows Firefox only takes the whole text of this box anew, and the links, pictures and bold words in it would be lost. Nothing was changed. Bring its window to the front first")
         self.tap(*self.reach(r))
         time.sleep(.06)
+        many = self.lines(r) or self.fox and "\n" in had + value          # Firefox does not say it, but a box with such things in it has lines
         if had or self.pictures(r):
             self.chord("ctrl+end")
             time.sleep(.15)
-            value = ("" if had[-1:].isspace() or value[:1] in "\n ,.;:!?" else "\n" if self.lines(r) else " ") + value
-        self.write(value, self.lines(r))
+            value = ("" if had[-1:].isspace() or value[:1] in "\n ,.;:!?" else "\n" if many else " ") + value
+        self.write(value, many)
         end = time.perf_counter() + 1.2 + len(value) / 1000
         while time.perf_counter() < end:
             time.sleep(.03)
@@ -2217,11 +2227,13 @@ class Page(Window):
             return hit
         end = time.perf_counter() + wait
         try:
-            parts = self.parts(True)
+            parts = [] if self.fox else self.parts(True)
         except (comtypes.COMError, ValueError):
             raise Stop("the lists of this window cannot be read right now")
         if self.told_of(want, what, len(parts) < 2 or bool(test), test) and (hit := best(self.steady().body)[0]):
             return hit
+        if self.fox:                            # nothing there says that it scrolls, and the wheel would turn what lies under his own pointer
+            self.far = "Firefox: only what the page holds right now was looked through, nothing was scrolled. If it loads more further down, scroll down and look again. "
         big = parts.pop(0) if parts else None
         parts = parts[::-1] + ([big] if big and not (exact and parts) else [])     # for a name not the talk itself
         parts.sort(key=lambda p: (p is big and " " not in what.strip(), not self.scroller(p)))       # those that scroll when asked are the fastest. One word is rather a name than something that was said

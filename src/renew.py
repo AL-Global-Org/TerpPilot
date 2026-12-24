@@ -289,7 +289,11 @@ class Renew:
             self.host.log("note", text=f"no look for a new version: {e}")
 
     def look(self):
-        here, (to, _) = parts.version(), self.ask()
+        here = parts.version()
+        try:
+            to, _ = self.ask()
+        except Trouble as e:                    # which one he has is known without the internet, and that may be all he asked
+            raise Trouble(f"{e}. You are on {here}") from e
         if number(to) > number(here):
             self.told_at = time.monotonic()
             return f"Yes, {to} is out, and you are on {here}. Say \"what's new\" or \"update yourself\"."
@@ -431,7 +435,7 @@ class Renew:
         (home / "room").write_bytes(os.urandom(200_000))                # the last lines of the switch fit in here if the disk is full by then
         local = "local" in (parts.now()["brain"]["use"], parts.now()["thinker"]["use"])
         swap.mark(home, plan, **{"state": "ready", "from": here, "to": to, "pid": os.getpid(), "start": [str(python("pythonw")), "-E", str(ROOT / "src/start.py")],
-                                 "wait": 330 if local else 60, "commit": commit, "git": shutil.which("git") or "", "note": note})        # a model on this PC is loaded first, and that takes its time
+                                 "wait": 450 if local else 210, "commit": commit, "git": shutil.which("git") or "", "note": note})       # wait: all that app.py gives itself for a start. Its window 15 s, a server 4, sign-ins 25, the brains 60 (on this PC 300), its ears 90
         return note
 
     def released(self, here, going):
@@ -496,10 +500,11 @@ class Renew:
             time.sleep(.1)
 
     def leave(self):
-        time.sleep(1.5)                         # until the answer begins
-        end = time.time() + 15
-        while time.time() < end and self.host.live and (self.host.s.speaking or self.host.s.playing):
+        """What he dictates, or has asked for meanwhile, is finished first, for ten minutes at most. swap.py waits longer than that."""
+        s, end, still = self.host.s, time.time() + 600, 0
+        while time.time() < end and still < 15:         # a second and a half of nothing: until the answer begins, and between his last word and what is done for it, nothing shows either
             time.sleep(.1)
+            still = 0 if self.host.engaged or (head := s.head) and not head.idle or s.jobs.qsize() else still + 1           # idle: it only reads the window ahead
         self.host.push(t="renewed")
 
     def after(self):

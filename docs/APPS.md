@@ -35,7 +35,7 @@ Say what you want done, not where to click. TerpPilot reads the window in front,
 | Older Firefox | As an ordinary Windows program: it knows neither the tabs nor the address |
 | Zen, LibreWolf, Waterfox, Floorp | Made from Firefox and treated the same. Not tried |
 
-In Firefox, TerpPilot puts a text into a box all at once instead of typing it, because Firefox does not say where its cursor is while another window is in front. For the same reason an address goes into the tab you see only while Firefox is in front, and into a new tab otherwise. A site you want left alone is known by its address there too, but in an older Firefox only by its title.
+In Firefox, TerpPilot puts a text into a box all at once instead of typing it, because Firefox does not say where its cursor is while another window is in front. A box with links, pictures or bold words in it would lose them that way, so there it types behind them, and only while Firefox is in front. For the same reason an address goes into the tab you see only while Firefox is in front, and into a new tab otherwise. A site you want left alone is known by its address there too, but in an older Firefox only by its title. It cannot keep a page scrolling by itself in Firefox, find words that a page only loads further down, or tell which tab makes sound.
 
 It opens right-click menus and drop-downs, picks dates, moves sliders, marks text and moves around on a canvas or a map. It also drags cards, sortable lists, links and files onto a page.
 

@@ -137,6 +137,25 @@ def summed():
     b = brain.ClaudeBrain.__new__(brain.ClaudeBrain); b.asked, b.err, b.door, b.stops, b.stopped = True, [], threading.Lock(), 0, 0; b.p = Fake(stdin=io.BytesIO(), stdout=Fake(readline=lambda: json.dumps(told.pop(0)).encode() + b"\n")); return b.ask("hi")["text"], b.cut
 check("when Claude Code sums up the talk by itself, that counts as forgotten", summed() == ("ok", 1), summed())
 l, w, b = planner(answers); l.run("one", w, 4, desk); b.cut = 1; l.run("two", w, 4, desk); check("and then the whole window goes again", "Window: " in b.log[1], b.log[1][:200])
+class Little(brain.OpenBrain):
+    """A model at home with room for two of these windows. What it is asked goes nowhere; it is written down what it still knew by then."""
+    def read(self, t): self.knew.append(([m["content"] for m in self.talk if m["role"] == "user"], self.w.describe())); t.add('{"do":"answer","say":"%s"}\n' % ("ok " * self.wordy))
+def forgets(context, size=300, then=0, asks=2500, talk=0, wordy=1, times=12):
+    """What it still knew at each question, put together again, is the window as it was. Gives where it was not, and how often the changes were enough."""
+    l, w, b = planner(answers, Big(size)); l.brain = b = Little("m", "r", "http://127.0.0.1:9/v1", context=context, client=Fake()); b.knew, b.w, b.wordy = [], w, wordy
+    for i in range(times):
+        if then and i == 1: del w.lines[then:]
+        w.lines[20 + i] = f'[{18 + i}] hyperlink "Changed {i}"'; l.run(f"thing {i} " + "and so on " * (asks // 10), w, 4, desk, ["Terp: " + "blah " * (talk // 5)] if talk else ())
+    lost = []
+    for i, (knew, window) in enumerate(b.knew):
+        k = Knows(); [k.hears(x[x.rindex('Window: "Shop"'):] if 'Window: "Shop"' in x else x) for x in knew if k.text or 'Window: "Shop"' in x]
+        if k.text != window: lost.append(i)
+    return lost, sum('Window: "Shop"' not in knew[-1] for knew, _ in b.knew), b.cut
+for name, how in (("a model with little room", dict(context=13000)), ("  also when much was said before", dict(context=10240, talk=7000)), ("  when the window was larger once and he talks a lot", dict(context=13000, size=560, then=170, asks=9000, wordy=400)), ("  with long answers", dict(context=13000, wordy=700)), ("  with hardly any room", dict(context=6000))):
+    lost, few, cut = forgets(**how); check(f"{name} is never told only the changes of a window it had to forget; {few} of 12 times they were enough", not lost and cut, (lost, few, cut))
+for C in (brain.ClaudeBrain, brain.CodexBrain, brain.AnthropicBrain):          # these forget nothing by themselves, or say so, and count their questions in ways of their own
+    l, w, b = planner(answers); l.brain = b = type(C.__name__, (Brain, C), {})(answers); b.number = 3; said = [l.run(f"thing {i}", w, 4, desk)["status"] for i in range(3)]
+    check(f"a planner like {C.__name__} gets the window once, and after that what changed", said == ["answer"] * 3 and ["Window: " in x for x in b.log] == [True, False, False], (said, [x[:80] for x in b.log]))
 l, w, b = planner(answers); b.long = 100000; l.run("one", w, 4, desk); l.run("two", w, 4, desk); l.sent += 140000; l.shown = l.shown[:2] + (l.sent,) + l.shown[3:]; l.run("three", w, 4, desk); check("as it does when the talk is so long that this is near", ["Window: " in x for x in b.log] == [True, False, True], [x[:100] for x in b.log])
 
 # ---- the page "Last request" ------------------------------------------------------

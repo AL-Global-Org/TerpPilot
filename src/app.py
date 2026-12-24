@@ -313,9 +313,12 @@ class Session:
         if self.alone and not silent.on:
             self.ears.up.wait(90)               # nobody else listens, so there is no Talk without them
         if "brain" not in up:
-            self.desktop.watching, self.timers.list = False, []
+            self.desktop.watching = False
+            self.timers.close()                 # Windows rings meanwhile, and the next start reads them from the file
             for x in (self.voice, self.host, self.ears, self.hands, up.get("thinker")):         # he can choose another brain now, and then all of this starts anew
                 x and x.close()
+            if re.search(r"(?i)hit your|usage limit|limit reached|rate.?limit|out of (?:extra )?usage|credit balance|no credit|overloaded|too much .*right now|internal server|problem \(5", str(broke.get("brain"))):
+                renew.up()                      # a plan that is used up or a busy service is no fault of a new version, so that one stays
             raise RuntimeError(brains.plainly(broke["brain"]) if "brain" in broke else "The brain took too long to start.")
         self.thinker, self.searcher = up.get("thinker"), None       # without this one the short things still work; it is tried again when needed
         self.terppilot, self.goals = TerpPilot(self.hands, up["brain"], self.approve, self.on_step), 0
@@ -2181,7 +2184,7 @@ class Session:
 
     def escape(self, seen=[0.0]):
         """Escape twice, quickly, anywhere: everything in front of him stops."""
-        if not native.u.GetAsyncKeyState(0x1B) & 1:
+        if not native.since(0x1B, "escape") & 1:
             return
         now, before = time.perf_counter(), seen[0]
         seen[0] = now
@@ -2265,7 +2268,7 @@ class Session:
 
     def live(self, p):
         """Is OBS live, and can this not be taken back? Then only his hand says yes: on a stream anybody can pay to have a yes read out, and the sound need not come from this PC."""
-        return bool(p.get("final") and gaming.live["hand"] and getattr(getattr(self.host, "addons", {}).get("gaming"), "on_air", False))
+        return bool(p.get("final") and gaming.live["hand"] and any(getattr(getattr(self.host, "addons", {}).get(part), how, False) for part, how in (("gaming", "on_air"), ("veil", "live"))))        # veil.py knows it when the part for games is switched off
 
     def by_hand(self, p, why=""):
         """Somebody in a video, a call or the room can be heard, so a spoken yes may be theirs. A no counts whoever says it. why: what whose.py says, if it was not this PC."""
@@ -3587,7 +3590,7 @@ class Server:
     def pressed(self):
         """Did a press of the mouse begin over the window of the bar? Then it is asked, once, whether it got there, and told when the button is up again. Holding is no new press: he may be dragging the bar.
         Nothing is said or kept about clicks anywhere else."""
-        now, was = native.u.GetAsyncKeyState(1), self.button             # the highest bit: it is down; the lowest: it was pressed since the last look, so that a quick click counts as well
+        now, was = native.since(1, "bar"), self.button             # the highest bit: it is down; the lowest: it was pressed since the last look, so that a quick click counts as well
         self.button = down = bool(now & 0x8000)
         if was and not down and self.began:
             self.began = False
@@ -3619,7 +3622,7 @@ class Server:
             return threading.Thread(target=lambda: self.push(t="history", rows=self.history()), daemon=True).start()
         if kind == "meter":
             return threading.Thread(target=self.metered, daemon=True).start()
-        if kind == "sent" and d.get("agent") and self.loop:
+        if kind == "sent" and d.get("agent") and "/" not in str(d["agent"]) and self.loop:        # with a slash in it, it is the key of a history: agentlog.py
             return threading.Thread(target=lambda: asyncio.run_coroutine_threadsafe(self.send(dict(t="sent", agent=sent.BOOK.one(str(d["agent"])))), self.loop), daemon=True).start()
         if kind == "sent" and self.loop:        # not through push(), which keeps a copy of what it sends
             return threading.Thread(target=lambda: asyncio.run_coroutine_threadsafe(self.send(dict(self.told(d), t="sent")), self.loop), daemon=True).start()

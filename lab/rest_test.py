@@ -97,7 +97,7 @@ def says(do):
 def test_words():
     for said, want in (("do this for everybody in that sheet", 1), ("do the same for everyone else in the sheet", 1), ("okay now do it for all of them", 1), ("do that for every row in this google sheet please", 1), ("you do the rest", 1), ("do the same for me", 0), ("do this for everybody who asked", 0), ("do it", 0), ("read this for everybody in that sheet", 0)):
         ok(f"{said!r} {'goes on with the others' if want else 'is something else'}", bool(rest.GO.fullmatch(said)) == bool(want))
-    import bulk; ok("which rows are a Google sheet, and which a file", [bool(bulk.SHEET.fullmatch(x)) for x in ("sheet", "Sheet Team 2.0", "google sheet: Team", "sheet music.csv", "sheets.csv")] == [True, True, True, False, False])
+    import bulk; ok("which rows are a Google sheet, and which a file", [bool(bulk.SHEET.fullmatch(x)) for x in ("sheet", "Sheet Team 2.0", "google sheet: Team", "sheet Budget.xlsx", "sheet music.csv", "sheets.csv")] == [True, True, True, True, False, False])
     ok("the same words, and other capitals", went("Berlin", ["Berlin", "Lyon"]) == [["Lyon"]] and went("BERLIN", ["Berlin", "Lyon"]) == [["LYON"]] and went("berlin", ["Berlin", "Le Mans"]) == [["le mans"]])
     ok("a number written his way", went("1240.10", ["$1,240.10", "$980.55", "$12,000.00"]) == [["980.55", "12000.00"]] and went("1.240,10", ["$1,240.10", "$980.50"]) == [["980,50"]] and went("12", ["12.00", "9.00"]) == [["9"]], (went("1240.10", ["$1,240.10", "$980.55"]), went("1.240,10", ["$1,240.10", "$980.50"])))
     ok("cents are never cut off", went("12", ["12.00", "9.75"]) == [["9.75"]] and went("12.0", ["12.00", "9.75"]) == [[None]], (went("12", ["12.00", "9.75"]), went("12.0", ["12.00", "9.75"])))

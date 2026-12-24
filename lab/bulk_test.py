@@ -76,6 +76,14 @@ class Lab:
 CATS = ["Maya", "Priya", "Omar", "Rosa", "Tom"]
 
 
+def words(T):
+    """What a form says about a row, without a page."""
+    who = "ada@example.com"; field = dict(id=1, role="Edit", label="E-mail", text=who); b = object.__new__(bulk.Bulk); b.terppilot = Fake(check=lambda: None); b.whole = lambda: [field]; b.now = lambda row, rows=None: row; b.holds = lambda row, value: True
+    def told(line): b.seen = lambda: {1: field, 9: dict(id=9, role="Text", label=line)}; return b.saved([(field, who)], dict(parts=[who]), {1: 0})
+    no = [f"{who} is already registered", f"A user with {who} already exists", f"{who} has already been invited", f"Duplicate entry '{who}' for key", f"The invitation to {who} was not sent", f"{who} ist bereits registriert"]; check("a form that says it has that one already did not take it", [told(x) for x in no] == no, [told(x) for x in no])
+    yes = [f"Saved: {who}", f"{who} has been added", f"{who} Graz Edit Duplicate Delete", f"{who} Invoice: not sent"]; check("and a row that it took is saved", [told(x) for x in yes] == [None] * 4, [told(x) for x in yes])
+
+
 def lists(T):
     T.open("feed"); T.run("like every post about cats on this page", dict(do="each", id=T.id("Like Maya's post"), only="about cats"))
     check("only the ones that fit are liked, also far down, and what was liked already stays", T.log == ["like " + w for w in CATS], T.log)
@@ -235,7 +243,7 @@ def claude(T):
 
 
 def main():
-    T = Lab(); only = sys.argv[1:] or ["lists", "yes", "stops", "forms", "odd", "tongues", "native"]
+    T = Lab(); only = sys.argv[1:] or ["words", "lists", "yes", "stops", "forms", "odd", "tongues", "native"]
     try:
         for part in only: print("--", part); globals()[part](T)
         print(f"{good}/{good + bad}", flush=True)

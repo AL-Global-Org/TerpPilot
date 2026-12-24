@@ -44,6 +44,7 @@ def rules():
     check("one question for a command, and it says that it runs", ask("C:\\w>", do="type", text="npm test\n") == 'Run "npm test" in cmd.exe', ask("C:\\w>", do="type", text="npm test\n"))
     check("only typed is told apart from run", ask("C:\\w>", do="type", text="npm test") == 'Type "npm test" in cmd.exe')
     check("several lines stay several", ask("C:\\w>", do="type", text="cd x\r\ndel *\n") == 'Run "cd x", then "del *" in cmd.exe', ask("C:\\w>", do="type", text="cd x\r\ndel *\n"))
+    check("Enter that comes after a command is said too", ask("C:\\>", do="type", text="npm init\n\n\n\n") == 'Run "npm init" in cmd.exe, and press Enter 3 more times' and ask("C:\\>", do="type", text="\n\n").endswith(", and press Enter 1 more time") and "more" not in ask("C:\\>", do="type", text="\n") + ask("C:\\>", do="type", text="a\r\nb\r\n") + ask("C:\\>", do="type", text="ls"), ask("C:\\>", do="type", text="npm init\n\n\n\n"))
     check("an answer comes with its question", "Overwrite? [y/N]" in ask("Overwrite? [y/N] ", do="type", text="y\n"), ask("Overwrite? [y/N] ", do="type", text="y\n"))
     check("what stands there already is said, since it runs as well", "git push" in ask("C:\\w>git push ", do="type", text="--force\n") and "git push --force" in ask("C:\\w>git push --force", do="key", keys="enter"))
     check("a hidden key inside a text is refused", all(terminal.refused(dict(do="type", text=x), win(">")) for x in ("ls\x03", "a\tb", "\x1b[A", "del \u202eexe.a", "a\u200b")) and not terminal.refused(dict(do="type", text="ls -la\r\n"), win(">")))
@@ -111,6 +112,13 @@ def rules():
     words = [[("read", 10, 63, 40, 12), ("z", 90, 66, 8, 9)], [("'Tell me: '", 52, 56, 34, 12)], [("Tell", 10, 84, 40, 12)]]
     check("the words of one line stay one line", sight.level(words, (1, 61, 11, 20)) == [[words[0][0], words[1][0], words[0][1]], words[2]], sight.level(words, (1, 61, 11, 20)))
     check("keys by their names", terminal.pressed(["ctrl", "c"]) == [[67, 3, 8]] and terminal.pressed(["q"]) == ["q"] and terminal.pressed(["Up"]) == [[38, 0, 256]] and terminal.pressed(["ctrl", "v"]) is None is terminal.pressed(["alt", "f4"]))
+    import deaf
+    real, native.kind, went = native.kind, lambda _: "mintty", []
+    me = Fake(check=lambda: None, knob=lambda *a: dict(ok=True, text="", back=True), hands=Fake(call=lambda tool, **a: went.append(tool) or dict(ok=True, text="")))
+    try:
+        for tool, a in ("type_text", dict(text="ls -la\n")), ("press_key", dict(key="escape")), ("hotkey", dict(keys=["ctrl", "c"])): deaf.deliver(me, Fake(at=dict(window_id=1), app="mintty.exe"), tool, dict(window_id=1, **a))
+    finally: native.kind = real
+    check("Git Bash gets its letters in the way made for it, not as one key after the other", went == ["type_text", "press_key", "hotkey"], went)
 
 
 # ---- real consoles -------------------------------------------------------------

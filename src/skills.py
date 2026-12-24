@@ -516,11 +516,11 @@ class Skills:
     # ---- a new one, out of what was just done --------------------------------------
     def noted(self, request, result):
         """A request is finished. If nothing of it may be kept, it is left out of a skill as well."""
-        if getattr(getattr(self.host, "s", None), "hush", False) and sent.BOOK.list:
-            self.private = {*list(self.private)[-20:], sent.BOOK.list[-1].wall}
+        if sent.BOOK.list and (getattr(getattr(self.host, "s", None), "hush", False) or sent.BOOK.here()):
+            self.private = {*sorted(self.private)[-20:], sent.BOOK.list[-1].wall}
 
     def lately(self, any_=False):
-        """What he asked for lately and what was done, the newest last, back to the last long pause. It is what the page "Last request" shows, so what is private is out of it already."""
+        """What he asked for lately and what was done, the newest last, back to the last long pause. It is what the page "Last request" shows, so what was read and done in a private window is out of it already. What he asked for there is not: see noted()."""
         out, last = [], time.time()
         if not any(r.over and last - r.wall < LATELY for r in list(sent.BOOK.list)):
             return out

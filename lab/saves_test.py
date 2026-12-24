@@ -212,7 +212,54 @@ def plain():
     s, bar, log = object.__new__(type("Bar", (Session,), dict(narrate=None, memory=types.SimpleNamespace(told=str)))), [], []; s.push, s.log, s.covered_up = lambda **m: bar.append(m["text"]), lambda kind, **f: log.append(f.get("text")), lambda step, name: step
     s.on_step("saving"); s.on_step("step", step=dict(do="click", id=1), ok=True, ms=40, name="Save", saving=True); s.on_step("step", step=dict(do="click", id=1), ok=False, ms=40, name="Save", saving=True)
     check("the bar says Saving while it is looked, and the log what was pressed", bar == ["Saving...", "Saving...", "Clicked Save"] and log[0] == "Clicked Save", (bar, log))
+    stand_in()
     print(f"{good}/{good + bad}", flush=True)
+
+
+def stand_in():
+    """What comes of a press, with programs that are only numbers in a table: number -> title, home (the window it belongs to), enabled, says, buttons."""
+    import native, proof, saves
+    W, real, soon = {}, (saves.native, proof.native, saves.written), lambda s, f: threading.Timer(s, f).start()
+    U = type("U", (), dict(IsWindow=lambda s, h: h in W, IsWindowVisible=lambda s, h: h in W, IsWindowEnabled=lambda s, h: h in W and W[h].get("enabled", True), EnumWindows=lambda s, f, _: [f(h, 0) for h in list(W)]))
+    saves.native = proof.native = types.SimpleNamespace(u=U(), c=native.c, w=native.w, PROC=lambda f: f, k=types.SimpleNamespace(OpenProcess=lambda *a: 0), popups=lambda h: [], home=lambda h: W.get(h, {}).get("home"), title=lambda h: W.get(h, {}).get("title", ""),
+                                                        message=lambda h: (W[h].get("says", ""), W[h].get("buttons", [])), says=lambda h: "says" in W[h])
+
+    def saving(hwnd, step, name, *rows, text=None):
+        saves.written = lambda h: text; w = types.SimpleNamespace(at=dict(window_id=hwnd, pid=0), rows={i: dict(id=i, role=r, label=l) for i, (r, l) in enumerate(rows, 1)}, title="", text="", labels=(), url="", read=lambda: None)
+        return saves.Save(name, proof.Press(step, name, w), w)
+    try:
+        with tempfile.TemporaryDirectory() as folder:       # "Save as"
+            old, new, got = Path(folder) / "a.txt", Path(folder) / "b.txt", []
+            for text in ("old and more", "old"):
+                old.write_text("old"); new.unlink(missing_ok=True); W.clear(); W.update({1: dict(title=f"{old} - Pad", enabled=False), 2: dict(title="Save as", home=1)}); s = saving(2, dict(do="click", id=2), "Save", ("Edit", "File name"), ("Button", "Save"), text=text)
+                def done(): new.write_text(text); W[1].update(title=f"{new} - Pad", enabled=True); del W[2]
+                soon(.15, done); got.append((s.look(), new.exists(), s.how, s.why))
+            check("saved under another name: the new file counts, not the old one", [g[:3] for g in got] == [("yes", True, "the file")] * 2, got)
+
+        def cancelled(title, text):             # he closes "Save as" without an answer, and then this is the title and the text of the window
+            W.clear(); W[1] = dict(title="*Untitled - Pad"); s = saving(1, dict(do="key", keys="ctrl+s"), "ctrl+s", ("Text", "Ln 1"), text="my text"); W.update({1: dict(title="*Untitled - Pad", enabled=False), 2: dict(title="Save as", home=1)}); s.look()
+            def on(): del W[2]; W[1] = dict(title=title); saves.written = lambda h: text
+            soon(.15, on); return s.later(lambda: True, .5)
+        got = cancelled("shopping - Pad", "milk"), cancelled("letter - Pad", "my text"), cancelled("Untitled - Pad", None), cancelled("*Untitled - Pad", "my text")
+        check("another tab without a star says nothing about this text; the same text with a name, or without its star, is saved", got == ("", saves.NOW, saves.NOW, ""), got)
+
+        def closed(then, *rows):                # a question that is answered closes, and a moment later this window comes up
+            W.clear(); W.update({1: dict(title="*new 1 - Pad", enabled=False), 2: dict(title="Save", home=1, says="Save file new 1?", buttons=["Yes", "No"])}); s = saving(2, dict(do="click", id=1), "Yes", ("Button", "Yes"), *rows)
+            del W[2]; W[1]["enabled"] = True
+            def up(): W[1]["enabled"] = False; W[3] = dict(title=then, home=1)
+            soon(.4, up); end = time.time() + 1; return s.look(), s.later(lambda: time.time() < end)
+        got = closed("Save as", ("Button", "No")), closed("Guest", ("Edit", "Name"))
+        check("a yes to 'save it?' that only then asks for a name is told; a form that he opens again himself is not", got == (("yes", "I pressed Yes, and the window says: Save as"), ("yes", "")), got)
+
+        def listed(says, title):                # the brain has read already what came up after the press
+            def page(*text):
+                body = [dict(id=1, role="Edit", label="Name", value=title), dict(id=2, role="Button", label="Save")] + [dict(id=9 + n, role="Text", label=t) for n, t in enumerate(text)]
+                return types.SimpleNamespace(at=dict(window_id=1, pid=0), rows={r["id"]: r for r in body[:2]}, body=body, tap=1, url="https://x.example/a", title="Trips", text="", labels=(), read=lambda: None)
+            press = proof.Press(dict(do="click", id=2), "Save", page(), [dict(do="set", id=1, value=title)]); s = saves.Save("Save", press, page(), [("Name", title)]); press.seen(page(says)); return s.signs(page(says))
+        got = listed("Weekend in Barcelona already exists.", "Weekend in Barcelona"), listed("Weekend in Barcelona", "Weekend in Barcelona"), listed("The wrong trousers, 2 nights", "The wrong trousers")
+        check("a name in a line that says no is not listed", not got[0] and got[1] and got[2], got)
+    finally:
+        saves.native, proof.native, saves.written = real
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ def part(plan):
     return f"unfinished {zlib.crc32(json.dumps([platform.node(), plan['id'], plan['from']]).encode()):08x}.terppilot"
 
 
-def walk(top, not_in, left):
+def walk(top, not_in, left, links):
     """Every file below, as (path from the top, what Windows says about it). Links are not followed: some lead in circles."""
     todo = [""]
     while todo:
@@ -71,6 +71,8 @@ def walk(top, not_in, left):
                 for e in here:
                     s, name = e.stat(follow_symlinks=False), os.path.join(rel, e.name)
                     if s.st_reparse_tag in LINKS:
+                        if not s.st_file_attributes & 6:        # hidden ones are Windows' own, such as "My Music" in the documents
+                            links.append(os.path.join(top, name))
                         continue
                     if stat.S_ISDIR(s.st_mode):
                         if os.path.normcase(os.path.join(top, name)) != not_in:
@@ -79,6 +81,14 @@ def walk(top, not_in, left):
                         yield name, s
         except OSError as e:
             left.append((os.path.join(top, rel), why(e)))
+
+
+def inside(link, folders):
+    """Does it lead to something that is copied anyway?"""
+    try:
+        return any(Path(os.path.realpath(link)).is_relative_to(top) for top, _ in folders)
+    except OSError:                             # into a network that is not there now
+        return False
 
 
 def why(e):
@@ -128,12 +138,12 @@ def copy(src, dst, base, name, part):
 
 def run(plan, tell=lambda **more: None):
     """Gives what came of it. Raises Away when nothing could be copied, or no more."""
-    (root, base), r, left, todo, need = find(plan), dict(new=0, changed=0, same=0, newer=0, cloud=0, bytes=0), [], [], 0
+    (root, base), r, left, links, todo, need = find(plan), dict(new=0, changed=0, same=0, newer=0, cloud=0, bytes=0), [], [], [], 0
     for top, name in plan["from"]:
         if not os.path.isdir(long(top)):
             left.append((top, "the folder was not there"))
             continue
-        for rel, s in walk(top, os.path.normcase(base), left):
+        for rel, s in walk(top, os.path.normcase(base), left, links):
             dst = os.path.join(base, name, rel)
             try:
                 there = look(dst)
@@ -151,6 +161,9 @@ def run(plan, tell=lambda **more: None):
                 need += s.st_size
     if len([x for x in left if x[1] == "the folder was not there"]) == len(plan["from"]):
         raise Away("the folder to back up was not there")
+    if r["cloud"] and not (todo or left or r["same"] or r["newer"]):         # there is no copy of anything: that is no good backup
+        raise Away("all of its files are only in the cloud, not on this PC")
+    r["links"] = sum(not inside(x, plan["from"]) for x in links)
     free = shutil.disk_usage(long(root)).free
     if need and need > free - (64 << 20):
         raise Away(f"there was not enough room: it takes {need / 2**30:.1f} GB and {free / 2**30:.1f} are free")
@@ -195,6 +208,7 @@ def main(file):
     plan, out = json.loads(Path(file).read_text("utf-8")), Path(file).with_suffix(".result.json")
     now = dict(began=time.time(), pid=os.getpid())
     write(out, now)
+    k.SetThreadExecutionState(0x80000001)       # Windows does not count copying as work, and would go to sleep in the middle of it. Until this process ends
     try:
         now.update(run(plan, lambda **more: write(out, dict(now, **more))))
     except Away as e:

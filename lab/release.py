@@ -68,7 +68,7 @@ def make(top, out):
     (out / name).write_bytes(data)
     (out / "SHA256SUMS.txt").write_bytes(f"{hashlib.sha256(data).hexdigest()} *{name}\n".encode())
     notes = re.sub(r"\]\((?!https?:|#)([^)]+)\)", rf"]({REPO}/blob/v{version}/\1)", notes)          # on the release page they start somewhere else
-    (out / "notes.md").write_bytes((f"**Update:** say \"update yourself\", or close TerpPilot and run `update.cmd`. Your settings and history stay. **New here?** The line on the [front page]({REPO}#readme) sets it up, "
+    (out / "notes.md").write_bytes((f"**Update:** say \"update yourself\" (from 0.5.0 on), or close TerpPilot and run `update.cmd`. Your settings and history stay. **New here?** The line on the [front page]({REPO}#readme) sets it up, "
                                     f"or take `{name}` below, extract it and run `install.cmd`.\n\n{notes}\n").encode("utf-8"))
     return version, out / name
 
