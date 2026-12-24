@@ -87,6 +87,29 @@ def patience():
     finally: page.u.IsWindow = was[1]
 
 
+def first():
+    """Firefox answers only once somebody has asked: the first look at one that has just started must not take it for a program without a description."""
+    was = page.client, native.kind, privacy.program, page.u.GetWindowThreadProcessId; n = []
+    page.client = lambda: Fake(ElementFromHandle=lambda _: Fake(GetCurrentPropertyValue=lambda _: n.append(1) or ("Gecko" if len(n) > late else "")))
+    native.kind, privacy.program, page.u.GetWindowThreadProcessId = lambda _: gecko.KIND, lambda _: name, lambda *_: 1
+    try:
+        name, late = "firefox.exe", 4; t = time.perf_counter(); check("a Firefox that has just started is waited for", gecko.ours(71) and time.perf_counter() - t < 1, n); check("  and it is known from then on", gecko.ours(71) and len(n) == 5, n)
+        late = 10 ** 6; t = time.perf_counter(); old = gecko.ours(72), time.perf_counter() - t; t = time.perf_counter(); check("  one that never says it is waited for once", not old[0] and 1.3 < old[1] < 2.2 and not gecko.ours(72) and time.perf_counter() - t < .1, old)
+        name = "thunderbird.exe"; t = time.perf_counter(); check("  and Thunderbird not at all", not gecko.ours(73) and time.perf_counter() - t < .1)
+    finally: (page.client, native.kind, privacy.program, page.u.GetWindowThreadProcessId) = was; gecko.known.clear()
+
+
+def ways():
+    """Back, forward and loading again: Vivaldi does not listen to the message that the others take."""
+    was = page.u.PostMessageW; got = []; page.u.PostMessageW = lambda h, m, a, x: got.append((m, x >> 16)) or 1
+    try:
+        for cls, want in (("tab-wrapper active", ["alt+left", "ctrl+r"]), ("Tab", [(0x319, 1), (0x319, 3)])):
+            P = page.Page.__new__(page.Page); got.clear(); P.at, P.tabs, P.url, P.title, P.body, P.asks, P.doc = dict(window_id=5), [dict(el=El(50019, cls=cls))], "https://news.test/", "News", [], "", 1; P.steady = lambda: P; P.stir = P.loading = P.coming = lambda: False
+            P.chord = lambda keys: (got.append(keys), setattr(P, "url", "https://mail.test/")); real = page.u.PostMessageW; page.u.PostMessageW = lambda *a: (real(*a), setattr(P, "url", "https://mail.test/")); P.travel("back"); P.travel("reload"); page.u.PostMessageW = real
+            check(f"back and loading again where a tab is a {cls.split()[0]!r}", got == want, got)
+    finally: page.u.PostMessageW = was
+
+
 # ---- window trees that are not Chrome's ----------------------------------------------
 class Null:
     """What Windows gives when there is no such part: an empty pointer, and that is not None."""
@@ -274,5 +297,5 @@ def window():
 
 
 if "window" in sys.argv: window()
-else: names(); came(); patience(); trees()
+else: names(); came(); patience(); first(); ways(); trees()
 print(f"{len(bad)} wrong: {bad}" if bad else "gecko: all good"); sys.stdout.flush(); os._exit(bool(bad))

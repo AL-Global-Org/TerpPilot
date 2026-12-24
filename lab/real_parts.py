@@ -319,7 +319,7 @@ def tour(t, name, line, private, tools=None):
     t.ask("go back"); t.saw("the page", "Shop: shown( and Shop: .*)?")
     t.do("makes a file in Downloads", r"$null = New-Item -ItemType Directory -Force $env:USERPROFILE\Downloads; Set-Content $env:USERPROFILE\Downloads\ticket.txt ticket; 'done'")
     t.ask("choose the ticket as the file", steps=does({"do": "pick", "act": "file", "words": "ticket", "with": "Choose a file"}))
-    t.saw("the page", "Shop: file is ticket.txt")
+    t.saw("the page", "(Shop: shown and )?Shop: file is ticket.txt")
     t.ask("go to the garden page", steps=does(dict(do="go", url=t.page("Garden")))); t.saw("the address field, in the same tab", "Garden: shown")
     t.private(False)
     t.start("a second window", [*line, t.page("Office")], title="Practice Office")
@@ -328,8 +328,8 @@ def tour(t, name, line, private, tools=None):
     t.private(True)
     if tools:
         t.start("a window with the developer tools open", [*tools, t.page("Tools")], title="Practice Tools"); t.saw("the page has come up", "(.* and )?Tools: shown")
-        t.ask("which page is this and what does it say", steps=told); t.knew("Tools")
         t.ask("press Order", steps=does(dict(do="click", id="Order"))); t.saw("the page beside the tools", "Tools: pressed Order")
+        t.ask("which page is this and what does it say", steps=told); t.knew("Tools")        # after the press: Firefox moves the page about for a second when the tools come up
     t.untried("tabs in a group", "pinned tabs", "tabs that are asleep", "a split view", "an address in a new tab, because this browser is not the usual one of that machine")
 
 
@@ -392,7 +392,7 @@ def firefox(t):
     # a second window has to go to the Firefox that is open, so not with -no-remote
     here = [x for x in line("fox") if x != "-no-remote"]
     tour(t, "Firefox", here, ["-private-window"], line("fox-tools", calm, "-devtools"))
-    t.start("Firefox with its tabs on the side", [*line("fox-side", calm + ";sidebar.revamp true;sidebar.verticalTabs true")[:-1], t.page("Left"), t.page("Right")], title="Practice"); t.saw("the page has come up", "(.* and )?Left: shown")
+    t.start("Firefox with its tabs on the side", [*line("fox-side", calm + ";sidebar.revamp true;sidebar.verticalTabs true")[:-1], t.page("Left"), t.page("Right")], title="Practice Left"); t.saw("the page has come up", "(.* and )?Left: shown")
     t.ask("go to the tab with Practice Right"); t.saw("the page", "Right: shown")
     t.ask("which page is this and what does it say", steps=[[dict(do="answer", say="It is the practice page.")]]); t.knew("Right")
 

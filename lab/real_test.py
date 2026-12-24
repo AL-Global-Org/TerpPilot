@@ -342,7 +342,7 @@ class Hands:
     @staticmethod
     def front(hwnd):
         u = ctypes.windll.user32
-        u.keybd_event(0x12, 0, 0, 0); u.SetForegroundWindow(ctypes.c_void_p(hwnd)); u.keybd_event(0x12, 0, 2, 0)         # Alt: without a key press Windows leaves the other window in front
+        u.keybd_event(0xE8, 0, 0, 0); u.SetForegroundWindow(ctypes.c_void_p(hwnd)); u.keybd_event(0xE8, 0, 2, 0)         # a key that means nothing: without a key press Windows leaves the other window in front, and Alt opens menus
 
     def veiled(self, m):
         import sent

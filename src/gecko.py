@@ -18,6 +18,7 @@ import reflex
 
 KIND, FRAME, ID, OFF = "MozillaWindowClass", 30024, 30011, 30022
 QUESTION = "chrome://global/content/commonDialog"       # "Leave this page?" and what a page asks with confirm()
+PATIENCE = 1.5                                          # seconds one that has just started gets to say it
 known = {}                                              # (window, process) -> does it describe itself; until when that is believed
 
 
@@ -28,15 +29,19 @@ def ours(hwnd):
     from page import client, comtypes, u, c, w          # here, because page.py needs this file
     pid = w.DWORD()
     u.GetWindowThreadProcessId(w.HWND(hwnd), c.byref(pid))
-    says, until = known.get((hwnd, pid.value), (False, 0))
+    says, until = known.get((hwnd, pid.value), (None, 0))
     if time.monotonic() > until:
-        says = False
-        if privacy.program(pid.value).casefold() in reflex.FOXES:       # Thunderbird has windows of this kind, too
+        end, says = time.monotonic() + PATIENCE * (says is None), False        # the first question wakes the part of it that answers, and that takes a moment
+        fox = privacy.program(pid.value).casefold() in reflex.FOXES            # Thunderbird has windows of this kind, too
+        while fox and not says:
             try:
                 says = client().ElementFromHandle(hwnd).GetCurrentPropertyValue(FRAME) == "Gecko"
             except comtypes.COMError:
                 pass
-        known[hwnd, pid.value] = says, time.monotonic() + (3600 if says else 5)        # one that has just started may not be ready to say it
+            if says or time.monotonic() >= end:
+                break
+            time.sleep(.05)
+        known[hwnd, pid.value] = says, time.monotonic() + (3600 if says else 2)
     return says
 
 

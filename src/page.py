@@ -1359,7 +1359,7 @@ class Page(Window):
         found = now["el"].FindAll(4, a.CreatePropertyCondition(KIND, 50000))
         inside_ = [found.GetElement(i) for i in range(found.Length)]        # a tab that plays has a button for its sound as well, and in Firefox that is the first one
         x = next((e for e in inside_ if "close" in (e.CurrentClassName or "").casefold()), inside_[0] if len(inside_) == 1 else None)
-        if not x and str(now["el"].CurrentClassName or "").startswith("tab-wrapper"):
+        if not x and self.vivaldi:
             self.chord("ctrl+w")                # Vivaldi has the button only while a pointer is over the tab
         elif not x:
             raise Stop("this tab has no close button")
@@ -1938,13 +1938,21 @@ class Page(Window):
         if self.fox and not gecko.chosen(self, r, names[hit]):
             raise Stop(f"{r['label']!r} says {self.value_of(r)[:60]!r}, not {names[hit]!r}")
 
+    @property
+    def vivaldi(self):
+        """It draws its own window, so it takes some things only the way a keyboard asks for them."""
+        return bool(self.tabs) and str(getattr(self.tabs[0].get("el"), "CurrentClassName", "") or "").startswith("tab-wrapper")
+
     def travel(self, way):
         """Back, forward or reload, the way a keyboard's own buttons ask for it. Works in the background."""
         self.steady()
         self.stir()
         mark = lambda: (self.url, self.title, [r["id"] for r in self.body[:60]])      # an address alone can lag behind the page
         was, self.left = mark(), (self.url, self.loading(), overlay.waiting(self.body))
-        u.PostMessageW(self.at["window_id"], 0x319, self.at["window_id"], dict(back=1, forward=2, reload=3)[way] << 16)
+        if self.vivaldi:
+            self.chord(dict(back="alt+left", forward="alt+right", reload="ctrl+r")[way])
+        else:
+            u.PostMessageW(self.at["window_id"], 0x319, self.at["window_id"], dict(back=1, forward=2, reload=3)[way] << 16)
         began = time.perf_counter()
         while time.perf_counter() < began + (2.5 if way != "reload" else .3) or way != "reload" and time.perf_counter() < began + 10 and self.coming():
             time.sleep(.04)
