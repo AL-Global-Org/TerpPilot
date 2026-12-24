@@ -1157,7 +1157,10 @@ def clear(home, since, stay=()):
     held = []
     for file in (WORK / ".jobs").glob("*.*"):
         try:
-            if file.stem not in stay and file.stat().st_mtime >= since and json.loads(file.read_text("utf-8")).get("home") == home:
+            if file.stem in stay or (last := file.stat().st_mtime) < since:
+                continue
+            d = json.loads(file.read_text("utf-8"))     # a note is written once more when TerpPilot is closed, so it says itself how old the answer in it is
+            if d.get("home") == home and (d.get("ended") or last) >= since:
                 file.unlink()
         except ValueError:                              # nobody can tell whose it was
             pass
