@@ -2,6 +2,18 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.14
+
+### New
+
+- **"Look again" finds every model server on this PC, not only at the usual ports.** With llama.cpp on port 8081, for example, Settings said "Not running here: llama.cpp" and you had to know the address yourself. Now it asks each program on your PC that takes connections whether it has models, and shows those that do, also speech servers. Try this: "Open the settings", then Change under Planning, and Look again.
+
+### Known gaps
+
+- Only the button looks everywhere. Opening the settings looks at the usual ports, as before.
+- A server that wants a password, and one that has no list of its models, is not found.
+- "Look again" cannot tell whether a program on your PC passes what it gets on to another PC, as a gateway or a tunnel does. The settings say so next to it.
+
 ## 0.4.13
 
 A third careful look, above all at how it takes a stop, a yes and a no. "Oh no, stop!" did not stop it, and "You sure?" counted as your yes. Please update.
