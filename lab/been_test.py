@@ -204,6 +204,7 @@ for name, want, *how in (
     ("nothing that could be compared", "unproven", "open the next one and tell me how many people live there", [B], "Quite a lot."),
     ("half of a number", "unproven", "open the next one and tell me how many people live there", [B], "Rivertown has 8,210 people in the county of Marlow."),
     ("a name at the beginning that does not stand there", "unproven", "open the next one and tell me how many people live there", [B], "Atlantis has 48,210 people in the county of Marlow."),
+    ("how sure it is, at the beginning", "done", "open the next one and tell me how many people live there", [B], "Approximately 48,210 people live in Marlow. Officially it is a town."),
     ("a number written another way", "done", "open the next one and tell me how many people live there", [B], "The town has 48210 people, and it lies in Marlow."),
     ("he also wanted something done", "unproven", "open the next one, tell me how many people live there and save the page", [B], "Rivertown has 48,210 people in the county of Marlow."),
     ("the page was read before it had changed", "done", "open the next one", [B, None], "Here it is.", 0, True)):

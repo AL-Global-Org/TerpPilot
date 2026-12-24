@@ -211,7 +211,7 @@ ROWS = {"ListItem", "DataItem", "TreeItem"}
 CAPTION = {"System", "Minimize", "Maximize", "Restore", "Close"}
 
 
-OPENS = re.compile(r"(?i)(?:^|(?<=[.!?:]))\W*(?:the|this|that|these|those|it|its|there|here|they|their|he|she|his|her|and|but|so|yes|now|about|around|roughly|nearly|almost|over|according|currently|as|in|on|at)\b")        # begin a sentence and are no name
+OPENS = re.compile(r"(?i)(?:^|(?<=[.!?:\n]))\W*(?:the|this|that|these|those|it|its|there|here|they|their|he|she|his|her|you|your|we|our|my|and|but|so|or|yes|no|not|now|then|well|okay|right|sure|about|around|roughly|nearly|almost|over|under|some|most|many|several|all|both|each|approximately|approx|estimated|officially|originally|actually|reportedly|recently|probably|possibly|presumably|usually|generally|typically|historically|exactly|precisely|according|currently|today|yesterday|tomorrow|as|in|on|at|by|for|from|with|within|since|until|after|before|during|between|while|when|where|which|what|who|how|if|although|though|however|also|only|just|once|more|less|least|up|down|out|still|again|even|because)\b")        # begin a sentence and are no name
 WHOLE = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]\w{2,}")
 
 
