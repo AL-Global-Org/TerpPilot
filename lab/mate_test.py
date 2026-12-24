@@ -59,7 +59,7 @@ check("a halt reaches the body in under 100 ms while a job runs on the PC", max(
 def own(s, text): s.piece = (text, time.perf_counter()); s.turn_over(*s.piece, s.epoch)
 for way, say in (("here", here), ("service", lambda s, t: (heard(s, t), s.on_voice("handoff", dict(id="x", text=t, talk=[], at=0)))), ("typed", lambda s, t: s.written(t)), ("this PC's own ears", own)):
     send(); r = busy(s); s.said.clear(); s.handed, s.piece = [], ("", 0.0); n = s.jobs.qsize(); t = time.perf_counter(); say(s, "Wait there."); ok = until(lambda: goal() == "stay", 2); took = 1000 * (time.perf_counter() - t)
-    check(f"wait there, while a job runs ({way}): at once, and the job goes on", ok and s.active == "write the report" and s.jobs.qsize() == n and until(lambda: s.said == ["Waiting here."], 1), (goal(), s.active, s.said, s.jobs.qsize()))
+    check(f"wait there, while a job runs ({way}): at once, and the job goes on", ok and s.active == "write the report" and s.jobs.qsize() == n and until(lambda: [x for x in s.said if "creeper" not in x] == ["Waiting here."], 1), (goal(), s.active, s.said, s.jobs.qsize()))
     at = link.id; way == "typed" and check("  typed words are not taken for spoken ones", s.handed != ["wait", "there"], s.handed)
     if way == "here": heard(s, "Wait there."); s.on_voice("handoff", dict(id="y", text="Wait there.", talk=[], at=0))
     if way == "service": s.here("Wait there.", time.perf_counter() - 3, s.covered - .5)

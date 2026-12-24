@@ -8,13 +8,14 @@ Written mostly by people who use it: better voices from your own graphics card, 
 
 ### New
 
+- **It draws inside Paint.** Your drawing lands on the page itself, step by step, in an empty place, while your mouse stays yours. Nothing that is there is drawn over, and "undo that" takes just the drawing away, unless you drew on since. Try this: "Open Paint and draw a cat."
 - **Speech servers.** The voice and the ears can be models that run in a program of their own: on this PC, next to a model that plans, or on another PC in your home. What answers like OpenAI's speech service works: KoboldCpp, Kokoro-FastAPI, Speaches and others. Open Settings, then Voice or Ears. One that runs on this PC is there already; for another one, type its address. "Hear it" plays the voice, "Try" shows what it heard. Only what answered can be chosen. When a server is off or fails, this PC's own voice and ears go on with that very sentence, and it goes back by itself when the server works again. What is free on the graphics card stands there as well. [How to get a better voice](docs/LOCAL.md#4-give-it-a-better-voice-or-other-ears). Try this: "Read this page out loud to me."
 
 ### Fixed
 
 - **Folders open without asking.** Opening a folder needed your yes, as if it were a program. It does not any more. Programs and files still ask. "The harbor folder" opens Harbor and not a newer harbor_old, you need not say that it is a folder, and in File Explorer it opens one with a double click.
 - **A no is a no.** After a "no" the same question could come back up to three times. Now it ends the request, and "No, just open the folder" is taken as what you want instead. If something was filled in by then, it says which fields and with what.
-- **"Open Paint and draw a mouse" draws the mouse.** A request with two parts could end after the first one. Opening a window no longer counts as all of it, and when only one of two parts was done, the model is asked once about the other.
+- **Both halves get done.** With "open Paint and draw a mouse" it only opened Paint. A request with two parts could end after the first one. Opening a window no longer counts as all of it, and when only one of two parts was done, the model is asked once about the other.
 - **No guessing in a menu.** "Save it" could open the File menu and then press something chosen before the menu was open. It now looks at the open menu first.
 - **"Close this window" ends with done.** The window was closed, and it still said that the window shows no confirmation. "Open that file" no longer presses the File menu.
 - **Models on your own PC draw at once.** They thought first, sometimes until there was no room left for the drawing. Now the first line comes right away. The drawings are plainer. An `effort` under `[thinker]` in the setup file brings the thinking back.
@@ -22,6 +23,7 @@ Written mostly by people who use it: better voices from your own graphics card, 
 
 ### Known gaps
 
+- In Paint it only draws on white. When the page is full, or has a coloured background, it says that there is no room.
 - The names on the screen, which help this PC's own ears with unusual words, do not go to a speech server.
 - A speech server with a password does not work yet, and without https the way to another PC is not encrypted. Use it at home.
 

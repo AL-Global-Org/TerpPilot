@@ -19,6 +19,8 @@ A mark sticks to its thing: scroll, and it goes along. "Undo that", "make it red
 
 The model decides what the picture says. Code does the layout, so boxes do not overlap and arrows go around things. If [Excalidraw](https://excalidraw.com) is in front, it draws there, with real shapes that you can move afterwards. Otherwise you get a board over the screen.
 
+Inside Paint it draws as well: say "in Paint", or have Paint in front. The drawing is pasted onto the page step by step, clear wherever nothing is drawn, in a place where the page is white.
+
 ## Explain it to me
 
 "Explain how a candlestick chart works, draw it." It talks and draws at the same time, step by step. Cut in with a question whenever you like.
