@@ -225,6 +225,11 @@ def under():
     """The real class, with the way into Windows taken away: what it would have run, and how it reads what this PC once said."""
     p, ran = Pc.__new__(Pc), []; p.asking, p.admin = None, lambda *a: ran.append(a); p.service = lambda name: (False, "disabled")
     p.put_service("Spooler", (True, "automatic")); check("a service: how it starts, then the start", [x.split("\\")[-1] for x in ran[-1]] == ["sc.exe config Spooler start= auto", "net.exe start Spooler"], ran); n = len(ran); p.put_service("Spooler", (False, "disabled")); check("already so: Windows is not asked", len(ran) == n, ran[n:])
+    import win32com.client
+    real, win32com.client.Dispatch, asked = win32com.client.Dispatch, lambda name: asked.append(name) or 1 / 0, []
+    try: got = p.updates()
+    finally: win32com.client.Dispatch = real
+    check("updates that are switched off: Windows is not asked about them, because that switches them on again", not asked and got["service"] == (False, "disabled"), (asked, got))
     p.new_card(11); p.put_card(11, False); p.card = lambda id: fixit.CARDS + r"\0012"; p.put_saving("{a1}", 11, 24); p.put_saving("{a1}", 11, -1); check("a card is named by its number only", "InterfaceIndex 11 | Restart-NetAdapter" in ran[-4][0] and "Disable-NetAdapter" in ran[-3][0] and "/d 24 /f" in ran[-2][0] and "delete" in ran[-1][0], ran[-4:])
     for bad in ('11; calc', "11 & calc"):
         try: p.new_card(bad); check("text instead of a number is refused", False)

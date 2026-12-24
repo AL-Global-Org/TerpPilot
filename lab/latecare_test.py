@@ -105,6 +105,9 @@ def watches():
 
 def zone_():
     def zone(tz): CRT._putenv(f"TZ={tz}".encode()); late.zone = lambda: (tz, 0, False)
+    def told(): follow(); summer()[0] = -3600          # on a PC without summer time Windows' library leaves this at nothing when only TZ is set. A new zone in Windows itself it follows as it should
+    summer = getattr(CRT, "__dstbias"); summer.restype = ctypes.POINTER(ctypes.c_long)
+    follow, late.follow_zone = late.follow_zone, told
     was = late.zone; zone("EST5EDT"); late.follow_zone(); every = dict(at="09:00", days=list(range(7)))
     try:
         clock.to(2026, 12, 23, 6, 0); host, h = plan("zone", ("post the good morning", at(2026, 12, 23, 9), every), ("send the report", at(2026, 12, 23, 9), dict(at="09:00")), ("press Next", clock.time() + 1200, {})); rests(host, .2); absolute = clock.time(); timers = habits.time and soak.pc.Timers(OUT / "zone-timers.json", lambda *a: None)
@@ -120,7 +123,7 @@ def zone_():
             clock.to(*before); x = dict(at=clock_, **day); x["next"] = habits.Habits.following(x, clock.time()); host, h = plan("dst" + clock_[:2] + before[0].__str__() + str(before[1]), ("send the report", x.pop("next"), x)); rests(host, .2); sleeps(h, *back); until(lambda: host.did or host.asked, 2); rests(host, .2)
             next_ = dt.datetime.fromtimestamp(h.state["schedules"][0]["next"]); check(f"{name}: once, on time, and the next day at the same hour", host.did == ["send the report"] and not host.asked and next_.strftime("%H:%M") == clock_ and next_.date() == dt.date(*before[:2], before[2]) + dt.timedelta(2), (host.did, host.asked, next_)); h.close()
         clock.to(2026, 10, 31, 20, 0); host, h = plan("twice", ("send the report", at(2026, 11, 1, 1, 30), dict(at="01:30", **day))); rests(host, .2); sleeps(h, 2026, 11, 1, 1, 30, 1); until(lambda: host.did, 2); clock.plus += 3600; habits.k.SetEvent(h.wake); rests(host); check("the hour that comes twice: once", host.did == ["send the report"] and not host.asked, (host.did, host.asked)); h.close()
-    finally: CRT._putenv(b"TZ="); late.zone = was; late.follow_zone(); clock.to(2026, 12, 23, 9, 0)
+    finally: CRT._putenv(b"TZ="); late.zone, late.follow_zone = was, follow; late.follow_zone(); clock.to(2026, 12, 23, 9, 0)
 
 
 def real(name):

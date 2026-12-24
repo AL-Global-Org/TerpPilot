@@ -52,6 +52,8 @@ WANTED = (RUNTIME, RECT, KIND, NAME, FOCUS, ENABLED, AUTO, PASSWORD, VALUE, PICK
 MODERN = "Chrome_WidgetWin_"
 ERRORS = ("chrome-error", "about:neterror", "about:certerror")          # where a browser is when a page did not load
 VIVALDI = "chrome-extension://mpognobbkildjkofajifpdfhcoklimli/"        # its own window is a page as well, with the name of the page in it
+BARS = re.compile(r"Omnibox|^AddressTextfieldView$|^UrlBar-UrlField\b")
+GONE = "0x80040201"                             # Windows: that part of the window is not there any more
 LIVELY = 20                              # seconds a page counts as one that changes by itself, after it was seen to
 THIN = 6                                # fewer things than this on a web page: probably not described yet
 KEYS = dict(enter=13, tab=9, escape=27, esc=27, space=32, backspace=8, delete=46, up=38, down=40, left=37, right=39,
@@ -277,9 +279,13 @@ def size(pane):
     return (r.right - r.left) * (r.bottom - r.top)
 
 
+def address_of(doc):
+    return doc.GetCurrentPropertyValue(VALUE) or ""
+
+
 def fits(doc, title):
     """How well a page goes with the title of its window: 3 the same, 2 the beginning, 1 no name of its own but its address is there, 0 not at all."""
-    if (doc.GetCurrentPropertyValue(VALUE) or "").startswith(VIVALDI):
+    if address_of(doc).startswith(VIVALDI):
         return 0
     name, title = " ".join(tab_name(doc.CurrentName or "").split()).casefold(), " ".join(title.split()).casefold()
     if name:
@@ -304,6 +310,10 @@ def showing(root, window_id):
         first = root.FindFirst(4, a.document)
     if not first or not fox and native.kind(window_id) != MODERN + "1":
         return first
+    if not fox and address_of(first).startswith(VIVALDI):           # what he sees stands in this part of it, and pages at its side do not
+        found = (root.FindFirst(4, a.CreatePropertyCondition(AUTO, "webview-container")) or root).FindAll(4, a.document)
+        docs = [d for d in map(found.GetElement, range(min(found.Length, 16))) if address_of(d) and not address_of(d).startswith(VIVALDI)]
+        return max(docs, key=lambda d: fits(d, root.CurrentName or "")) if docs else None
     docs = docs if fox else [d for d in (a.ElementFromHandle(x).FindFirst(7, a.document) for x in panes(window_id)) if d]
     if len(docs) == 1:                      # the browser's own word, and it holds when two tabs have the same name
         return docs[0]
@@ -335,10 +345,23 @@ def drawn(el, root):
     a, up = client(), el
     while up := a.ControlViewWalker.GetParentElement(up):
         if up.CurrentControlType == 50030:
-            return True
+            return not address_of(up).startswith(VIVALDI)       # that one is the browser around it
         if a.CompareElements(up, root):
             break
     return False
+
+
+def row_of(tab, root):
+    """The row that a tab stands in. In Opera a tab can stand in a group, and in Vivaldi the row is a part of a page."""
+    a = client()
+    up = first = a.ControlViewWalker.GetParentElement(tab)
+    for _ in range(4):
+        if not up or a.CompareElements(up, root):
+            break
+        if up.CurrentControlType == 50018:
+            return up
+        up = a.ControlViewWalker.GetParentElement(up)
+    return first if first.CurrentControlType != 50030 else None
 
 
 def tabs(window_id):
@@ -355,12 +378,12 @@ def tabs(window_id):
                 first = None
                 if native.kind(window_id) == MODERN + "1":
                     found = root.FindAll(4, a.tab)
-                    first = next((e for e in (found.GetElement(i) for i in range(found.Length - 1, -1, -1)) if "Tab" in (e.CurrentClassName or "") and not drawn(e, root)), None)
+                    first = next((e for e in (found.GetElement(i) for i in range(found.Length - 1, -1, -1)) if re.search("Tab|^tab-wrapper", e.CurrentClassName or "") and not drawn(e, root)), None)
             known.looked, known.frame = True, frame
             if fox:
                 known.strip = gecko.called(a, root, "tabbrowser-tabs") or None         # a window of its own has none, such as that of the bookmarks
             elif first:
-                known.strip = a.ControlViewWalker.GetParentElement(first)
+                known.strip = row_of(first, root)
         if known.strip is None:
             return []
         found = rows_of(known.strip.FindAllBuildCache(4, a.tab, a.wanted), known, False)
@@ -373,6 +396,16 @@ def tabs(window_id):
         if t["selected"] and shut or privacy.names.hides(title=t["label"]):
             t["label"] = "(private)"
     return found
+
+
+def field(window_id, fox=False):
+    """The address field of a browser, or nothing. Each one calls it something else: Chrome, Edge and Brave, Opera, Vivaldi."""
+    a = client()
+    root = a.ElementFromHandle(window_id)
+    if fox:
+        return gecko.bar(a, root)
+    found = root.FindAll(4, a.edit)
+    return next((e for e in map(found.GetElement, range(found.Length)) if BARS.search(e.CurrentClassName or "") and not drawn(e, root)), None)
 
 
 class Trail:
@@ -840,14 +873,16 @@ class Page(Window):
         return self
 
     def steady(self):
-        """A page can change while it is being read; then the answer is thrown away and it is asked again."""
-        for left in (3, 2, 1, 0):
+        """A page can change while it is being read; then the answer is thrown away and it is asked again. A large app that is just drawing itself takes a second or two for that: VS Code after it was started, or typed into."""
+        end, tries = time.perf_counter() + 2.5, 0
+        while True:
             try:
                 return self.once()
             except Private:
                 raise
-            except Stop:
-                if not left or not u.IsWindow(w.HWND(self.at["window_id"])):
+            except Stop as e:
+                tries += 1
+                if tries > 3 and not (GONE in str(e) and time.perf_counter() < end) or not u.IsWindow(w.HWND(self.at["window_id"])):
                     raise
                 time.sleep(.06)
 
@@ -882,7 +917,7 @@ class Page(Window):
                 docs = root.FindAll(4, a.document)
                 area = lambda d: (lambda b: (b.right - b.left) * (b.bottom - b.top))(d.CurrentBoundingRectangle)
                 for doc in sorted([docs.GetElement(i) for i in range(min(docs.Length, 12))], key=area, reverse=True):
-                    rows = look(doc)
+                    rows = look(doc) if not address_of(doc).startswith(VIVALDI) else ()
                     if len(rows) > len(body):
                         self.doc, body, known.layers = doc, rows, docs.Length > 1
                     if len(body) > 20:
@@ -1324,10 +1359,11 @@ class Page(Window):
         found = now["el"].FindAll(4, a.CreatePropertyCondition(KIND, 50000))
         inside_ = [found.GetElement(i) for i in range(found.Length)]        # a tab that plays has a button for its sound as well, and in Firefox that is the first one
         x = next((e for e in inside_ if "close" in (e.CurrentClassName or "").casefold()), inside_[0] if len(inside_) == 1 else None)
-        if not x:
+        if not x and str(now["el"].CurrentClassName or "").startswith("tab-wrapper"):
+            self.chord("ctrl+w")                # Vivaldi has the button only while a pointer is over the tab
+        elif not x:
             raise Stop("this tab has no close button")
-        r = x.CurrentBoundingRectangle
-        if r.right > r.left:                    # a plain click; asking through accessibility would pull the window to the front
+        elif (r := x.CurrentBoundingRectangle).right > r.left:                    # a plain click; asking through accessibility would pull the window to the front
             self.tap((r.left + r.right) // 2, (r.top + r.bottom) // 2)
         else:
             x.GetCurrentPattern(10000).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
@@ -1945,8 +1981,7 @@ class Page(Window):
 
     def visit(self, url):
         """Go to an address in the tab that is showing. True if it led to the very page he was on: then nothing on it will change any more."""
-        a, root = client(), client().ElementFromHandle(self.at["window_id"])
-        bars = list(filter(None, [gecko.bar(a, root)])) if self.fox else [e for e in (lambda f: [f.GetElement(i) for i in range(f.Length)])(root.FindAll(4, a.edit)) if "Omnibox" in (e.CurrentClassName or "")]
+        bars = list(filter(None, [field(self.at["window_id"], self.fox)]))
         if not bars:
             raise NoBar("this window has no address bar")
         if self.fox and u.GetForegroundWindow() != self.at["window_id"]:

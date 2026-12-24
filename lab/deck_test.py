@@ -6,7 +6,7 @@
 import os, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT)); sys.dont_write_bytecode = True; sys.stdout.reconfigure(encoding="utf-8")
+sys.path.insert(0, str(ROOT / "src")); sys.dont_write_bytecode = True; sys.stdout.reconfigure(encoding="utf-8")
 import deck, listen, pc
 good, log, real = [], [], (deck.deck, deck.others, deck.skip, pc.media, pc.playing, deck.where, deck.ad, listen.invoke)
 settled, deck.settled = deck.settled, lambda d: None        # tried by itself below: it looks at the clock of a real page

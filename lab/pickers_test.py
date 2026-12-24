@@ -109,6 +109,11 @@ try:
         except pilot.Halt: time.sleep(.2); return native.u.IsWindow(b.at) and not (ROOT / "Desktop/never.txt").exists()
         finally: L.halted = False
     check("after a stop nothing is pressed", halts); app_.shut()
+    def lost(window, name, kind):   # a window that is still coming up can lose the first press
+        b, post, n = app_.show(window), pickers.u.PostMessageW, []; pickers.u.PostMessageW = lambda h, m, a, x: (n.append(m), 1)[1] if m == 0x111 and not n else post(h, m, a, x)
+        try: P.confirm(b, at(name)); return app_.back()["paths"] == [at(name)] and len(n) == 1
+        finally: pickers.u.PostMessageW = post
+    check("a press that got lost is made again, once it is sure that it did", lambda: lost("open", "Pictures/passport.png", "file"), 3000); app_.shut()
     other = App(); D.only.add(other.p.pid); b = other.show("open"); P.settle = lambda *a: (other.p.kill(), until(lambda: not native.u.IsWindow(b.at))); check("a program that is gone is not a success", lambda: "closed before" in says(P.confirm, b, at("Start/no such.txt"))); del P.settle
 
     print("-- saving"); app_.show("save Untitled"); check("under a name, in a folder", lambda: (do("save this as Q4 Budget on my desktop", act="save", name="Q4 Budget", **{"in": "desktop"}), app_.back()["paths"] == [at("Desktop/Q4 Budget.txt")] and not asked and P.did == "Saved Q4 Budget.txt in Desktop")[1], 2500)

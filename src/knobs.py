@@ -809,6 +809,10 @@ def choose(page, r, value):
 
     def options():
         kids = elements(r["el"], 50007)
+        if not kids and page.fox:                   # Firefox shows them in a part of its own, which stays there with the old ones when it is closed
+            import gecko
+            box = gecko.called(a, a.ElementFromHandle(page.at["window_id"]), "ContentSelectDropdownPopup")
+            kids = elements(box, 50007) if box and not box.CurrentIsOffscreen and opened() else []
         return [(e.CurrentName or "", e) for e in kids] if kids else [(x["label"], x) for x in page.steady().body if x["id"] not in had and x["role"] in ("ListItem", "MenuItem", "TreeItem", "RadioButton")]
     got, end = [], time.perf_counter() + (.7 if typed else 1.2)
     while time.perf_counter() < end:                # a long list comes in pieces: it is there when two looks agree

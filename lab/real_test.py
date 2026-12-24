@@ -32,6 +32,10 @@ class Left(Exception):
     """This part cannot go on, and why."""
 
 
+class Unable(Left):
+    """This machine cannot show it. That says nothing about TerpPilot, so the table has it as left out."""
+
+
 def powershell(script, wait=600):
     allowed()
     whole = "$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; " + script
@@ -89,6 +93,7 @@ class Run:
         try:
             self.open(); self.picture("open")
             PARTS[self.name](self)
+        except Unable as e: self.row("the rest of this part", str(e), None)
         except Left as e: self.row("this part", str(e), None if str(e).startswith("this version has no") else False)
         except Exception as e: self.row("this part broke off", f"{type(e).__name__}: {e}", False)          # the rest of it is missing then, and the table says so
         finally: self.picture("end"); self.close()
@@ -118,7 +123,8 @@ class Run:
                 if (self.out / "door.json").exists():
                     self.app = dict(json.loads((self.out / "door.json").read_text("utf-8")), key=key)
                     self.log("TerpPilot is open", self.app["pid"], "as administrator" * self.app["admin"])
-                    if self.app["admin"]: self.row("TerpPilot's own rights", "it could only be started as administrator here", self.name not in ("question", "level"))
+                    if self.app["admin"] and self.name in ("question", "level"): raise Unable("TerpPilot can only be started as administrator on this machine, and then Windows has nothing to ask")
+                    if self.app["admin"]: self.row("TerpPilot's own rights", "it could only be started as administrator here", True)
                     return
                 time.sleep(.3)
             self.log("it did not open.", (self.out / "app.txt").read_text("utf-8", "replace")[-3000:] if (self.out / "app.txt").exists() else "")
@@ -178,6 +184,9 @@ $null = Register-ScheduledTask -Force -TaskName 'real test' -Action $a -Principa
         while not re.fullmatch(want, says := self.asks(command)) and time.time() < end: time.sleep(1)
         self.row(what, says, bool(re.fullmatch(want, says)))         # no match is None, and None would say that it was not tested
 
+    def only(self, what, command, want, why):
+        if not re.fullmatch(want, says := self.asks(command)): raise Unable(f"{what} {says}: {why}")
+
     def still(self, what, command, want, wait=6):
         end = time.time() + wait
         while re.fullmatch(want, says := self.asks(command)) and time.time() < end: time.sleep(1)
@@ -229,7 +238,7 @@ $null = Register-ScheduledTask -Force -TaskName 'real test' -Action $a -Principa
 
     # ---- small things
     def word(self): return "".join(secrets.choice("bdfgklmnprst") + secrets.choice("aeiou") for _ in range(4))
-    def clock(self, minutes): return time.strftime("%I:%M %p", time.localtime(time.time() + 60 * minutes)).lstrip("0").lower()
+    def clock(self, minutes, plain=False): return time.strftime("%H:%M" if plain else "%I:%M %p", time.localtime(time.time() + 60 * minutes)).lstrip("0" * (not plain)).lower()
     def public(self, name): return os.path.join(os.environ["PUBLIC"], name)
     def lab(self, name): return str(LAB / name)
     def data(self): return ROOT / "data"
@@ -342,6 +351,12 @@ class Hands:
     def stand(self, m):
         """The fixer's own hands, only that they take the spare network card for the Wi-Fi card, and hear of trouble that did not happen. What they change is real."""
         import fixit
+        if m.get("loud"):
+            import gaming
+            fixit.com()
+            quiet = gaming.Quiet()
+            quiet.put(quiet.OFF)
+            return {}
 
         class Pc(fixit.Pc):
             if m.get("card"):

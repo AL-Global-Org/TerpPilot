@@ -341,9 +341,7 @@ class Box:
             return None
         try:
             if hwnd not in cls.bars:
-                a = page.client()
-                root = a.ElementFromHandle(hwnd)
-                found = page.gecko.bar(a, root) if getattr(window, "fox", False) else root.FindFirst(4, a.CreatePropertyCondition(page.CLASS, "OmniboxViewViews"))
+                found = page.field(hwnd, getattr(window, "fox", False))
                 if not found:
                     return None
                 cls.bars[hwnd] = found
