@@ -97,6 +97,11 @@ def his_move():
 check("he put it back himself: nothing happens, and nothing is claimed", his_move)
 S.terppilot.past = undo.Past()
 check("delete a file, undo that: out of the Recycle Bin again", lambda: files("delete that", sysdo(act="file", n=1, how="delete")) and "Downloads/photo.png" not in names() and go("undo that") and names() == start and (D / "Downloads/photo.png").read_text() == "Downloads/photo.png")
+def switched_off():                    # then Windows would destroy it without a word
+    real, system.past_bin = system.past_bin, lambda paths: "the Recycle Bin is switched off for C:"; asked.clear()
+    try: r = files("delete that", sysdo(act="file", n=1, how="delete")); return names() == start and not asked or print("     ", asked, r)
+    finally: system.past_bin = real
+check("the bin is switched off: it stays, and nobody is asked for a yes that would mean for good", switched_off)
 def copied():
     files("copy that to my documents", sysdo(act="file", n=1, how="copy", to="documents")); asked.clear(); answer[0] = False; go("undo that"); kept = (D / "Documents/photo.png").exists() and len(asked) == 1
     answer[0] = True; os.path.exists(D / "Documents/photo.png") and os.remove(D / "Documents/photo.png"); return kept

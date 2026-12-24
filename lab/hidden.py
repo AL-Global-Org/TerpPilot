@@ -1,0 +1,74 @@
+"""The tests that open windows, one after the other, each on a Windows desktop that nobody sees. lab/check.py leaves them out, see ELSEWHERE there.
+
+    python lab/hidden.py                  which ones there are, and what each needs
+    python lab/hidden.py carry drops      these two. One that fails gets a second try
+    python lab/hidden.py jobs [name ...]  shared out over the machines, for .github/workflows/windows.yml
+
+On your own PC nothing of it shows up, but it takes the better part of an hour and the PC is slower meanwhile. GitHub does it on machines of its own.
+"""
+import json, os, subprocess, sys, time
+
+import check
+
+SITES = {"diagram", "board", "strokes"}                 # these open excalidraw.com: a site that others may change at any time
+THERE = {k for k, needs in check.ELSEWHERE.items() if ("hidden desktop" in needs or "Cua Driver" in needs) and not any(x in needs for x in ("speech", "voices", "Electron", "ffmpeg", "Claude", "clips")) and (check.LAB / f"{k}_test.py").is_file()} | SITES
+LONG = {"flow": 3, "drops": 3, "ordinary": 3, "teach": 3, "screenreader": 3, "bar": 3, "undo": 3, "day": 3, "carry": 2, "card": 2, "sight": 2, "reader": 2, "guide": 2, "controls": 2, "deck": 2, "strokes": 2}          # minutes, about. The others take one
+MACHINES, LIMIT = 12, 600
+
+
+def jobs(names):
+    """[names, names, ...]: about the same time for each machine."""
+    share = [[0, []] for _ in range(min(MACHINES, len(names)))]
+    for n in sorted(names, key=lambda n: (-LONG.get(n, 1), n)):
+        least = min(share, key=lambda s: s[0]); least[0] += LONG.get(n, 1); least[1].append(n)
+    return [" ".join(s[1]) for s in share]
+
+
+TEMP = os.path.realpath(os.environ.get("TEMP") or ".")         # on GitHub it is said with a short name, RUNNER~1, and a test that compares paths would not know its own files
+
+
+def about():
+    """What it runs on: a small screen, a slow PC or another driver explains many a FAIL."""
+    import ctypes
+    sys.path[:0] = [str(check.SRC)]; import hands; u = ctypes.windll.user32
+    try: h = hands.Hands("hidden"); h.close(); driver = h.version
+    except OSError: driver = "none"
+    return f"Cua Driver {driver}, screen {u.GetSystemMetrics(0)} x {u.GetSystemMetrics(1)}, {os.cpu_count()} processors, Python {sys.version.split()[0]}"
+
+
+def once(name):
+    """(is it good, the lines that say what is not, seconds)"""
+    start = time.time()
+    p = subprocess.Popen([sys.executable, str(check.LAB / "aside.py"), str(check.LAB / f"{name}_test.py")], cwd=check.TOP, env=dict(os.environ, TERPPILOT_LAB="hidden", TEMP=TEMP, TMP=TEMP), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    try:
+        said, good = p.communicate(timeout=LIMIT)[0], p.returncode == 0
+    except subprocess.TimeoutExpired:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True); said, good = p.communicate()[0] + f"\nFAIL it was not over after {LIMIT} seconds", False
+    lines = [x for x in said.splitlines() if x.strip()]
+    bad = [x for x in lines if x.lstrip().startswith(("FAIL", "WRONG", "Traceback")) or "Error: " in x]
+    return good, [] if good else (bad[:12] or []) + ["..."] + lines[-6:], round(time.time() - start)
+
+
+def main(words):
+    if words[:1] == ["jobs"]:
+        print(json.dumps(jobs(words[1:] or sorted(THERE)))); return 0
+    if not words:
+        for n in sorted(THERE): print(f"{n:16}{check.ELSEWHERE[n]}")
+        return 0
+    if odd := [n for n in words if n not in THERE]:
+        print(f"There is no {', '.join(odd)} here. These there are: {', '.join(sorted(THERE))}"); return 2
+    failed, rows = [], []; print(about(), flush=True)
+    for n in words:
+        good, said, took = once(n); again = ""
+        if not good:
+            print(f"      {n}, first try:", *said, sep="\n      ", flush=True); good, said, took = once(n); again = " at the second try" if good else ""
+        print(f"{'PASS' if good else 'FAIL'}  {n}{again}  {took} s", *([] if good else said), sep="\n      ", flush=True); rows.append(f"| {n} | {'good' + again if good else 'FAILED'} | {took} s |")
+        if not good: failed.append(n)
+    if at := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(at, "a", encoding="utf-8") as f: f.write("\n".join(["| test | | |", "|---|---|---|", *rows]) + "\n")
+    print("failed: " + ", ".join(failed) if failed else "all good"); return int(bool(failed))
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main(sys.argv[1:]))

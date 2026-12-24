@@ -74,7 +74,7 @@ function global:winget { Log "winget $args"; $global:LASTEXITCODE = 1 }
 function global:npm { Log "npm $args"; $global:LASTEXITCODE = 1 }
 function global:npm.cmd { Log "npm $args"; $global:LASTEXITCODE = 1 }
 function global:cmd { Log "cmd $args"; $global:LASTEXITCODE = 1 }
-function global:powershell { Log "powershell $args"; $global:LASTEXITCODE = 1 }
+function global:powershell { Log "powershell $args$(if ($env:CUA_DRIVER_RS_VERSION) { " [driver $env:CUA_DRIVER_RS_VERSION]" })"; $global:LASTEXITCODE = 1 }
 function global:nvidia-smi { $env:STAND_CARD }
 function global:Start-Process { Log "start $args" }
 function global:Invoke-RestMethod { throw 'nothing answers here' }
@@ -136,6 +136,8 @@ def clean_install():
     check("  Cua Driver: its maker's script, saved first and run from the file, without starting with Windows",
           "web https://cua.ai/driver/install.ps1" in called and re.search(r"powershell .*-File .*cua-driver\.ps1 -NoAutoStart", called) and (first / "data/installers/cua-driver.ps1").is_file(), called)
     check("  and without adding it to other programs. A switch that the script does not have is left out", "-NoConnect" in called and "-NoTest" not in called, called)
+    asked = re.findall(r"cua-driver\.ps1.*?(?: \[driver ([\d.]+)\])?$", called, re.M); told = re.findall(r"CUA_DRIVER_RS_VERSION = '([\d.]+)'", (PUBLIC / "docs/PROBLEMS.md").read_text("utf-8"))
+    check("  the version of it that this one was tested with, as PROBLEMS.md says too, and only when that does not arrive the newest", len(told) == 1 and asked == [told[0], ""] and "Trying the newest one" in said, (asked, told))
     check("  Claude Code: its maker's package first, its script only after that", 0 < called.find("Anthropic.ClaudeCode") < called.find("claude.ai/install.ps1"), called)
     check("  nothing is downloaded and run in one line", not re.search(r"(?i)-Command|\biex\b|Invoke-Expression", called), called)
     check("  what did not arrive is said, with another way", "It is not there yet" in said and "https://code.claude.com/docs/en/setup" in said, said)
@@ -206,6 +208,7 @@ def no_way_through():
         check(f"  {text[:46]!r}: {want}", want in r.stdout, r.stdout + r.stderr)
     said, _, _ = setup(first, "-Keep", "-Yes", more="function global:powershell { Remove-Item -LiteralPath $args[[array]::IndexOf($args, '-File') + 1]; 'gone' }")          # what it looks like when a virus scanner takes the script
     check("security software stops a step: said, with the maker's own page", "security software on this PC stopped" in said and "https://cua.ai/docs/cua-driver" in said, said)
+    check("  and no other version is tried after that", "Trying the newest one" not in said, said)
     every = "\n".join(p.read_text("utf-8") for p in [*PUBLIC.glob("*.cmd"), PUBLIC / "get.ps1", *(PUBLIC / "src").glob("*.ps1"), PUBLIC / "src/doctor.py", PUBLIC / "src/configure.py"])
     check("  and nowhere is anybody told to weaken it", not re.search(r"(?i)exclusion|whitelist|allow ?list|(?:turn|switch) off (?:your |the )?(?:antivirus|defender|security)|allow what", every))
 
