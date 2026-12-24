@@ -115,7 +115,7 @@ The others went wrong once each: "change everywhere" (it changed one of three Tu
 
 **Mistral 5 Nano is slow on that PC, and careful.** It missed "buy, no" in the same way as Qwen4 (that job also took it a whole minute, once), and "work it out" and "orders in the data".
 
-**Those last two are TerpPilot's fault, with both models.** They had clicked the right cell of the table. Then TerpPilot itself asked "Which one: In stock Row 1, or In stock Row 2, or In stock Row 3?", because the word "stock" is in the name of every cell of that column. It does that only with models at home.
+**Those last two are TerpPilot's fault, with both models.** They had clicked the right cell of the table. Then TerpPilot itself asked "Which one: In stock Row 1, or In stock Row 2, or In stock Row 3?", because the word "stock" is in the name of every cell of that column. It does that only with models at home. 0.4.14 no longer asks that when you call the row by its name; these runs were before it.
 
 Their records begin with `2026-12-25-bench-local-`.
 
