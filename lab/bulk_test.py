@@ -82,6 +82,37 @@ def words(T):
     def told(line): b.seen = lambda: {1: field, 9: dict(id=9, role="Text", label=line)}; return b.saved([(field, who)], dict(parts=[who]), {1: 0})
     no = [f"{who} is already registered", f"A user with {who} already exists", f"{who} has already been invited", f"Duplicate entry '{who}' for key", f"The invitation to {who} was not sent"]; check("a form that says it has that one already did not take it", [told(x) for x in no] == no, [told(x) for x in no])
     yes = [f"Saved: {who}", f"{who} has been added", f"{who} Graz Edit Duplicate Delete", f"{who} Invoice: not sent"]; check("and a row that it took is saved", [told(x) for x in yes] == [None] * 4, [told(x) for x in yes])
+    shown = lambda cells, *said: bulk.Bulk.listed(dict(parts=cells), said); ben, al = ("2", "Ben Nair"), ("Al", "al@x.example")
+    got = [shown(al, "Please enter a valid email address"), shown(ben, "step 2 of 3"), shown(ben, "2"), shown(al, "al@x.example is no address"), shown(("Max", "max@x.example"), "Max 20 letters")]; check("a short name or a number that is only a part of what is said does not show that row", not any(got), got)
+    got = [shown(al, "Al", "al@x.example"), shown(al, "Al al@x.example Edit"), shown(al, "Al"), shown(ben, "2", "Ben Nair"), shown(("4711023",), "Customer 4711023 was created"), shown(("\u674e\u660e",), "\u5df2\u6dfb\u52a0\u674e\u660e")]; check("and a list that has it does", all(got), got)
+    field["text"] = who = "al"; got = told("Please enter a valid email address"), told("Hello, and welcome to step 1"); check("he hears what the form wants, or that it did not react", got == ("Please enter a valid email address", "the form did not react"), got)
+
+
+def alone(T):
+    """A form in memory, with a list to choose from. What is said about it comes from the rows alone."""
+    class Form:
+        app = title = "Members"; blind, painted, text = False, None, ""
+        def __init__(s, now, clears): s.now, s.clears, s.saved, s.at, s.snapshot = now, clears, [], dict(window_id=0), 0; s.read()
+        def read(s): s.labels, s.rows = [], {i: dict(role="ComboBox" if k == "Diet" else "Edit", label=k, value=v) for i, (k, v) in enumerate(s.now.items(), 1)} | {9: dict(role="Button", label="Register", value=None)}; return s
+        def call(s, what, element_token, value=None, **at):
+            row = s.rows[int(element_token.split(":")[1])]
+            if what == "set_value": s.now[row["label"]] = value
+            else: s.saved.append(tuple(s.now.values())); s.now = {k: s.now[k] if k == "Diet" and not s.clears else "No preference" if k == "Diet" else "" for k in s.now}
+            return dict(ok=True, text="")
+    def fill(now, rows, clears=True, risk=lambda step, w: None):
+        form, asked = Form(now, clears), []
+        L = Fake(risk=risk, goal="", waited=0, began=1, first=0, report="", draft=None, check=lambda: None)
+        host = Fake(terppilot=L, hands=Fake(call=form.call), push=lambda **m: None, approve=lambda what, item="", many=(): asked.append((what, list(many))) or True, shown=0)
+        try: said = bulk.Bulk(host).serve(dict(do="each", rows=[["Name", "Email", "Diet"], *map(list, rows)], then=[9]), form)
+        except Exception as e: said = f"{type(e).__name__}: {e}"
+        return form.saved, asked, said
+    ada, ben, cy = ("Ada Ort", "ada@x.example", "Vegan"), ("Ben Nair", "ben@x.example", ""), ("Cy Lund", "cy@x.example", "Halal"); heads = ("Name", "Email", "Diet")
+    typed, empty, bens = (lambda: dict(zip(heads, ada))), (lambda: dict(Name="", Email="", Diet="No preference")), ben[:2] + ("No preference",)
+    r = fill(typed(), [ada, ben, cy]); check("what he chose for the first one is not given to the next: that one gets what the form has by itself", r[0] == [ada, bens, cy], r); check("and the card says so", "2. Ben Nair, ben@x.example, Diet: as the form has it" in r[1][-1][1], r[1])
+    r = fill(typed(), [ada, ben, cy], clears=False); check("a form that keeps the choice: the row without one is not saved, and named", r[0] == [ada, cy] and "Ben Nair: Diet is empty in this row, and the form still says Vegan" in r[2], r)
+    r = fill(empty(), [ada, ben, cy]); check("in a form that nobody has begun it is what stands there", r[0] == [ada, bens, cy] and "2. Ben Nair, ben@x.example, No preference" in r[1][-1][1], r)
+    r = fill(typed(), [cy, ("Ada Ort", "ada@x.example", ""), ben]); check("the row that stands in the form goes first and keeps what he chose", r[0] == [ada, cy, bens], r)
+    r = fill(empty(), [ada, ben, cy], risk=lambda step, w: "Halal: diet" if step.get("value") == "Halal" else None); check("a choice that would need a yes of its own leaves out that row, not the rest of the list", r[0] == [ada, bens] and "Cy Lund: I do not put 'Halal' in from a list" in r[2], r)
 
 
 def lists(T):
@@ -243,7 +274,7 @@ def claude(T):
 
 
 def main():
-    T = Lab(); only = sys.argv[1:] or ["words", "lists", "yes", "stops", "forms", "odd", "tongues", "native"]
+    T = Lab(); only = sys.argv[1:] or ["words", "alone", "lists", "yes", "stops", "forms", "odd", "tongues", "native"]
     try:
         for part in only: print("--", part); globals()[part](T)
         print(f"{good}/{good + bad}", flush=True)

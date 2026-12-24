@@ -1496,7 +1496,7 @@ class System:
             window.read()
             count, was = len(text.splitlines()), sight()
             what = what or (f"Paste the copied {f'text, {count} line' + 's' * (count != 1) + ',' if kind == 'text' else kind} into {row and row.get('label') or (nice(window.app) if window.app and not shell else 'the terminal')}" +
-                            " and press enter" * (shell and text.endswith("\n")) + terminal.waits(window) * shell + f", without the {left} invisible character{'s' * (left != 1)} in it" * bool(left))
+                            " and press enter" * (shell and text.endswith("\n")) + (terminal.waits(window) + terminal.enters(text) if shell else "") + f", without the {left} invisible character{'s' * (left != 1)} in it" * bool(left))
             if hasattr(self.host, "private"):
                 self.host.private()             # what is copied stands on the card, and must not get into the logs
             if not self.host.approve(what, text if kind == "text" else ""):

@@ -131,6 +131,17 @@ def between():
         r = go(file="photo", to="Taxes"); check("from another app a folder window is always asked about", H.asked == ["Move photo.png to Taxes"] and (a / "photo.png").exists(), str(r))
         r = go(file="photo", to="Upload"); check("and never a folder that is not open", "no folder of that name is open" in str(r), str(r)); view.at["window_id"] = 11
         r = go(file="nothing", to="Taxes"); check("a file that is not there", "do not see" in str(r), str(r))
+        # two tabs in one window, and only one of them is seen. tabs: what Windows would say
+        u, look, sees = carry.pages.u, carry.shows, [str(b), []]; tabs = {11: [7, 8]}
+        from types import SimpleNamespace as Fake
+        carry.pages.u = Fake(FindWindowExW=lambda h, after, name, _: next((t for t in tabs.get(h.value, []) if t > (after.value if after else 0)), None)); carry.shows = lambda h, name: tuple(sees)
+        carry.folders = lambda: [(11, str(a), [str(a / "photo.png")]), (11, str(b), []), (12, str(c_), [])]; view.rows = {}
+        (a / "notes.txt").write_text("the good ones"); (b / "notes.txt").write_text("the old ones"); (c_ / "plan.txt").write_text("plan"); H.said, H.asked = "put the notes on taxes", []
+        check("a name that is in both tabs: the one in the tab he sees", S.picked("notes", view) == [str(b / "notes.txt")], S.picked("notes", view))
+        r = go(file="selected", to="Taxes"); check("what is selected in the tab behind is not what he means", (a / "photo.png").exists() and "no file is selected" in str(r), str(r))
+        sees[:] = "", [str(c_ / "plan.txt")]; check("search results in front: what that entry really is", S.picked("plan", view) == [str(c_ / "plan.txt")])
+        sees[:] = "", []; view.rows = {3: dict(id=3, role="ListItem", label="notes.txt")}; r = go(file="notes", to="Taxes"); check("  and if that is not certain, no other file of that name is taken", "not certain" in str(r) and (a / "notes.txt").exists() and (b / "notes.txt").exists(), str(r))
+        carry.pages.u, carry.shows = u, look
     finally:
         strokes.kind, carry.folders = old, was; shutil.rmtree(OUT / "f", True)
 

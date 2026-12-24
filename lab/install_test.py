@@ -648,6 +648,8 @@ def the_health_check():
     seen = [d.clean(x) for x in (users + r"\Pat O'Brien\Divorce\m.gguf", "Cannot connect to host tower:8080", "tower.local:8080", "fe80::1c2d:3e4f:5a6b:7c8d", "at 12:30:45, qwen3:8b on [::1]:8080")]
     os.environ.clear(), os.environ.update(had)
     check("  an apostrophe in a name, a computer at home, a long address", seen == ["<folder>/m.gguf", "Cannot connect to host <address>:8080", "<address>:8080", "<address>", "at 12:30:45, qwen3:8b on [::1]:8080"], seen)
+    seen = [d.clean(f"nothing answers at {x}") for x in ("proxy.acme.example, port 8080", "webproxy, port 3128", "fd00::12, port 8080", "127.0.0.1, port 9", "localhost, port 8080", "http://127.0.0.1:11434/v1")]
+    check("  a proxy by its name; one on this PC gives nothing away", seen == ["nothing answers at " + x for x in ("<address>, port 8080", "<address>, port 3128", "<address>, port 8080", "127.0.0.1, port 9", "localhost, port 8080", "http://127.0.0.1:11434/v1")], seen)
     check("  nothing was sent, and the address to go to holds nothing about this PC", "Nothing was sent" in out and re.findall(r"https?://github\S+", out) == ["https://github.com/OnlyTerp/TerpPilot/issues/new?template=problem.yml"], out)
     check("  the form behind it is there", all((PUBLIC / f".github/ISSUE_TEMPLATE/{n}.yml").is_file() for n in ("problem", "worked")))
     d.HERE = HOME

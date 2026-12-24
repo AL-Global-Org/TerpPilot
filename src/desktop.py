@@ -12,6 +12,7 @@ import time
 from urllib.parse import urlsplit
 
 import gaming
+import handover
 import java
 import native
 import page
@@ -242,7 +243,7 @@ class Desktop:
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password or re.search(r"[\s\"<>|^`]", parts.geturl()):
             raise Stop("that is not a web address I can open")
         browsers = lambda: [x for x in self.windows() if x["app_name"].casefold() in BROWSERS]
-        site = lambda host: ".".join((host or "").casefold().removeprefix("www.").split(".")[-2:]).replace("twitter.com", "x.com")
+        site = lambda host: handover.site((host or "").casefold().removeprefix("www.")).replace("twitter.com", "x.com")
         if current is not None and hasattr(current, "visit") and current.app.casefold() in BROWSERS:
             looked(current)
             if site(urlsplit(current.url).hostname) == site(parts.hostname):        # already on this site: stay in the same tab

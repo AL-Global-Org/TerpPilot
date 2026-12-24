@@ -30,6 +30,7 @@ import page                     # before comtypes: it chooses how COM works in t
 import comtypes
 import privacy
 import reflex
+import tongue
 import undo
 import when
 import words
@@ -91,6 +92,11 @@ WHAT = re.compile(r"what(?:'s| is| are|re|'re)? (?:you )?(?:watching|waiting for
 
 def key(text):
     return " ".join(words.clean(str(text)))
+
+
+def wanted(kind, text):
+    """Do his words ask for something of this kind? In English, or by the list of the language he speaks."""
+    return bool(ASKED[kind].search(key(text))) or tongue.wants(kind, text)
 
 
 def one(text, n=400):
@@ -537,7 +543,7 @@ After these, end with done and no expect.'''
             return dict(do="habit", act="timers", cancel=mine[0]["what"], aloud=True) if len(mine) == 1 else None
         if not self.names:
             return None
-        bare = re.sub(r"^(?:(?:hey|ok|okay|please|terp|terp ?pilot|terp|can you|now|let's|lets|go ahead and) )+|(?: (?:please|now|for me))+$", "", said)
+        bare = re.sub(r"^(?:(?:hey|ok|okay|please|terp ?pilot|terp|can you|now|let's|lets|go ahead and) )+|(?: (?:please|now|for me))+$", "", said)
         started = re.sub(r"^(?:start|run|do|launch|activate|begin|turn on|go into|switch to|enter|hit)(?: up)? (?:the |my )?", "", bare)
         for want in dict.fromkeys((bare, started, started.removesuffix(" routine"))):
             name = self.names.get(want)
@@ -601,10 +607,10 @@ After these, end with done and no expect.'''
     def his(self, kind, what, *texts):
         """He asked for this, in these words. If something in it is not from him, he is asked, with the exact text in front of him."""
         said, texts = key(self.host.said or ""), [t for t in texts if t]
-        if not ASKED[kind].search(said):
+        if not wanted(kind, self.host.said or ""):
             raise Trouble("he did not ask for this himself, so it was not done")
-        now = key(getattr(self.host, "order", "") or said)             # "tell me when the pasta is done" was about the pasta
-        if (not ASKED[kind].search(now) or any(foreign(t, said) for t in texts)) and not self.host.approve(what, "; ".join(texts)):
+        now = getattr(self.host, "order", "") or self.host.said             # "tell me when the pasta is done" was about the pasta
+        if (not wanted(kind, now) or any(foreign(t, said) for t in texts)) and not self.host.approve(what, "; ".join(texts)):
             raise Declined("he said no, so nothing was saved")
 
     # ---- routines ----------------------------------------------------------

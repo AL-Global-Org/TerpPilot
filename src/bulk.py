@@ -23,6 +23,9 @@ PRESS = {"Button", "CheckBox", "RadioButton", "MenuItem", "Hyperlink", "SplitBut
 NAMED = {"CheckBox", "RadioButton", "ListItem", "DataItem", "TreeItem"}         # these are called what the item is called, not what a press does
 FIELDS = {"Edit", "ComboBox", "Spinner", "Slider", "CheckBox"}
 BAD = re.compile(r"\b(?:error|wrong|failed|try again|too (?:many|fast|often)|limit|invalid|required|must|cannot|can't|could not|couldn't|not (?:allowed|complete|valid|found)|(?:was|were) not (?:saved|sent|added|created)|already (?:exists?|registered|taken|been|in use|used|booked|a member)|exists already|duplicate (?:entry|record|value)|(?:name|e-?mail|address|number) is taken|session (?:has |is )?expired)\b", re.I)
+ASKS = re.compile(r"\b(?:please (?:enter|fill (?:in|out)|provide|include|choose|select)|too (?:short|long)|(?:is|are) full)\b", re.I)       # what a form says when it did not take a row. Many have such a line all the time
+SOLID = "\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"       # Thai, Japanese, Chinese, Korean: words go on there without a space
+LETTER = rf"[^\W{SOLID}]"
 AGO = re.compile(r"\b(?:just now|\d+ ?(?:s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)(?: ago)?)\b", re.I)
 COUNT = re.compile(r"[\d.,]+ ?[KMB]?%?(?: \w+)?", re.I)
 GONE = "not there any more, or it says something else now"
@@ -51,6 +54,7 @@ class Bulk:
     def fresh(self):
         self.done, self.left, self.total, self.unfit, self.notes, self.pressed = [], [], 0, 0, [], []       # left: (name, why)
         self.was = {}                       # how each button was before its press
+        self.usual = {}                     # what a list to choose from shows when nobody has chosen, by its field
         self.begun, self.kept, self.beyond = 0, [], 0           # what the lists before this one in the same request came to, and what there is to say about them; beyond: not even looked at
 
     def quick(self, text, window):
@@ -305,7 +309,7 @@ class Bulk:
         return bool(self.terppilot.risk(dict(do="click", id=row["id"]), self.window)) or row["role"] not in NAMED and self.heavy(row["label"])
 
     heavy = staticmethod(lambda label: len(label) < 80 and (effects.heavy(label) or pilot.risky(label)))      # what is in effects.py, in every language
-    line = staticmethod(lambda item: pilot.whole(", ".join(x or "-" for x in item["cells"]) if "cells" in item else " ".join(item["parts"]), 150))
+    line = staticmethod(lambda item: pilot.whole(", ".join(x or "-" for x in item.get("card") or item["cells"]) if "cells" in item else " ".join(item["parts"]), 150))
 
     def ask(self, what, lines):
         """Blocks until he answered. The clock does not count this against the request."""
@@ -779,9 +783,9 @@ class Bulk:
             raise Trouble("say with then which button saves the form")
         where, rows = self.match(step, rows, fields)
         where = [(fields[i], col) for i, col in where]
-        usual = [(self.window.value_of(r) if self.web else r.get("value") or "") if r["role"] == "ComboBox" else "" for r, _ in where]       # a list to choose from cannot be left empty
-        items = [dict(parts=tuple(x for x in cells if x) or ("(empty)",), cells=[x or was for x, was in zip(cells, usual)], row=dict(label=then[0]))
+        items = [dict(parts=tuple(x for x in cells if x) or ("(empty)",), cells=cells, row=dict(label=then[0]))
                  for cells in ([r[c] if c < len(r) else "" for _, c in where] for r in rows)]
+        stood, chose = self.empties(items, where)
         items = [x for x in items if not any(x["parts"] == parts for parts, _ in self.pressed)]         # already in, before something went wrong
         self.total += len(items)
         self.where, self.wrong = self.place(), 0
@@ -792,12 +796,62 @@ class Bulk:
             for x in group:
                 self.ahead(self.called(x))
                 try:
-                    why = self.enter(x, where, then)
+                    why = self.own_choice(x, where, chose, stood) or self.enter(x, where, then)
                 except pilot.Stop as e:
                     why = str(e)[:100]
                 if self.ended(self.called(x, 30), why, 3):
                     return
         L.draft = None
+
+    def empties(self, items, where):
+        """An empty cell of a list to choose from, which cannot be left empty: the row gets what the form shows there by itself. As long as nobody has begun to fill it in, that stands there now.
+        Else it can be what he chose for one person, so the cell stays open (None) until own_choice() has seen it. Gives the row that stands in the form already, which goes first and
+        keeps what he put in for it, and what is chosen there now, by column."""
+        now = [self.text_in(r) for r, _ in where]
+        typed = [n for n, (r, _) in enumerate(where) if r["role"] == "Edit"]
+        begun = any(re.search(r"[^\W\d_]", now[n]) for n in typed)
+        stood = next((x for x in items if any(x["cells"][n] for n in typed) and all(flat(x["cells"][n]) in ("", flat(now[n])) for n in typed)), None) if begun else None
+        chose = {}
+        for n, (r, _) in enumerate(where):
+            if r["role"] == "ComboBox":
+                first = (getattr(self.window, "options", None) or {}).get(r["id"], [None])[0]        # the first one in the list is what most forms begin with
+                if not begun or now[n] == first:
+                    self.usual.setdefault(self.key_of(r), now[n])
+                chose[n] = dict(last=now[n], at=len(self.pressed), free=bool(stood) and not stood["cells"][n])
+        for x in items:
+            x["cells"] = [v or (None if x is stood else self.usual.get(self.key_of(r)) if n in chose else "") for n, ((r, _), v) in enumerate(zip(where, x["cells"]))]
+            if None in x["cells"]:
+                x["card"] = [f"{r['label'] or 'the choice'}: as the form has it" if v is None else v for (r, _), v in zip(where, x["cells"])]
+        items.sort(key=lambda x: x is not stood)
+        return stood, {n: c for n, c in chose.items() if any(x["cells"][n] is None for x in items if x is not stood)}
+
+    def own_choice(self, item, where, chose, stood):
+        """Before each row: a list that shows something else than it did for the row before has gone back to that by itself, so this is the form's own. If it still shows the choice of the row before,
+        a row that says nothing about it is not saved with that. Gives why, or nothing."""
+        for n, c in chose.items():
+            row, cell, key = where[n][0], item["cells"][n], self.key_of(where[n][0])
+            wants, end = cell is None and item is not stood, time.perf_counter() + (1 if self.pressed else 0)
+            while key not in self.usual:
+                r = self.now(row)
+                now = self.text_in(r) if r else ""
+                if len(self.pressed) == c["at"]:            # the row before was not sent off: what stands there can be anybody's
+                    c.update(last=now, at=-1)
+                if r and flat(now) != flat(c["last"]):
+                    if now:
+                        self.usual[key] = now
+                    break
+                if not wants or time.perf_counter() > end:
+                    if wants and now and c["free"]:         # nor does the sheet say that he chose it for anybody
+                        self.usual[key] = now
+                    elif wants and now:
+                        return f"{row['label'][:40] or 'a choice'} is empty in this row, and the form still says {now[:40]}"
+                    break
+                self.terppilot.check()
+                time.sleep(.04)
+            if wants:
+                item["cells"][n] = cell = self.usual.get(key)
+            c.update(last=cell or c["last"], at=len(self.pressed), free=c["free"] and not cell)
+        return None
 
     def enter(self, item, where, then):
         """One row: every field, then the button that saves, then what the form makes of it. A row that did not go in is never saved twice."""
@@ -855,8 +909,16 @@ class Bulk:
         hits = self.web and [r for r in rows if r["id"] == row["id"]] or [r for r in rows if mark(r) == mark(row)]
         return hits[0] if len(hits) == 1 else None
 
+    def text_in(self, row):
+        return str((self.window.value_of(row) if self.web else row.get("value")) or "")
+
+    def key_of(self, row):
+        return row["id"] if self.web else (row["label"], row.get("hint"))
+
     def holds(self, row, value):
         """Is this in the field?"""
+        if value is None:                   # it stays as the form has it
+            return True
         if row["role"] == "CheckBox":
             on = row["el"].GetCurrentPropertyValue(page.TOGGLE) == 1 if self.web else bool(row.get("selected"))
             return on == (flat(value) in ("yes", "y", "true", "1", "x", "on", "checked"))
@@ -869,7 +931,7 @@ class Bulk:
         if row["role"] == "CheckBox":
             self.tap(row)
         elif self.terppilot.risk(dict(do="set", id=row["id"], value=value), w):
-            raise Trouble("I do not put that in from a list")
+            raise pilot.Stop(f"I do not put {value[:40]!r} in from a list")        # only this row is left out
         elif not self.web:
             row = self.now(row) or row
             r = self.host.hands.call("set_value", **w.at, element_token=f"{w.snapshot}:{row['id']}", value=value)
@@ -883,9 +945,24 @@ class Bulk:
                 raise pilot.Stop(f"{row['label'] or 'a field'} did not take {value[:40]!r}")
             time.sleep(.03)
 
+    @staticmethod
+    def listed(item, texts):
+        """Does one of these texts show the row? Its first cell has to be there as whole words: "Al" is in "valid" as well. One as short as that, or a small number, can be there
+        for any reason, so it has to stand by itself, or together with another cell of the row."""
+        name, *more = map(flat, item["parts"])
+        texts, more = [flat(x) for x in texts], [x for x in more if x != name]
+        word, letters = lambda x: rf"(?<!{LETTER}){re.escape(x)}(?!{LETTER})", lambda x: bool(re.search(r"[^\W\d_]", x))
+        sure = lambda x: len(re.findall(r"\w", x)) + len(re.findall(f"[{SOLID}]", x)) > (3 if letters(x) else 4)
+        if sure(name):
+            return any(re.search(word(name), t) for t in texts)
+        if name in texts and (letters(name) or not more or any(x in texts for x in more)):
+            return True
+        return any(any(re.search(word(x), t) for t in texts) and any(re.search(word(name), re.sub(word(x), " ", t)) for t in texts) for x in more if sure(x))
+
     def saved(self, here, item, before):
         """Did the form take it? It empties itself, goes away, or shows the row somewhere else."""
         start, full = time.perf_counter(), [(row, value) for row, value in here if value and row["role"] == "Edit"]
+        old = {r.get("label") for r in before.values() if r}
         while True:
             said = [r["label"] for i, r in self.seen().items() if i not in before and r["role"] in ("Text", "ListItem", "DataItem") and r["label"]]
             bad, t = next((x for x in said if BAD.search(x)), None), time.perf_counter() - start
@@ -893,9 +970,9 @@ class Bulk:
                 return bad[:100]
             if not bad:
                 rows = self.whole()
-                if any(not (r := self.now(row, rows)) or not self.holds(r, value) for row, value in full) or any(flat(item["parts"][0]) in flat(x) for x in said):
+                if any(not (r := self.now(row, rows)) or not self.holds(r, value) for row, value in full) or self.listed(item, [x for x in said if not ASKS.search(x)]):
                     return None
             if t > 3:
-                return "the form did not react"
+                return next((x[:100] for x in said if x not in old and ASKS.search(x)), "the form did not react")
             self.terppilot.check()
             time.sleep(.04)

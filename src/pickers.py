@@ -20,7 +20,7 @@ import reflex
 import system
 import undo
 import words
-from habits import ASKED, PARTIAL, written_to
+from habits import PARTIAL, wanted, written_to
 from pc import Declined, Trouble
 from system import CALLED, KINDS, listed, until
 
@@ -478,7 +478,7 @@ class Pickers:
         s, then, to = self.files, str(step.get("then") or ""), str(step.get("to") or "")
         if then not in ("", "open", "show", "move", "copy") or then in ("move", "copy") and not to:
             raise Trouble('then can be open, show, or move with "to"')
-        folder, watch = s.files.places["downloads"][0], getattr(self.host, "habits", None) if ASKED["watch"].search((self.host.said or "").casefold()) else None
+        folder, watch = s.files.places["downloads"][0], getattr(self.host, "habits", None) if wanted("watch", self.host.said or "") else None
         half = lambda n: n.casefold().endswith(PARTIAL + (".tmp",))
         look = lambda: {f.name: (max(f.stat().st_mtime, 0 if half(f.name) else f.stat().st_ctime), f.stat().st_size) for f in os.scandir(folder) if f.is_file() and f.name.casefold() != "desktop.ini"}
         running = lambda: [n for n, t in now.items() if half(n) and (time.time() - t[0] < 60 or written_to(folder / n))]       # one that was given up last week is not running
