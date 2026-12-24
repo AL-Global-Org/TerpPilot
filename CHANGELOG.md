@@ -2,6 +2,24 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.8
+
+### New
+
+- **AI/ML API as a service with a name.** Put your key in `AIMLAPI_API_KEY`: the settings then list it by name, with its chat models only, and say that what you ask goes to aimlapi.com. Without that key nothing new shows up. Try this: "Open the settings."
+
+### Fixed
+
+- **A key stays with the service it is for.** When the settings asked a service for its models and that service sent them on to another address, the key went along. It no longer does.
+
+### Known gaps
+
+- Only AI/ML API says what each of its models is for. With other services, the list can show models that cannot chat.
+
+### Thanks
+
+- [Lookoff-AIMLAPI](https://github.com/Lookoff-AIMLAPI) sent in both, and works for that service.
+
 ## 0.4.7
 
 A TerpPilot for the Mac, and two repairs for Windows.

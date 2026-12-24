@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 HOME = Path(tempfile.mkdtemp()); FILE = HOME / "data" / "setup.toml"; os.environ["TERPPILOT_SETUP"] = str(FILE)
 SECRET = "sk-" + "test-0123456789abcdef-not-a-key"
-for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"): os.environ.pop(k, None)
+for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "AIMLAPI_API_KEY"): os.environ.pop(k, None)
 os.environ["OPENROUTER_API_KEY"] = SECRET
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]; sys.stdout.reconfigure(encoding="utf-8")
 import accounts, app, choices, parts
@@ -79,6 +79,9 @@ def told():
     check("agents that stay on Claude are not kept quiet", "background agents" in parts.leaves(s('[brain]\nuse="local"\nmodel="q"\n[voice]\nuse="local"\n[addons]\nuse=["workers"]')), 0)
     out = s('[brain]\nuse="local"\nmodel="gpt-oss:120b-cloud"\n[voice]\nuse="none"'); check("a model that Ollama runs on its own servers is not called at home", "go to Ollama's cloud" in parts.leaves(out) and "own PC" not in parts.told(out)["brain"], (parts.leaves(out), parts.told(out)))
     check("a key says whose", "OpenRouter" in parts.leaves(s('[brain]\nuse="api"\nmaker="openai"\nkey="K"\nmodel="m"\naddress="https://openrouter.ai/api/v1"')), 0)
+    name, more = choices.KEYS["AIMLAPI_API_KEY"]
+    check("an AI/ML API key: by its name, to its own host, and said so", name == "AI/ML API" and more == dict(maker="openai", address="https://api.aimlapi.com/v1") and parts.goes(dict(use="api", **more)).startswith("AI/ML API (aimlapi.com)")
+          and [parts.goes(dict(use="api", maker="openai", address=a)) for a in ("https://api.aimlapi.com.example.test/v1", "https://aimlapi.com/v1")] == ["api.aimlapi.com.example.test", "aimlapi.com"], (name, more))
 
 
 class Quiet:
@@ -111,6 +114,11 @@ def rules():
     page.asked(dict(do="use", what="thinker", id="same")); check("and back to the same as planning", parts.read()["thinker"]["model"] == "big-one" and w.last["thinker"] == "same", FILE.read_text("utf-8"))
     # keys
     n = len(C.got); page.asked(dict(do="use", what="brain", id="key OPENROUTER_API_KEY")); check("a key without a model asks for one, and sends nothing", "which model" in w.last["tried"]["brain key OPENROUTER_API_KEY"]["wrong"] and len(C.got) == n, w.last["tried"])
+    R, r = serve("Bounce"); O, o = serve("Elsewhere", "x"); R.do_GET = lambda self: (R.got.append((self.path, dict(self.headers), None)), self.send_response(302), self.send_header("Location", o + "/models"), self.send_header("Content-Length", "0"), self.end_headers())
+    choices.get(r + "/models", key="OPENROUTER_API_KEY")
+    check("a key goes to the address it is for, and does not follow a redirect elsewhere", [h.get("Authorization") for _, h, _ in R.got] == ["Bearer " + SECRET] and len(O.got) == 1 and "Authorization" not in O.got[0][1], (R.got, O.got))
+    T, t = serve("Typed"); T.do_GET = lambda self: self.give(200, dict(data=[dict(id="chat-a", type=choices.CHAT), dict(id="chat-a", type="anthropic/messages"), dict(id="pics", type="openai/image-generations"), dict(id="clips", type="internal/video-generations/submit"), dict(id="base-b", type="base"), dict(id="plain")]))
+    check("a service that says what each model is for: only the chat models, each once", choices.models(t) == ["chat-a", "base-b", "plain"], choices.models(t))
     page.asked(dict(do="models", id="key OPENROUTER_API_KEY")); check("it can list the models behind a key", next(r for r in w.last["brains"] if r["id"].startswith("key"))["models"] == ["maker/model-x"], w.last["brains"])
     page.asked(dict(do="use", what="brain", id="key OPENROUTER_API_KEY", model="maker/model-x")); asked = [g for g in C.got if g[2]]
     check("with a key: one question, not two", len(asked) == 1 and asked[0][1]["Authorization"] == "Bearer " + SECRET and parts.read()["brain"]["key"] == "OPENROUTER_API_KEY", (len(asked), w.last["tried"]))
