@@ -559,8 +559,8 @@ class Choices:
         for key in dict.fromkeys([*KEYS, *(m["key"] for m in (s["brain"], s["thinker"]) if m["use"] == "api")]):
             there, now = bool(os.environ.get(key)), next((m for m in (s["brain"], s["thinker"]) if m.get("key") == key), None)
             if there or now:
-                goes = parts.goes(dict(use="api", **KEYS[key][1])) if key in KEYS else parts.goes(now)
-                out.append(dict(id="key " + key, name=KEYS.get(key, (key,))[0], about=f"Goes to {goes}. Costs per use. Key in {key}", types=key != "ANTHROPIC_API_KEY", models=self.lists.get(key, []), model=self.model(s, "key " + key),
+                goes = parts.goes(self.table("brain", "key " + key, "?") if key in KEYS else now)
+                out.append(dict(id="key " + key, name=KEYS.get(key, (key,))[0], about=f"Goes to {goes}. Costs per use. Key in {key}", types=key != "ANTHROPIC_API_KEY", models=self.lists.get((key, self.at_key(key)), []), model=self.model(s, "key " + key),
                                 fix="" if there else f"No key in {key}", **(dict(usual=usual("key " + key, "anthropic")) if key == "ANTHROPIC_API_KEY" else {})))
         return out
 
@@ -619,11 +619,16 @@ class Choices:
                                       fix=(news[n] or failed.get(n, "")) if n in s["addons"].get("extra", []) else "") for n, m in others.items()],
                          bad=bad, **more)
 
+    def at_key(self, key):
+        """Where a key goes: to the address he gave for it, such as a gateway of his own, or else to the usual one of that service. Nothing for Anthropic."""
+        t = self.table("brain", "key " + key, "?") if key in KEYS else {}
+        return t.get("address", "https://api.openai.com/v1") if t.get("maker") == "openai" else ""
+
     def list(self, id):
         """The models behind a key, when he is about to choose one. This costs nothing."""
         key = id.removeprefix("key ")
-        if key in KEYS and os.environ.get(key) and key not in self.lists:
-            self.lists[key] = sorted(models(KEYS[key][1].get("address", "https://api.openai.com/v1"), key, 10) or [])
+        if os.environ.get(key) and (at := self.at_key(key)) and (key, at) not in self.lists:
+            self.lists[key, at] = sorted(models(at, key, 10) or [])
             self.show()
 
     def sample(self, name):

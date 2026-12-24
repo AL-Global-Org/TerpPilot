@@ -11,6 +11,7 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 ### Fixed
 
 - **A key stays with the service it is for.** When the settings asked a service for its models and that service sent them on to another address, the key went along. It no longer does.
+- **A key with an address of your own, such as a gateway, is only used there.** To suggest models, the settings asked the usual service with that key, and the page named that service as the place your questions go. Both follow your address now.
 
 ### Known gaps
 
