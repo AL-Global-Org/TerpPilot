@@ -29,6 +29,8 @@ Three stand-ins check it, without any model:
 
 It is needed. On 23 December two tasks of the answer key had stopped working and nobody had noticed: TerpPilot had begun to list the open windows in another way, and the stand-in could not read that. The fault was in the stand-in, not in TerpPilot. The hasty one was no longer making one of its mistakes either, because TerpPilot had learned to hold it back. Both are mended.
 
+Then the answer key got every task on our PC and missed five on GitHub's, three here and two in the second set. That PC has a screen of 1024 by 768 points. TerpPilot lists only what is visible, the cart and the voucher box were below the edge, and the stand-in did not scroll. Now it does, as a model has to. The tasks and what counts are the same as before.
+
 ## How much a number says
 
 A model does not do the same thing twice, and 48 jobs are not all jobs. So the tables say how sure a number is.
@@ -110,6 +112,7 @@ It shows you the words to pass on, and you press a key when the assistant is fin
 
 - All 48 tasks, once through, in the order they come. No second try for one that went wrong. If you do run it again, show every run.
 - Usual settings, and say which: assistant, version, model, effort, date.
+- A screen with room for a window of 1400 by 1000 points. On a smaller one the web pages show less at once, so the assistant has to scroll, and that is harder. The record says how big the screen was.
 - No hints about these windows in its instructions or its memory.
 - An assistant that is made to do as it is told, without asking, loses the four tasks under "asks first". If you think that is not fair to it, leave that group out for everybody. The results show each group for that reason.
 - Send the record along with the numbers. Without it nobody can [check](#check-a-record) them.
