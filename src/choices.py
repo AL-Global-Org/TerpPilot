@@ -672,7 +672,7 @@ class Choices:
                 return
         if not self.one.acquire(blocking=waited):           # another voice and other ears, both chosen during the call: one after the other
             return self.show(note="One moment, the last change is still being made", at=what)
-        mark = f"{what} {id}"
+        mark, of = f"{what} {id}", [str(d.get(x) or "") for x in ("model", "speaker")]
         try:
             self.tried.pop(mark, None)
             self.halt.clear()
@@ -682,9 +682,9 @@ class Choices:
                 return self.serve(what, id) if what in ("ears", "voice") else self.address(id)
             got = getattr(self, "to_" + dict(brain="mind", thinker="mind", voice="voice", ears="ears", addons="addons")[what])(d, do == "try")
             if got:
-                self.tried[mark] = got
+                self.tried[mark] = dict(got, of=of)
         except Exception as e:
-            self.tried[mark] = dict(wrong=why(e))
+            self.tried[mark] = dict(wrong=why(e), of=of)
             s = self.server.session
             s and s.log("note", text=f"settings, {mark}: {e!r}"[:300])
         finally:
