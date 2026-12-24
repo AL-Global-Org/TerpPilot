@@ -19,6 +19,7 @@ WAIT = .8                                   # seconds to wait for sound of the P
 SURE = .6                                   # so alike are the two if one is the echo of the other. Two different voices stay under .5
 MORE = 3.0                                  # so many times what is expected can still be the loudspeaker
 WINDOW = np.sqrt(np.hanning(WIDE + 1)[:-1]).astype(np.float32)
+MIXERS = "elgato.wavelink.exe", "wavelink.exe"      # these make no sound of their own, see Sources
 LAB = bool(os.environ.get("TERPPILOT_LAB") or os.environ.get("TERPPILOT_LAB"))        # what he plays while somebody runs a test is not the test's business
 
 
@@ -114,6 +115,60 @@ class Track:
         return out
 
 
+class Sources:
+    """Which programs make the sound of this PC. A mixer, like Elgato's Wave Link, only hands on what others play, and his microphone too: it plays that to a
+    device other programs can listen to. So while nothing but a mixer plays, that is he himself or TerpPilot's own voice once more, and nobody else."""
+
+    def __init__(self, skip):
+        self.skip, self.known, self.mixer, self.meters, self.alone = skip, {}, False, [], False
+        self.looked = self.asked = self.other = -1e9        # when the list was made, when it was last asked how loud they are, and when another program was heard
+
+    def look(self):
+        """Every program that has sound open, on any device. Takes 10 ms."""
+        import psutil
+        from pycaw.api.audiopolicy import IAudioSessionControl2, IAudioSessionManager2
+        from pycaw.api.endpointvolume import IAudioMeterInformation
+        from pycaw.utils import AudioUtilities
+        found, places = [], AudioUtilities.GetDeviceEnumerator().EnumAudioEndpoints(0, 1)
+        for i in range(places.GetCount()):
+            there = places.Item(i).Activate(IAudioSessionManager2._iid_, 23, None).QueryInterface(IAudioSessionManager2).GetSessionEnumerator()
+            for one in map(there.GetSession, range(there.GetCount())):
+                found.append((one.QueryInterface(IAudioSessionControl2).GetProcessId(), one.QueryInterface(IAudioMeterInformation)))
+        self.known = {pid: self.known.get(pid) or self.kind(psutil, pid) for pid in {pid for pid, _ in found}}
+        self.mixer, self.meters = "mixer" in self.known.values(), [m for pid, m in found if self.known[pid] == "other"]
+
+    def kind(self, psutil, pid):
+        try:
+            p = psutil.Process(pid)
+            if p.name().lower() in MIXERS:
+                return "mixer"
+            # Who only listens is on that list too, as loud as what it hears: this program does. A recorder does as well, and then everything counts
+            return "own" if pid == os.getpid() or self.skip in (pid, *(x.pid for x in p.parents())) else "other"
+        except psutil.Error:                    # it has just ended
+            return "other"
+
+    def loud(self):
+        return any(m.GetPeakValue() > SOFT / 3 for m in self.meters)
+
+    def handed_on(self, x, at):
+        """Does this sound come from a mixer alone? No when in doubt, for then it could be a video."""
+        if at - self.asked < .1 or not len(x) or np.abs(x).max() < SOFT:
+            return self.alone
+        self.asked = at
+        try:
+            known = self.mixer and self.loud()
+            if not known and at - self.looked > (.35 if self.mixer else 5):         # a program that has only just begun?
+                self.looked = at
+                self.look()
+                known = self.mixer and self.loud()
+        except Exception:                       # a device was unplugged just now
+            known, self.meters = True, []
+        if known:
+            self.other = at
+        self.alone = self.mixer and at - self.other > .5
+        return self.alone
+
+
 class Speakers:
     """Until start() it knows of nothing, and every sound is his."""
 
@@ -128,27 +183,32 @@ class Speakers:
             self.path = None                    # (steps late, how much of each band arrives), once that is known
             self.sounding = self.learned = -1e9     # when something else on this PC was last heard, and when that was compared
             self.piece, self.run, self.his, self.tail, self.out = np.zeros(0, np.float32), 0, 0, None, 0
+            self.held = {}                      # the last steps that came from a mixer alone
 
     # ---- what the PC plays -------------------------------------------------
-    def start(self, skip, wanted, tell=lambda why: None, tap=None):
+    def start(self, skip, wanted, tell=lambda why: None, tap=None, sources=None):
         """skip: the program whose sound is TerpPilot's own voice. wanted: is the microphone open?"""
         if tap or not LAB:
-            threading.Thread(target=self.keep, args=(skip, wanted, tell, tap), daemon=True).start()
+            threading.Thread(target=self.keep, args=(skip, wanted, tell, tap, sources), daemon=True).start()
 
-    def keep(self, skip, wanted, tell, tap):
+    def keep(self, skip, wanted, tell, tap, sources):
         from ears import voices                 # both take a while, so not when a call opens
         self.talks = voices()
         if not tap:
             from listen import Tap as tap
+            sources = Sources
         while not self.shut.wait(.1):
             if not wanted():
                 continue
             ear = None
             try:
-                ear = tap(skip)
+                ear, who = tap(skip), sources and sources(skip)
+                if who:                         # the first list takes longest, so not when he already talks
+                    who.handed_on(np.ones(1, np.float32), time.perf_counter())
                 self.on, self.failed = True, None
                 while wanted() and not self.shut.is_set():
-                    self.played(ear.take(), time.perf_counter())
+                    x, at = ear.take(), time.perf_counter()
+                    self.played(x, at, bool(who) and who.handed_on(x, at))
             except Exception as e:              # no sound card right now, or a Windows too old for this
                 if not self.failed:
                     tell(f"cannot tell what the PC plays: {e!r}"[:200])
@@ -180,12 +240,22 @@ class Speakers:
         own[3], i = given, np.arange(given - len(x), given)
         return x + (sound[i % len(sound)] if loop else sound[np.minimum(i, len(sound) - 1)] * (i < len(sound))).astype(np.float32)
 
-    def played(self, x, at):
-        """The next bit of it."""
+    def played(self, x, at, handed_on=False):
+        """The next bit of it. handed_on: it comes from a mixer alone, so nobody plays it."""
         if own := self.own:
-            x = self.mixed(x, own, at)
+            x, handed_on = self.mixed(x, own, at), False
         with self.lock:
-            self.loud.put(x, at)
+            new = self.loud.put(x, at)
+            if not handed_on:                   # another program is noticed a moment after it began, so what came in that moment is its sound
+                for k, power in self.held.items():
+                    self.loud.power[k % KEEP] = power
+                self.held = {}
+            for k, _, power in new * handed_on:
+                self.held[k], self.loud.power[k % KEEP] = power, 0
+                self.held.pop(k - 32, None)         # half a second
+        if handed_on:
+            self.piece, self.run = self.piece[:0], 0
+            return
         self.piece = np.concatenate((self.piece, x))
         while len(self.piece) >= WIDE:
             frame, self.piece = self.piece[:WIDE].astype(np.float32), self.piece[WIDE:]

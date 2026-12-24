@@ -3,6 +3,7 @@
 import builtins, json, os, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
+os.environ.setdefault("TERPPILOT_LAB", "soak")          # or a video that plays meanwhile keeps a spoken yes from counting
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
 import psutil
 import accounts, app, chatgpt, ears, habits, hands, line, native, parts, pc
