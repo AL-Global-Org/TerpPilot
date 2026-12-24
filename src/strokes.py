@@ -937,8 +937,10 @@ def sheet_of(image, box, over=()):
         out = int(around[-1]) + 1 if len(around) else 0
         return out if len(lines) - out > 8 else len(lines)                  # a thin rim is Paint's too, and nothing is ever drawn that near to it
     left, right = edge(part[y0:y1:3, :x0].swapaxes(0, 1)), part.shape[1] - edge(part[y0:y1:3, :x1 - 1:-1].swapaxes(0, 1))
-    sure = np.flatnonzero((white & seen).sum(0) >= 8) if over else [left, right - 1]        # something light grey at the side looks like what is around the page. White above or below it settles that
-    page = Page((a + min(left, int(sure[0])), b + edge(part[:y0, x0:x1:3]), a + max(right, int(sure[-1]) + 1), b + part.shape[0] - edge(part[:y1 - 1:-1, x0:x1:3])))
+    sure = np.flatnonzero((white & seen).sum(0) >= 8) if over else ()       # something light grey at the side looks like what is around the page. White above or below it settles that
+    if len(sure):
+        left, right = min(left, int(sure[0])), max(right, int(sure[-1]) + 1)
+    page = Page((a + left, b + edge(part[:y0, x0:x1:3]), a + right, b + part.shape[0] - edge(part[:y1 - 1:-1, x0:x1:3])))
     page.over = tuple(over)
     return page
 
