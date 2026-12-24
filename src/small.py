@@ -308,6 +308,28 @@ def ticked(step, window, meant=None):
     return step if i is None else None if bool(window.rows[i].get("selected")) == on else dict(do="click", id=i, **{k: v for k, v in step.items() if k == "called"})
 
 
+def in_table(label, goal, rows):
+    """Is this the cell of a table, and do these words name its row and no other? The name of a cell is only its column and the number of its row, "In stock Row 3", so what is in the row decides:
+    of its columns, from the left, the first in which the words fit anything. Numbers and the names of the columns do not count: "the stock to 14" is neither the row that has 14 nor the one with
+    chicken stock. When he said the number of the row, this is no help."""
+    heads, cells = [r["label"] for r in rows if r["role"] == "Header" and r.get("label")], {}
+    said = {x for x in stems(goal) - stems(" ".join(heads)) if not x.isdigit()}
+    if not said or not label.startswith(tuple(heads)):
+        return False
+    for r in rows:
+        for h in heads if r["role"] != "Header" else ():
+            if hit := re.fullmatch(re.escape(h) + r"(\W+([^\W\d]+)\W+\d+)", r.get("label") or ""):
+                if re.search(rf"(?i)\b{hit[2]}s?\W+(?:number\W+|no\W+)?\d", goal):
+                    return False
+                cells.setdefault(h, {})[hit[1]] = said & stems(r.get("value"))
+    for h in heads:
+        fits = cells.get(h, {})
+        best = [n for n, x in fits.items() if x and not any(x < y for y in fits.values())]
+        if best:
+            return len(best) == 1 and any(label == x + best[0] for x in heads)
+    return False
+
+
 def stems(text):
     """The words of a text, so that "lamps" is "lamp" and "Maya's" is "Maya"."""
     return {re.sub(r"(?<=\w\w\w)e?s?$", "", w) for w in re.findall(r"\w+", re.sub(r"['\u2019]s\b", "", str(text or "").casefold())) if w not in words.SMALL}
@@ -381,7 +403,7 @@ class Guard:
             self.back("save", f"{q(self.unsaved)} is changed but not saved yet, and clicking another row can lose it. Click {q(save)} first, then the next row")
         self.twins, self.unsaved, self.row, goal = [], "", label, self.goal()
         peers = [r for r in self.first if r["role"] == role and r.get("label")]
-        if PICKS.search(goal) or label not in [r["label"] for r in peers if not r.get("selected")]:     # new since then, or already chosen by the user
+        if PICKS.search(goal) or label not in [r["label"] for r in peers if not r.get("selected")] or in_table(label, goal, self.first):     # new since then, already chosen by the user, or just the row of the table he spoke of
             return
         said, more = stems(goal), stems(" ".join([goal, *self.talk]))
         has = {r["label"]: stems(r["label"]) for r in peers}        # each only once: a list can have thousands
