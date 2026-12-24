@@ -185,7 +185,7 @@ class Person:
             hits = [r for r in self.sight.read().body if r["label"] == label and r["role"] == (role or r["role"]) and r["role"] != "Text"]
             if len(hits) > nth: return hits[nth]
             time.sleep(.1)
-        raise RuntimeError(f"no {label}")
+        raise RuntimeError(f"no {label}, only " + ", ".join(f"{r['role']} {r['label'][:30]!r}" for r in self.sight.read().body[:20]))
     def press(self, label, role=None, nth=0):
         time.sleep(.45); x, y = self.sight.point(self.row(label, role, nth))
         Hand.now.did.append(("press", x, y)); time.sleep(.06); self.sight.tap(x, y); time.sleep(.25)

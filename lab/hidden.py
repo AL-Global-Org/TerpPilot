@@ -24,13 +24,15 @@ def jobs(names):
     return [" ".join(s[1]) for s in share]
 
 
-TEMP = os.path.realpath(os.environ.get("TEMP") or ".")         # on GitHub it is said with a short name, RUNNER~1, and a test that compares paths would not know its own files
+GITHUB = os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+TEMP = os.path.realpath(GITHUB and os.environ.get("RUNNER_TEMP") or os.environ.get("TEMP") or ".")          # GitHub's own is inside AppData, which is never tidied, and said with a short name, RUNNER~1
 
 
 def about():
     """What it runs on: a small screen, a slow PC or another driver explains many a FAIL."""
     import ctypes
     sys.path[:0] = [str(check.SRC)]; import hands; u = ctypes.windll.user32
+    if GITHUB: u.SystemParametersInfoW(0x1043, 0, 1, 2)         # Windows Server moves nothing smoothly. A PC at home does, and so the bar grows and shrinks another way
     try: h = hands.Hands("hidden"); h.close(); driver = h.version
     except OSError: driver = "none"
     return f"Cua Driver {driver}, screen {u.GetSystemMetrics(0)} x {u.GetSystemMetrics(1)}, {os.cpu_count()} processors, Python {sys.version.split()[0]}"
