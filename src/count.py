@@ -208,7 +208,9 @@ def heard_as(text, rows, waiting=False):
             if joined and joined[-1][2] == "open":
                 joined[-1][2] = False
             joined.append([kind, [x], False])
-    unsure = not waiting and len(joined) > 1 and joined[-1][0] == "w" and {x[0] for x in joined} == {"n", "w"} and bool(rows.counted(joined[0][1]))
+    glued = all(seq[k + 1:k + 2] and seq[k + 1][0] == "w" for k, x in enumerate(seq) if x[0] == "n")           # "three ring binders and six tea towels": no pause behind the six
+    unsure = (not waiting and len(joined) > 1 and joined[-1][0] == "w" and {x[0] for x in joined} == {"n", "w"} and
+              (bool(rows.counted(joined[0][1])) or glued and len(joined[0][1]) > 1 and isinstance(joined[0][1][0], Lead)))
     if unsure:                                              # "three ring binders, six tea towels": each number can be for the name in front of it or for the one behind it
         part, *rest = joined[0][1]
         joined[:1] = ["n", [number([part], 0)[0]], False], ["w", rest, joined[0][2]]

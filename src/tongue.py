@@ -367,6 +367,14 @@ def wants(kind, text):
     return code != "en" and bool(wanting(code, kind).search(wanting(code, "not").sub(" ", plain(text))))
 
 
+def only_told(text):
+    """"Sag mir die Uhrzeit": the only word for a watcher in it is one that every question can have. "Sag mir, wenn ..." says what is to happen."""
+    if code == "en":
+        return False
+    left = wanting(code, "told").sub(" ", plain(text))
+    return left != plain(text) and not wants("watch", left) and not wanting(code, "event").search(left)
+
+
 # ---- what it says ----------------------------------------------------------
 def say(text):
     """One of the program's own lines, in his language. Anything else is the brain's, and that answers in his language by itself."""

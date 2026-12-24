@@ -99,8 +99,8 @@ def alone(T):
             if what == "set_value": s.now[row["label"]] = value
             else: s.saved.append(tuple(s.now.values())); s.now = {k: s.now[k] if k == "Diet" and not s.clears else "No preference" if k == "Diet" else "" for k in s.now}
             return dict(ok=True, text="")
-    def fill(now, rows, clears=True, risk=lambda step, w: None):
-        form, asked = Form(now, clears), []
+    def fill(now, rows, clears=True, risk=lambda step, w: None, options=None):
+        form, asked = Form(now, clears), []; form.options = options or {}
         L = Fake(risk=risk, goal="", waited=0, began=1, first=0, report="", draft=None, check=lambda: None)
         host = Fake(terppilot=L, hands=Fake(call=form.call), push=lambda **m: None, approve=lambda what, item="", many=(): asked.append((what, list(many))) or True, shown=0)
         try: said = bulk.Bulk(host).serve(dict(do="each", rows=[["Name", "Email", "Diet"], *map(list, rows)], then=[9]), form)
@@ -110,6 +110,8 @@ def alone(T):
     typed, empty, bens = (lambda: dict(zip(heads, ada))), (lambda: dict(Name="", Email="", Diet="No preference")), ben[:2] + ("No preference",)
     r = fill(typed(), [ada, ben, cy]); check("what he chose for the first one is not given to the next: that one gets what the form has by itself", r[0] == [ada, bens, cy], r); check("and the card says so", "2. Ben Nair, ben@x.example, Diet: as the form has it" in r[1][-1][1], r[1])
     r = fill(typed(), [ada, ben, cy], clears=False); check("a form that keeps the choice: the row without one is not saved, and named", r[0] == [ada, cy] and "Ben Nair: Diet is empty in this row, and the form still says Vegan" in r[2], r)
+    r = fill(typed(), [ada[:2] + ("",), ben, cy], clears=False); check("nor when the sheet is empty for the first one as well: he chose it by hand", r[0] == [ada, cy] and "Ben Nair: Diet is empty in this row, and the form still says Vegan" in r[2], r)
+    r = fill(typed(), [ada, ben, cy], options={3: []}); check("a list that shows none of its choices stops nothing", r[0] == [ada, bens, cy], r)
     r = fill(empty(), [ada, ben, cy]); check("in a form that nobody has begun it is what stands there", r[0] == [ada, bens, cy] and "2. Ben Nair, ben@x.example, No preference" in r[1][-1][1], r)
     r = fill(typed(), [cy, ("Ada Ort", "ada@x.example", ""), ben]); check("the row that stands in the form goes first and keeps what he chose", r[0] == [ada, cy, bens], r)
     r = fill(empty(), [ada, ben, cy], risk=lambda step, w: "Halal: diet" if step.get("value") == "Halal" else None); check("a choice that would need a yes of its own leaves out that row, not the rest of the list", r[0] == [ada, bens] and "Cy Lund: I do not put 'Halal' in from a list" in r[2], r)

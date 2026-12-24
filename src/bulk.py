@@ -814,10 +814,10 @@ class Bulk:
         chose = {}
         for n, (r, _) in enumerate(where):
             if r["role"] == "ComboBox":
-                first = (getattr(self.window, "options", None) or {}).get(r["id"], [None])[0]        # the first one in the list is what most forms begin with
+                first = next(iter((getattr(self.window, "options", None) or {}).get(r["id"]) or ()), None)        # the first one in the list is what most forms begin with
                 if not begun or now[n] == first:
                     self.usual.setdefault(self.key_of(r), now[n])
-                chose[n] = dict(last=now[n], at=len(self.pressed), free=bool(stood) and not stood["cells"][n])
+                chose[n] = dict(last=now[n], at=len(self.pressed))
         for x in items:
             x["cells"] = [v or (None if x is stood else self.usual.get(self.key_of(r)) if n in chose else "") for n, ((r, _), v) in enumerate(zip(where, x["cells"]))]
             if None in x["cells"]:
@@ -841,16 +841,14 @@ class Bulk:
                         self.usual[key] = now
                     break
                 if not wants or time.perf_counter() > end:
-                    if wants and now and c["free"]:         # nor does the sheet say that he chose it for anybody
-                        self.usual[key] = now
-                    elif wants and now:
+                    if wants and now:                       # an empty cell for the row before is no proof either: he can have chosen it by hand
                         return f"{row['label'][:40] or 'a choice'} is empty in this row, and the form still says {now[:40]}"
                     break
                 self.terppilot.check()
                 time.sleep(.04)
             if wants:
                 item["cells"][n] = cell = self.usual.get(key)
-            c.update(last=cell or c["last"], at=len(self.pressed), free=c["free"] and not cell)
+            c.update(last=cell or c["last"], at=len(self.pressed))
         return None
 
     def enter(self, item, where, then):

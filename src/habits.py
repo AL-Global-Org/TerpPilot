@@ -99,6 +99,15 @@ def wanted(kind, text):
     return bool(ASKED[kind].search(key(text))) or tongue.wants(kind, text)
 
 
+TOLD, HAPPENS = re.compile(r"\b(?:tell me|let me know|say (?:so|something))\b"), re.compile(r"\b(?:if|after|before|until|till|the moment|(?:any|some)(?:one|body)|(?:about|of) (?:any|new|each|every|all))\b")
+
+
+def only_told(text):
+    """"Tell me the time" is no wish to be told about something later. A page that the brain reads for it could make one of it, so he is asked then."""
+    left = TOLD.sub(" ", key(text))
+    return tongue.only_told(text) or left != key(text) and not ASKED["watch"].search(left) and not HAPPENS.search(left) and not tongue.wants("watch", left)
+
+
 def one(text, n=400):
     return " ".join(str(text or "").split())[:n]
 
@@ -610,7 +619,7 @@ After these, end with done and no expect.'''
         if not wanted(kind, self.host.said or ""):
             raise Trouble("he did not ask for this himself, so it was not done")
         now = getattr(self.host, "order", "") or self.host.said             # "tell me when the pasta is done" was about the pasta
-        if (not wanted(kind, now) or any(foreign(t, said) for t in texts)) and not self.host.approve(what, "; ".join(texts)):
+        if (not wanted(kind, now) or any(foreign(t, said) for t in texts) or what and kind == "watch" and only_told(now)) and not self.host.approve(what, "; ".join(texts)):
             raise Declined("he said no, so nothing was saved")
 
     # ---- routines ----------------------------------------------------------
@@ -982,7 +991,7 @@ After these, end with done and no expect.'''
         kind, what, then, info = kinds[0], short(step.get("what") or "that", 120), one(step.get("then")), {}
         if kind == "writes" and READ.fullmatch(then):
             then = ""                           # it is read out anyway
-        self.his("watch", f"When {what}, do this", then)
+        self.his("watch", f"When {what}, do this" if then else f"Tell you when {what}", then)
         if len(self.state["watchers"]) >= 40:
             raise Trouble("I am already watching 40 things")
         x, note = dict(id=0, what=what, kind=kind, since=round(time.time(), 1), **(dict(then=then) if then else {})), None

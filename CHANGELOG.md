@@ -30,14 +30,15 @@ What you ask for:
 - **A line of the same words again and again no longer freezes it.** Speech recognition can write "thank you thank you thank you" when it hears nothing. With 25 of them the call stood still for minutes, and so did a long number, such as an IBAN, put on a list. Every rule that looks at your words is now checked for this.
 - **An alarm for 6:45 set in the afternoon rings in the morning, in German, Spanish, French, Portuguese and Italian.** "Stell den Wecker auf 7 Uhr", said at three in the afternoon, rang at seven the same evening, and one for 12 o'clock rang at midnight. For the evening say "19 Uhr" or "7 Uhr abends".
 - **"Sag mir Bescheid, wenn der Download fertig ist" works, and so do routines and schedules in German, Spanish, French, Portuguese and Italian.** TerpPilot looked only for English words to make sure that you had asked for it yourself, so "Öffne jeden Morgen um neun meinen Kalender" ended with "he did not ask for this himself". Now it knows these words in all six languages, and a page still cannot ask for you.
+- **A plain question can no longer be turned into a watcher behind your back.** "Tell me the time" was enough for a web page that TerpPilot reads for you to have it keep an eye on something and speak up later. Now you are asked first, unless you said what is to happen, as in "tell me when the download is done".
 - **"Página siguiente", "Page suivante", "Próxima página" and "Pagina successiva" go to the next page of a list.** TerpPilot pressed the browser's forward button instead, which mostly did nothing. Now it presses the link on the page.
 
 Lists and forms:
 
 - **One row that cannot be put in no longer ends the whole list.** When rows went into a form and one had a choice such as "Transfer" or "Order", everything stopped there, and another try stopped at the same row. Now that row is left out and named, and the others go in.
-- **A row that the form refused is no longer counted as saved.** With a short name or a number in the first column, such as "Al" or "2", a message like "Please enter a valid email address" or "step 2 of 3" was taken for a sign that it was in. Now that row is named at the end, with what the form said.
+- **A row that the form refused is no longer counted as saved.** With a short name or a number in the first column, such as "Al" or "2", a message like "Please enter a valid email address" or "Step 2" was taken for a sign that it was in. Now that row is named at the end, with what the form said.
 - **An empty cell no longer gets the choice of the person before.** If you had begun to fill in a form and then had the rest put in from a list, everybody with an empty cell got what you had chosen for the first one, such as "Vegan". Now they get what the form shows by itself, and if it still shows the old choice, that row is not saved and you are told.
-- **An item whose name begins with a number is counted right.** With "Three-ring binders, twelve" the three went into another item's row as its count. Now it is part of the name, and where the list has ring binders as well, you are asked at the end which ones you meant.
+- **An item whose name begins with a number is counted right.** With "Three-ring binders, twelve" the three went into another item's row as its count. Now it is part of the name. Where the list has ring binders as well, or where a number could belong to the name before it or the one behind it, you are asked at the end.
 
 Asking for help:
 
