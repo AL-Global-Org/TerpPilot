@@ -309,6 +309,8 @@ class Hears:
                 got = None
             if isinstance(got, dict) and isinstance(got.get("text"), str):      # some say 200 to a mistake
                 break
+            if time.perf_counter() - start > wait:      # it takes its time to say no, and he waits for this very sentence
+                raise failed(status, out)
         else:
             raise failed(status, out)
         self.took = time.perf_counter() - start
@@ -320,7 +322,8 @@ class Hears:
         if not rows and got["text"].strip():    # no word on how sure it is
             rows = [dict(text=got["text"], avg_logprob=0)]
         number = lambda r, key: r[key] if isinstance(r.get(key), (int, float)) else 0
-        found = [SimpleNamespace(text=r["text"], avg_logprob=r["avg_logprob"], tokens=[], **{k: number(r, k) for k in ("no_speech_prob", "compression_ratio", "start")}) for r in rows]
+        # Some put every part on a line of its own. Dictated, that is a new line nobody asked for, and in some boxes the enter key
+        found = [SimpleNamespace(text=re.sub(r"\s+", " ", r["text"]), avg_logprob=r["avg_logprob"], tokens=[], **{k: number(r, k) for k in ("no_speech_prob", "compression_ratio", "start")}) for r in rows]
         return found, got["language"].casefold() if isinstance(got.get("language"), str) else ""
 
     def write(self, sound, language, instead):
