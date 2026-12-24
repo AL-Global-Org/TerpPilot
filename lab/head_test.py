@@ -60,6 +60,11 @@ for name, script, first, want, *slow in [        # slow: seconds a line takes, w
     r, asked, done, log = run(script, first, *slow); check(name, (asked, done) == want, (asked, done, r))
     if not first and done == [1, 2, 3]:
         check("then the window is not sent again", "just begun" in log[0][1] and "A window." in log[0][1] and "as described before." in log[1][1] and "A window." not in log[1][1] and "five mats" in log[1][1], log)
+for first, script in [("", [(.2, over(both))]), ("five", [(.05, more(both)), (.2, over(both))])]:
+    l, window, log, done = make(steps); head = app.Head(first); l.pointed = lambda g: ""; l.act = lambda step, w, *_: done.append(l.goal)
+    threading.Thread(target=lambda: [(time.sleep(wait), what(l, head)) for wait, what in script], daemon=True).start()
+    l.run(first, window, 8, desk, [], head=lambda known: head.wait(known, lambda: False))
+    check(f"a step knows all he said, begun with {first!r}", done == [both] * 2, done)         # a drawing goes to Paint because of these words
 l, window, log, done = make(steps); l.pointed = lambda g: ""; more = [both, None]
 r = l.run("five mats", window, 8, desk, [], head=lambda known: ("five mats", True), late=lambda: more.pop())
 check("he was done, and nothing is asked twice", done == [1, 2, 3] and len(more) == 1, (done, more, r))

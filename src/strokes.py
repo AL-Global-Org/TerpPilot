@@ -7,9 +7,11 @@ Apps that ignore posted messages can have his real mouse, only when he says so, 
 Presses that are more than a click go the same way, in normal windows too: double, middle, several rows, held down. What stays down is let go in held.py.
 """
 import ctypes as c
+import io
 import json
 import math
 import os
+import queue
 import re
 import threading
 import time
@@ -24,8 +26,10 @@ import effects
 import gaming
 import held
 import knobs
+import native
 import overlay
 import reflex
+import scene
 import system
 import undo
 import words
@@ -56,13 +60,16 @@ MANY = re.compile(r"(?P<act>double|middle)[ -]?click (?:on )?(?:the )?(?P<what>.
 LET_GO = re.compile(r"(?:(?:okay|ok|now|and|you can) )*(?:let (?:it |the .+ )?go(?: (?:of|off) .+)?|release(?: .+)?|stop (?:holding|pressing)(?: .+)?)")
 HOLDS = re.compile(r"\W*(?:(?:press|click|tap|push|touch) (?:and|&) hold|(?:long[ -])?press|hold)(?: (?:down|here|this|(?:the |this )?button))*(?: for [\w.]+ \w+)?(?:\W+(?:to|for))?\W+", re.I)      # "Hold to delete": what counts is what comes after
 
+ABOUT = re.compile(r"\btree (?:of|about|for|showing|that shows|that explains|explaining|to show|to explain|comparing)\b", re.I)
 AWAY = re.compile(r"(?:(?:take|clear|wipe) (?:%s) (?:away|off|out|down)(?: again)?|(?:remove|delete|erase|undo|clear|get rid of|take (?:away|off|down)) (?:%s))(?: (?:again|from (?:the|my) board|off (?:the|my) board))?" % ((r"(?:the |that |this |your )?(?:last |latest |whole |new )?(?:one|diagram|drawing|chart|graph|sketch|funnel|flow ?chart|time ?line|mind ?map|road ?map|visual|comparison|tree)(?: (?:that )?you (?:just )?(?:drew|made|did))?",) * 2), re.I)
 
 
 def asked(text, window=None):
     """What a whole diagram is wanted of, when the sentence says so itself. In Excalidraw it goes onto his board, everywhere else over the screen."""
     m = DRAW.fullmatch(text.strip())
-    if not m or LEAN.search(m["what"]) or len(text) > 220 or "excalidraw" in (getattr(window, "url", "") or ""):
+    if not m or LEAN.search(m["what"]) or len(text) > 220 or "excalidraw" in (getattr(window, "url", "") or "") or INTO.search(text):
+        return None
+    if m["form"].casefold() == "tree" and not ABOUT.search(text):         # a real one, with apples on it or on a hill
         return None
     return m["what"] + ("" if m["form"].casefold() in ("diagram", "visual", "graph") else f" (as a {m['form']})")
 
@@ -394,14 +401,18 @@ def paper(image):
     return part.reshape(-1, 3)[(flat == np.bincount(flat).argmax()).argmax()]
 
 
-def empty(image, need, cell=20):
-    """The roomiest rectangle in which nothing is drawn, at least `need` big, as (x, y, w, h). A faint grid of dots does not count."""
+def empty(image, need, cell=20, white=False):
+    """The roomiest rectangle in which nothing is drawn, at least `need` big, as (x, y, w, h). A faint grid of dots does not count.
+    white: the paper is white and nothing else is, and every single pixel on it counts."""
     high, wide = image.shape[0] // cell, image.shape[1] // cell
-    part = image[:high * cell:2, :wide * cell:2]            # every other pixel will do
-    flat = (part[::4, ::4] >> 3).reshape(-1, 3) @ np.array([1, 32, 1024])
-    paper = np.bincount(flat).argmax()
-    paper = part[::4, ::4].reshape(-1, 3)[(flat == paper).argmax()]
-    busy = (np.maximum(part, paper) - np.minimum(part, paper) > 14).any(2).reshape(high, cell // 2, wide, cell // 2).mean((1, 3)) > .035
+    if white:
+        busy = (image[:high * cell, :wide * cell] <= 252).any(2).reshape(high, cell, wide, cell).any((1, 3))
+    else:
+        part = image[:high * cell:2, :wide * cell:2]        # every other pixel will do
+        flat = (part[::4, ::4] >> 3).reshape(-1, 3) @ np.array([1, 32, 1024])
+        paper = np.bincount(flat).argmax()
+        paper = part[::4, ::4].reshape(-1, 3)[(flat == paper).argmax()]
+        busy = (np.maximum(part, paper) - np.minimum(part, paper) > 14).any(2).reshape(high, cell // 2, wide, cell // 2).mean((1, 3)) > .035
     best, up = None, np.zeros(wide, int)
     for y in range(high):
         up = np.where(busy[y], 0, up + 1)
@@ -867,6 +878,69 @@ def wrong(elements, new):
     return out + ([f"{ties(elements) - ties(new)} loose ends"] if not out and ties(new) < ties(elements) else [])
 
 
+# ---- Paint ------------------------------------------------------------------
+PAINT = "MSPaintApp"
+PAPER = """
+This time it goes onto a white page in Paint, not onto the screen: white means black ink there and is the main one. Use the other tones, with fill, only where the thing really has that colour."""
+INTO = re.compile(r"\b(?:in|on|into|onto|inside|with|using)(?: of)? (?:the |my )?(?:ms |microsoft )?paint\b(?! ?brush)", re.I)
+OPENS = re.compile(r"\b(?:open|start|launch|run|pull up|bring up|get)(?: up)?(?: me)? (?:the |my )?(?:ms |microsoft )?paint\b(?! ?brush)", re.I)
+OVER = re.compile(r"\b(?:on|over|across) (?:the|my) (?:screen|desktop)\b", re.I)
+UNDO, REDO = 0xE12B, 0xE12C                                             # Edit, Undo and Redo, by Paint's own numbers
+
+
+def sheet_of(image, box):
+    """The page inside this part of the window, as (x0, y0, x1, y1). White says where it is, but not where it ends: a picture may fill it from edge to edge.
+    So on each side it goes on until Paint's own surroundings begin, or the view ends. Those are flat and nearly white, but not quite; in a dark Paint nearly black."""
+    a, b, x, y = (max(0, round(v)) for v in box)
+    part = image[b:y, a:x]
+    white = (part > 252).all(2)
+    if not white.any():
+        raise Trouble("I do not see a white page in Paint")
+    rows, columns = white.mean(1), white.mean(0)
+    rows, columns = np.flatnonzero(rows > .5 * rows.max()), np.flatnonzero(columns > .5 * columns.max())
+    x0, y0, x1, y1 = int(columns[0]), int(rows[0]), int(columns[-1]) + 1, int(rows[-1]) + 1
+    rim = np.concatenate([lines.reshape(-1, 3) for lines in (part[3:4], part[-4:-3], part[:, 3:4], part[:, -4:-3])])
+    tone, near = np.median(rim, 0), 8
+    if tone.min() > 252 or (np.abs(rim - tone) <= near).all(1).mean() < .75:                    # it is not all around the page. But it looks much like Paint's toolbar
+        tone, near = np.median((image[:b] if b else image)[::4, ::4], (0, 1)), 40
+
+    def edge(lines):
+        """How many of these lines, from the edge of the view to where the white begins, are not the page."""
+        middle = np.median(lines, 1)
+        flat = (np.abs(lines - middle[:, None]) <= 8).all(2).mean(1) > .7
+        around = np.flatnonzero(flat & (middle.min(1) <= 252) & (np.abs(middle - tone).max(1) <= near) & (np.ptp(middle - tone, 1) <= 30))
+        out = int(around[-1]) + 1 if len(around) else 0
+        return out if len(lines) - out > 8 else len(lines)                  # a thin rim is Paint's too, and nothing is ever drawn that near to it
+    return (a + edge(part[y0:y1:3, :x0].swapaxes(0, 1)), b + edge(part[:y0, x0:x1:3]),
+            a + part.shape[1] - edge(part[y0:y1:3, :x1 - 1:-1].swapaxes(0, 1)), b + part.shape[0] - edge(part[:y1 - 1:-1, x0:x1:3]))
+
+
+def painted(groups, size):
+    """Shapes that scene.py has placed, as a PNG of this size that is clear wherever nothing is drawn. White ink is meant for a dark screen, so on paper it is black."""
+    from PIL import Image, ImageDraw, ImageFont
+    fine = 3                                    # drawn larger and made smaller again: smooth edges
+    image = Image.new("RGBA", [fine * v for v in size], (255, 255, 255, 0))
+    pen = ImageDraw.Draw(image)
+    for p in (p for g_ in groups for p in g_["parts"]):
+        if p["k"] == "text":
+            pen.text((fine * p["x"], fine * p["y"]), p["v"], fill=INK[p["c"]], font=ImageFont.truetype("segoeui.ttf", fine * p["s"]), anchor=dict(start="ls", middle="ms", end="rs")[p["at"]])
+        if p["k"] not in ("ink", "fill"):
+            continue
+        for line in p["p"]:
+            points = [(fine * a, fine * b) for a, b in zip(line[::2], line[1::2])]
+            if p["k"] == "fill":
+                if p["c"] != "white" and len(points) > 2:
+                    pen.polygon(points, fill=FILL[p["c"]][1])
+                continue
+            thick = max(2 * fine, round(fine * p["w"]))
+            pen.line(points, fill=INK[p["c"]], width=thick, joint="curve")
+            for a, b in (points[0], points[-1]):
+                pen.ellipse((a - thick / 2, b - thick / 2, a + thick / 2, b + thick / 2), fill=INK[p["c"]])
+    out = io.BytesIO()
+    image.resize(size, Image.LANCZOS).save(out, "PNG")
+    return out.getvalue()
+
+
 # ---- the add-on -------------------------------------------------------------
 class Strokes:
     DO = {"drag", "sketch"}
@@ -881,13 +955,16 @@ class Strokes:
 {"do":"drag","act":"pan","way":"right"}  look further right, left, up or down on a canvas or map; "blank" goes to an empty part of the board. {"do":"drag","act":"zoom","way":"in"} in, out or fit. {"do":"drag","act":"undo"} or redo on a canvas
 {"do":"sketch","diagram":"how DNS works, for a beginner"}  a finished diagram inside Excalidraw: anything with a topic. Say what it is about in his own words, with every fact, name and number he gave or that is on the screen and belongs in it: the designer sees neither the screen nor this talk. Never say how it should look unless he did
 {"do":"sketch","change":"add a cache in front of the database"}  changes your last diagram: simpler, other colours
-{"do":"sketch","scene":[...]}  only for a few plain shapes he describes one by one ("draw a red circle"). Same shapes as draw
-Sketch only when Excalidraw is the current window or he names it; otherwise draw.
+{"do":"sketch","picture":"a cat"}  a thing on the page in Paint, which it opens if need be
+{"do":"sketch","scene":[...]}  only for a few plain shapes he describes one by one ("draw a red circle"). Same shapes as draw. Also in Paint; pick no tool or colour there first
+Sketch only when Excalidraw or Paint is the current window or he names it; otherwise draw.
 Add "real":true only if he says to use his mouse. After drag and sketch end with done and no expect: they are read back for you.'''
 
     def __init__(self, host):
         self.host, self.halt, self.drew, self.did = host, False, "", ""      # drew: what came of the last drawing, in his words
         self.mine = []                          # the last drawings: which window, what they are called on the board, where they were put, the mark on them, and what "undo that" knows of them
+        self.writing, self.closed = None, False         # set to end what the model is writing for a drawing in Paint
+        self.pages = []                         # the last drawings in Paint: the window, how many pastes, where its page is, how it looked before and after, and the ink if he may have drawn there too meanwhile
         self.last = None                        # the last diagram: what was asked, its script and its title
         threading.Thread(target=self.warm, daemon=True).start()
 
@@ -944,9 +1021,10 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         return (f["x"] + f["w"] / 2, f["y"] + f["h"] / 2), row
 
     def serve(self, step, window):
-        if window is None:
+        mine = step["do"] == "drag" and step.get("act") == "undo" and step.get("mine")
+        if window is None and not (mine and self.pages) and not (step["do"] == "sketch" and self.for_paint(window, self.host.goal)):       # Paint is opened for it
             raise Trouble("there is no window in front to do that in")
-        if shut := gaming.closed(window.at["window_id"]):       # this hand and this eye do not go through the driver, which would have refused
+        if window is not None and (shut := gaming.closed(window.at["window_id"])):       # this hand and this eye do not go through the driver, which would have refused
             raise Trouble(shut)
         self.halt, me = False, k.GetCurrentThread()
         k.SetThreadPriority(me, 2)              # a busy PC must not make the hand stutter
@@ -958,8 +1036,11 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 return self.pan(window, str(step.get("way") or "blank"))
             if act == "zoom":
                 return self.zoom(window, str(step.get("way") or "in"))
-            if act == "undo" and step.get("mine"):
-                return self.unsketch(window)
+            if mine:
+                at = self.drawn_in(window)
+                if at is None and self.pages and not any(window is not None and m[0] == window.at["window_id"] for m in self.mine):
+                    at = len(self.pages) - 1            # Paint was opened for it, and another window was current then
+                return self.unsketch(window) if at is None else self.unpaint(at)
             if act in ("undo", "redo"):
                 return self.undo(window, act)
             if act == "let go":
@@ -1072,6 +1153,8 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 raise Declined("I left your mouse alone")
             gaming.keys_free()                  # it may lie over the window this is meant for
             return Real().stroke(points, 400, step.get("button") or "left", self.going)
+        if native.kind(window.at["window_id"]) == PAINT:
+            raise Trouble("Paint takes no strokes from here. Use sketch, with picture for a thing or with scene for plain shapes. No tool or colour has to be picked first")
         if not page:
             if len(points) > 2 or step.get("hold"):
                 raise Trouble("this window only takes that from a real mouse; say use my mouse")
@@ -1576,6 +1659,293 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 return "The rows were pressed, but this window does not tell which ones are selected. Look"
             raise Trouble(f"now selected: {', '.join(got)[:200] or 'nothing'}. That is not what was wanted")
 
+    # ---- Paint
+    @staticmethod
+    def for_paint(window, goal):
+        """Does this drawing belong in Paint? When he says so, or when Paint is what he is looking at and he does not want it on the screen."""
+        return bool(INTO.search(goal or "") or not OVER.search(goal or "") and OPENS.search(goal or "") or window is not None and native.kind(window.at["window_id"]) == PAINT and not OVER.search(goal or ""))
+
+    @staticmethod
+    def even(shapes, wide, high):
+        """Numbers run from 0 to 1000 both ways, but a page is not square. What was given as wide as it is high comes out so, in the same place: a circle is round."""
+        out = []
+        for s in shapes if isinstance(shapes, list) else [shapes]:
+            if isinstance(s, dict) and not s.get("tone"):
+                s = dict(s, tone="black")       # what a pen does on paper
+            if isinstance(s, dict) and isinstance(s.get("w"), (int, float)) and s["w"] == s.get("h"):
+                now = dict(w=s["w"] * min(1, high / wide), h=s["h"] * min(1, wide / high))
+                s = dict(s, **now, **{at: s[at] + (s[side] - now[side]) / 2 for at, side in (("x", "w"), ("y", "h")) if isinstance(s.get(at), (int, float))})
+            out.append(s)
+        return out
+
+    def paint(self, window, what="", shapes=None):
+        """A real thing, or plain shapes, on the page in Paint, one step after the other while the model still writes it. Today's Paint ignores posted strokes,
+        but it takes a paste in the background and keeps what is clear in it clear. So nothing on the page is covered, and his mouse stays his."""
+        self.halt = False                       # draw may have come here on its own. Before Paint opens, because that takes a while and he may say stop
+        self.drew, name = "Did not draw that", what.strip()[:80] or "it"
+        if opened := window is None or native.kind(window.at["window_id"]) != PAINT:
+            window = self.host.desktop.open("Paint")
+            if native.kind(window.at["window_id"]) != PAINT:            # a folder can be called that too
+                raise Trouble("what opened is not Paint, so I drew nothing")
+            self.going()
+        self.host.shown, h = time.time() + 20, window.at["window_id"]
+        image, page, much, (x, y, wide, high) = self.place(window)
+        if opened:
+            self.still(h, page)                 # its sliders are still coming up
+        units, coming, over = (1000, 1000 if shapes else round(1000 * high / wide)), queue.Queue(), threading.Event()
+        if shapes:
+            coming.put(self.even(shapes, wide, high))
+            coming.put(None)
+        else:
+            ask = scene.PICTURE % dict(what=json.dumps(what, ensure_ascii=False), W=units[0], H=units[1]) + PAPER
+            self.writing = over
+            threading.Thread(target=self.write_picture, args=(ask, coming, over), daemon=True).start()
+        first, drawn, home, ours = None, 0, True, None
+        try:
+            while True:
+                try:
+                    more = coming.get(timeout=.04)
+                except queue.Empty:
+                    self.going()
+                    continue
+                if more is None:
+                    break
+                if isinstance(more, Exception):
+                    self.going()                # a model that was stopped ends like one that broke
+                    self.host.log("note", text=f"the picture ended early: {more!r}"[:200])
+                    if drawn:
+                        break
+                    raise Trouble(str(more) if isinstance(more, Refused) else "I could not think of a way to draw that")
+                self.going()
+                if first is None:
+                    if opened or not shapes:    # he may have drawn, scrolled or zoomed while the model was thinking
+                        image, page, much, (x, y, wide, high) = self.place(window, wide / high)
+                    first, size = image, (math.ceil(x + wide), math.ceil(y + high))
+                    bare = (image[page[1]:page[3], page[0]:page[2]] > 252).all(2).mean() > .995
+                    ink = scene.Scene(dict(screen=(x, y, wide, high)), 1.0, dict(screen=units))
+                groups = ink.place(more)
+                if any(p["k"] in ("ink", "text") for g_ in groups for p in g_["parts"]):
+                    png = painted(groups, size)
+                    image, home = self.lay(h, png, image, page, much, ours if home else None)
+                    drawn, ink_ = drawn + 1, self.shown(png, page, much)[..., 3]
+                    ours = ink_ if ours is None else np.maximum(ours, ink_)
+                    if not (home or bare):
+                        break
+        finally:
+            self.quiet()                        # whatever ended it, nobody reads on
+            if drawn:                           # also when he said stop: what is there can still be taken back
+                self.let_go(window)
+                last = self.still(h, page)
+                among = ours if home and self.other(last, first, page, but=ours) > 40 else None            # he may have drawn too, in between
+                self.pages = self.pages[-9:] + [(window, drawn, page, first, last, among)]
+                self.drew = f"Started {name} in Paint, but did not finish it"
+                note = undo.note(self.host, "drawing", "Took my drawing off the page in Paint.", lambda mine=self.pages[-1]: self.taken_back(mine), do="sketch")
+        if not (home or bare):
+            undo.past(self.host) and undo.past(self.host).drop(note)
+            self.unpaint(len(self.pages) - 1)
+            self.drew = "Did not draw that"
+            raise Trouble("Paint did not put my drawing in the empty place, so I took it back")
+        if not drawn:
+            raise Trouble("I could not make a drawing out of that")
+        self.drew = f"Drew {name} in Paint"
+
+    def taken_back(self, mine):
+        """For "undo that": this very drawing, or why it stays."""
+        n = next((n for n, page in enumerate(self.pages) if page is mine), None)
+        if n is None:
+            raise undo.Gone("My drawing in Paint is gone already.")
+        try:
+            self.unpaint(n)
+        except Trouble as e:
+            raise undo.Left(f"{str(e)[:1].upper()}{str(e)[1:]}.")
+
+    def place(self, window, shape=None):
+        """How the window looks, where its page is, how much it is enlarged, and where on the page there is room, in the picture's own pixels: he may have zoomed.
+        shape: how much wider than high the room has to be, when the drawing has already been begun for that."""
+        image, page, much = self.sheet(window)
+        x0, y0, x1, y1 = page
+        spot = next(filter(None, (empty(image[y0:y1, x0:x1], (part * (x1 - x0), part * (y1 - y0)), white=True) for part in (.3, .2, .12))), None)       # beside a big drawing, a small one
+        if not spot:
+            raise Trouble("there is no room left on this page in Paint, and I draw over nothing; he can clear it or open a new one")
+        x, y, wide, high = ((v + n) / much for v, n in zip(spot, (12, 12, -24, -24)))
+        most = (shape or 1.5) * high
+        wide, x = (most, x + (wide - most) / 2) if wide > most else (wide, x)
+        return image, page, much, (x, y, wide, wide / shape if shape else high)
+
+    @staticmethod
+    def let_go(window):
+        """Paint puts down what was pasted when another tool is picked. The one he had comes back; a small window shows only two of them."""
+        tools = ("RadioButton", "Button")
+        his = next((r["label"] for r in window.read().rows.values() if r["role"] in tools and r.get("selected") and r.get("label") and not r["label"].startswith("Color ")), "Brushes")
+        for name in ("Select", "Brushes" if his == "Select" else his):
+            tool = next((i for i, r in window.read().rows.items() if r["role"] in tools and r.get("label") == name), None)
+            if tool is not None:
+                window.hands.call("click", **window.at, element_token=f"{window.snapshot}:{tool}")
+                time.sleep(.12)
+
+    def still(self, h, page):
+        """How the window looks once Paint's own sliders, which come up beside the page or over it, have stopped moving."""
+        last, end, same = picture(h)[0], time.perf_counter() + 1.5, 0
+        while same < 3 and time.perf_counter() < end:
+            time.sleep(.06)
+            now = picture(h)[0]
+            last, same = now, 0 if self.other(now, last, page, 3) else same + 1
+        return last
+
+    @staticmethod
+    def other(a, b, page, least=60, but=None):
+        """How many pixels of the page differ by more than `least` between these two looks at the window. but: not where this ink is, nor right beside it."""
+        from PIL import Image, ImageFilter
+        x0, y0, x1, y1 = page
+        if a.shape != b.shape:
+            return 1e9
+        differs = np.abs(a[y0:y1, x0:x1].astype(np.int16) - b[y0:y1, x0:x1]).max(2) > least
+        if but is not None:
+            differs[:but.shape[0], :but.shape[1]] &= np.asarray(Image.fromarray(but).filter(ImageFilter.MaxFilter(9))) == 0
+        return np.count_nonzero(differs)
+
+    @staticmethod
+    def shown(png, page, much):
+        """This picture as the window shows it: enlarged like the page, and no further than the page can be seen."""
+        from PIL import Image
+        image = Image.open(io.BytesIO(png))
+        return np.asarray(image.resize([max(1, round(much * v)) for v in image.size], Image.BOX))[:page[3] - page[1], :page[2] - page[0]]
+
+    def unpaint(self, n):
+        """Takes the last drawing off the page in Paint. Only if nothing was done there since: Paint takes its steps back in order, and his own come first."""
+        window, steps, page, first, last, among = self.pages[n]
+        h = window.at["window_id"]
+        if not u.IsWindow(w.HWND(h)):
+            self.pages.pop(n)
+            raise Trouble("the Paint window I drew in is closed")
+        changed = "the page in Paint has changed since I drew on it, so I left it alone; ctrl Z in Paint goes back step by step"
+        if not u.IsWindowEnabled(w.HWND(h)):
+            raise Trouble("Paint is asking something right now; that has to be answered first")
+        if self.other(picture(h)[0], last, page, 3):            # nothing moves on a page by itself, so the faintest dot is his
+            raise Trouble(changed)
+        for step in range(steps):
+            before = picture(h)[0]
+            u.PostMessageW(w.HWND(h), 0x111, UNDO, 0)
+            end = time.perf_counter() + 2
+            while self.other(now := picture(h)[0], before, page) <= 40 and time.perf_counter() < end:
+                time.sleep(.03)
+            if not step and not self.other(now, before, page, 3) or among is not None and self.other(now, before, page, but=among) > 40:
+                u.PostMessageW(w.HWND(h), 0x111, REDO, 0)       # that was his: on a part of the page that does not show, or drawn between two steps of mine
+                if not step:
+                    raise Trouble(changed)
+                self.pages.pop(n)
+                raise Trouble("something else was drawn there while I was drawing, so I took back only what came after that")
+        self.pages.pop(n)
+        if self.other(now, first, page) > 40:
+            raise Trouble("Paint did not take all of my drawing back")
+
+    def drawn_in(self, window):
+        """Which of the drawings in Paint is the last one in this window, if there is one."""
+        return next((n for n in range(len(self.pages) - 1, -1, -1) if window is not None and self.pages[n][0].at["window_id"] == window.at["window_id"]), None)
+
+    @staticmethod
+    def sheet(window):
+        """How the window looks, where its page is in that, and how much it is enlarged. A Paint that has just started needs a moment."""
+        end = time.perf_counter() + 5
+        while True:
+            try:
+                window.read()
+                views = [r["frame"] for r in window.rows.values() if r["role"] == "Pane" and r.get("frame") and "scroll" in (r.get("actions") or [])]
+                if not views:
+                    raise Trouble("I do not see the page in Paint")
+                f = max(views, key=lambda f: f["w"] * f["h"])
+                image, (left, top) = picture(window.at["window_id"])
+                page = sheet_of(image, (f["x"] - left, f["y"] - top, f["x"] - left + f["w"], f["y"] - top + f["h"]))
+                zoom = [m for r in window.rows.values() if r["role"] == "Slider" and r.get("label") == "Zoom" and (m := re.match(r"\d+", str(r.get("value") or "")))]
+                return image, page, int(zoom[0][0]) / 100 if zoom else 1.0
+            except (Trouble, Stop):
+                if time.perf_counter() > end:
+                    raise
+                time.sleep(.15)
+
+    def lay(self, h, png, before, page, much, ours=None):
+        """Pastes one picture into Paint and waits until it is there. His clipboard is only borrowed for that moment. ours: the ink of this drawing that is there already.
+        Gives how the window looks then, and whether the lines are where they were meant to be: where a picture goes is up to Paint."""
+        if not u.IsWindowEnabled(w.HWND(h)):
+            raise Trouble("Paint is asking something right now; that has to be answered first")
+        x0, y0, x1, y1 = page
+        pens = np.array([[int(v[n:n + 2], 16) for n in (5, 3, 1)] for v in INK.values()])
+        inked = lambda some: (np.abs(some[:, None].astype(np.int16) - pens) <= 24).all(2).any(1)           # which of these pixels have the colour of a pen
+        dark = lambda image: np.pad(image[y0:y1, x0:x1].min(2) < 200, 2)
+        seen = self.shown(png, page, much)
+        ys, xs = np.nonzero(seen[..., 3] > 200)
+        mine = inked(seen[ys, xs, 2::-1])
+        ys, xs = ys[mine], xs[mine]
+
+        def home(now):
+            there, few = dark(now), slice(None, None, len(ys) // 3000 + 1)
+            return not len(ys) or max(there[ys[few] + down, xs[few] + right].mean() for down in range(5) for right in range(5)) > .5
+        if ours is not None and (now := picture(h)[0]).shape == before.shape:
+            was, there = (dark(image)[2:-2, 2:-2][:ours.shape[0], :ours.shape[1]] for image in (before, now))
+            was &= ours > 0
+            if (was & there).sum() < .5 * was.sum() or (there[ys, xs] & (ours[ys, xs] == 0)).sum() > .1 * len(ys):       # my ink is not where it was, or something else is where the next goes
+                raise Trouble("the page in Paint was moved or drawn on while I was drawing, so I stopped there")
+        lost = None
+        with Clip() as clip:
+            clip.fill([(u.RegisterClipboardFormatW("PNG"), png)] + [(u.RegisterClipboardFormatW(n), v) for n, v in Clip.QUIET.items()])
+            u.PostMessageW(w.HWND(h), 0x111, 0xE125, 0)             # Edit, Paste
+            end = time.perf_counter() + 3
+            while time.perf_counter() < end:
+                time.sleep(.03)
+                now = picture(h)[0]
+                if now.shape != before.shape:
+                    raise Trouble("Paint's window changed its size while I was drawing")
+                if self.other(now, before, page) > 40:          # not all that moves is the drawing, and his things may be back on the clipboard only when Paint has taken it
+                    if home(now):
+                        return now, True
+                    fresh = np.abs(now[y0:y1, x0:x1].astype(np.int16) - before[y0:y1, x0:x1]).max(2) > 60
+                    if inked(now[y0:y1, x0:x1][fresh]).sum() > .3 * len(ys):
+                        lost = lost or time.perf_counter()
+                        if time.perf_counter() - lost > .3:
+                            return now, False
+            if home(now):                       # the same step twice: taken, but there is nothing new to see
+                return now, True
+        raise Trouble("Paint did not take the drawing")
+
+    def quiet(self):
+        """Nobody waits for the rest of this drawing any more. The model may think for a long time, and it answers one question at a time: the next picture must not wait for it."""
+        over, self.writing = self.writing, None
+        if over:
+            over.set()
+            getattr(self.host.brain("art"), "drop", int)()
+
+    def write_picture(self, ask, coming, over):
+        """The model's lines as shapes, one step of the drawing at a time. over: set when they are no longer wanted, for this drawing only."""
+        held, mind = "", self.host.brain("art")
+
+        def feed(more):
+            nonlocal held
+            if over.is_set():
+                getattr(mind, "close", int)()
+                raise InterruptedError("stopped")
+            held += more
+            while "\n" in held:
+                line, held = held.split("\n", 1)
+                try:
+                    if shapes := json.loads(line[line.index("{"):], strict=False).get("draw"):
+                        coming.put(shapes)
+                except (ValueError, AttributeError):        # one garbled step; the others still count
+                    pass
+        end = None
+        try:
+            mind.ask(ask, feed)
+            feed("\n")
+        except Exception as e:
+            end = e
+        if self.writing is over:
+            self.writing = None
+        coming.put(end)
+        if over.is_set() and not self.closed:                   # stopped: ready for the next one, unless the whole program is closing
+            try:
+                getattr(mind, "warm", int)()
+            except Exception:
+                pass
+
     # ---- canvases
     def canvas(self, window):
         self.background(window)
@@ -1681,11 +2051,19 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
     def sketch(self, step, window):
         """Draws in an empty part of the board, then has Excalidraw say what is there now."""
         self.drew = "Did not draw that"
+        if step.get("picture"):
+            if not self.for_paint(window, self.host.goal) and self.host.goal:
+                raise Trouble("he did not ask for this in Paint: use draw with the same picture or with shapes, it goes over the screen")
+            return self.paint(window, str(step["picture"]))
         if step.get("diagram") or step.get("change"):
             return self.diagram(step, window)
         shapes = step.get("scene") or step.get("shapes") or step.get("items")
         if not shapes:
             raise Trouble("there is nothing to draw")
+        if self.for_paint(window, self.host.goal):
+            return self.paint(window, shapes=shapes)
+        if native.kind(window.at["window_id"]) == PAINT:
+            raise Trouble("he wants this on the screen, not in Paint: use draw")
         self.background(window)
         if "excalidraw" not in (window.url or window.steady().url):
             raise Trouble("I can only draw inside Excalidraw so far; I can draw on the screen instead")
@@ -2138,6 +2516,8 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
     def quick(self, text, window):
         if step := self.press_said(text, window):
             return step
+        if self.drawn_in(window) is not None and AWAY.fullmatch(text.strip()):
+            return dict(do="drag", act="undo", mine=True)
         if not CANVAS.search(getattr(window, "url", "") or ""):
             return None
         if "excalidraw" in window.url and (what := asked(text)):
@@ -2178,8 +2558,11 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
     def stop(self):
         self.halt = True
         held.let_go()
+        self.quiet()
 
-    close = stop
+    def close(self):
+        self.closed = True                      # the whole program ends: no model has to be made ready again
+        self.stop()
 
 
 SHAPED = {"box", "note", "ellipse", "cloud", "diamond", "cylinder"}

@@ -143,6 +143,13 @@ def a_folder_without_being_told_so():
         def find(words_, kind, where, when, deep=False): f.how = "" if kind == "folder" else how; return ([("C:\\path\\HARBOR", 0, time.time())], 1, []) if kind == "folder" else (files, len(files), [])
         f = Fake(places={}, find=find); s, opened = system.System.__new__(system.System), []; s.files, s.open, s.host = f, opened.append, Fake(said="open harbor"); s.do_find(dict(words="harbor", open=True), None); return opened
     file = [("C:\\path\\harbor.txt", 9, time.time())]; return opens([]) == opens(file, "by what is in it") == ["C:\\path\\HARBOR"] and opens(file) == ["C:\\path\\harbor.txt"]
+def open_the_picture_is_not_the_pdf():
+    """It found a PDF and then a picture, and "open the picture" opened the PDF."""
+    import system
+    s = system.System.__new__(system.System); s.fresh, s.kept, s.addons = time.time(), dict(done=None), {}
+    def which(kind, *names): s.found = ["C:\\path\\" + n for n in names]; n = s.which(kind); return n if n is None else names[n]
+    return (which("picture", "a.pdf", "b.png") == "b.png" and which("photo", "a.JPG", "b.png") == "a.JPG" and which("picture", "a.pdf", "b.png", "c.png") is None and which("video", "a.pdf") is None
+            and which("file", "a.pdf", "b.png") == "a.pdf" and which("folder", "a.pdf") is None and which("pdf", "b.png", "a.pdf") == "a.pdf")
 def proof_in_ordinary_windows():
     """In a window without a page, "changed" never held."""
     import pilot as L
@@ -234,6 +241,202 @@ def one_step_of_two_is_not_all():
     typed = dict(do="type", text="meeting at noon")
     return (left("type meeting at noon and save it", typed) == "save it" and left("type meeting at noon and save it", typed, dict(do="key", keys="ctrl+s")) == left("type meeting at noon", typed) == ""
             and left("write to Sam that I am late and bring milk", dict(do="agent", text="I am late")) == left("write buy milk and call Ada", dict(do="type", text="buy milk and call Ada")) == left("press save and close", dict(do="click", id=4), name="Save and close") == "")
+def drawings_meant_for_paint():
+    import native, strokes
+    real, native.kind = native.kind, lambda h: h
+    try:
+        win, meant = lambda kind: Fake(at=dict(window_id=kind)), strokes.Strokes.for_paint
+        yes = [("draw me a picture of a mouse On paint.", "Chrome_WidgetWin_1"), ("Open Paint and draw me a mouse", "MSPaintApp"), ("draw a cat", "MSPaintApp"), ("draw a cat in MS Paint", None)]
+        no = [("draw a cat", "Chrome_WidgetWin_1"), ("draw a cat on my screen", "MSPaintApp"), ("draw a cat", None), ("draw a man with paint brushes", "Notepad")]
+        return all(meant(k and win(k), t) for t, k in yes) and not any(meant(k and win(k), t) for t, k in no)
+    finally: native.kind = real
+def a_tree_is_a_tree():
+    """"Now draw a tree in Paint" became a tree diagram of "in paint", over the screen."""
+    from strokes import asked
+    return not any(asked(t) for t in ("now draw a tree in Paint", "draw me a tree with apples", "draw a tree on a hill", "draw a flowchart of a build in Paint")) and asked("draw a tree of the cat family") == "the cat family (as a tree)" and asked("draw me a diagram of how DNS works") == "how DNS works"
+def shapes_on_paper():
+    """What is pasted into Paint: round circles, black ink for white, and clear wherever nothing is drawn."""
+    import io, scene, strokes, numpy as np
+    from PIL import Image
+    wide, high = 1200, 800
+    shapes = strokes.Strokes.even([dict(k="ellipse", x=300, y=300, w=400, h=400, tone="red", fill=False), dict(k="line", **{"from": [0, 950], "to": [1000, 950]})], wide, high)
+    ink = scene.Scene(dict(screen=(0, 0, wide, high)), 1.0, dict(screen=(1000, 1000))); im = np.asarray(Image.open(io.BytesIO(strokes.painted(ink.place(shapes), (wide, high)))).convert("RGBA")).astype(int)
+    red = (im[..., 3] > 128) & (im[..., 0] - im[..., 2] > 90); black = (im[..., 3] > 128) & (im[..., :3].max(2) < 90); ys, xs = np.nonzero(red)
+    return abs(np.ptp(xs) - np.ptp(ys)) < 12 and abs(xs.mean() - 600) < 20 and abs(ys.mean() - 400) < 20 and black.sum() > 1000 and (im[..., 3] == 0).mean() > .9
+def undo_goes_where_the_drawing_is():
+    """"Undo that" after a drawing in Paint takes it off the page, whichever part of TerpPilot drew it. If he drew on, it stays, and he hears why."""
+    import draw, undo
+    for his in (None, art((20, 20, 60, 23, 220))):
+        for way in ("sketch", "draw"):
+            with Paint() as p:
+                h = p.pen.host; me = h.terppilot = Fake(past=undo.Past(), check=lambda: None); me.past.begin(); h.strokes = p.pen; d = draw.Draw.__new__(draw.Draw); d.host = h; step = dict(do=way, scene=RING) if way == "sketch" else dict(do="draw", shapes=RING)
+                known = undo.before(me, step, p.window); (p.pen if way == "sketch" else d).serve(step, p.window); undo.after(me, step, p.window, known); told = (p.pen if way == "sketch" else d).told(step)
+                his and p.does(his); was = p.page.copy(); all_back, said = undo.take(me, dict(do="undo"))
+                if "in Paint" not in told or len(me.past.done) or not ((all_back and (p.page == 255).all() and "Paint" in said) if his is None else (not all_back and (p.page == was).all() and said.startswith("The page in Paint has changed"))): print(way, told, all_back, said); return False
+    return True
+class Paint:
+    """A Paint made of numbers: a page in a view, with a toolbar above it, that takes a paste, undo and redo. Nothing here touches his screen or his clipboard."""
+    def __init__(p, art=None, size=(900, 600), at=(100, 60), scroll=(0, 0), tone=(249, 244, 240), bar=None, sized=1, zoom=1):
+        import numpy as np
+        p.page = np.full((size[1], size[0], 3), 255, np.uint8); art and art(p.page); p.at, p.scroll, p.tone, p.sized, p.zoom, p.bar = at, scroll, tone, sized, zoom, bar or [min(255, v + 6) for v in tone]
+        p.past, p.ahead, p.sent, p.clips, p.open, p.kind, p.asks, p.slow = [], [], [], [], None, "MSPaintApp", False, 0
+        p.window = Fake(at=dict(window_id=7), snapshot="s", hands=Fake(call=lambda *a, **k: None), rows={1: dict(role="Pane", actions=["scroll"], frame=dict(x=0, y=100, w=1100, h=720)), 2: dict(role="Slider", label="Zoom", value=f"{100 * zoom:.0f}%"),
+                        3: dict(role="RadioButton", label="Select"), 4: dict(role="RadioButton", label="Brushes", selected=True)}); p.window.read = lambda: p.window
+    def whole(p): return (p.at[0], 100 + p.at[1], min(1100, p.at[0] + int(p.zoom * (p.page.shape[1] - p.scroll[0]))), min(820, 100 + p.at[1] + int(p.zoom * (p.page.shape[0] - p.scroll[1]))))       # what sheet_of has to find
+    def look(p, hwnd=7):
+        import numpy as np
+        from PIL import Image
+        page = p.page[p.scroll[1]:, p.scroll[0]:]; page = page if p.zoom == 1 else np.asarray(Image.fromarray(page).resize([int(p.zoom * v) for v in page.shape[1::-1]], Image.NEAREST if p.zoom > 1 else Image.BILINEAR))
+        im = np.full((850, 1100, 3), p.tone, np.uint8); im[:100] = p.bar; im[30:50, 40:300] = 90; x0, y0, x1, y1 = p.whole(); im[y0:y1, x0:x1] = page[:y1 - y0, :x1 - x0]; return im, (0, 0)
+    def does(p, art): p.past.append(p.page.copy()); art(p.page)         # he draws something himself
+    def post(p, hwnd, message, what, _):
+        import io, numpy as np
+        from PIL import Image
+        p.sent.append(what)
+        if what == 0xE125:
+            def paste():
+                things = dict(p.clips[-1] if p.clips and p.open else [])
+                if "PNG" in things:
+                    im = np.asarray(Image.open(io.BytesIO(things["PNG"])).resize([p.sized * v for v in Image.open(io.BytesIO(things["PNG"])).size])).astype(float); to = p.page[p.scroll[1]:, p.scroll[0]:][:im.shape[0], :im.shape[1]]; im = im[:to.shape[0], :to.shape[1]]
+                    p.past.append(p.page.copy()); a = im[..., 3:] / 255; to[:] = np.round(to * (1 - a) + im[..., 2::-1] * a)
+                else: p.sent.append("his own clipboard")
+            threading.Timer(p.slow, paste).start() if p.slow else paste()
+        if what == 0xE12B and p.past: p.ahead.append(p.page); p.page = p.past.pop()
+        if what == 0xE12C and p.ahead: p.past.append(p.page); p.page = p.ahead.pop()
+    def __enter__(p):
+        import native, strokes
+        class Clip:
+            QUIET = {}
+            def __enter__(c): p.open = True; return c
+            def fill(c, things): p.clips.append(things)
+            def __exit__(c, *_): p.open = False
+        p.real = native.kind, strokes.picture, strokes.u, strokes.Clip
+        native.kind, strokes.picture, strokes.Clip = lambda h: p.kind, p.look, Clip
+        strokes.u = Fake(PostMessageW=p.post, IsWindow=lambda h: True, IsWindowEnabled=lambda h: not p.asks, RegisterClipboardFormatW=lambda n: n)
+        p.mind = Fake(ask=lambda text, feed: feed(CAT)); p.pen = strokes.Strokes(Fake(goal="draw it in Paint", said="", shown=0, log=lambda *a, **k: None, brain=lambda kind: p.mind if kind == "art" else None, desktop=Fake(open=lambda name: p.window))); return p
+    def __exit__(p, *_):
+        import native, strokes
+        native.kind, strokes.picture, strokes.u, strokes.Clip = p.real
+    def tries(p, what, *a, **k):
+        """What it said when it did not do it, or nothing."""
+        from pc import Trouble
+        try: getattr(p.pen, what)(*a, **k)
+        except Trouble as e: return str(e)
+CAT = '{"draw":[{"k":"path","d":[["M100 100 C 300 0 700 0 900 100 L 900 500 L 100 500 Z","white"]]}]}\n{"draw":[{"k":"path","d":[["M300 250 L 700 250 L 500 400 Z","red"]]}]}\n'
+RING = [dict(k="ellipse", x=300, y=300, w=400, h=400, tone="red", fill=False)]
+def art(*bands):
+    def paint(page):
+        for x0, y0, x1, y1, tone in bands: page[y0:y1, x0:x1] = tone
+    return paint
+def the_page_ends_where_paint_ends_it():
+    """A picture from edge to edge at the top or the left was taken for what is around the page. So the drawing landed on it."""
+    import strokes, numpy as np
+    blue, sky = (200, 120, 40), art((0, 0, 900, 240, (200, 120, 40)))
+    pages = [Paint(), Paint(sky), Paint(art((0, 0, 300, 600, blue))), Paint(art((0, 0, 900, 200, blue), (0, 0, 200, 600, 0))), Paint(art((0, 0, 900, 90, 127), (0, 500, 900, 600, blue), (850, 0, 900, 600, blue))), Paint(sky, tone=(32, 32, 32)), Paint(sky, bar=(180, 90, 0)), Paint(art((0, 0, 900, 240, 232))), Paint(sky, at=(0, 60), size=(1500, 600)), Paint(sky, at=(0, 0), size=(1500, 1200)),
+             Paint(art((0, 0, 1500, 900, blue)), at=(0, 0), size=(1500, 1200), scroll=(100, 500)), Paint(art((0, 0, 900, 3, 0)))]
+    found = [strokes.sheet_of(p.look()[0], (0, 100, 1100, 820)) for p in pages]
+    if not all(max(abs(a - b) for a, b in zip(f, p.whole())) <= 3 * (p is pages[-1]) for f, p in zip(found, pages)): return False
+    for p in pages[1:3]:
+        with p:
+            was = p.page.copy(); said = p.tries("paint", p.window, shapes=RING); new = np.abs(p.page.astype(int) - was).max(2) > 0
+            if said or not new.any() or (was[new] < 255).any(): return False
+    return True
+def nothing_on_the_page_is_drawn_over():
+    """Thin lines, a big area of one colour, and what he draws while the model is thinking."""
+    def lines(page): page[1::20] = 60; page[:, 1::20] = 60                    # a pencil, one pixel wide
+    with Paint(lines) as p:
+        if "no room" not in str(p.tries("paint", p.window, shapes=RING)) or p.sent: return False
+    with Paint(art((0, 0, 900, 480, (200, 120, 40)))) as p:
+        if "no room" not in str(p.tries("paint", p.window, shapes=RING)) and (p.page[:480] != p.past[0][:480]).any(): return False
+    with Paint() as p:
+        def ask(text, feed): p.does(art((0, 0, 880, 300, 90))); feed(CAT)
+        p.mind.ask = ask; said = p.tries("paint", p.window, "a cat"); return not said and (p.page[:300] == p.past[1][:300]).all() and (p.page[300:] < 200).any() and not p.tries("unpaint", 0) and len(p.past) == 1 and (p.page[:300, :880] == 90).all()
+def it_lands_where_it_was_meant_to():
+    """He scrolls while it draws: then it stops. Paint enlarges what is pasted: with a picture on the page it is taken back, on an empty page it may stay. Enlarged or made smaller by him, all is well."""
+    sky = art((0, 0, 1500, 200, (200, 120, 40)), (0, 700, 1500, 1200, 60))
+    with Paint(sky, at=(0, 0), size=(1500, 1200)) as p:
+        was = p.page.copy(); lay = p.pen.lay
+        def scrolls(*a): p.scroll = (0, 400) if p.past else (0, 0); return lay(*a)
+        p.pen.lay = scrolls; said = p.tries("paint", p.window, "a cat")
+        if not said or p.sent != [0xE125]: return False
+        was = p.page.copy()
+        if not p.tries("unpaint", 0) or (p.page != was).any(): return False         # it can no longer tell whose step would go
+    with Paint(art((0, 350, 900, 600, 60)), sized=2) as p:
+        was = p.page.copy(); said = p.tries("paint", p.window, shapes=RING)
+        if not said or (p.page != was).any(): return False
+    for zoom, size in ((2, (1500, 1200)), (1.25, (800, 500)), (.5, (1800, 1200))):
+        with Paint(art((0, 0, size[0], 130, 60)), at=(0, 0) if zoom == 2 else (30, 20), size=size, zoom=zoom) as p:
+            if p.tries("paint", p.window, "a cat") or len(p.past) != 2 or (p.page[:130] != 60).any() or p.tries("unpaint", 0) or (p.page[130:] != 255).any(): return False
+    with Paint(sized=2) as p: return not p.tries("paint", p.window, shapes=RING) and len(p.past) == 1 and not p.tries("unpaint", 0) and (p.page == 255).all()
+def undo_in_paint_spares_what_he_did_since():
+    """Paint takes steps back in order, so one of his since then goes first, however faint, small or far down the page."""
+    def after(his, **k):
+        with Paint(**k) as p:
+            if p.tries("paint", p.window, "a cat"): return False
+            his(p); mine, page = len(p.past), p.page.copy(); said = p.tries("unpaint", 0); return said, len(p.past) - mine, (p.page == page).all(), (p.page == 255).all()
+    big = dict(at=(0, 0), size=(1500, 1200))
+    left = [after(his, **k) for his, k in ((lambda p: p.does(art((20, 20, 60, 23, 220))), {}), (lambda p: p.does(art((20, 20, 22, 22, 0))), {}), (lambda p: p.does(art((20, 1000, 90, 1020, 0))), big))]
+    def between(p):                             # he draws after the first step of the drawing
+        lay = p.pen.lay
+        def slips(*a):
+            if len(p.past) == 1: p.does(art((20, 20, 80, 40, 0)))
+            return lay(*a)
+        p.pen.lay = slips
+    with Paint() as p: between(p); among = p.tries("paint", p.window, "a cat"), bool(p.tries("unpaint", 0)), len(p.past), (p.page[20:40, 20:80] == 0).all()
+    return all(x and x[0] and x[1] == 0 and x[2] for x in left) and after(lambda p: None) == (None, -2, False, True) and among == (None, True, 2, True)
+def his_clipboard_waits_until_paint_has_taken_it():
+    """Paint may be slow, and other things move in its window: his own things must not be back on the clipboard before it pastes. After an error or a stop they are back all the same."""
+    import strokes
+    with Paint() as p:
+        look, n = p.look, [0]
+        def moving(h=7): n[0] += 1; im, at = look(); im[200:230, 120:120 + 9 * (n[0] % 9 + 1)] = 60; return im, at               # a slider of Paint's own, over the page
+        p.slow, strokes.picture = .25, moving; said = p.tries("paint", p.window, shapes=RING); time.sleep(.3)
+        if said or "his own clipboard" in p.sent or len(p.past) != 1 or p.open is not False: return False
+    with Paint() as p:
+        p.slow = 9; threading.Timer(.3, p.pen.stop).start(); said = p.tries("paint", p.window, shapes=RING); return bool(said) and p.open is False and not p.pen.pages
+def only_into_paint_itself():
+    """A folder can be called Paint too, Paint may be asking him something, and he may say stop while it opens."""
+    with Paint() as p:
+        p.kind = "CabinetWClass"; folder = p.tries("paint", None, shapes=RING), p.sent[:]
+    with Paint() as p:
+        p.asks = True; asks = p.tries("paint", p.window, shapes=RING), p.sent[:]
+    with Paint() as p:
+        def slowly(name): p.pen.stop(); return p.window
+        p.pen.host.desktop.open = slowly; stopped = p.tries("paint", None, shapes=RING), p.sent[:]
+    return all(said and not sent for said, sent in (folder, asks, stopped))
+def stopping_a_drawing_lets_the_model_go():
+    """Stopped while the model was thinking, it went on under the lock, so the next picture waited, and it was free to write again as soon as that one had begun."""
+    import host
+    made = []
+    class Slow:                                 # thinks for a while before the first word, like a model on his own PC
+        long = 10 ** 9
+        def __init__(b, *_): b.dead, b.asked, b.fed = threading.Event(), threading.Event(), []; made.append(b)
+        def warm(b): return b
+        def gone(b): return False
+        def ask(b, text, feed, picture=None):
+            b.asked.set()
+            if "slow" in text and b.dead.wait(3): raise RuntimeError("it was ended")
+            b.fed.append(text); feed(CAT); return {}
+        def kill(b): b.dead.set()
+        close = kill
+    real, host.make = host.make, Slow
+    try:
+        with Paint() as p:
+            p.mind = host.Mind("thinker"); said = []; one = threading.Thread(target=lambda: said.append(p.tries("paint", p.window, "a slow cat"))); one.start(); time.sleep(.3); made[0].asked.wait(2)
+            now = time.perf_counter(); p.pen.stop(); one.join(2); nothing = not p.past; again = p.tries("paint", p.window, "a dog"); took = time.perf_counter() - now
+            return "stop" in str(said) and nothing and again is None and took < 2 and len(p.past) == 2 and not made[0].fed and p.mind.lock.acquire(timeout=1)
+    finally: host.make = real
+def an_old_drawing_never_reaches_a_new_one():
+    """A model that cannot be ended writes on after the stop. Not for the next drawing."""
+    gate, wrote = threading.Event(), []
+    with Paint() as p:
+        def ask(text, feed):
+            if "old" not in text: return feed(CAT)
+            gate.wait(3)
+            try: feed(CAT); wrote.append("went on")
+            except InterruptedError: wrote.append("ended")
+        p.mind.ask = ask; one = threading.Thread(target=lambda: p.tries("paint", p.window, "an old cat")); one.start(); time.sleep(.3); p.pen.stop(); one.join(2)
+        p.pen.halt = False; gate.set(); time.sleep(.2); return wrote == ["ended"] and not p.past and not p.tries("paint", p.window, "a new cat") and len(p.past) == 2
 def stop():
     s = fresh(); t, out = asked(s); s.active = "job"; hear(s, "Stop!"); hand(s, "Stop!"); t.join(2); return out == [False] and s.terppilot.halted and s.epoch == 2 and s.jobs.empty()
 def stop_when_idle():
@@ -692,7 +895,7 @@ bad = 0
 came = {}
 CALLS = (swallowed_answer_is_told_again, heard_answer_is_not_told_again, question_after_an_order_is_what_runs, words_after_a_pause_do_not_run_the_first_ones_again, order_is_pressed_once_with_the_real_planner, cancel_reaches_the_real_planner, new_order_ends_the_old_one, cancel_and_the_new_order_in_two_breaths, order_without_a_cancel_waits_its_turn)
 side = [threading.Thread(target=lambda f=f: came.update({f: f()}), daemon=True) for f in CALLS]; [t.start() for t in side]; [t.join(90) for t in side]        # mostly waiting, so side by side
-TESTS = (a_no_tells_what_was_done_already, opening_is_not_all_of_it, one_step_of_two_is_not_all, no_guessing_in_a_menu, closed_is_proof, a_folder_without_being_told_so, no_and_then_something_else, a_no_ends_the_request, opens_folders_and_asks_for_programs, the_folder_with_that_very_name, proof_in_ordinary_windows, that_file_is_not_the_file_menu, report_after_a_stop, *CALLS, half_a_word_is_waited_for, what_this_pc_has_not_heard_yet_is_waited_for, cancel_is_told_from_content, stop_said_more_than_once, cancel_in_a_message_with_the_local_voice, cancel_in_a_message_after_a_pause, cancel_in_other_languages, cancel_at_a_question_is_a_no, cancel_typed_in_the_bar, every_stop_counts, stop_counts_while_the_window_is_found, cancel_with_the_local_voice, taken_back_is_told_unless_something_new_began, two_things, the_rest_is_still_to_come, press_is_an_order, thinks_then_draws, said_like_news_but_meant_as_a_change, half_a_second_version_replaces_nothing, advice_goes_to_the_thinker, a_fact_for_the_voice_never_waits, half_a_sentence_corrects_nothing, on_hold_nothing_is_a_request, hold_on_while_it_works_is_no_hold, quiet_still_works_and_shows, yes_counts_while_quiet, dictation_types_and_ends, no_dictation_into_a_terminal, heard_twice_but_said_once, misheard_search_is_done_again, chatter_before_it_as_a_phrase_of_its_own, chatter_in_front, misheard_words_are_put_right, brain_starts_over_with_the_right_words, scrolling_ends_when_told, missed_request_still_runs, answered_instead_of_passed_on, odd_spacing_loses_no_words, still_talking_is_left_alone, passed_on_in_time_runs_once, order_after_a_remark, chat_is_left_alone, missed_answer_is_not_a_request, yes_to_another_question, right_question, button_that_changed_is_left_alone, quick_press_lands_on_the_button, quick_press_follows_a_button_that_moved, quick_press_drops_a_button_that_changed, quick_press_drops_when_something_lies_over_it, end_of_a_done_request_is_no_request, quick_press_drops_when_the_tab_changed, quick_press_obeys_stop, short_command_runs_before_the_voice_passes_it_on, passed_on_while_it_is_being_tried, not_for_here_goes_the_usual_way, same_short_command_twice, he_was_not_done_yet, short_command_and_then_some, heard_here_first, heard_here_and_a_bit_differently, heard_here_and_then_some, heard_here_twice, heard_here_in_the_middle_of_a_sentence, heard_here_behind_a_longer_request, heard_here_but_not_for_here, heard_here_while_the_voice_talks, heard_here_stops_at_once, two_spellings_of_a_number, long_order_starts_before_the_voice_passes_it_on, long_order_waits_while_he_goes_on, voice_was_faster_with_a_long_order, remark_after_the_deed, reacting_to_an_event_never_waits, complaint_is_not_a_request, heard_here_is_no_yes, complaint_is_written_down, late_goodbye_spares_the_next_call, deaf_call_starts_over, once, twice_if_said_twice, nothing_said, goes_on, late_word, stop_in_same_breath, stop_after_a_pause, yes_in_an_open_turn, leftover_of_a_yes, old_request_again, silent_voice_is_told_again, not_told_twice, yes_after, yes_before, yes_overlapping, voice_cannot_say_yes, unclear, no, stop, stop_when_idle, freezes, frozen_then_stopped, terminal_needs_a_yes, asked_to_hear_it_so_it_is_said, long_message_is_asked_about_shortly, a_call_starts_with_what_came_in_before)
+TESTS = (a_no_tells_what_was_done_already, opening_is_not_all_of_it, one_step_of_two_is_not_all, no_guessing_in_a_menu, closed_is_proof, a_folder_without_being_told_so, open_the_picture_is_not_the_pdf, no_and_then_something_else, a_no_ends_the_request, opens_folders_and_asks_for_programs, the_folder_with_that_very_name, proof_in_ordinary_windows, that_file_is_not_the_file_menu, report_after_a_stop, *CALLS, half_a_word_is_waited_for, what_this_pc_has_not_heard_yet_is_waited_for, cancel_is_told_from_content, stop_said_more_than_once, cancel_in_a_message_with_the_local_voice, cancel_in_a_message_after_a_pause, cancel_in_other_languages, cancel_at_a_question_is_a_no, cancel_typed_in_the_bar, every_stop_counts, stop_counts_while_the_window_is_found, cancel_with_the_local_voice, taken_back_is_told_unless_something_new_began, two_things, the_rest_is_still_to_come, press_is_an_order, thinks_then_draws, said_like_news_but_meant_as_a_change, half_a_second_version_replaces_nothing, advice_goes_to_the_thinker, a_fact_for_the_voice_never_waits, half_a_sentence_corrects_nothing, on_hold_nothing_is_a_request, hold_on_while_it_works_is_no_hold, quiet_still_works_and_shows, yes_counts_while_quiet, dictation_types_and_ends, no_dictation_into_a_terminal, heard_twice_but_said_once, misheard_search_is_done_again, chatter_before_it_as_a_phrase_of_its_own, chatter_in_front, misheard_words_are_put_right, brain_starts_over_with_the_right_words, scrolling_ends_when_told, missed_request_still_runs, answered_instead_of_passed_on, odd_spacing_loses_no_words, still_talking_is_left_alone, passed_on_in_time_runs_once, order_after_a_remark, chat_is_left_alone, missed_answer_is_not_a_request, yes_to_another_question, right_question, button_that_changed_is_left_alone, quick_press_lands_on_the_button, quick_press_follows_a_button_that_moved, quick_press_drops_a_button_that_changed, quick_press_drops_when_something_lies_over_it, end_of_a_done_request_is_no_request, quick_press_drops_when_the_tab_changed, quick_press_obeys_stop, short_command_runs_before_the_voice_passes_it_on, passed_on_while_it_is_being_tried, not_for_here_goes_the_usual_way, same_short_command_twice, he_was_not_done_yet, short_command_and_then_some, heard_here_first, heard_here_and_a_bit_differently, heard_here_and_then_some, heard_here_twice, heard_here_in_the_middle_of_a_sentence, heard_here_behind_a_longer_request, heard_here_but_not_for_here, heard_here_while_the_voice_talks, heard_here_stops_at_once, two_spellings_of_a_number, long_order_starts_before_the_voice_passes_it_on, long_order_waits_while_he_goes_on, voice_was_faster_with_a_long_order, remark_after_the_deed, reacting_to_an_event_never_waits, complaint_is_not_a_request, heard_here_is_no_yes, complaint_is_written_down, late_goodbye_spares_the_next_call, deaf_call_starts_over, once, twice_if_said_twice, nothing_said, goes_on, late_word, stop_in_same_breath, stop_after_a_pause, yes_in_an_open_turn, leftover_of_a_yes, old_request_again, silent_voice_is_told_again, not_told_twice, yes_after, yes_before, yes_overlapping, voice_cannot_say_yes, unclear, no, stop, stop_when_idle, freezes, frozen_then_stopped, terminal_needs_a_yes, asked_to_hear_it_so_it_is_said, long_message_is_asked_about_shortly, a_call_starts_with_what_came_in_before, drawings_meant_for_paint, a_tree_is_a_tree, shapes_on_paper, undo_goes_where_the_drawing_is, the_page_ends_where_paint_ends_it, nothing_on_the_page_is_drawn_over, it_lands_where_it_was_meant_to, undo_in_paint_spares_what_he_did_since, his_clipboard_waits_until_paint_has_taken_it, only_into_paint_itself, stopping_a_drawing_lets_the_model_go, an_old_drawing_never_reaches_a_new_one)
 for f in TESTS:
     ok = came.get(f) if f in CALLS else f(); bad += not ok; print("PASS" if ok else "FAIL", f.__name__)
 print(f"{len(TESTS) - bad}/{len(TESTS)}"); sys.exit(bool(bad))

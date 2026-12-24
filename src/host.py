@@ -25,6 +25,7 @@ FITS = [
     ("draw", '"Explain this", "show me what", "what is wrong here": draw, not answer, whenever something is on the screen to point at. draw says it out loud as well.'),
     ("draw", '"What is this page for", "what am I looking at", "walk me through this": explain, with about screen. Other marks only for a certain thing he wants circled.'),
     ("reader", '"What is this error", "sum this up", "what does it say about": page. draw only when he wants it shown.'),
+    ("strokes", 'A thing to draw "in Paint", or while Paint is the current window: sketch with picture. draw only goes over the screen, and Paint does not have it.'),
     ("workers", "Sorting files by anything but kind or month (project, client, what is in them): a background agent, at once, without asking how. Nothing is deleted that way."),
     ("system", '"This part", "this sentence", "this word" in something he wrote is the marked text: read it with sys first, then paste the new wording over it. Never rewrite the whole box.'),
     ("", "Closing the other tabs: right-click the tab that is showing, look, then Close other tabs."),
@@ -149,6 +150,7 @@ class Host:
     terppilot = property(lambda self: self.s.terppilot)
     said = property(lambda self: getattr(self.s.terppilot, "spoken", ""))
     order = property(lambda self: getattr(self.s.terppilot, "order", ""))         # of that, what is an order now: not what he said about something else before
+    goal = property(lambda self: getattr(self.s.terppilot, "goal", ""))
     live = property(lambda self: self.s.state == "live")
     waiting = property(lambda self: bool(self.s.pending))       # is a question of ours still open
     timers = property(lambda self: self.s.timers)
