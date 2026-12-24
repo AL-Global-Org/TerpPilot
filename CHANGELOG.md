@@ -4,7 +4,7 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.15
 
-Right-click menus work again with the newest Cua Driver, the program that does TerpPilot's clicking and typing.
+Right-click menus work again with the newest Cua Driver, the program that does TerpPilot's clicking and typing. And there are scores for one more model at home, Inkling 2 Mini, and for Muse-Glimmer 1.5 on the 48 jobs, in [docs/MODELS.md](docs/MODELS.md).
 
 ### Fixed
 
@@ -16,6 +16,10 @@ Right-click menus work again with the newest Cua Driver, the program that does T
 
 - A later Cua Driver may drop something else. GitHub now tries the newest one with TerpPilot every day, so that we notice first.
 - The tests that open windows run on GitHub's machines from now on, and some of them do not pass there yet: those machines are slower and have a smaller screen than the PC they were written on.
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) ran the two models: 608 jobs, each with its record.
 
 ## 0.4.14
 
