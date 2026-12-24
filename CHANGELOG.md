@@ -10,14 +10,14 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ### Fixed
 
-- **With a model at home, a change in a table no longer ends in "Which one: In stock Row 1, or In stock Row 2?"** TerpPilot asks when what you said fits several rows. In a table it compared your words with the names of the cells, and those only say the column and the number of the row. So one word that is also a column, such as "take them off the stock", fitted every cell of it, and the job ended with that question, although the model had the right one. Now what stands in the row counts: when "honey" is in one row only, it goes on. Try "The rice is on shelf A3 now" with a table open.
+- **With a model at home, a change in a table no longer ends in "Which one: In stock Row 1, or In stock Row 2?"** TerpPilot asks when what you said fits several rows. In a table it compared your words with the names of the cells, and those only say the column and the number of the row. So one word that is also a column, such as "take them off the stock", fitted every cell of it, and the job ended with that question, although the model had the right one. Now, when you call a row by its name and say nothing that fits another one, it goes on. And when it does ask, it says what stands in the rows: "Which one: Tea set, or Honey?" Try "The rice is on shelf A3 now" with a table open.
 
 ### Known gaps
 
 - Only the button looks everywhere. Opening the settings looks at the usual ports, as before.
 - A server that wants a password, and one that has no list of its models, is not found.
 - "Look again" cannot tell whether a program on your PC passes what it gets on to another PC, as a gateway or a tunnel does. The settings say so next to it.
-- With a model at home, a change in a table still ends in that odd question when nothing in the row says which one you mean, as in "set the stock to 5".
+- With a model at home, a change in a table still ends in a question when you do not say the whole name that stands first in the row, or when a word of yours also stands in another row.
 
 ## 0.4.13
 

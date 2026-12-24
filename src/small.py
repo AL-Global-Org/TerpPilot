@@ -15,6 +15,7 @@ import urllib.request
 from inspect import cleandoc
 
 import native
+import tongue
 import words
 
 SMALL = 20              # billions of parameters. A 12B model got 13 of 22 with the full rules, a 27B model 53 of 55. Nothing between the two was measured
@@ -308,31 +309,50 @@ def ticked(step, window, meant=None):
     return step if i is None else None if bool(window.rows[i].get("selected")) == on else dict(do="click", id=i, **{k: v for k, v in step.items() if k == "called"})
 
 
-def in_table(label, goal, rows):
-    """Is this the cell of a table, and do these words name its row and no other? The name of a cell is only its column and the number of its row, "In stock Row 3", so what is in the row decides:
-    of its columns, from the left, the first in which the words fit anything. Numbers and the names of the columns do not count: "the stock to 14" is neither the row that has 14 nor the one with
-    chicken stock. When he said the number of the row, this is no help."""
-    heads, cells = [r["label"] for r in rows if r["role"] == "Header" and r.get("label")], {}
-    said = {x for x in stems(goal) - stems(" ".join(heads)) if not x.isdigit()}
-    if not said or not label.startswith(tuple(heads)):
-        return False
+# The row he names is another one than the row that is meant: it lies beside it, or is like it, or is just not the one.
+BESIDE = re.compile(r"(?i)\b(?:below|above|under\w*|beneath|over|after|before|behind|beside\w*|near\w*|between|follow\w*|preced\w*|adjacent|neighbou?r\w*|opposite|than|same|like|similar|equal\w*|"
+                    r"copy|swap|exchange|instead|except|but|not|no|without|different|unlike|where|whose|which|who|rows?|lines?|cells?|columns?)\b|n['\u2019]t\b")
+INTO = re.compile(r"(?i)\b(?:to|into|as|with|by|says?|reads?|called)\b|[=:\u2192]")          # behind it stands what is to be written
+
+
+def table(rows):
+    """The cells of a table, whose names are only their column and the number of their row, "In stock Row 3": the headings, and for each row what is in it. The names of its cells begin with a heading."""
+    heads, lines = [r["label"] for r in rows if r["role"] == "Header" and r.get("label")], {}
     for r in rows:
         for h in heads if r["role"] != "Header" else ():
-            if hit := re.fullmatch(re.escape(h) + r"(\W+([^\W\d]+)\W+\d+)", r.get("label") or ""):
-                if re.search(rf"(?i)\b{hit[2]}s?\W+(?:number\W+|no\W+)?\d", goal):
-                    return False
-                cells.setdefault(h, {})[hit[1]] = said & stems(r.get("value"))
-    for h in heads:
-        fits = cells.get(h, {})
-        best = [n for n, x in fits.items() if x and not any(x < y for y in fits.values())]
-        if best:
-            return len(best) == 1 and any(label == x + best[0] for x in heads)
-    return False
+            if hit := re.fullmatch(re.escape(h) + r"(\W+[^\W\d]+\W+\d+)", r.get("label") or ""):
+                lines.setdefault(hit[1], {})[h] = str(r.get("value") or "")
+    return heads, lines
+
+
+def titles(rows):
+    """Cell -> what stands first in its row, by which people call it: "In stock Row 3" is "Honey"."""
+    heads, lines = table(rows)
+    return {h + n: line.get(heads[0], "").strip() for n, line in lines.items() for h in line}
+
+
+def in_table(label, goal, rows):
+    """Is this the cell of a table, and does he call its row by its whole name and no other row by anything? Only then nobody has to be asked. A word of the request that is also a heading, a word
+    for what is to be done, or one that is to be written there names no row, and neither does a number that is to be written."""
+    heads, lines = table(rows)
+    at = next((n for n, line in lines.items() if any(label == h + n for h in line)), None)
+    if at is None or tongue.code != "en" or BESIDE.search(goal) or stems(at) & stems(goal) - {x for x in stems(at) if x.isdigit()}:
+        return False
+    other = DOES | stems(" ".join(heads))
+    first, said = stems(INTO.split(goal, maxsplit=1)[0]) - other, {x for x in stems(goal) - other if not x.isdigit()}
+    name = stems(lines[at].get(heads[0])) - stems(" ".join(heads))
+    if not name - {x for x in name if x.isdigit()} or not name <= first:
+        return False
+    return not any(hit and not hit < name for n, line in lines.items() if n != at for v in line.values() for hit in [stems(v) & (said | first)])
 
 
 def stems(text):
     """The words of a text, so that "lamps" is "lamp" and "Maya's" is "Maya"."""
     return {re.sub(r"(?<=\w\w\w)e?s?$", "", w) for w in re.findall(r"\w+", re.sub(r"['\u2019]s\b", "", str(text or "").casefold())) if w not in words.SMALL}
+
+
+DOES = stems("set change make put take move update add remove delete raise lower increase decrease reduce reset fix correct edit enter write type adjust sell sold buy bought order use used need want get got "
+             "give have has had left let mark count check show open close closed save clear empty fill done paid unpaid new old ready finished complete completed active pending urgent high low yes true false off")
 
 
 class Guard:
@@ -421,7 +441,9 @@ class Guard:
                 self.back("row", f"{q(exact[0])} is just what the user said, and {q(label)} is more than that. Click that one, if it is what they mean")
             else:
                 same = exact
-        self.twins = same if mine and len(same) > 1 else []
+        name = titles(self.first)
+        them = [name.get(x) or x for x in same]
+        self.twins = [] if not mine or len(same) < 2 else them if len({x.casefold() for x in them}) == len(them) else same
 
     def value(self, step, row, window, app):
         value, goal, name = step.get("value"), self.goal(), json.dumps(row.get("label") or "this field", ensure_ascii=False)
