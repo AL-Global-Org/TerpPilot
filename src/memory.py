@@ -15,6 +15,7 @@ import time
 
 import effects
 import reflex
+import sent
 import tongue
 import undo
 import words
@@ -192,9 +193,9 @@ class Memory:
             raw = text
         m = KEEP.search(raw.rstrip("? ") if ASKS.search(raw) else raw)
         if m and not reflex.plain(raw[:m.start()]):
-            note = one(m[1])
+            note = one(reflex.thanked(m[1]))
             fine = 3 <= len(note.split()) <= 40 and FACT.search(note) and not LOOSE.search(note) and not words.trails(note)
-            goal = reflex.parts(reflex.gist(getattr(self.host.terppilot, "goal", "") or ""))
+            goal = reflex.parts(reflex.gist(reflex.smooth(getattr(self.host.terppilot, "goal", "") or "")))
             cut = len(goal) > 1 and raw in [p.replace("’", "'") for p in goal]           # "remember that I like to read and write" is one fact, not two requests
             return dict(do="remember", note=note[:1].upper() + note[1:]) if fine and not cut else None
         m = DROP.fullmatch(text)
@@ -292,7 +293,7 @@ class Memory:
 
     def told(self, step):
         if step["do"] == "remember":
-            return f"Noted: {step.get('note')}" + (f" (it was: {step['instead']})" if step.get("instead") else "")
+            return f"Noted: {str(step.get('note')).rstrip('.')}" + (f" (it was: {step['instead']})" if step.get("instead") else "")
         return f"Forgot: {step.get('note')}" if step["do"] == "forget" else "What I know about you"
 
     def recall(self, goal):
@@ -362,7 +363,7 @@ class Memory:
         l = self.host.terppilot
         goal, trail, r = getattr(l, "goal", goal), list(getattr(l, "trail", [])), r or {}
         last, self.last, now = self.last, None, time.time()
-        if getattr(getattr(self.host, "s", None), "hush", False) or not goal:
+        if getattr(getattr(self.host, "s", None), "hush", False) or not goal or sent.BOOK.here():
             return
         if undo.SAID.match(reflex.plain(goal)):
             if last and last["way"]:

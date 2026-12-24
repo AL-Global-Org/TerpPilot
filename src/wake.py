@@ -92,6 +92,7 @@ class Wake:
 
     def __init__(self, session):
         self.s, self.sound, self.phrase, self.told = session, queue.Queue(), "", None
+        self.spoken = False                     # what the program is given now he has said, and not typed
         self.mode = ""                          # "said": the phrase was heard, "held": the key is down. Until that is over, no other ears get the sound
         self.judge, self.spare, self.looked, self.renewed = None, 1.0, time.monotonic(), -999
         self.at = self.began = self.pressed = 0.0          # when the newest sound came in, the first of what was read last, and when the key went down
@@ -245,8 +246,9 @@ class Wake:
             self.levels.append(level)
         full = len(self.kept) > 24 + 3.5 * len(self.phrase)         # longer than anybody needs for it
         if self.quiet == REST or full:
-            heard = self.loud > 7 and self.affords() and self.hears(np.concatenate(self.kept))
-            if heard and not self.s.speakers.theirs(self.since_first(), self.at):       # a video on this PC does not begin a call
+            # A video on this PC does not begin a call. That is asked before the look, which can take seconds on a busy PC: what was playing is only remembered for eight. And where nobody can tell, he says it again
+            heard = self.loud > 7 and self.s.speakers.theirs(self.since_first(), self.at) is False and self.affords() and self.hears(np.concatenate(self.kept))
+            if heard:
                 return self.woke()
             if heard is None and not full:
                 return
@@ -309,7 +311,11 @@ class Wake:
         s.log("woke", how=self.mode)
 
         def does():
-            s.written(text[:4000])
+            self.spoken = True
+            try:
+                s.written(text[:4000])
+            finally:
+                self.spoken = False
             s.moved = time.time()               # quiet begins after his work: he hears first how it went
         threading.Thread(target=does, daemon=True).start()
         return True

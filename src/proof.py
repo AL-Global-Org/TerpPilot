@@ -29,7 +29,7 @@ HARMLESS = re.compile(r"\b(?:more|next|previous|back|forward|open|show|view|expa
 # What a button says before and after it was pressed, if that is another word altogether. "Follow" and "Following" need no list.
 PAIRS = [[x.split("|") for x in p.split(" > ")] for p in (
     "play|wiedergabe|wiedergeben|abspielen|reproducir|lecture|lire|riproduci|reproduzir|afspelen > pause|pausieren|pausa|pausar|pauzeren", "show|einblenden|mostrar > hide|ausblenden|ocultar", "expand > collapse", "start > stop",
-    "open > close", "more|mehr > less|weniger", "join > leave", "add > remove", "enter > exit", "send > sent", "connect > disconnect", "enable > disable")]
+    "open > close", "more|mehr > less|weniger", "join > leave", "folgen > folge ich|gefolgt|nicht mehr folgen", "seguir > siguiendo|dejar de seguir|seguindo|deixar de seguir", "suivre > abonné|abonnée|suivi|suivie|ne plus suivre", "segui > segui già|seguito|seguita|non seguire più", "add > remove", "enter > exit", "send > sent", "connect > disconnect", "enable > disable")]
 ACTS = {"click", "key", "set", "type", "menu", "point", "pick"}
 ELSEWHERE = re.compile(r"\b(?:log|sign)[ _-]?in\b|\b(?:signin|login|captcha|40[134]|not found|error|expired)\b", re.I)       # an address or a page like that is never where he wanted to go
 OPENS = ("Hyperlink", "ListItem", "TabItem", "TreeItem", "DataItem")        # these open something to read
@@ -44,6 +44,9 @@ bad = lambda t: bool(WRONG.search(FINE.sub("", t)))
 def turned_on(was, now):
     """Do these two names of one button say that it was pressed: "Play" and then "Pause"? True if it is on now, False if it is off, nothing if they say neither."""
     a, b = bare(was), bare(now)
+    for off, on in PAIRS:                       # the whole name, also when it got longer: "Folgen" and then "Folge ich"
+        if " ".join(a) in off and " ".join(b) in on or " ".join(a) in on and " ".join(b) in off:
+            return " ".join(b) in on
     if len(b) > len(a) or bad(now) or ELSEWHERE.search(now) or BUSY.fullmatch(now):
         return None
     for off, on in PAIRS:
@@ -107,8 +110,8 @@ class Form:
                 out[i if page else (*name, seen[name])] = r
         return out
 
-    def before(self, step, window, meant):
-        """This step comes next. meant: role and name of its control as the brain saw it. Gives what speaks against it, or nothing."""
+    def before(self, step, window, meant, saves=""):
+        """This step comes next. meant: role and name of its control as the brain saw it. saves: what it presses to save, which can also be a menu or a key, see saves.py. Gives what speaks against it, or nothing."""
         do, page, self.next = step["do"], hasattr(window, "tap"), None
         if self.at != window.at["window_id"]:
             self.clear()
@@ -118,7 +121,8 @@ class Form:
         row = window.rows.get(step.get("id")) or {}
         role, name = meant or (row.get("role"), row.get("label"))
         fills = do == "set" and role in self.BOXES or do == "click" and role in ("CheckBox", "RadioButton")
-        presses = do == "click" and role in ("Button", "SplitButton")
+        presses = bool(saves) or do == "click" and role in ("Button", "SplitButton")
+        name = name or saves
         if fills and not page and role == "Edit" and self.stirred and not self.chose:      # selecting a row has filled it in meanwhile. Asking this one box takes a hundredth of a whole reading
             try:
                 if row.get("role") == role and not row.get("is_password") and (h := knobs.own(window, row, "edit")):
@@ -195,6 +199,35 @@ class Form:
         return "".join(f". Before, {k[:80]!r} said {v[:120]!r}" for k, v in self.had.items() if k)[:500]
 
 
+class Switches:
+    """The menu commands that were chosen in this job, and whether each had a tick before the first time. A menu that a program draws itself tells its ticks only while it is open,
+    so they are read back once, when somebody has to know."""
+    key = staticmethod(lambda path: tuple(map(knobs.flat, path)))
+
+    def __init__(self):
+        self.had, self.now = {}, {}
+
+    def chosen(self, window, path, had):
+        self.had.setdefault(self.key(path), (window, path, had))
+        self.now = None
+
+    def turned(self):
+        """Those that are the other way round now, by their path: is there a tick?"""
+        if self.now is None:
+            self.now, on = {}, {}
+            for key, (window, path, had) in self.had.items():
+                try:
+                    if key[:-1] not in on:
+                        on[key[:-1]] = [], set()
+                        on[key[:-1]] = [p[-1] for p in knobs.menu(window, path[:-1]) or []], set(map(knobs.flat, window.ticks))
+                    names, there = on[key[:-1]]
+                    if (knobs.flat(names[knobs.one(path[-1], names)]) in there) != had:       # an entry that is not there any more says nothing
+                        self.now[key] = not had
+                except (ValueError, knobs.COMError):            # it is closed, or a dialog is in front of it
+                    pass
+        return self.now
+
+
 class Press:
     """The last thing that was pressed, and the window right before it."""
 
@@ -203,6 +236,7 @@ class Press:
         page = hasattr(window, "tap")
         self.did = "chose" if step["do"] == "menu" else "pressed"
         self.step, self.name, self.typed = step, " ".join(name.split())[:60], [flat(t) for _, t in sets if len(flat(t)) > 2]
+        self.home = getattr(window, "home", None)           # the window a dialog belongs to
         self.window, self.was, self.words, self.place = window.at["window_id"], state(window), {flat(t) for t in said(window)}, self.spot(window)
         self.rows, self.url = window.rows if page else {i: dict(r, value=dict(sets).get(i, r.get("value"))) for i, r in window.rows.items()}, getattr(window, "url", "")
         self.body = getattr(window, "body", None)
@@ -210,6 +244,7 @@ class Press:
         self.text = "\n".join([getattr(window, "text", "")] + [t for _, t in sets if not page])       # a normal window was not read again after it was filled in
         self.boxes, self.bad = [] if page else native.popups(self.window), {i for i, r in window.rows.items() if r.get("wrong")}
         self.ticks = {} if page or step["do"] != "menu" or step.get("id") is not None else knobs.ticks(self.window, step["path"])
+        self.switches = None                # the ones of this job, see Switches
         # A shortcut or a menu command often does its work without a trace, a button hardly ever.
         self.alone = step["do"] == "click" or step["do"] == "key" and bool(re.fullmatch(r"(?i)enter|return|space", step["keys"]))
         self.picks = step["do"] == "click" and window.rows[step["id"]]["role"] in OPENS
@@ -233,6 +268,9 @@ class Press:
 
     def tick(self):
         """What the menu says about the command that was chosen there: has it got a tick now, and did another lose it to it, as with sizes of which one holds? Nothing if the press changed no tick."""
+        if self.switches and not self.ticks:
+            on = self.switches.turned().get(Switches.key(self.step["path"]))
+            return None if on is None else (on, False)
         now, name = self.ticks and knobs.ticks(self.window, self.step["path"]), self.ticks and knobs.flat(self.step["path"][-1])
         if not now or name not in now or now[name] == self.ticks.get(name):
             return None
@@ -358,6 +396,10 @@ class Press:
         """Does it say itself that it is not done yet? After ten seconds of that nobody waits for it any more."""
         self.slow = self.slow or time.perf_counter()
         return time.perf_counter() - self.slow < 10 and any(BUSY.fullmatch(t) for t in self.new(window).values())
+
+    def nothing(self, window):
+        """Is everything exactly as it was before the press?"""
+        return not self.sure and (self.spot(window), state(window), {flat(t) for t in said(window)}) == (self.place, self.was, self.words)
 
     def moved(self, window):
         """Is anything different since the press? A number alone counts once it stands still: a clock or a counter runs anyway."""

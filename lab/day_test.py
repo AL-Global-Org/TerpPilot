@@ -69,7 +69,7 @@ def main():
     system.Clip = Clip; system.places = lambda: {k: [ROOT / k.capitalize()] for k in ("documents", "desktop", "downloads", "pictures")} | dict(screenshots=[ROOT / "Pictures"])
     quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), dict(log_message=lambda *a: None))
     web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(quiet, directory=str(Path(__file__).parent))); threading.Thread(target=web.serve_forever, daemon=True).start()
-    only, pushed = set(), []; server = app.Server(port=int(os.environ.get("TERPPILOT_PORT", 47741)), only=only, logs=ROOT / "data" / "calls"); server.run(); server.prepare(); s = server.session
+    only, pushed = set(), []; server = app.Server(port=int(os.environ.get("TERPPILOT_PORT") or lc.port()), only=only, logs=ROOT / "data" / "calls"); server.run(); server.prepare(); s = server.session
     def drain():
         while True:
             m = server.seen.get()[1]; pushed.append(m)

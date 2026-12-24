@@ -134,6 +134,7 @@ def box():
 
 def gate():
     """What the gate says to each tool call, without Claude."""
+    r = json.dumps(W.Claude.mcp(None, dict(id=1, method="tools/list"))); check("the agent is told which tools it has", all(f'"name": "{x}"' in r for x in ("run", "move", "delete", "finish", "split")), r[:200])
     if still:                                   # run often, so nothing of it stays in the Recycle Bin
         from win32com.shell import shell
         shell.SHFileOperation = lambda what: shutil.rmtree(what[2])
@@ -166,6 +167,12 @@ def gate():
     except ValueError:
         check("no network drives", True)
     check("the original is kept before an edit", (w.own / "before/1-a.txt").read_text() == "a")
+    host.said, host.yes, host.asked = "Have an agent compare these three laptops while I keep working.", False, []; t = Pretend(host); before = len(t.all)
+    x = begun(t, name="three laptops", ask="compare the three laptops"); check("the sentence of the front page starts one, and no question holds it up", len(t.all) == before + 1 and x.state == "working" and not host.asked, (x.state, host.asked))
+    host.said = "read me this page"
+    try: t.serve(dict(do="work", act="start", name="nobody asked", ask="compare the three laptops"), None); said = "started"
+    except W.pc.Trouble as e: said = str(e)
+    check("and a page that wants one while he said something else has to wait for his yes, which was a no", len(host.asked) == 1 and "did not say yes" in said, (said, host.asked)); t.close()
     host.yes, host.asked = False, []
     his = named / "del.txt"
     his.write_text("x")

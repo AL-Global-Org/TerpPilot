@@ -18,9 +18,10 @@ import unicodedata
 import page                                 # first: it decides how COM runs in this program
 import comtypes
 import effects
+import gaming
 import habits
 import undo
-from across import COLUMN, GRID, ITEM, ROW, Across, Table, alike, flat
+from across import BROWSERS, COLUMN, GRID, ITEM, ROW, Across, Table, alike, flat
 from listen import whole
 from pilot import Stop
 from office import MANY, boxed, called, cut, letters, number
@@ -28,6 +29,7 @@ from pc import Declined, Trouble
 
 U, client = page.U, page.client
 HOST = "https://docs.google.com"
+TITLE = re.compile(r"(?i)[ -]+(?:google (?:sheets|tabellen)|planilhas google|fogli google|hojas de c\u00e1lculo de google)$")       # what a tab with a sheet is called, in the languages of languages.toml
 FILE = r"/(?:a/[\w.-]+/|u/\d+/)?(spreadsheets|document)/(?:u/\d+/)?d/(?!e/)[\w-]+(?=/(?:edit|view)\b)"
 SPAN = 30066, 30067                         # over how many rows and columns a cell goes
 PUT = re.compile(r"(?i)\W*(?:(?:(?:can|could) you|please|okay|ok|just)\W+)*(?:put|enter|type|write) (?P<v>-?[$€£]?-?\d(?:[\d.,]*\d)?%?) (?:in|into)(?: cell)? (?P<at>[a-z]{1,2} ?[1-9]\d{0,4})(?:,? please)?[.!?]?")
@@ -153,6 +155,20 @@ class Sheet(Table):
         cols = range(c0, min(c1, self.wide - 1) + 1)
         rows = [(n, [self.text(n, c) for c in cols]) for n in range(r0 + 1, min(r1 + 1, self.high - 1) + 1)]
         return [" | ".join(["row"] + [letters(c) for c in cols])] + [f"{n} | " + " | ".join(x) for n, x in rows if any(x)]
+
+    def block(self, at=1):
+        """The list in this sheet, its headings first, as (row, texts): the one around that row, or the first one. Two empty rows end a list."""
+        rows, lists, gap = [(n, [self.text(n, c) for c in range(self.wide)]) for n in range(1, self.high)], [[]], 0
+        for n, texts in rows:
+            gap = 0 if any(texts) else gap + 1
+            if gap == 2:
+                lists.append([])
+            if not gap:
+                lists[-1].append((n, texts))
+        lettered = lambda texts: sum(bool(re.search(r"[^\W\d_]", x)) for x in texts) > 1
+        lists = [some[next((i for i, (_, texts) in enumerate(some[:10]) if lettered(texts)), len(some)):] for some in lists]        # what stands above the headings is a title
+        lists = [some for some in lists if len(some) > 1]
+        return next((some for some in lists if some[0][0] <= at <= some[-1][0]), lists[0] if lists else [])
 
     # what fill in across.py needs of a table that it writes to
     same = staticmethod(held)
@@ -319,6 +335,48 @@ For a question about the text use page."""
         window.steady()
         self.kept[hwnd] = key, time.time(), window.glimpse(), found
         return found
+
+    def opened(self):
+        """The sheets that are open in his browsers: (window, tab or None, what the file is called). None: that window has no tabs."""
+        out = []
+        for x in self.host.desktop.windows():
+            if x["app_name"].casefold() in BROWSERS and not gaming.closed(x["window_id"]):          # what he keeps private is not named to anybody
+                out += [(x, t, TITLE.sub("", t["label"])) for t in page.tabs(x["window_id"]) if TITLE.search(t["label"])]
+        return out
+
+    def rows(self, name=""):
+        """The rows of a sheet that is open, its headings first, and what the file is called. A tab that is not showing comes up for that, and then his own one is put back."""
+        found = self.opened()
+        said = words(name).split()
+        hits = [s for s in found if words(s[2]).split() == said] or [s for s in found if set(said) <= set(words(s[2]).split())]
+        if len(hits) != 1:
+            names = ", ".join(json.dumps(s[2][:60], ensure_ascii=False) for s in (hits or found)[:6])
+            raise Trouble(f"{'more than one Google sheet fits that' if hits else 'no Google sheet of that name is open'}: {names}. Ask him which one" if found else "I see no Google sheet that is open")
+        x, tab, title = hits[0]
+        return self.read_tab(x, tab["id"]).all().block(), title
+
+    def read_tab(self, x, id):
+        """The sheet in this tab of a window, all of it."""
+        tab = next((t for t in page.tabs(x["window_id"]) if t["id"] == id), None)
+        if tab is None:
+            raise Trouble("the tab with the sheet is closed")
+        eyes = Across(self.host)
+
+        def whole(window, where):
+            if not undo.until(lambda: self.fits(window.read(), "spreadsheets"), 3):
+                raise Trouble("that tab shows no Google sheet")
+            return self.whole(window)
+        eyes.whole = whole
+        d = self.host.desktop
+        his = next(iter(d.windows()), x)
+        behind = his["window_id"] != x["window_id"]
+        if behind:                                  # a browser opens no tab in a window that is behind another one
+            d.front_of(x)
+        try:
+            return eyes.glimpse(d.at(x).read(), tab, "")
+        finally:
+            if behind:
+                d.front_of(his)
 
     def tabs(self, window):
         """What the sheets of this file are called: (the one that shows, the others)."""

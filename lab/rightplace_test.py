@@ -146,7 +146,7 @@ SAID = "Dear Anna, the diagnosis is not good.", "Please tell nobody before Frida
 def dictate_(runs=5):
     import dictate
     s = session(); d, press, clip = s.desktop, [False], []; d.watching = False; time.sleep(.3)
-    def touched(_): was, press[0] = press[0], False; return was
+    def touched(s): was, press[0] = press[0], False; return was and s.desktop.front
     real, dictate.touched = getattr(dictate, "touched", None), touched
     dictate.privacy.names.shut = lambda *a: False; dictate.Box.before = lambda self, n: self.window.text[-n:]
     dictate.Box.here = lambda self, session: d.front == self.window.at["window_id"]
@@ -192,7 +192,7 @@ def real(runs=5):
     import desk as windows, dictate, dictate_test, lab_chrome as lc, page
     from hands import Hands; from pilot import TerpPilot, Window
     native.kind = KIND; soak.subprocess.Popen = soak.real; h = Hands("rightplace"); press = [False]
-    def touched(_): was, press[0] = press[0], False; return was
+    def touched(s): was, press[0] = press[0], False; return was and s.desktop.front
     dictate.touched = touched; k = windows.Desk("pad", "pad.ps1"); one = next(x for x in h.call("list_windows")["data"]["windows"] if x["pid"] == k.pid and x["title"])["window_id"]
     web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), type("Quiet", (http.server.SimpleHTTPRequestHandler,), dict(log_message=lambda *a: None, __init__=lambda s, *a: http.server.SimpleHTTPRequestHandler.__init__(s, *a, directory=str(Path(__file__).parent)))))
     threading.Thread(target=web.serve_forever, daemon=True).start(); p, two = lc.start(h, f"http://127.0.0.1:{web.server_port}/write.html"); time.sleep(1.5)

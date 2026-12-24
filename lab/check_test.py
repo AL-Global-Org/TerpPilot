@@ -6,7 +6,7 @@ import _thread, contextlib, io, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); sys.stdout.reconfigure(encoding="utf-8")
 import check as c
-TOP, JS = Path(tempfile.mkdtemp(prefix="check-")), Path(tempfile.mkdtemp(prefix="check-")); good = bad = 0
+TOP, JS = Path(tempfile.mkdtemp(prefix="check Zoë-")), Path(tempfile.mkdtemp(prefix="check-")); good = bad = 0
 
 
 def check(name, ok, seen=""):
@@ -48,11 +48,31 @@ if c.shutil.which("git"):
     put(".gitignore", "data/\n.venv/\n"); subprocess.run(["git", "init", "-q", str(TOP)], creationflags=c.HIDE); here = [p.relative_to(TOP).as_posix() for p in c.files(TOP)]
     check("nor in a clone, and a new file is", here == [".gitignore", "src/a.py"], here)
 
+# ---- what two files have to say alike: the project as it is, with one thing changed that a merge can lose
+sys.path.insert(0, str(c.SRC)); import parts
+PANEL, SETUP, FRONT = (c.where(x).read_text("utf-8-sig") for x in ("ui/panel.html", "setup.example.toml", "README.md")); CODE = {p.name: p.read_text("utf-8-sig") for p in c.SRC.glob("*.py")}
+def without(text, a, b=""):
+    assert a in text, f"this test no longer finds {a!r}"; return text.replace(a, b, 1)
+nav = c.re.search(r'<button[^>]*data-page="memory".*?</button>', PANEL, c.re.S)[0]
+for what, rows, says in (
+        ("a page without its button at the side", lambda: c.pages(without(PANEL, nav)), "no button at the side opens the page memory"), ("a button whose page was lost", lambda: c.pages(without(PANEL, "\nmemory(){", "\nold_memory(){")), "V has no memory()"),
+        ("a button that opens the wrong page", lambda: c.pages(without(PANEL, "'memory','usage'", "'usage'")), "go() does not know it"),
+        ("a part of the settings that is made and not shown", lambda: c.pages(PANEL + "\nout.lost=group('x')"), "the part lost of the settings is made and never shown"), ("one that is shown and not made", lambda: c.pages(PANEL + "\nP.lost"), "shown and never made"),
+        ("a list at the side that is gone", lambda: c.pages("<p>x</p>"), "has no list of pages"), ("a button that nobody listens to", lambda: c.switches(PANEL + "\nsend({t:'lost thing'})", CODE), "sends 'lost thing'"),
+        ("a switch that is not kept", lambda: c.switches(PANEL + "\nsend({t:'set',lost:1})", CODE), "a switch 'lost'"),
+        ("a setting that the example does not show", lambda: c.settings(SETUP + "\n", CODE, type("P", (), dict(vars(parts), FIELDS=dict(parts.FIELDS, brain=dict(parts.FIELDS["brain"], lost=str))))), "does not show lost, which can be set in [brain]"),
+        ("one that nothing reads", lambda: c.settings(SETUP, CODE, type("P", (), dict(vars(parts), FIELDS=dict(parts.FIELDS, brain=dict(parts.FIELDS["brain"], unheard=str))))), "nothing in the code reads unheard"),
+        ("one that the example shows and nobody takes", lambda: c.settings(without(SETUP, "[brain]", "[brain]\n# lost = 1"), CODE, parts), "shows lost in [brain]"),
+        ("one that the code reads and nobody can set", lambda: c.settings(SETUP, dict(CODE, x="setup['brain'].get('lost')"), parts), "the code reads lost in [brain]"),
+        ("a sentence on the front page that no test says", lambda: c.sentences(FRONT + '\n', ["nothing"]), "tells people to say")):
+    got = rows(); check(f"found: {what}", any(says in x for _, x in got), got)
+got = c.whole(); check("and the project as it is has none of them", not got, got)
+
 # ---- running
 c.LAB = c.TOP = TOP
 once = "import os, sys\nfrom pathlib import Path\np = Path(__file__).with_suffix('.ran'); n = p.read_text() if p.exists() else ''; p.write_text(n + 'x')\n"
 put("good_test.py", "print('1/1')\n"); put("wrong_test.py", "print('FAIL it adds up')\nraise SystemExit(1)\n"); put("busy_test.py", once + "print('' if n else 'FAIL in time')\nsys.exit(not n)\n"); put("rules.py", once + "print('FAIL a yes')\nsys.exit(1)\n")
-put("own_test.py", "import os, tempfile\nassert os.environ['TEMP'] in tempfile.mkdtemp() and 'none.toml' in os.environ['TERPPILOT_SETUP']\n")
+put("own_test.py", "import os, tempfile\nassert os.environ['TEMP'] in tempfile.mkdtemp() and 'none.toml' in os.environ['TERPPILOT_SETUP'] and os.environ['TERPPILOT_LAB']\n")
 with contextlib.redirect_stdout(io.StringIO()) as told: out = c.tests(["good_test.py", "wrong_test.py", "busy_test.py", "rules.py", "own_test.py"], TOP)
 check("a real mistake fails, a busy moment does not", sorted(out) == ["rules.py", "wrong_test.py"], out)
 check("both are told, with what went wrong", all(x in told.getvalue() for x in ("exit 1, twice\n      FAIL it adds up", "at the second try. The first said:\n      FAIL in time")), told.getvalue())

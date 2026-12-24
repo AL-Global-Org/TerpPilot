@@ -9,23 +9,25 @@
     python lab/bench.py check FILE ...                                              are these records whole, and does the score follow from what was in the windows?
     python lab/bench.py claude claude-sonnet-5-6 aloud                              typed and said aloud side by side, see lab/spoken.py. "nobody aloud": only what the ears make of it
 
-Add only="form;web pages" for some of the groups or tasks, runs=3 for the whole test three times, set=second for the jobs that are kept out of tuning.
-Everything but `hand` runs on an invisible desktop, so you can go on working.
+Add only="form;web pages" for some of the groups or tasks, runs=3 for the whole test three times, set=second for the jobs that are kept out of tuning, set=2 for 24 other jobs of the same kinds
+(lab/practice2). extra=temperature:0 is passed on to a model at home. Everything but `hand` runs on an invisible desktop, so you can go on working.
 """
 from here import LAB, ROOT, SCRATCH
 import copy, ctypes, functools, hashlib, http.server, json, os, queue, re, statistics as st, subprocess, sys, threading, time
 from pathlib import Path
-sys.path[:0] = [ROOT, LAB, LAB + "/practice"]
+sys.path[:0] = [ROOT, LAB, LAB + "/practice", LAB + "/practice2"]
 sys.stdout.reconfigure(encoding="utf-8")
 import bench_sums as sums
 from tasks import TASKS, digits, exactly, flat, number, says
-HERE = Path(__file__).resolve().parent; PRACTICE = HERE / "practice"; LIMIT = 150        # seconds for one task
-VERSION = hashlib.sha256(b"".join(p.read_bytes().replace(b"\r", b"") for p in sorted(PRACTICE.iterdir()) if p.is_file())).hexdigest()[:8]
+HERE = Path(__file__).resolve().parent; PRACTICE = HERE / "practice"; SECOND = HERE / "practice2"; LIMIT = 150        # seconds for one task
+stamp = lambda folder: hashlib.sha256(b"".join(p.read_bytes().replace(b"\r", b"") for p in sorted(folder.iterdir()) if p.is_file())).hexdigest()[:8]
+VERSION = stamp(PRACTICE)
 
 
 def jobs(which=""):
-    """The jobs of a set and its version: the first set, "second" (packed, see bench_sums.py), or a file with jobs of your own."""
+    """The jobs of a set and its version: the first set, "2" (practice2), "second" (packed, see bench_sums.py), or a file with jobs of your own."""
     if not which: return TASKS, VERSION
+    if which == "2": from tasks2 import TASKS as more; Office.files = SECOND; return more, f"{VERSION}+{stamp(SECOND)}"
     file = HERE / "second.txt" if which == "second" else Path(which); todo = sums.packed(file) if file.suffix == ".txt" else json.loads(file.read_text("utf-8")); version = f"{VERSION}+{hashlib.sha256(sums.plain(todo)).hexdigest()[:8]}"
     rules = {"?digits": lambda x: digits(*x), "?number": number, "?exactly": exactly, "?says": lambda x: says(*x["words"], never=x.get("never", ()), least=x.get("least", 5), most=x.get("most", 150)), "?any": lambda x: tuple(map(meant, x)), "?anything": lambda x: lambda y: True}
     def meant(x):           # a file cannot hold a function, so it names one: {"?digits": ["+34915550188"]}
@@ -53,7 +55,7 @@ def shown(pid):
 
 class Office:
     """Opens the windows of one task and knows what is really in them."""
-    pages, site = {}, None
+    pages, site, files = {}, None, PRACTICE
 
     def __init__(self, task, folder):
         import lab_chrome
@@ -64,11 +66,11 @@ class Office:
         try:
             for i, w in enumerate(w for w in task["windows"] if not w.startswith("web ")):
                 name, _, options = w.partition(":"); path = folder / f"{name}-{os.getpid()}-{time.time_ns()}.json"
-                self.opened.append((name, path, subprocess.Popen(["pwsh", "-NoProfile", "-STA", "-File", str(PRACTICE / "windows.ps1"), "-Window", name, "-State", str(path), "-Options", options, "-X", str(120 + 260 * i), "-Y", str(90 + 60 * i)],
+                self.opened.append((name, path, subprocess.Popen(["pwsh", "-NoProfile", "-STA", "-File", str(self.files / "windows.ps1"), "-Window", name, "-State", str(path), "-Options", options, "-X", str(120 + 260 * i), "-Y", str(90 + 60 * i)],
                                                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)))
             for w in web:
                 name, _, options = w.partition(":"); self.web = f"{time.time_ns()}"; Office.pages[self.web] = dict(window=name, n=0, data={}, log=[])
-                page = "shop.html" if name == "shop" else "town.html"
+                page = "practice2/village.html" if self.files == SECOND else "shop.html" if name == "shop" else "town.html"
                 pid, _ = lab_chrome.reuse(NoHands(), f"{Office.address()}/{page}?page={name}&name={name}&options={options}&run={self.web}"); self.windows += shown(pid)
             end = time.time() + 30
             while not all(p.exists() for _, p, _ in self.opened) or self.web and not Office.pages[self.web]["n"]:
@@ -88,7 +90,7 @@ class Office:
                     got, run = json.loads(self.rfile.read(int(self.headers["Content-Length"]))), self.path.rpartition("/")[2]
                     if run in cls.pages and got["n"] > cls.pages[run]["n"]: cls.pages[run] = got
                     self.send_response(204); self.end_headers()
-            cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(PRACTICE)))
+            cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(PRACTICE if cls.files == PRACTICE else HERE)))
             cls.site.handle_error = lambda *a: None         # a browser that is closed in the middle of a sentence
             threading.Thread(target=cls.site.serve_forever, daemon=True).start()
         return f"http://127.0.0.1:{cls.site.server_port}"
@@ -208,7 +210,7 @@ class Planner(Nobody):
         except Exception as e: return dict(end="error", say="", trouble=[*self.trouble, bare(e)])
         finally: clock.cancel()
         self.talk = (self.talk + [f"user: {goal}", f"assistant: {r['say']}"])[-6:]
-        return dict(end=r["status"], say=r["say"], steps=[{k: v for k, v in s.items() if k != "ms"} for s in r["steps"]], calls=r["calls"], repairs=r["repairs"], trouble=self.trouble, own_first_ms=r["first_action_ms"], own_total_ms=r["total_ms"], **({"why": r["why"]} if r.get("why") else {}))
+        return dict(end=r["status"], say=r["say"], steps=[{k: v for k, v in s.items() if k != "ms"} for s in r["steps"]], calls=r["calls"], repairs=r["repairs"], trouble=self.trouble, own_first_ms=r["first_action_ms"], own_total_ms=r["total_ms"], rounds=self.L.clock, **({"why": r["why"]} if r.get("why") else {}))
     def over(self):
         if getattr(self, "desk", None): self.desk.watching = False; self.brain.close(); self.desk = None
     def close(self): self.hands.close()
@@ -362,7 +364,7 @@ def check(file, which=None):
 
 
 AGAIN = {"other fields change": ['click <Save sign-up>\nlook', 'done "Done."']}        # TerpPilot holds this press back once and says why. A hasty one presses again
-HASTY = {"not accepted": "nothing done", "not saved the first time": "nothing done"}            # here the window refuses the hasty one, and it does not notice
+HASTY = dict.fromkeys(("not accepted", "not saved the first time", "other unit", "another room"), "nothing done")            # here the window refuses the hasty one, and it does not notice
 def proves(kind, todo, results):
     """Is the test itself right? What each stand-in has to get, job by job. A job that broke off proves nothing."""
     done = {x["task"]: x for x in results}
@@ -376,7 +378,7 @@ def proves(kind, todo, results):
 
 def main():
     given = sys.argv[1:]; cut = given.index("--") if "--" in given else len(given); given, theirs = given[:cut], given[cut + 1:]
-    args = [a for a in given if not a.startswith(("only=", "effort=", "runs=", "set=")) and a not in ("-v", "here", "aloud")]
+    args = [a for a in given if not a.startswith(("only=", "effort=", "runs=", "set=", "extra=")) and a not in ("-v", "here", "aloud")]
     if not args or args[0] not in ("claude", "codex", "api", "local", "command", "hand", "key", "hasty", "nobody", "table", "check"): sys.exit(__doc__)
     kind = args[0]; which = next((a[4:] for a in given if a.startswith("set=")), ""); runs = int(next((a[5:] for a in given if a.startswith("runs=")), 1))
     if runs < 1: sys.exit("runs= needs a number from 1 up.")
@@ -408,6 +410,7 @@ def main():
     else:
         import parts; from brain import DEFAULT, make as brain_of; from pilot import DESK, SYSTEM
         model = args[1] if len(args) > 1 else DEFAULT; where = next((a for a in args if a.startswith("http")), None); effort = {"effort": a[7:] for a in given if a.startswith("effort=")}
+        if extra := {k: json.loads(v) for k, _, v in (a[6:].partition(":") for a in given if a.startswith("extra="))}: effort["extra"] = extra
         setup = dict(brain=parts.mind(dict(use=dict(codex="chatgpt").get(kind, kind), model=model, **({"address": where} if where else {}), **effort), 0, parts.FILE))
         def fresh(task): b = brain_of("brain", SYSTEM + DESK, setup=setup); b.ask('Warm up. Reply with {"do":"look"} only.'); return b
         who = Planner(dict(name="TerpPilot", model=model, **effort), fresh)

@@ -9,6 +9,8 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import silent
+
 HERE = Path(__file__).resolve().parent
 FILE = Path(os.environ.get("TERPPILOT_SETUP") or HERE.parent / "data" / "setup.toml")
 BRAINS = ("claude", "chatgpt", "api", "local")
@@ -197,6 +199,7 @@ def leaves(setup=None):
     if "Anthropic" not in to and "workers" in addons(["workers"], s):
         to.append("Anthropic, for your background agents")
     sky = " If you ask for the weather, the town goes to Open-Meteo.com." if addons(["weather"], s) else ""
+    sky += " Once a day it asks GitHub for the newest version of TerpPilot, unless you turned that off, and nothing about you goes along." if addons(["renew"], s) and not stays(s) else ""           # see renew.py: with every part here it only looks when he asks
     other = s["addons"].get("extra", [])
     theirs = f" What somebody else's add-on sends is up to its author: {', '.join(other)}." if other else ""
     ran = list(s.get("servers") or {}) if "servers" in addons(["servers"], s) else []
@@ -226,9 +229,12 @@ def told(setup=None, whose="your"):
                 ears=server(s["ears"]) if s["ears"]["use"] == "server" else dict(auto="the best this PC can run", elevenlabs=f"ElevenLabs Scribe v3 Live, with {whose} own key", large="the large model", small="the small model", tiny="the smallest model", off="off")[s["ears"]["use"]])
 
 
-def about(setup=None):
+def about(setup=None, short=False):
     """For questions about TerpPilot itself. Without it, the planner said it could not confirm that TerpPilot works with local models."""
     t = told(setup, "their")
+    if short:
+        return (f"\n\nabout: you are TerpPilot (Terp), a free, open source Windows assistant by OnlyTerp. Brain: a Claude or ChatGPT plan, an API key or a local model. "
+                f"This copy: {t['brain']}; voice {t['voice']}. More: licence, all it can do.")
     return ("\n\nAbout yourself, only for when somebody asks: TerpPilot, called Terp, is a free voice assistant for Windows by OnlyTerp, open source under Apache 2.0, at github.com/OnlyTerp/TerpPilot. "
             "Its brain can be a Claude plan, a ChatGPT plan, any model with an API key, or a local model through Ollama, LM Studio, llama.cpp or vLLM. Its voice can be ChatGPT's, one on the PC itself, or a speech server of their own, which can hear as well. With all of it on the PC, nothing leaves the PC. "
             "It works in apps and browsers in the background, draws on the screen, messages other AI agents and runs its own, and other agents can use it through MCP. It asks before it sends, posts, buys or deletes. "
@@ -253,7 +259,7 @@ def reaches(setup=None):
     """Everything outside this program that has to be there."""
     s = setup or now()
     out = [where(s["brain"]), where(s["thinker"])]
-    if s["voice"]["use"] == "chatgpt":
+    if s["voice"]["use"] == "chatgpt" and not silent.on:
         out.append(VOICE)
     return list(dict.fromkeys(out))
 

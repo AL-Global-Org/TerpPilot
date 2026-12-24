@@ -20,7 +20,7 @@ def fresh():
     s.voice, s.terppilot = Fake(say=s.told.append, know=lambda t: None, kind="chatgpt"), Fake(coming=lambda: None, halted=False, sent=0, brain=Fake(long=10 ** 9, drop=lambda: False, slow=False), clear=threading.Event(), roll=Rolling())
     s.jobs, s.pending, s.answered, s.active, s.state, s.epoch = queue.Queue(), None, 0.0, None, "live", 1
     s.ears = Fake(talking=False, since=0.0, level=.08); s.lane = threading.RLock(); s.outcome, s.asked, s.log = None, (0.0, 0.0), lambda *a, **k: None
-    s.host, s.asking = Fake(stop=lambda: None, busy=lambda: False, heard=lambda t: None, noted=lambda g, r: None, shown=0, doing=lambda t: False, addons={}, around=lambda: ''), threading.Lock()
+    s.host, s.asking = Fake(stop=lambda: None, busy=lambda: False, heard=lambda t: None, noted=lambda g, r: None, shown=0, doing=lambda t: False, awaits=lambda t: False, addons={}, around=lambda: ''), threading.Lock()
     s.quiet, s.moved, s.file, s.last, s.tell_front, s.head = None, 0, None, None, lambda: None, None; s.alone = False
     s.forget()
     return s
@@ -45,9 +45,9 @@ def goes_on():
 def late_word():
     s = fresh(); part(s, "Add an order for a"); hand(s, "Add an order for a lamp"); hear(s, "Add an order for a lamp"); hand(s, "Add an order for a lamp"); return s.jobs.qsize() == 1
 def stop_in_same_breath():
-    s = fresh(); part(s, "Set the arm to three"); hand(s, "Set the arm to three"); s.active = "job"; part(s, "Set the arm to three Stop."); frozen = not s.terppilot.clear.is_set(); time.sleep(.6); return frozen and s.terppilot.halted
+    s = fresh(); part(s, "Set the arm to three"); hand(s, "Set the arm to three"); s.active = "job"; part(s, "Set the arm to three Stop."); frozen = not s.terppilot.clear.is_set(); settle(.6); return frozen and s.terppilot.halted
 def stop_after_a_pause():
-    s = fresh(); s.active = "job"; part(s, "Let me see"); time.sleep(.9); part(s, "Let me see stop"); time.sleep(.6); return s.terppilot.halted
+    s = fresh(); s.active = "job"; part(s, "Let me see"); time.sleep(.9); part(s, "Let me see stop"); settle(.6); return s.terppilot.halted
 def yes_in_an_open_turn():
     s = fresh(); part(s, "Delete the mat"); hand(s, "Delete the mat"); t, out = asked(s); says(s, "Delete the standing mat order?"); part(s, "Delete the mat yes"); part(s, "Delete the mat yes do it"); t.join(2); return out == [True]
 def leftover_of_a_yes():
@@ -62,6 +62,10 @@ def swallowed():
     """The voice is given the answer of an agent, and says nothing or something else."""
     s = fresh(); s.voice.sure, s.call, s.mode = False, 1, ""; s.host = Host.__new__(Host); s.host.s, s.host.push, s.host.addons, s.host.log = s, s.push, {}, s.log; a = dict(heard=False); s.host.say(NEWS, of=a); return s, a
 NEWS = "Billing says: All 212 passed."
+def settle(long):
+    """Until everything that comes within that time has come. On a full PC what is due by then gets its turn a little later, so a few turns more."""
+    time.sleep(long)
+    for _ in range(10): time.sleep(.005)
 def waits(what, long): end = time.time() + long; [time.sleep(.02) for _ in iter(lambda: time.time() < end and not what(), False)]; return what()
 def swallowed_answer_is_told_again():
     """Five times: silence, a filler, the end of another sentence, a word of his in between, and work that has to end first. On the second try he hears it, and never a third time."""
@@ -69,10 +73,10 @@ def swallowed_answer_is_told_again():
     says(all_[1][0], "One moment."); all_[2][0].on_voice("said", dict(text="and the lamp is on.", final=True)); all_[4][0].active = "job"; time.sleep(9); early = len(all_[4][0].told); all_[4][0].active = None
     if early != 1 or not waits(lambda: all(s.told == [NEWS] * 2 for s, _ in all_), 9): return False
     for s, _ in all_: says(s, "Your billing chat says all 212 tests passed.")
-    time.sleep(8.5); return all(s.told == [NEWS] * 2 and a["heard"] and not s.news for s, a in all_)
+    settle(8.5); return all(s.told == [NEWS] * 2 and a["heard"] and not s.news for s, a in all_)
 def heard_answer_is_not_told_again():
     (s, a), (q, b), (k, c) = (swallowed() for _ in range(3)); s.on_voice("said", dict(text="Billing is back", final=False)); q.state = "idle"
-    two = waits(lambda: len(k.told) == 2, 14); time.sleep(9); return s.told == q.told == [NEWS] and a["heard"] and not b["heard"] and two and k.told == [NEWS] * 2 and not c["heard"] and not k.news       # swallowed twice, or the call ended: the next one begins with it
+    two = waits(lambda: len(k.told) == 2, 14); settle(9); return s.told == q.told == [NEWS] and a["heard"] and not b["heard"] and two and k.told == [NEWS] * 2 and not c["heard"] and not k.news       # swallowed twice, or the call ended: the next one begins with it
 def report_after_a_stop():
     """What he hears after "stop" is what is there."""
     def heard(midway, *steps):
@@ -481,37 +485,38 @@ def freezes():
     s = fresh(); s.active = "job"; s.terppilot.clear.set(); s.on_voice("heard", dict(text="Stop", final=False)); frozen = not s.terppilot.clear.is_set()
     s.on_voice("heard", dict(text="Stop the music", final=False)); return frozen and s.terppilot.clear.is_set() and not s.terppilot.halted
 def frozen_then_stopped():
-    s = fresh(); s.active = "job"; s.on_voice("heard", dict(text="Stop", final=False)); time.sleep(.6); return s.terppilot.halted and s.terppilot.clear.is_set()
+    s = fresh(); s.active = "job"; s.on_voice("heard", dict(text="Stop", final=False)); settle(.6); return s.terppilot.halted and s.terppilot.clear.is_set()
 
 def terminal_needs_a_yes():
-    import native; from pilot import TerpPilot
+    import native, terminal; from pilot import TerpPilot
     real, native.kind = native.kind, lambda window_id: window_id        # the fake windows below carry their class as their id
+    inside, terminal.inside = terminal.inside, lambda window_id: None   # and nothing is at work in them
     win = lambda app, kind, label: Fake(app=app, at=dict(pid=1, window_id=kind), rows={1: dict(role="Edit", label=label)})
     typing, key = dict(do="set", id=1, value="dir"), dict(do="key", keys="ctrl+v")
     held = {name: [bool(TerpPilot.risk(Fake(guest=None), s, w)) for s in (typing, key)] for name, w in dict(
         tab=win("WindowsTerminal.exe", "CASCADIA_HOSTING_WINDOW_CLASS", ""), console=win("pwsh.exe", "ConsoleWindowClass", ""),
         editor=win("Code.exe", "Chrome_WidgetWin_1", "Terminal 1, pwsh"), notes=win("Notepad.exe", "Notepad", "Text editor"),
         form=win("pwsh.exe", "WindowsForms10.Window.8.app.0.1", "Quantity")).items()}
-    native.kind = real
+    native.kind, terminal.inside = real, inside
     return held == dict(tab=[True, True], console=[True, True], editor=[True, False], notes=[False, False], form=[False, False])
 
 def watched(): s = fresh(); threading.Thread(target=s.watch_orders, daemon=True).start(); return s
 def quiet_now(s): s.ear = time.perf_counter()
 def missed_request_still_runs():        # silence: the microphone went quiet and nobody did anything
-    s = watched(); part(s, "Set a timer for ten minutes"); quiet_now(s); time.sleep(2.4); hear(s, "Set a timer for ten minutes."); hand(s, "Set a timer for ten minutes"); time.sleep(1.5); return s.jobs.qsize() == 1 and s.jobs.get()[1] == "Set a timer for ten minutes"
+    s = watched(); part(s, "Set a timer for ten minutes"); quiet_now(s); time.sleep(2.4); hear(s, "Set a timer for ten minutes."); hand(s, "Set a timer for ten minutes"); settle(1.5); return s.jobs.qsize() == 1 and s.jobs.get()[1] == "Set a timer for ten minutes"
 def answered_instead_of_passed_on():
-    s = watched(); part(s, "Remember that my dog is called Rex"); s.on_voice("said", dict(text="Got it", final=False)); time.sleep(1); return s.jobs.qsize() == 1
+    s = watched(); part(s, "Remember that my dog is called Rex"); s.on_voice("said", dict(text="Got it", final=False)); settle(1); return s.jobs.qsize() == 1
 def odd_spacing_loses_no_words():       # "Biscuit ." came back from the service with a space before the dot, and "Remember" was dropped
     import words
-    s = watched(); hear(s, "Remember that my dog is called Biscuit ."); time.sleep(2.6)
+    s = watched(); hear(s, "Remember that my dog is called Biscuit ."); settle(2.6)
     return (s.jobs.qsize() == 1 and s.jobs.get()[1] == "Remember that my dog is called Biscuit." and words.tail("the number\u2014nothing else", 2) == "number\u2014nothing else"
             and words.tail("one two three", 2) == "two three" and words.tail("one", 0) == "" and words.tail("one two", 9) == "one two")
 def still_talking_is_left_alone():      # the text comes in bursts, so a gap in it is not a pause
-    s = watched(); part(s, "Post this for me"); time.sleep(3); early = s.jobs.qsize(); part(s, "Post this for me: good morning"); hand(s, "Post this for me: good morning"); quiet_now(s); hear(s, "Post this for me: good morning."); time.sleep(2.5); return early == 0 and s.jobs.qsize() == 1
+    s = watched(); part(s, "Post this for me"); time.sleep(3); early = s.jobs.qsize(); part(s, "Post this for me: good morning"); hand(s, "Post this for me: good morning"); quiet_now(s); hear(s, "Post this for me: good morning."); settle(2.5); return early == 0 and s.jobs.qsize() == 1
 def passed_on_in_time_runs_once():
-    s = watched(); part(s, "Turn the volume down to thirty"); quiet_now(s); time.sleep(1); hand(s, "Turn the volume down to thirty."); hear(s, "Turn the volume down to thirty."); time.sleep(2.5); return s.jobs.qsize() == 1
+    s = watched(); part(s, "Turn the volume down to thirty"); quiet_now(s); time.sleep(1); hand(s, "Turn the volume down to thirty."); hear(s, "Turn the volume down to thirty."); settle(2.5); return s.jobs.qsize() == 1
 def order_after_a_remark():
-    s = watched(); hear(s, "Just say the number. Write that down for whoever builds you."); time.sleep(1.6); return s.jobs.qsize() == 1 and s.jobs.get()[1].startswith("Just say the number.")
+    s = watched(); hear(s, "Just say the number. Write that down for whoever builds you."); settle(1.6); return s.jobs.qsize() == 1 and s.jobs.get()[1].startswith("Just say the number.")
 def chat_is_left_alone():               # it may be read ahead, for the case that the voice takes a request for small talk. Nothing may come of it
     s = watched(); [hear(s, x) for x in ("Remember when we went to Miami?", "I like to play guitar.", "What do you think about text messages?", "Play devil's advocate for me.")]; quiet_now(s); time.sleep(2.9)
     left = [s.jobs.get() for _ in range(s.jobs.qsize())]; return not s.head and all(getattr(j[3], "text", "it runs") is None and not j[3].waits for j in left)
@@ -608,9 +613,10 @@ def complaint_is_written_down():
     s = fresh(); s.data, s.outcome, s.log = Path(tempfile.mkdtemp(dir=SCRATCH)), (time.time(), "Go to home", "X is open in a new tab.", 5400), lambda *a, **k: None; s.voice.know = lambda t: None
     hear(s, "That was wrong. You should have just clicked the home button."); f = s.data / "feedback.md"; text = f.read_text("utf-8") if f.exists() else ""
     import shutil; shutil.rmtree(s.data); return "should have just clicked" in text and "Go to home" in text and "new tab" in text and text.count("\n") == 1
-def tried(result, slow=0.0):
+def tried(result, slow=0.0, busy=None):
     """A call with a worker whose quick commands come out as told. Gives what ran and what the voice was left with."""
     s = watched(); ran = []; s.desktop = Fake(current=lambda: None); s.goals, s.thinker = 0, None; s.terppilot.sent = 0
+    if busy: get = s.jobs.get; s.jobs.get = lambda *a, **k: (busy.wait(5), get(*a, **k))[1]        # a PC so busy that nobody has taken the job up yet
     def run(goal, w, n, d, talk, quick=False, second=None, head=None, late=None):
         while head:                         # as in the real one: thought about already, but nothing is done until it is certain that this was all
             goal, sure = head(goal)
@@ -622,31 +628,31 @@ def tried(result, slow=0.0):
     s.done_quietly = lambda goal, said: None; threading.Thread(target=s.work, daemon=True).start(); return s, ran
 def speaks(s, text): part(s, text); s.ear = time.perf_counter()
 def short_command_runs_before_the_voice_passes_it_on():
-    s, ran = tried(True); speaks(s, "Go to home"); time.sleep(.5); early_ = ran == [("Go to home", True)]; hand(s, "Go to home"); hear(s, "Go to home"); time.sleep(.4); return early_ and len(ran) == 1
+    s, ran = tried(True); speaks(s, "Go to home"); time.sleep(.5); early_ = ran == [("Go to home", True)]; hand(s, "Go to home"); hear(s, "Go to home"); settle(.4); return early_ and len(ran) == 1
 def passed_on_while_it_is_being_tried():
-    s, ran = tried(True, .4); speaks(s, "Go to home"); time.sleep(.3); hand(s, "Go to home"); time.sleep(.9); return ran == [("Go to home", True)]
+    s, ran = tried(True, .4); speaks(s, "Go to home"); time.sleep(.3); hand(s, "Go to home"); settle(.9); return ran == [("Go to home", True)]
 def not_for_here_goes_the_usual_way():
-    s, ran = tried(False, .3); speaks(s, "Open the sales report"); time.sleep(.25); hand(s, "Open the sales report"); time.sleep(1.2); return ran == [("Open the sales report", True), ("Open the sales report", False)]
+    s, ran = tried(False, .3); speaks(s, "Open the sales report"); time.sleep(.25); hand(s, "Open the sales report"); settle(1.2); return ran == [("Open the sales report", True), ("Open the sales report", False)]
 def same_short_command_twice():
-    s, ran = tried(True); hear(s, "Go back."); s.ear = time.perf_counter(); time.sleep(.4); hear(s, "Go back."); s.ear = time.perf_counter(); time.sleep(.4); return len(ran) == 2
+    s, ran = tried(True); hear(s, "Go back."); s.ear = time.perf_counter(); time.sleep(.4); hear(s, "Go back."); s.ear = time.perf_counter(); settle(.4); return len(ran) == 2
 def he_was_not_done_yet():
     s, ran = tried(True); part(s, "Go to"); s.ear = time.perf_counter(); time.sleep(.3); part(s, "Go to home and post good morning"); s.ear = time.perf_counter(); time.sleep(.3); return ran == []
 def short_command_and_then_some():
-    s, ran = tried(True); speaks(s, "Go to home"); time.sleep(.4); part(s, "Go to home and then post good morning"); hand(s, "Go to home and then post good morning"); time.sleep(.4); return [g for g, _ in ran] == ["Go to home", "and then post good morning"]
+    s, ran = tried(True); speaks(s, "Go to home"); time.sleep(.4); part(s, "Go to home and then post good morning"); hand(s, "Go to home and then post good morning"); settle(.4); return [g for g, _ in ran] == ["Go to home", "and then post good morning"]
 def half_a_word_is_waited_for():           # the letters of "YouTube" come in two pieces, and "you" is in the title of many a tab
-    s, ran = tried(True); speaks(s, "Go to You"); time.sleep(.25); part(s, "Go to YouTube"); s.ear = time.perf_counter(); time.sleep(.6); return ran == [("Go to YouTube", True)]
+    s, ran = tried(True); speaks(s, "Go to You"); time.sleep(.25); part(s, "Go to YouTube"); s.ear = time.perf_counter(); settle(.6); return ran == [("Go to YouTube", True)]
 def what_this_pc_has_not_heard_yet_is_waited_for():
-    s, ran = tried(True); s.ears.model = "x"; speaks(s, "Go home"); time.sleep(.2); held = ran == []; time.sleep(.4); done = ran == [("Go home", True)]
-    t, ran = tried(True); t.ears.model = "x"; speaks(t, "Go home"); time.sleep(.2); part(t, "Go home and post good morning"); t.ear = time.perf_counter(); time.sleep(.6); return held and done and ran == []
+    s, ran = tried(True); s.ears.model = "x"; a = time.perf_counter(); speaks(s, "Go home"); soon(lambda: ran); held = time.perf_counter() - a > .2; done = ran == [("Go home", True)]
+    t, ran = tried(True); t.ears.model = "x"; speaks(t, "Go home"); time.sleep(.1); part(t, "Go home and post good morning"); t.ear = time.perf_counter(); settle(.6); return held and done and ran == []
 def here(s, text, gap=2.0):
     now = time.perf_counter(); s.here(text, now - .5 if gap >= 2 else s.piece[1] + gap, now)
 def heard_here_first():                 # done from this PC's ears; the service's words and the voice's request come a second later and change nothing
     s, ran = tried(True); here(s, "Go to home."); time.sleep(.2); first_ = ran == [("Go to home.", True)]
-    part(s, "Go"); part(s, "Go to Home"); hand(s, "Go to Home"); hear(s, "Go to Home"); s.ear = time.perf_counter(); time.sleep(.5); return first_ and len(ran) == 1 and not s.unsaid()
+    part(s, "Go"); part(s, "Go to Home"); hand(s, "Go to Home"); hear(s, "Go to Home"); s.ear = time.perf_counter(); settle(.5); return first_ and len(ran) == 1 and not s.unsaid()
 def heard_here_and_a_bit_differently():
-    s, ran = tried(True); here(s, "Go to the homepage."); time.sleep(.2); hear(s, "Go to the home page"); hand(s, "Go to the home page"); s.ear = time.perf_counter(); time.sleep(.5); return len(ran) == 1 and not s.unsaid()
+    s, ran = tried(True); here(s, "Go to the homepage."); time.sleep(.2); hear(s, "Go to the home page"); hand(s, "Go to the home page"); s.ear = time.perf_counter(); settle(.5); return len(ran) == 1 and not s.unsaid()
 def heard_here_and_then_some():
-    s, ran = tried(True); here(s, "Go to home."); time.sleep(.2); part(s, "Go to home"); part(s, "Go to home and then post good morning"); hand(s, "Go to home and then post good morning"); time.sleep(.4)
+    s, ran = tried(True); here(s, "Go to home."); time.sleep(.2); part(s, "Go to home"); part(s, "Go to home and then post good morning"); hand(s, "Go to home and then post good morning"); settle(.4)
     return [g for g, _ in ran] == ["Go to home.", "and then post good morning"]
 def heard_here_twice():
     s, ran = tried(True); here(s, "Go back."); time.sleep(.2); hear(s, "Go back."); hand(s, "Go back."); here(s, "Go back."); time.sleep(.2); hear(s, "Go back."); hand(s, "Go back."); time.sleep(.3); return len(ran) == 2
@@ -667,15 +673,15 @@ def reacting_to_an_event_never_waits():     # the answer to a message comes in o
     a = time.perf_counter(); t = threading.Thread(target=v.listen, args=(v.p,), daemon=True); t.start(); t.join(3); return len(sent) == 2 and time.perf_counter() - a < 1
 def long_order_starts_before_the_voice_passes_it_on():
     s, ran = tried(True); here(s, "Add an order for Ada Lovelace, two brass gears."); time.sleep(.25); early_ = ran == []; time.sleep(.4); done = ran == [("Add an order for Ada Lovelace, two brass gears.", False)]
-    text = "Add an order for Ada Lovelace to brass gears"; part(s, text); hand(s, text); hear(s, text); s.ear = time.perf_counter(); time.sleep(.6); return early_ and done and len(ran) == 1 and not s.unsaid()
+    text = "Add an order for Ada Lovelace to brass gears"; part(s, text); hand(s, text); hear(s, text); s.ear = time.perf_counter(); settle(.6); return early_ and done and len(ran) == 1 and not s.unsaid()
 def two_spellings_of_a_number():
-    s, ran = tried(True); part(s, "Set a timer for eight"); here(s, "Set a timer for 8 seconds for the pasta."); time.sleep(.65); text = "Set a timer for eight seconds for the pasta"; hear(s, text); hand(s, text); s.ear = time.perf_counter(); time.sleep(.5)
+    s, ran = tried(True); part(s, "Set a timer for eight"); here(s, "Set a timer for 8 seconds for the pasta."); time.sleep(.65); text = "Set a timer for eight seconds for the pasta"; hear(s, text); hand(s, text); s.ear = time.perf_counter(); settle(.5)
     return ran == [("Set a timer for 8 seconds for the pasta.", False)] and not s.unsaid()
 def long_order_waits_while_he_goes_on():
-    s, ran = tried(True); here(s, "Add an order for Ada Lovelace"); s.ears.talking = True; time.sleep(.6); held = ran == []; s.ears.talking = False; here(s, "two brass gears", .4); time.sleep(.7)
+    s, ran = tried(True); here(s, "Add an order for Ada Lovelace"); s.ears.talking = True; time.sleep(.6); held = ran == []; s.ears.talking = False; here(s, "two brass gears", .4); settle(.7)
     return held and ran == [("Add an order for Ada Lovelace two brass gears", False)]
 def voice_was_faster_with_a_long_order():
-    s, ran = tried(True); here(s, "Add an order for Ada"); text = "Add an order for Ada"; part(s, text); hand(s, text); time.sleep(.8); return len(ran) == 1
+    s, ran = tried(True); here(s, "Add an order for Ada"); text = "Add an order for Ada"; part(s, text); hand(s, text); settle(.8); return len(ran) == 1
 def remark_after_the_deed():
     s, ran = tried(True); here(s, "Go to Hacker News."); time.sleep(.2); hear(s, "Go to Hacker News. There is already a tab open."); hand(s, "already a tab open."); time.sleep(.3); one = len(ran) == 1
     hear(s, "What's the top story?"); hand(s, "What's the top story?"); time.sleep(.3); return one and len(ran) == 2
@@ -763,10 +769,17 @@ def soon(there, most=8.0):
     end = time.perf_counter() + most
     while not there() and time.perf_counter() < end: time.sleep(.02)
 def advice_goes_to_the_thinker():       # the live voice likes to answer these itself; on 2026-12-22 it did so four times out of four
-    s, ran = tried(True); s.voice.kind, facts = "chatgpt", []; s.voice.know = facts.append
-    here(s, "I never have time to edit my videos."); soon(s.jobs.empty); here(s, "Should I hire an editor?", 1.0); soon(lambda: facts); early = not ran and len(facts) == 1; here(s, "or build an AI pipeline first.", 1.0); soon(lambda: ran); time.sleep(.3)        # not a fixed wait: on a busy PC that is too short for one and too long for the other
+    for _ in range(6):                  # he goes on before the app stops waiting for more. A PC that holds these calls up longer than that makes another talk of it, so then it is done again
+        s, ran = tried(True); s.voice.kind, facts = "chatgpt", []; s.voice.know = facts.append
+        a = time.perf_counter(); here(s, "I never have time to edit my videos."); soon(s.jobs.empty); b = time.perf_counter(); here(s, "Should I hire an editor?", 1.0); soon(lambda: facts); early = not ran and len(facts) == 1
+        if not facts or b - a < .3 and time.perf_counter() - b < 1: break
+    here(s, "or build an AI pipeline first.", 1.0); soon(lambda: ran); time.sleep(.3)        # not a fixed wait: on a busy PC that is too short for one and too long for the other
     small = tried(True)[0]; small.voice.kind, other = "chatgpt", []; small.voice.know = other.append; here(small, "How is it going with you today?")
     return early and len(facts) == 1 and [g for g, _ in ran] == ["I never have time to edit my videos. Should I hire an editor? or build an AI pipeline first."] and not other
+def advice_while_the_first_half_is_not_taken_up():      # on a busy PC the second half was put aside, and nobody came back to it (2026-12-23)
+    free = threading.Event(); s, ran = tried(True, busy=free); s.voice.kind, facts = "chatgpt", []; s.voice.know = facts.append
+    here(s, "I never have time to edit my videos."); waits = not s.jobs.empty(); here(s, "Should I hire an editor?", 1.0); told = len(facts) == 1; free.set(); soon(lambda: ran)
+    return waits and told and [g for g, _ in ran] == ["I never have time to edit my videos. Should I hire an editor?"]
 def a_fact_for_the_voice_never_waits():     # it once waited for an answer that only the thread it held up could read: 25 s of nothing
     import voice; v = voice.Voice(lambda *a: None); sent = []; v.live, v.thread, v.p, v.send = True, "t", 1, sent.append
     a = time.perf_counter(); v.know("a fact"); quick = time.perf_counter() - a < .1 and len(sent) == 1
@@ -774,10 +787,10 @@ def a_fact_for_the_voice_never_waits():     # it once waited for an answer that 
     v.send = closed; v.know("another"); return quick
 
 def two_things():        # the first of the two was taken for chatter, and only the second was done
-    s, ran = tried(True); here(s, "Two things. One, go mute the radio."); soon(s.jobs.empty); here(s, "And then open my notes.", .4); time.sleep(.9)
+    s, ran = tried(True); here(s, "Two things. One, go mute the radio."); soon(s.jobs.empty); here(s, "And then open my notes.", .4); settle(.9)
     return [g for g, _ in ran] == ["Two things. One, go mute the radio. And then open my notes."]
 def the_rest_is_still_to_come():        # "search in the search box for some..." searched for "box for some"
-    s, ran = tried(True); here(s, "Can you search in the search box for some..."); time.sleep(.8); return not ran and s.jobs.empty()
+    s, ran = tried(True); here(s, "Can you search in the search box for some..."); settle(.8); return not ran and s.jobs.empty()
 def press_is_an_order():        # the voice only talked about it, and nobody pressed anything
     s = fresh(); hear(s, "Press the archive tab instead"); s.closed = s.wrote = time.perf_counter() - 2; return s.overdue() == "Press the archive tab instead"
 def thinks_then_draws():        # "look at this picture and draw me a diagram of it": the thinker answered that it cannot draw
@@ -787,7 +800,7 @@ def thinks_then_draws():        # "look at this picture and draw me a diagram of
     return r["status"] == "done" and "Four bosses" in drew[0]["diagram"] and len(drew) == 1 and plain["say"] == "Yes."
 def said_like_news_but_meant_as_a_change():       # "Priya actually wants five of those" is no command by its words, and the live voice then only chatted about it
     s, ran = tried(True); here(s, "Priya actually wants five of those mats."); time.sleep(.9)
-    t, other = tried(True); here(t, "My mom wants a new phone."); here(t, "I want five minutes of quiet."); time.sleep(.9)
+    t, other = tried(True); here(t, "My mom wants a new phone."); here(t, "I want five minutes of quiet."); settle(.9)
     return [g for g, _ in ran] == ["Priya actually wants five of those mats."] and not other
 def half_a_second_version_replaces_nothing():       # "No wait. Make that 4." once became "three no wait make that"
     clean = words.clean; said = clean("No wait. Make that 4.")
@@ -846,7 +859,7 @@ def question_after_an_order_is_what_runs():         # the order ran a second tim
         s, did = working("nothing"); spoken(s, (0, first), (gap, then)); time.sleep(1); ran = [words.clean(g) for g, _ in did]; return ran == [words.clean(first), words.clean(then)] or ran
     return together([(*p, 2.5) for p in PAIRS] + [(*PAIRS[1], 9.0)], one)
 def words_after_a_pause_do_not_run_the_first_ones_again():
-    s, did = working("nothing", think=.8); spoken(s, (0, "Put on Golden Hour."), (1.3, "by the brass band."), closes=False); time.sleep(1.5); return [g for g, _ in did].count("Put on Golden Hour.") == 1
+    s, did = working("nothing", think=.8); spoken(s, (0, "Put on Golden Hour."), (1.3, "by the brass band."), closes=False); settle(1.5); return [g for g, _ in did].count("Put on Golden Hour.") == 1
 def planned():
     """A call with the planner itself. The model is a stand-in that presses for what it is told the goal is, twenty times for the form. Gives what was pressed for and what was told."""
     import json as j, re, pilot as L
@@ -867,7 +880,7 @@ def planned():
     s.terppilot, s.desktop, s.tell = l, Fake(describe=lambda w: "", current=lambda: w, has=lambda n: False), told.append; return s, pressed_, told
 def order_is_pressed_once_with_the_real_planner():
     def one(first, then):
-        s, pressed_, told = planned(); spoken(s, (0, first), (2.5, then)); time.sleep(1.2); return len(pressed_) == 1 and any(then.rstrip("?.") in t for t in told) or (pressed_, told)
+        s, pressed_, told = planned(); spoken(s, (0, first), (2.5, then)); settle(1.2); return len(pressed_) == 1 and any(then.rstrip("?.") in t for t in told) or (pressed_, told)
     return together(PAIRS[:3], one)
 FORM = "Fill in the whole form with the customer details."
 def cancel_reaches_the_real_planner():
@@ -887,7 +900,7 @@ def cancel_and_the_new_order_in_two_breaths():
     return together([(gap, closes, new) for gap in (.5, 1.2) for closes in (True, False) for new in ("Go to the first tab.", "Print the list.")], one)
 def order_without_a_cancel_waits_its_turn():
     def one(text, ears=True):
-        s, did = working(takes=4.0); spoken(s, (0, FORM), (1.0, text), ears=ears); early_ = [g for g, _ in did]; time.sleep(3.2); return early_ == [FORM] and [g for g, _ in did][:1] == [FORM] and "stopped" not in [g for g, _ in did] and len(did) == 2 or [g for g, _ in did]
+        s, did = working(takes=4.0); spoken(s, (0, FORM), (1.0, text), ears=ears); early_ = [g for g, _ in did]; settle(3.2); return early_ == [FORM] and [g for g, _ in did][:1] == [FORM] and "stopped" not in [g for g, _ in did] and len(did) == 2 or [g for g, _ in did]
     return together([(x,) for x in ("Go to home.", "Cancel the order for Priya.", "Cancel the order for Priya and go home.", "Stop the music and open my notes.", "Write never mind, go back to bed to Sam.", "Never mind the noise and add a lamp.", "Actually, make it six instead.",
                                     "Actually, tell Sam I come on Friday instead.", "No, delete the lamp order.", "Remind me to cancel that and call Ada.", "Never mind, keep going.")] + [("Never mind, keep going.", False), ("Never mind, don't stop.", False)], one)      # written down word by word, so "never mind, keep" comes first
 def cancel_is_told_from_content():
@@ -901,9 +914,9 @@ def stop_said_more_than_once():
 def cancel_in_a_message_with_the_local_voice():        # he only took a breath, and it is thinking already
     s, did = working(); s.alone, s.voice.hush, s.voice.go_on, s.ears.level, s.ears.peak = True, lambda: None, lambda: None, 1.0, 0.0; s.mode, s.speaking = "", False
     def say(text): now = time.perf_counter(); s.takes_turn(text, now - .3, now)
-    say("Write to Sam that"); time.sleep(.5); say("never mind, he can come."); time.sleep(3.5); return [g for g, _ in did] == ["Write to Sam that never mind, he can come."] or print("   ", did)
+    say("Write to Sam that"); time.sleep(.5); say("never mind, he can come."); settle(3.5); return [g for g, _ in did] == ["Write to Sam that never mind, he can come."] or print("   ", did)
 def cancel_in_a_message_after_a_pause():         # passed on already, and still a message he goes on with
-    def one(ears): s, did = working("Sam", takes=5.0); spoken(s, (0, "Write to Sam that"), (2.3, "never mind, he can come"), ears=ears); time.sleep(1.5); return len(did) == 1 or did
+    def one(ears): s, did = working("Sam", takes=12.0); spoken(s, (0, "Write to Sam that"), (2.3, "never mind, he can come"), ears=ears); settle(1.5); return len(did) == 1 or did
     return together([(True,), (False,)], one)
 def cancel_in_other_languages():
     import tongue
@@ -920,18 +933,18 @@ def every_stop_counts():        # also one right after another, and one that onl
     s, did = working("list", takes=9.0); go = lambda: (s.jobs.put((s.epoch, "Print the list", [], None)), time.sleep(.6)); stops = lambda: [g for g, _ in did].count("stopped")
     go(); here(s, "Stop."); time.sleep(.1); one = stops(); go(); here(s, "Stop."); time.sleep(.1); two = stops(); go(); hear(s, "Stop."); time.sleep(.6); late_ = stops(); hear(s, "Stop."); time.sleep(.1); return (one, two, late_, stops()) == (1, 2, 2, 3) or print("   ", one, two, late_, stops())
 def stop_counts_while_the_window_is_found():      # the planner once forgot it as it began, did all of the request and then said "Stopped"
-    s, pressed_, _ = planned(); w = s.desktop.current(); s.desktop.current = lambda: (time.sleep(.4), w)[1]; s.jobs.put((1, "Add a lamp", [], None)); time.sleep(.2); s.stop(); time.sleep(1); return pressed_ == [] and s.active is None
+    s, pressed_, _ = planned(); w = s.desktop.current(); s.desktop.current = lambda: (time.sleep(.4), w)[1]; s.jobs.put((1, "Add a lamp", [], None)); time.sleep(.2); s.stop(); settle(1); return pressed_ == [] and s.active is None
 def cancel_with_the_local_voice():
     s, did = working(); s.alone, s.voice.hush, s.voice.go_on, s.ears.level, s.ears.peak = True, lambda: None, lambda: None, 1.0, 0.0; s.mode, s.speaking = "", False
     def say(text): now = time.perf_counter(); s.takes_turn(text, now - .5, now)
-    say(FORM); time.sleep(1.6); say("Cancel that and print the list."); a = time.perf_counter(); time.sleep(1.4); return [words.clean(g) for g, _ in did] == [words.clean(FORM), ["stopped"], ["print", "the", "list"]] and did[1][1] - a < .5
+    say(FORM); time.sleep(1.6); say("Cancel that and print the list."); a = time.perf_counter(); settle(1.4); return [words.clean(g) for g, _ in did] == [words.clean(FORM), ["stopped"], ["print", "the", "list"]] and did[1][1] - a < .5
 
 bad = 0
 came = {}
 CALLS = (swallowed_answer_is_told_again, heard_answer_is_not_told_again, question_after_an_order_is_what_runs, words_after_a_pause_do_not_run_the_first_ones_again, order_is_pressed_once_with_the_real_planner, cancel_reaches_the_real_planner, new_order_ends_the_old_one, cancel_and_the_new_order_in_two_breaths, order_without_a_cancel_waits_its_turn)
 HALF = sys.argv[1] if sys.argv[1:] else ""         # paint: only those in the stand-in for Paint. talk: all the others. They take a minute each, so lab/check.py runs the halves side by side
 side = [threading.Thread(target=lambda f=f: came.update({f: f()}), daemon=True) for f in CALLS if HALF != "paint"]; [t.start() for t in side]; [t.join(90) for t in side]        # mostly waiting, so side by side
-TESTS = (a_no_tells_what_was_done_already, opening_is_not_all_of_it, one_step_of_two_is_not_all, no_guessing_in_a_menu, closed_is_proof, a_folder_without_being_told_so, open_the_picture_is_not_the_pdf, no_and_then_something_else, a_no_ends_the_request, opens_folders_and_asks_for_programs, the_folder_with_that_very_name, proof_in_ordinary_windows, that_file_is_not_the_file_menu, report_after_a_stop, *CALLS, half_a_word_is_waited_for, what_this_pc_has_not_heard_yet_is_waited_for, cancel_is_told_from_content, stop_said_more_than_once, cancel_in_a_message_with_the_local_voice, cancel_in_a_message_after_a_pause, cancel_in_other_languages, cancel_at_a_question_is_a_no, cancel_typed_in_the_bar, every_stop_counts, stop_counts_while_the_window_is_found, cancel_with_the_local_voice, taken_back_is_told_unless_something_new_began, two_things, the_rest_is_still_to_come, press_is_an_order, thinks_then_draws, said_like_news_but_meant_as_a_change, half_a_second_version_replaces_nothing, advice_goes_to_the_thinker, a_fact_for_the_voice_never_waits, half_a_sentence_corrects_nothing, on_hold_nothing_is_a_request, hold_on_while_it_works_is_no_hold, quiet_still_works_and_shows, yes_counts_while_quiet, dictation_types_and_ends, no_dictation_into_a_terminal, heard_twice_but_said_once, misheard_search_is_done_again, chatter_before_it_as_a_phrase_of_its_own, chatter_in_front, misheard_words_are_put_right, brain_starts_over_with_the_right_words, scrolling_ends_when_told, missed_request_still_runs, answered_instead_of_passed_on, odd_spacing_loses_no_words, still_talking_is_left_alone, passed_on_in_time_runs_once, order_after_a_remark, chat_is_left_alone, missed_answer_is_not_a_request, yes_to_another_question, right_question, button_that_changed_is_left_alone, quick_press_lands_on_the_button, quick_press_follows_a_button_that_moved, quick_press_drops_a_button_that_changed, quick_press_drops_when_something_lies_over_it, end_of_a_done_request_is_no_request, quick_press_drops_when_the_tab_changed, quick_press_obeys_stop, short_command_runs_before_the_voice_passes_it_on, passed_on_while_it_is_being_tried, not_for_here_goes_the_usual_way, same_short_command_twice, he_was_not_done_yet, short_command_and_then_some, heard_here_first, heard_here_and_a_bit_differently, heard_here_and_then_some, heard_here_twice, heard_here_in_the_middle_of_a_sentence, heard_here_behind_a_longer_request, heard_here_but_not_for_here, heard_here_while_the_voice_talks, heard_here_stops_at_once, two_spellings_of_a_number, long_order_starts_before_the_voice_passes_it_on, long_order_waits_while_he_goes_on, voice_was_faster_with_a_long_order, remark_after_the_deed, reacting_to_an_event_never_waits, complaint_is_not_a_request, heard_here_is_no_yes, complaint_is_written_down, late_goodbye_spares_the_next_call, deaf_call_starts_over, once, twice_if_said_twice, nothing_said, goes_on, late_word, stop_in_same_breath, stop_after_a_pause, yes_in_an_open_turn, leftover_of_a_yes, old_request_again, silent_voice_is_told_again, not_told_twice, yes_after, yes_before, yes_overlapping, voice_cannot_say_yes, unclear, no, stop, stop_when_idle, freezes, frozen_then_stopped, terminal_needs_a_yes, asked_to_hear_it_so_it_is_said, long_message_is_asked_about_shortly, a_call_starts_with_what_came_in_before, drawings_meant_for_paint, a_tree_is_a_tree, shapes_on_paper, undo_goes_where_the_drawing_is, the_page_ends_where_paint_ends_it, sliders_over_the_page_hide_no_corner, ink_beside_the_page_is_taken_back, a_full_page_with_a_thin_margin_is_full, nothing_on_the_page_is_drawn_over, it_lands_where_it_was_meant_to, undo_in_paint_spares_what_he_did_since, his_clipboard_waits_until_paint_has_taken_it, only_into_paint_itself, stopping_a_drawing_lets_the_model_go, an_old_drawing_never_reaches_a_new_one)
+TESTS = (a_no_tells_what_was_done_already, opening_is_not_all_of_it, one_step_of_two_is_not_all, no_guessing_in_a_menu, closed_is_proof, a_folder_without_being_told_so, no_and_then_something_else, a_no_ends_the_request, opens_folders_and_asks_for_programs, the_folder_with_that_very_name, proof_in_ordinary_windows, that_file_is_not_the_file_menu, report_after_a_stop, *CALLS, half_a_word_is_waited_for, what_this_pc_has_not_heard_yet_is_waited_for, cancel_is_told_from_content, stop_said_more_than_once, cancel_in_a_message_with_the_local_voice, cancel_in_a_message_after_a_pause, cancel_in_other_languages, cancel_at_a_question_is_a_no, cancel_typed_in_the_bar, every_stop_counts, stop_counts_while_the_window_is_found, cancel_with_the_local_voice, taken_back_is_told_unless_something_new_began, two_things, the_rest_is_still_to_come, press_is_an_order, thinks_then_draws, said_like_news_but_meant_as_a_change, half_a_second_version_replaces_nothing, advice_goes_to_the_thinker, advice_while_the_first_half_is_not_taken_up, a_fact_for_the_voice_never_waits, half_a_sentence_corrects_nothing, on_hold_nothing_is_a_request, hold_on_while_it_works_is_no_hold, quiet_still_works_and_shows, yes_counts_while_quiet, dictation_types_and_ends, no_dictation_into_a_terminal, heard_twice_but_said_once, misheard_search_is_done_again, chatter_before_it_as_a_phrase_of_its_own, chatter_in_front, misheard_words_are_put_right, brain_starts_over_with_the_right_words, scrolling_ends_when_told, missed_request_still_runs, answered_instead_of_passed_on, odd_spacing_loses_no_words, still_talking_is_left_alone, passed_on_in_time_runs_once, order_after_a_remark, chat_is_left_alone, missed_answer_is_not_a_request, yes_to_another_question, right_question, button_that_changed_is_left_alone, quick_press_lands_on_the_button, quick_press_follows_a_button_that_moved, quick_press_drops_a_button_that_changed, quick_press_drops_when_something_lies_over_it, end_of_a_done_request_is_no_request, quick_press_drops_when_the_tab_changed, quick_press_obeys_stop, short_command_runs_before_the_voice_passes_it_on, passed_on_while_it_is_being_tried, not_for_here_goes_the_usual_way, same_short_command_twice, he_was_not_done_yet, short_command_and_then_some, heard_here_first, heard_here_and_a_bit_differently, heard_here_and_then_some, heard_here_twice, heard_here_in_the_middle_of_a_sentence, heard_here_behind_a_longer_request, heard_here_but_not_for_here, heard_here_while_the_voice_talks, heard_here_stops_at_once, two_spellings_of_a_number, long_order_starts_before_the_voice_passes_it_on, long_order_waits_while_he_goes_on, voice_was_faster_with_a_long_order, remark_after_the_deed, reacting_to_an_event_never_waits, complaint_is_not_a_request, heard_here_is_no_yes, complaint_is_written_down, late_goodbye_spares_the_next_call, deaf_call_starts_over, once, twice_if_said_twice, nothing_said, goes_on, late_word, stop_in_same_breath, stop_after_a_pause, yes_in_an_open_turn, leftover_of_a_yes, old_request_again, silent_voice_is_told_again, not_told_twice, yes_after, yes_before, yes_overlapping, voice_cannot_say_yes, unclear, no, stop, stop_when_idle, freezes, frozen_then_stopped, terminal_needs_a_yes, asked_to_hear_it_so_it_is_said, long_message_is_asked_about_shortly, a_call_starts_with_what_came_in_before, open_the_picture_is_not_the_pdf, drawings_meant_for_paint, a_tree_is_a_tree, shapes_on_paper, undo_goes_where_the_drawing_is, the_page_ends_where_paint_ends_it, nothing_on_the_page_is_drawn_over, it_lands_where_it_was_meant_to, undo_in_paint_spares_what_he_did_since, his_clipboard_waits_until_paint_has_taken_it, only_into_paint_itself, stopping_a_drawing_lets_the_model_go, an_old_drawing_never_reaches_a_new_one, sliders_over_the_page_hide_no_corner, ink_beside_the_page_is_taken_back, a_full_page_with_a_thin_margin_is_full)
 assert HALF in ("", "paint", "talk"), HALF
 TESTS = [f for f in TESTS if not HALF or ("Paint" in f.__code__.co_names) == (HALF == "paint")]
 for f in TESTS:

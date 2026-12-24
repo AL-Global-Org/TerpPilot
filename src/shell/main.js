@@ -66,7 +66,7 @@ function make(name, options, url, prefs) {
     for (const o of overlays) if (o.w === w) { o.busy = false; w.hide() }
     const again = !(Date.now() - w.crashed < 60000); w.crashed = Date.now()
     say({ t: 'shell crash', window: name, why: d.reason, again })
-    if (again) setTimeout(() => w.isDestroyed() || w.loadURL(w.address), 50)
+    setTimeout(() => w.isDestroyed() || w.loadURL(w.address), again ? 50 : 30000)          // twice in a minute: not at once, but never for good
   })
   page.on('did-fail-load', (_, code, why, u, top) => { if (top && code !== -3) say({ t: 'shell trouble', window: name, why }) })
   w.loadURL(url)
@@ -106,6 +106,7 @@ function put(a) {
   }
   const now = capsule.getBounds()
   if (now.x !== b.x || now.y !== b.y || now.width !== b.width || now.height !== b.height) capsule.setBounds(b)
+  room()
 }
 const hits = (r, q) => r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h
 function spot() {           // where it belongs now: home, or the nearest place that leaves the box it must avoid free
@@ -214,6 +215,16 @@ function full() {
   const d = film && screen.getDisplayMatching(screen.screenToDipRect(null, { x: film.x, y: film.y, width: film.w, height: film.h }))
   if (capsule && home) capsule.webContents.send('shell', { do: 'full', on: !!d && d.id === nearest(home).id })
 }
+/* Captions stand at the bottom and never under the bar: a drawing window that shows some is told how high the taskbar is and where the bar is now, in its own units. */
+function room() {
+  for (const o of overlays) if (o.wants) {
+    const d = screen.getAllDisplays().find(d => d.id === o.id)
+    if (!d) continue
+    const b = d.bounds, bar = capsule && at && !(rects && !rects.length) && nearest(at).id === o.id ? around(at) : null
+    const m = { do: 'room', below: b.y + b.height - d.workArea.y - d.workArea.height, bar: bar && { x: bar.x - b.x, y: bar.y - b.y, w: bar.w, h: bar.h } }, was = JSON.stringify(m)
+    if (was !== o.told) { o.told = was; o.w.webContents.send('shell', m) }
+  }
+}
 let writes = false
 function typing(on) {
   if (!capsule || on === writes) return writes
@@ -225,14 +236,14 @@ function typing(on) {
 }
 
 /* ---- the drawing windows ---- */
-function mend() {           // one per monitor, exactly as big as it. Runs at the start and whenever the monitors change
+function mend() {           // one per monitor, exactly as big as it. Runs at the start and whenever the monitors change. Without an icon: nobody sees it, and Windows never gets it back
   const now = screens()
   for (const o of overlays.filter(o => !now.some(d => d.id === o.id))) { o.w.destroy(); overlays = overlays.filter(x => x !== o) }
   now.forEach((d, n) => {
     let o = overlays.find(o => o.id === d.id)
     const address = url('/overlay', `&screen=${n}&scale=${d.scaleFactor}`)
     if (!o) {
-      o = { id: d.id, w: make('overlay', { ...CLEAR, movable: false, ...d.bounds }, address, { backgroundThrottling: false }) }
+      o = { id: d.id, w: make('overlay', { ...CLEAR, icon: undefined, movable: false, ...d.bounds }, address, { backgroundThrottling: false }) }
       o.w.setIgnoreMouseEvents(true); o.w.setAlwaysOnTop(true, 'screen-saver'); overlays.push(o)
     } else if (o.w.address !== address) { o.w.address = address; o.w.loadURL(address) }
     o.screen = n; o.w.name = `overlay ${n}`; o.box = physical(d); o.scale = d.scaleFactor
@@ -293,11 +304,11 @@ const DO = {
   size: (w, m) => { if (w === capsule && !rects) { box = { w: clamp(m.w, 40, STAGE.w), h: clamp(m.h, 20, STAGE.h - PAD) }; settle(false) } },
   rects: (w, m) => {
     if (w !== capsule) return
-    rects = m; if (!m.length) return look()         // nothing shown at all
+    rects = m; if (!m.length) { room(); return look() }         // nothing shown at all
     // the first one is the capsule, the others hang around it: together they have to fit on the screen (what stands beside it takes the side with room by itself)
     const w_ = Math.max(...m.filter(r => r.x < m[0].x + m[0].w && r.x + r.w > m[0].x).map(r => r.w)), h = m[0].y + m[0].h - Math.min(...m.map(r => r.y))
     if (Math.abs(w_ - box.w) > .5 || Math.abs(h - box.h) > .5) { box = { w: w_, h }; if (!glide) settle(!!block) }
-    look()
+    room(); look()
   },
   solid: (w, m) => { if (w === capsule) { force = m; look() } },
   held: (w, m) => { if (w === capsule) { held = m; if (m) pressed = Date.now(); look() } },
@@ -311,6 +322,7 @@ const DO = {
   avoid: (w, m) => avoid(m),
   show: w => { const o = overlays.find(o => o.w === w); if (o) { o.busy = true; overlay(o.screen, true) } },
   hide: w => { const o = overlays.find(o => o.w === w); if (o) { o.busy = false; overlay(o.screen, false) } else if (w === panel) panel.hide() },
+  room: (w, m) => { const o = overlays.find(o => o.w === w); if (o) { o.wants = m; o.told = ''; room() } },
   panel: (w, m) => openPanel(m),
   front: w => { if (w === capsule) capsule.moveTop() },
   muted: (w, m) => { muted = m; tray && menu() },

@@ -107,7 +107,7 @@ def attempt(name, words):
 def taken():
     """Every step name that exists without it."""
     own = [getattr(importlib.import_module(n), c) for n, c in hosts.ADDONS.items()]
-    return pilot.ACTIONS | pilot.MOVES | pilot.HOST | {"look", "done", "ask", "fail"} | {d for a in own for d in a.DO}, own
+    return pilot.ACTIONS | pilot.MOVES | pilot.HOST | {"look", "done", "ask", "fail", "more"} | {d for a in own for d in a.DO}, own
 
 
 def check(name, live, reps):
@@ -160,7 +160,7 @@ def check(name, live, reps):
         run = [sys.executable, str(folder / "test.py")] if "windows" not in m["may"] else [sys.executable, str(ROOT / "lab" / "aside.py"), str(folder / "test.py")]
         if row("has a test.py", (folder / "test.py").is_file()):
             r = subprocess.run(run, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=ROOT)
-            row("its own test", r.returncode == 0, "\n".join((r.stdout + r.stderr).strip().splitlines()[-8:]).strip() if r.returncode else "")
+            row("its own test", r.returncode in (0, 75), "not tried: another test has the spare clipboard" if r.returncode == 75 else "\n".join((r.stdout + r.stderr).strip().splitlines()[-8:]).strip() if r.returncode else "")
         strange = sorted({str(t["do"]) for t in tries if t.get("do")} - x.DO)
         row("sentences to score it with", sum(bool(t.get("do")) for t in tries) >= 3 and sum(not t.get("do") for t in tries) >= 2 and not strange,
             f"{', '.join(strange)} is not one of its steps" if strange else f"{len(tries)}, at least 3 that are its own and 2 that are not")
@@ -191,7 +191,7 @@ def card(name, rows, live):
 def score(x, own, tries, reps):
     """Does the planner choose it when it should, and leave it alone when it should not?"""
     import brain
-    system = pilot.SYSTEM + pilot.DESK + "".join("\n\n" + pilot.cleandoc(a.PROMPT) for a in own) + "\n\n" + x.PROMPT
+    system = hosts.instructions(dict(enumerate([*own, x])))
     right, wrong, total = 0, [], 0
     for _ in range(reps):
         b = brain.make("brain", system).warm('Warm up. Reply with {"do":"look"} only.')

@@ -23,6 +23,7 @@ from when import clock
 
 MEDIA = {"play", "pause", "next", "previous"}
 SOUND = {"volume", "louder", "quieter", "mute", "unmute"}
+STILL = "it was so already"         # nothing to see then, so he has to hear it
 FRAME = {"minimize": 6, "maximize": 3, "restore": 9}
 
 
@@ -218,11 +219,14 @@ def frame(act, window_id):
                 raise Trouble(f"it asks something first: {(native.message(boxes[0])[0] or native.title(boxes[0]))[:200]!r}")
             time.sleep(.05)
         raise Trouble("the window is still open; it may be asking something first")
-    u.ShowWindowAsync(w.HWND(window_id), FRAME[act])
+    h = w.HWND(window_id)
+    there = lambda: bool(u.IsIconic(h)) if act == "minimize" else bool(u.IsZoomed(h)) and not u.IsIconic(h) if act == "maximize" else not u.IsIconic(h) and not u.IsZoomed(h)
+    if there():
+        return STILL
+    u.ShowWindowAsync(h, FRAME[act])
     end = time.time() + 1.5
     while time.time() < end:
-        small, big = bool(u.IsIconic(w.HWND(window_id))), bool(u.IsZoomed(w.HWND(window_id)))
-        if small if act == "minimize" else big if act == "maximize" else not small and not big:
+        if there():
             return
         time.sleep(.04)
     raise Trouble("the window did not change")
@@ -297,7 +301,7 @@ def shift(window_id, where):
     old = next((s for s in all_ if s[0] == screen_of(window_id)), None) or screen_at(frame_of(window_id), all_)
     to = pick_screen(all_, old[0], where)
     if old[0] == to[0] and not u.IsIconic(h):
-        return
+        return STILL
     full, whole = bool(u.IsZoomed(h)), covers(window_id) and not u.IsZoomed(h)
     if full or u.IsIconic(h):
         u.ShowWindowAsync(h, 4)                 # to its normal size, without making it the active one
@@ -463,6 +467,14 @@ class Timers:
         with self.lock:
             return next((t for t in self.list if dict(t, at=int(t["at"])) == dict(new, at=int(new["at"]))), None) or self.again(new)
 
+    def moved(self):
+        """The PC is in another time zone: an alarm for seven every day rings at seven there."""
+        with self.lock:
+            off = [t for t in self.list if t.get("days") and t["at"] > time.time() and time.strftime("%H:%M", time.localtime(t["at"])) != t["clock"]]
+            new = [dict(t, at=when.following(t, time.time())) if t in off else t for t in self.list]
+            if [t["at"] for t in new] != [t["at"] for t in self.list]:
+                self.put(new)
+
     def answer(self, snooze=0):
         """He has heard it: what rang. snooze: in so many seconds it rings once more."""
         with self.lock:
@@ -520,7 +532,7 @@ class Timers:
         return f"{round(1000 * t['at'])}"[-16:]
 
     def watch(self):
-        due = list(self.ringing)                # these rang, and nobody answered before this program was closed
+        due, tries = list(self.ringing), 0      # these rang, and nobody answered before this program was closed. tries: how often Windows did not take the list
         while not self.closed:
             now = time.time()
             with self.lock:
@@ -542,14 +554,15 @@ class Timers:
                     pass
             due = []
             if self.bell:
-                self.bell.keep({self.name(dict(at=at)): (at + self.AFTER, "Time " + t["what"] if t["what"].startswith("to ") else t["what"][:1].upper() + t["what"][1:],
+                took = self.bell.keep({self.name(dict(at=at)): (at + self.AFTER, "Time " + t["what"] if t["what"].startswith("to ") else t["what"][:1].upper() + t["what"][1:],
                                                          clock(at, False) if t.get("kind") else f"Time's up. It was set for {clock(at, False)}.", "alarm" if t.get("kind") == "alarm" else True) for t in left for at in when.ahead(t)})
                 self.waker.set(min([t["at"] for t in left if t.get("kind") == "alarm"], default=None))
                 k.SetThreadExecutionState(0x80000003 if loud else 0x80000000)       # the PC and its screen stay on while an alarm rings
             if new:
                 self.changed()
             self.alarm.set(min([t["at"] for t in left] + loud, default=None))
-            k.WaitForMultipleObjects(2, (w.HANDLE * 2)(self.poke, self.alarm.handle), False, 0xFFFFFFFF)
+            tries = 0 if not self.bell or took else tries + 1            # Windows can be too busy for it. Left like that, it would ring for a timer that he has called off
+            k.WaitForMultipleObjects(2, (w.HANDLE * 2)(self.poke, self.alarm.handle), False, 1000 if 0 < tries < 20 and getattr(self.bell, "on", False) else 0xFFFFFFFF)
 
     def close(self):
         self.closed = True

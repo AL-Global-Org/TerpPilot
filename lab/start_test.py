@@ -69,9 +69,9 @@ say(t="key", line=sys.stdin.readline().strip()); sys.stdin.read(); say(t="gone")
 
 def door():
     """The real start of app.py, with a stand-in for the windows."""
-    (OUT / "stub.py").write_text(STUB); (OUT / "stub.cmd").write_text(f'@"{sys.executable}" "{OUT / "stub.py"}" "{OUT / "seen"}" %*\n'); (OUT / "data").mkdir()
+    (OUT / "stub.py").write_text(STUB); (OUT / "stub.cmd").write_text(f'@chcp 65001 >nul\n@"{sys.executable}" "{OUT / "stub.py"}" "{OUT / "seen"}" %*\n', "utf-8"); (OUT / "data").mkdir()
     (OUT / "data/settings.json").write_text('{"record": false}'); (OUT / "setup.toml").write_text('[brain]\nuse = "local"\nmodel = "none"\naddress = "http://127.0.0.1:9/v1"\n[voice]\nuse = "none"\n[ears]\nuse = "off"\n[addons]\nuse = ["none"]\n')
-    port = 43000 + zlib.crc32((os.environ.get("TERPPILOT_LAB", "") + "start").encode()) % 2000
+    port = 43000 + zlib.crc32(OUT.name.encode()) % 2000          # another lane, or the public copy, may be running this at the same moment: check.py gives no test the name of its lane
     env = {**os.environ, "TERPPILOT_ELECTRON": str(OUT / "stub.cmd"), "TERPPILOT_PORT": str(port), "TERPPILOT_DATA": str(OUT / "data"), "TERPPILOT_SETUP": str(OUT / "setup.toml")}
     (OUT / "seen.busy").write_text("0")
     begin = lambda: subprocess.Popen([sys.executable, "-c", """import ctypes, os, runpy, sys, time

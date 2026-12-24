@@ -89,6 +89,17 @@ def plain_words():
     check("numbers that a sheet would change get the mark in front", [gdocs.raw(x) for x in ("0012", "+1 555 0100", "12345678901234567", "@ada", "0.5", "0", "12", "+50")] == ["'0012", "'+1 555 0100", "'12345678901234567", "'@ada", "0.5", "0", "12", "+50"])
     for said, want in (("Put 45 in C7", ("45", "C7")), ("Please enter $1,200.50 into cell AB12, please.", ("$1,200.50", "AB12")), ("Can you put -5.5% in b 3?", ("-5.5%", "b 3")), ("put rent in C7", None), ("put 45 in the box", None), ("type 5 in A1 and send it", None)):
         m = gdocs.PUT.fullmatch(said); check(f"{said} -> {want}", (m and (m["v"], m["at"])) == want, m)
+    # the list in a sheet, and which open sheet he means
+    def sheet(rows): s = object.__new__(gdocs.Sheet); s.cells = {(r, c): dict(text=x) for r, row in enumerate(rows, 1) for c, x in enumerate(row) if x}; s.wide, s.high = max(map(len, rows), default=0), len(rows) + 1; return s
+    two = [["Stock"], [], ["Item", "Count"], ["Mugs", "4"], [], ["Jugs", ""], [], [], ["Name", "Phone"], ["Ada", "12"]]
+    check("a title is not the heading, one empty row does not end a list, two do", [r for r, _ in sheet(two).block()] == [3, 4, 6] and sheet(two).block()[0][1] == ["Item", "Count"], sheet(two).block()); check("his cell says which of two lists", [r for r, _ in sheet(two).block(10)] == [9, 10], sheet(two).block(10))
+    check("no list at all, and only a heading", sheet([]).block() == [] == sheet([["Item", "Count"]]).block() == sheet([["1", "2"], ["3", "4"]]).block())
+    label = lambda x: gdocs.TITLE.sub("", x); check("what the tab of a sheet is called in six languages", [label(x) for x in ("Team - Google Sheets", "Team - Google Tabellen", "Team - Hojas de cálculo de Google", "Team - Google Sheets - Google Sheets", "Team - Planilhas Google", "Team - Fogli Google")] == ["Team", "Team", "Team", "Team - Google Sheets", "Team", "Team"] and not gdocs.TITLE.search("How to use Google Sheets well"))
+    was = page.tabs, gdocs.gaming.closed; page.tabs = lambda h: {1: [dict(id=1, label="Team - Google Sheets"), dict(id=2, label="News")], 2: [dict(id=3, label="Team rota - Google Sheets")], 3: [dict(id=4, label="Salaries - Google Sheets")]}[h]; gdocs.gaming.closed = lambda h: h == 3 and "private"
+    try:
+        g = gdocs.Gdocs(Fake(desktop=Fake(windows=lambda: [dict(window_id=i, app_name="chrome.exe") for i in (1, 2, 3)]), terppilot=None)); read = []; g.read_tab = lambda x, id: read.append(id) or Fake(all=lambda: sheet(two))
+        check("a private window is not named", [t for *_, t in g.opened()] == ["Team", "Team rota"], g.opened()); g.rows("Team"); g.rows("rota"); check("the whole name before a part of it", read == [1, 3], read); check("which one is asked, not guessed", refuses("Ask him which one", lambda: g.rows("")) and refuses("no Google sheet of that name", lambda: g.rows("Salaries")) and read == [1, 3])
+    finally: page.tabs, gdocs.gaming.closed = was
 
 
 class Script:
@@ -253,18 +264,23 @@ def live(R):
     check("writing into it is refused before a key is pressed", refuses("only there to be read", lambda: g.gdoc_add(R.at(), dict(do="gdoc", add="never typed"))))
 
 
-if WHAT in ("", "words"): plain_words()
-if WHAT != "words":
-    if WHAT == "live": R = Room("https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?gid=0#gid=0"); time.sleep(7)
-    else:
-        class Server(http.server.ThreadingHTTPServer): daemon_threads = True
-        S = Server(("127.0.0.1", 0), Pages); threading.Thread(target=S.serve_forever, daemon=True).start(); BASE = gdocs.HOST = f"http://127.0.0.1:{S.server_port}"
-        R = Room(BASE + "/spreadsheets/d/budget/edit?gid=1#gid=1"); R.tab(BASE + "/orders"); R.at().click(page.tabs(R.hwnd)[0]); time.sleep(.6)
-    try:
-        if WHAT == "live": live(R)
+def main():
+    global BASE
+    if WHAT in ("", "words"): plain_words()
+    if WHAT != "words":
+        if WHAT == "live": R = Room("https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?gid=0#gid=0"); time.sleep(7)
         else:
-            for part in (reading, writing, documents, planner, gone):
-                if WHAT in ("", part.__name__): print(f"--- {part.__name__}"); R.L.halted = False; part(R)
-    except Exception: import traceback; traceback.print_exc(); good.append(False); print('    the page:', R.lc.pages()[0]['url'], R.js("JSON.stringify([S.keys, S.at, (S.lines || []).slice(-3), document.activeElement.id])"))
-    finally: R.close()
-print(f"{sum(good)} of {len(good)}"); sys.stdout.flush(); os._exit(sum(good) < len(good))
+            class Server(http.server.ThreadingHTTPServer): daemon_threads = True
+            S = Server(("127.0.0.1", 0), Pages); threading.Thread(target=S.serve_forever, daemon=True).start(); BASE = gdocs.HOST = f"http://127.0.0.1:{S.server_port}"
+            R = Room(BASE + "/spreadsheets/d/budget/edit?gid=1#gid=1"); R.tab(BASE + "/orders"); R.at().click(page.tabs(R.hwnd)[0]); time.sleep(.6)
+        try:
+            if WHAT == "live": live(R)
+            else:
+                for part in (reading, writing, documents, planner, gone):
+                    if WHAT in ("", part.__name__): print(f"--- {part.__name__}"); R.L.halted = False; part(R)
+        except Exception: import traceback; traceback.print_exc(); good.append(False); print('    the page:', R.lc.pages()[0]['url'], R.js("JSON.stringify([S.keys, S.at, (S.lines || []).slice(-3), document.activeElement.id])"))
+        finally: R.close()
+    print(f"{sum(good)} of {len(good)}"); sys.stdout.flush(); os._exit(sum(good) < len(good))
+
+
+if __name__ == "__main__": main()          # count_test.py and rest_test.py use the pages

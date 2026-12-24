@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 import across
 import bulk
 import gaming
+import gdocs
 import knobs
 import pilot
 import page
@@ -33,7 +34,8 @@ THE_REST = r"(?:the (?:rest|others|other (?:ones|rows)|remaining (?:ones|rows)|o
 ONE = r"(?:the |this )?(?:first|one)(?: (?:one|row|of (?:them|these|those)))?"
 YOU = rf"(?:(?:and |then |now |so )*you (?:can |could |should )?(?:then |now )?(?:do|finish|take|fill in|enter|handle) {THE_REST})"
 START = re.compile(rf"(?:watch (?:me|how i) (?:do|fill in|enter|copy) {ONE}|let me show you {ONE})(?: {YOU})?|(?:i'll|i will|let me|i'm going to|i) (?:just )?(?:do|fill in|enter|copy) {ONE} {YOU}")
-GO = re.compile(rf"(?:i (?:did|have done) {ONE} )?(?:(?:and|then|now|so|okay) )*(?:you )?(?:can |could )?(?:now )?(?:do|finish|take|fill in|enter|handle|go on with|continue with|carry on with) {THE_REST}(?: (?:now|for me|please|like that|like this|the same way))*")
+EVERY = r"(?:for |with )(?:everybody|everyone|every (?:person|name|row|one|line)|each (?:person|name|row|one|line)|all (?:of them|the (?:people|names|rows|others)|rows|others))(?: else)?(?: (?:(?:in|on|from|of) )?(?:that|the|this|my) (?:google |other )?(?:sheet|spreadsheet|list|table))?"
+GO = re.compile(rf"(?:i (?:did|have done) {ONE} )?(?:(?:and|then|now|so|okay) )*(?:you )?(?:can |could )?(?:now )?(?:(?:do|finish|take|fill in|enter|handle|go on with|continue with|carry on with) {THE_REST}|do (?:this|that|it|the same(?: thing)?) {EVERY})(?: (?:now|for me|please|like that|like this|the same way|too))*")
 ABOVE = re.compile(r"(?:and |also |now |you |do |take )*the (?:ones?|rows?) above(?: (?:it|too|as well|that))*")
 TURN = re.compile(r"(?:now )?(?:it's )?your turn(?: now)?|(?:you )?take (?:it|over)(?: from here)?|that(?:'s| is| was) (?:one|the first(?: one)?)")
 ON = re.compile(r"(?:go on|continue|carry on|keep going)(?: with (?:it|them|that))?")
@@ -235,6 +237,11 @@ class Book:
 
     def fill(self):
         t = self.table
+        if isinstance(t, gdocs.Sheet):      # its list can begin further down, under a title
+            (_, self.heads), *every = t.block() or [(0, [])]
+            self.spare, self.part, self.rows = None, t.part, [r for _, r in every]
+            self.columns = list(zip(*self.rows)) or [()] * len(self.heads)
+            return
         every = [[t.text(t.row(n), c) for c in range(t.wide)] for n in t.rows]
         self.heads, self.spare, self.part = list(t.heads), None, t.part
         if t.lettered and every:            # a sheet: what its columns are called stands in the first row
@@ -280,7 +287,7 @@ class Look(teach.Watch):
     rows = True
 
     def __init__(self, host, keys):
-        self.books, self.forms = {}, {}
+        self.books, self.forms, self.sheets = {}, {}, {}        # sheets: the Google sheets he was in. They are read when he is done, because a tab opens for that
         super().__init__(host, keys)
 
     def see(self):
@@ -297,6 +304,9 @@ class Look(teach.Watch):
         if gaming.closed(hwnd):
             return
         spot = hwnd, tab_of(sight)
+        if (gdocs.Gdocs.key(sight.url) or ("", ""))[1] == "spreadsheets":
+            self.sheets[spot] = sight.title
+            return
         if any(r["role"] in bulk.FIELDS for r in sight.body):
             self.forms[spot] = sight.body
         at = (*spot, teach.address(sight.url))
@@ -524,6 +534,8 @@ class Rest:
         if self.asked() and (n := self.answer(said)) is not None:
             return step("pick", n=n)
         if GO.fullmatch(said):
+            if re.search(r"\bdo (?:this|that|it|the same)\b", said) and not (t.watch or t.draft or self.seen()):       # it can be about anything he just had done
+                return None
             if t.watch or t.draft or self.seen() or self.left() or self.through() or re.match(r"(?:now |so |okay |and |then )*(?:you|i) ", said) and time.time() - self.other > CHAT:
                 return step("go")
         elif looking and (teach.DONE.fullmatch(said) and not re.search(r"\b(?:stop|end)\b", said) or TURN.fullmatch(said)) or self.mine and self.left() and ON.fullmatch(said):
@@ -693,8 +705,8 @@ class Rest:
     def learn(self, steps, watch):
         """What he did, as something that can be done to the other rows."""
         spot, rounds, first, then, opened, odd, notes = self.shown(steps)
-        shelf = self.shelf(watch, spot)
-        book, at = self.which(rounds, shelf)
+        shelf, more = self.shelf(watch, spot)
+        book, at = self.which(rounds, shelf, more)
         if lost := [x for x in odd if not any(bare(x) in bare(y) for y in book.rows[at[0]] if y)]:
             raise Trouble(f"you also picked {quoted(lost[0])} in a list, and I cannot repeat that for every row yet")
         above, rest = book.rows[:min(at)], [r for n, r in enumerate(book.rows) if n > min(at) and n not in at]
@@ -818,11 +830,13 @@ class Rest:
         return spot, rounds, first, after, opened, odd, [f"I do not repeat what you typed in {', '.join(aside[:3])}, in another window"] * bool(aside)
 
     def shelf(self, watch, form):
-        """Every table that is open: in the windows that show, and in the tabs he was in."""
+        """Every table that is open: in the windows that show, and in the tabs he was in. And the Google sheets he was not in: reading one opens a tab, so that waits until it is needed."""
         kept, out, seen = dict(getattr(watch, "books", {})), [], lambda at: kept[at]["seen"] if at in kept and at[:2] == form else None
-        for x in [x for x in self.host.desktop.windows() if not x["minimized"]][:10]:
+        open_ = {x["window_id"]: x for x in self.host.desktop.windows() if not x["minimized"]}
+        sheets, g, more = getattr(watch, "sheets", {}), self.host.addons.get("gdocs"), {}
+        sheet = lambda sight: g and g.fits(sight, "spreadsheets")
+        for hwnd, x in list(open_.items())[:10]:
             self.host.terppilot.check()
-            hwnd = x["window_id"]
             try:
                 if gaming.closed(hwnd) or watch and watch.closed(hwnd):
                     continue
@@ -830,18 +844,40 @@ class Rest:
                 at = hwnd, tab_of(sight), teach.address(sight.url)
                 out += [Plan(spot=at[:2], been=at in kept, at=time.time(), book=Book(t, sight.title, seen(at))) for t in across.tables(sight, sight.title, across.MANY if at in kept else across.SOME)]
                 kept.pop(at, None)
+                if sheet(sight) and at[:2] not in sheets:
+                    more[at[:2]] = sight.title
             except (pilot.Stop, page.comtypes.COMError, ValueError, AttributeError):        # it cannot be read right now, or he keeps it private
                 continue
-        return out + [Plan(spot=at[:2], been=True, at=was["at"], book=Book(t, was["title"], seen(at))) for at, was in kept.items() for t in was["tables"]]
+        out += self.sheets(sheets, True) if g else []
+        return out + [Plan(spot=at[:2], been=True, at=was["at"], book=Book(t, was["title"], seen(at))) for at, was in kept.items() for t in was["tables"]], more
 
-    def which(self, rounds, shelf):
-        """The table, and the row of each round."""
+    def sheets(self, spots, been):
+        """The Google sheets in these tabs: {(window, tab): title}."""
+        out, open_ = [], {x["window_id"]: x for x in self.host.desktop.windows() if not x["minimized"]}
+        for spot, title in spots.items():
+            self.host.terppilot.check()
+            try:
+                if not gaming.closed(spot[0]):
+                    out.append(Plan(spot=spot, been=been, at=time.time(), book=Book(self.host.addons["gdocs"].read_tab(open_[spot[0]], spot[1]).all(), gdocs.TITLE.sub("", title))))
+            except (Trouble, KeyError, pilot.Stop, page.comtypes.COMError) as e:         # closed since, or Google gives no copy of it
+                self.host.log("note", text=f"rest: a Google sheet was not read: {type(e).__name__}")
+        self.host.terppilot.check()                # a stop while one was read
+        return out
+
+    def which(self, rounds, shelf, more=()):
+        """The table, and the row of each round. more: the Google sheets that are looked into when no table has all of it."""
         shown = [[(d["said"], d["role"]) for d in r.values() if d["role"] != "CheckBox" and d["said"]] for r in rounds]
         cut = [s.book for s in shelf if s.book.part and s.been]
         while True:
             found = [(sum(n for n, _ in got), s.been, s.book, [rows for _, rows in got]) for s in shelf for got in [[s.book.fits(x) for x in shown]]]
             top = max((f[0] for f in found if all(f[3])), default=0)
-            if top == sum(map(len, shown)) or not cut:
+            if top == sum(map(len, shown)):
+                break
+            if more:
+                shelf += self.sheets(more, False)
+                more = ()
+                continue
+            if not cut:
                 break
             for book in cut:                # his row can stand further down in a long list than was read so far
                 self.host.terppilot.check()

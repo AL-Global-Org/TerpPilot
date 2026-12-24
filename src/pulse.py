@@ -42,7 +42,7 @@ OWN = {"installing Windows updates", "scanning for viruses", "installing somethi
 VIDEO, COPY = ("rendering", "converting video"), ("copying files", "working on files")
 MEANT = dict(render=VIDEO, export=VIDEO, encode=VIDEO, encoding=VIDEO, conversion=VIDEO, build=("building a program",), compile=("building a program",), copy=COPY, copying=COPY, move=COPY, transfer=COPY, backup=COPY, unzip=("packing or unpacking files",),
              extraction=("packing or unpacking files",), install=("installing something",), installation=("installing something",), update=("installing Windows updates",), scan=("scanning for viruses",))
-BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "chromium"}         # "50% off" in a tab is no progress
+BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "chromium", "zen", "librewolf", "waterfox", "floorp"}         # "50% off" in a tab is no progress
 SHARE = re.compile(r"(?<![\d.,-])(\d{1,3})(?:[.,]\d+)? ?%")
 ZOOM = re.compile(r"(?i)(?:@ ?|zoom\W{0,3}|\S.*[(\[])[\d.,]+ ?%|%\W*zoom")       # "plum.psd @ 66.7%", "plum (75%)": how big a picture is shown, not how far anything is
 LEFT = "an app you want left alone"
@@ -180,15 +180,20 @@ def crash(body):
 
 def listening(what):
     """The programs that Windows says have the microphone or the camera ("webcam") open now, as paths or names of packages."""
-    out, top = [], rf"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{what}"
+    return list(using(what))
+
+
+def using(what):
+    """The same, and since when: {program: seconds since 1970}. veil.py asks who takes a picture of the screen."""
+    out, top = {}, rf"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{what}"
     for part in (top, top + r"\NonPackaged"):
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, part) as key:
                 for name in [winreg.EnumKey(key, i) for i in range(winreg.QueryInfoKey(key)[0])]:
                     with winreg.OpenKey(key, name) as x:
                         try:
-                            if winreg.QueryValueEx(x, "LastUsedTimeStart")[0] and not winreg.QueryValueEx(x, "LastUsedTimeStop")[0]:
-                                out.append(name.replace("#", "\\"))
+                            if (since := winreg.QueryValueEx(x, "LastUsedTimeStart")[0]) and not winreg.QueryValueEx(x, "LastUsedTimeStop")[0]:
+                                out[name.replace("#", "\\")] = since / 1e7 - 11644473600
                         except OSError:         # never used it
                             pass
         except OSError:
@@ -490,7 +495,7 @@ ASKED = [(re.compile(rf"(?:{p}){NOW}"), about) for p, about in (
     (r"what (?:was|were) (?:that|the|those) (?:last )?(?:errors?|warnings?|crash|pop ?up)(?: (?:message|window|box|pop ?up))?(?: about)?|what did (?:that|the) (?:last )?(?:error|warning|pop ?up)(?: (?:message|window|box))? say|"
      r"what error (?:was that|did i (?:just )?get|(?:just )?came up)|what (?:app |program )?(?:just )?crashed|did (?:any|some)thing (?:just )?crash|why did (?P<app>[\w .+-]{2,30}?) (?:just )?crash", "error"),
     (rf"is {ANY} (?:stuck|frozen|hanging|hung|not responding)|{WHO} (?:stuck|frozen|hanging|not responding)", "stuck"),
-    (rf"{WHO} making (?:that|the|this) (?:sound|noise|music|racket)|where(?:'s| is) (?:that|the|this) (?:sound|noise|music) coming from|{WHO} playing (?:that |the |this )?(?:sound|noise)", "sound"),
+    (rf"{WHO} making (?:that|the|this) (?:sound|noise|music|racket)|what (?:makes|made) (?:that|the|this) (?:sound|noise|racket)|where(?:'s| is) (?:that|the|this) (?:sound|noise|music) coming from|{WHO} playing (?:that |the |this )?(?:sound|noise)", "sound"),
     (rf"{WHO} (?:using|accessing|listening to|recording) {MIC}|is {ANY} (?:using|listening to|accessing|recording) {MIC}", "mic"),
     (rf"{WHO} (?:using|accessing|recording) {CAM}|is {ANY} (?:using|accessing) {CAM}|is {CAM} (?:on|in use|being used|recording)", "camera"),
     (rf"{WHO} (?:using|eating|hogging|taking)(?: up)?(?: all)?(?: of)? (?:my|the) (?:internet|bandwidth|network|wifi|wi fi|connection)", "traffic"))]

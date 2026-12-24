@@ -14,7 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "lab")]; sys.stdout.reconfigure(en
 PART = (sys.argv[1:] or ["rules"])[0]
 HOME = Path(SCRATCH + "/gaming") / PART; shutil.rmtree(HOME, ignore_errors=True); HOME.mkdir(parents=True)
 if PART == "windows": os.environ["TERPPILOT_SETUP"] = str(HOME / "setup.toml")          # before anything of the program is loaded
-import gaming, privacy
+import gaming, pace, privacy
 good = bad = 0
 
 
@@ -77,11 +77,11 @@ def rules():
 
     def begin(**more):
         G = gaming.Gaming(host, mixer, **more); time.sleep(.05); return G
-    G = begin(); down, up = [], []
-    for _ in range(20):
-        t = time.perf_counter(); G.sounding(True); until(lambda: abs(v.at - .32) < .001); down.append(time.perf_counter() - t)
-        t = time.perf_counter(); G.sounding(False); until(lambda: abs(v.at - .8) < .001 and not G.old); up.append(time.perf_counter() - t)
-    check(f"20 times down to 40 percent and back, at most {1000 * max(down):.0f} and {1000 * max(up):.0f} ms", max(down) < .3 and max(up) < .5 and v.at == .8, (down, up))
+    G = begin()
+    def lower(): t = time.perf_counter(); G.sounding(True); until(lambda: abs(v.at - .32) < .001); return time.perf_counter() - t
+    def back(): t = time.perf_counter(); G.sounding(False); until(lambda: abs(v.at - .8) < .001 and not G.old); return time.perf_counter() - t
+    good, down = pace.within(.3, lambda: (lower(), back())[0]); fine, up = pace.within(.5, lambda: (lower(), back())[1])
+    check(f"20 times down to 40 percent and back, at most {1000 * max(down):.0f} and {1000 * max(up):.0f} ms", good and fine and v.at == .8, (down, up))
     check("nothing else is turned down", not other.old)
     G.sounding(True); until(lambda: abs(v.at - .32) < .001); host.live = False; check("the call broke off in the middle of a word: back up", until(lambda: v.at == .8, 1)); host.live = True
     time.sleep(.3); check("and the next call does not begin with a quiet game", v.at == .8)

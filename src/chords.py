@@ -12,6 +12,7 @@ import ctypes as c
 import re
 import time
 
+import deaf
 import gaming
 import knobs
 import native
@@ -268,6 +269,14 @@ def looks(hwnd):
     return native.title(hwnd), at, native.words(at) if at else "", marked, [native.words(h) for h, k in kinds if "STATUSBAR" in k], u.IsWindowEnabled(hwnd), len(knobs.tops(pid.value)), len(kids)
 
 
+def number(held, last):
+    """The key's own number, and what is held for it here."""
+    code = CODES.get(last) or (ord(last.upper()) if last.isascii() and last.isalnum() else u.VkKeyScanW(last))
+    if code & 0xFF == 0xFF or code & 0x600:         # none, or one that takes AltGr here: ctrl+@ would be ctrl+q on a German keyboard
+        raise ValueError(f"there is no key {last!r} on this keyboard")
+    return held | ({"shift"} if code & 0x100 else set()), code & 0xFF
+
+
 def press(window, keys, box=None, agreed=lambda: True):
     """Do it. box: the text box that was used last, for when the window has no cursor. agreed: is what it does now still what he was asked about?
     Gives what to tell the brain, if there is something to tell."""
@@ -317,10 +326,12 @@ def press(window, keys, box=None, agreed=lambda: True):
         if not native.press(hwnd, dict(role="Button", label=name, frame=dict(x=f.left, y=f.top, w=f.right - f.left, h=f.bottom - f.top))):
             knobs.invoke(e)
         return None
-    code = CODES.get(last) or (ord(last.upper()) if last.isascii() and last.isalnum() else u.VkKeyScanW(last))
-    if code & 0xFF == 0xFF or code & 0x600:         # none, or one that takes AltGr here: ctrl+@ would be ctrl+q on a German keyboard
-        raise ValueError(f"there is no key {last!r} on this keyboard")
-    held, code = held | ({"shift"} if code & 0x100 else set()), code & 0xFF
+    held, code = number(held, last)
+    if way := deaf.way(hwnd, "shortcut"):               # one that would say nothing and do nothing
+        if way == "front":
+            raise ValueError(FRONT)
+        saw = deaf.watched(hwnd, "keys", way, lambda: deaf.send("hotkey", dict(window_id=hwnd, keys=[*held, last])))
+        return None if saw else f"{keys} {UNKNOWN}"
     was = looks(hwnd)
     strike(hwnd, held, code)
     if not until(lambda: not u.IsWindow(hwnd) or looks(hwnd) != was, .15):

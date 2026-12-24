@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('shell', {
   avoid: box => tell('avoid', plain(box)),                      // physical pixels; nothing = go back
   typing: on => ipcRenderer.invoke('typing', !!on),             // true before a text box is used, false after it
   show: () => tell('show'), hide: () => tell('hide'),           // a drawing window, or the panel
+  room: on => tell('room', !!on),                               // a drawing window with captions: it is told {do:'room', below, bar} whenever that changes
   front: () => tell('front'),                                   // over other windows that are always on top
   panel: page => tell('panel', String(page || '')),
   muted: on => tell('muted', !!on),                             // keeps the tray's tick right

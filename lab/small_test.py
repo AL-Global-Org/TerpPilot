@@ -87,20 +87,21 @@ def servers():
 
 
 def instructions():
-    import host, importlib
+    import host, importlib, parts
     from inspect import cleandoc
     mods = {n: importlib.import_module(n) for n in host.ADDONS}
     full = pilot.SYSTEM + pilot.DESK + "".join("\n\n" + cleandoc(getattr(m, host.ADDONS[n]).PROMPT) for n, m in mods.items())
     full += "\n\nWhich step fits:\n" + "\n".join("- " + line for need, line in host.FITS if all(n in mods for n in need.split())) + "\n\nYOU ARE A GUEST. Never do more than the guest may."
-    m = dict(rules="short", address="x", model="y"); short = small.rules(full, m)
+    sent = host.instructions({n: getattr(m, host.ADDONS[n]) for n, m in mods.items()}, parts.read(said=dict(brain=dict(use="local", address="http://127.0.0.1:9/v1", model="some-8b")))) + "\n\nYOU ARE A GUEST. Never do more than the guest may."       # what the app sends; full is every ability in all its words
+    m = dict(rules="short", address="x", model="y"); short = small.rules(sent, m)
     from steps import wording
     print(f"  rules: {len(wording(full, False)):,} letters in full, {len(short):,} short")
     check("the short rules are less than half as long", len(short) < .5 * len(wording(full, False)), len(short))
     check("what is not known word for word stays", short.endswith("\n\nYOU ARE A GUEST. Never do more than the guest may."), short[-200:])
-    check("nothing is left of the long ones", not [n for n, m in mods.items() if (long := cleandoc(getattr(m, host.ADDONS[n]).PROMPT)) and long in short] and "Which step fits" not in short and "\u27e6" not in short, short[:200])
+    check("nothing is left of the long ones", not [n for n, m in mods.items() if getattr(a := getattr(m, host.ADDONS[n]), "SHORT", "") and cleandoc(a.PROMPT) in short] and "Which step fits" not in short and "\u27e6" not in short, short[:200])
     check("a password or a yes is still never passed on", "Never pass on a yes" in short)
     bad = []
-    for text in (small.RULES, small.DESK, *small.LINES.values()):
+    for text in (small.RULES, small.DESK, *small.LINES.values(), *(getattr(a := getattr(m, host.ADDONS[n]), "SHORT", "") or a.PROMPT for n, m in mods.items())):
         for line in text.splitlines():
             s = Steps()
             for step in s.add("\n".join(re.findall(r'\{"do".*?\}(?=\s|$|\.|,)', line)) + "\n") + s.end():

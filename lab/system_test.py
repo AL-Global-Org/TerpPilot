@@ -33,7 +33,7 @@ def station():
 if "clip" in sys.argv:              # makes the station, then starts the real test inside it
     import aside, msvcrt
     u.CreateWindowStationW.restype = u.CreateDesktopW.restype = w.HANDLE; u.CreateDesktopW.argtypes = [w.LPCWSTR, c.c_void_p, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p]
-    k.CreateMutexW.restype = w.HANDLE; turn = k.CreateMutexW(None, False, "TerpPilotClipboardTest"); k.WaitForSingleObject(w.HANDLE(turn), 120000)          # Windows gives one user one spare station, so two of these tests at once would share a clipboard
+    aside.alone(2.4)            # Windows gives one user one spare station, so two of these tests at once would share a clipboard. lab/check.py ends every test after 170 s
     st = u.CreateWindowStationW(None, 0, 0x37F, None); assert st and u.SetProcessWindowStation(w.HANDLE(st)) and station() != "WinSta0"
     assert u.CreateDesktopW("d", None, None, 0, 0x10000000, None)
     s, p = aside.Startup(), aside.Made(); s.cb, s.desktop, s.flags = c.sizeof(s), station() + "\\d", 0x100
@@ -220,10 +220,16 @@ try:
     check("one app's volume", lambda: do("app", app=me, to=30) is None and S.sound.v.v == .3 and do("app", app=me, to="quieter") is None and S.sound.v.v < .25 and do("app", app=me, to="mute") is None and S.sound.v.m == 1, 300)
     check("an app without sound", lambda: refuses(lambda: do("app", app="Discord", to=30), says="not making any sound")); check("microphone", lambda: "cannot hear you" in do("mic", to="mute") and S.sound.m.m == 1 and "muted" in do("mic") and do("mic", to="unmute") is None and S.sound.m.m == 0)
     lamp = [50]; S.lamps = lambda: [(lamp[0], 100, lambda v: lamp.__setitem__(0, v))]; check("brightness", lambda: do("brightness", to="down") is None and lamp == [30] and do("brightness", to=80) is None and lamp == [80]); S.lamps = lambda: []; check("no screen takes one", lambda: refuses(lambda: do("brightness", to=50), says="DDC/CI"))
-    system.LOOKS = r"Software\TerpPilotTest"; import winreg; winreg.CloseKey(winreg.CreateKey(winreg.HKEY_CURRENT_USER, system.LOOKS)); real = system.u.SendMessageTimeoutW; system.u.SendMessageTimeoutW = lambda *a: 0
+    system.LOOKS = "Software\\TerpPilotTest-" + os.environ.get("TERPPILOT_LAB", ""); import winreg; winreg.CloseKey(winreg.CreateKey(winreg.HKEY_CURRENT_USER, system.LOOKS)); real = system.u.SendMessageTimeoutW; system.u.SendMessageTimeoutW = lambda *a: 0
     check("dark and light (a scratch key)", lambda: do("theme", to="light") is None and do("theme", to="dark") is None); time.sleep(.1); system.u.SendMessageTimeoutW = real; winreg.DeleteKey(winreg.HKEY_CURRENT_USER, system.LOOKS)
     H.yes, H.asked = False, []; check("restart asks, and no means no", lambda: refuses(lambda: do("power", to="restart")) and H.asked == ["Restart the PC"] and not S.power.did)
     H.yes = True; check("shut down with a yes", lambda: "ten seconds" in do("power", to="shut down") and S.power.did == [("down", False)] and do("power", to="cancel") is None); check("stop, while it is about to go down", lambda: S.stop() is None and S.power.did[-1] == ("cancel",)); check("lock does not ask", lambda: do("power", to="lock") is None and S.power.did[-1] == ("lock",) and len(H.asked) == 2 and S.stop() is None and S.power.did[-1] == ("lock",))
+    S.down = time.time(); on = S.busy(); S.stop(); check("at work only while the PC is about to go down: every request asks for this", lambda: on is True and S.busy() is False)
+    went, shell = [], native.c.windll.shell32; real, shell.ShellExecuteW = shell.ShellExecuteW, lambda *a: went.append(a[2]) or 33
+    try: native.launch("https://example.com/"); no = ""
+    except OSError as e: no = str(e)
+    finally: shell.ShellExecuteW = real
+    check("no test opens a page in his own browser", lambda: "a test wanted" in no and not went)
     went = []; native.launch = lambda x: went.append(x); S.windows, old = (lambda: [(G, 1, "ApplicationFrameHost.exe", "Settings")]), S.windows
     check("settings pages", lambda: do("settings", to="bluetooth settings") is None and do("settings", to="default apps") is None and went == ["ms-settings:bluetooth", "ms-settings:defaultapps"] and refuses(lambda: do("settings", to="toaster"))); S.windows = old
     check("an act that does not exist", lambda: refuses(lambda: do("fly")))

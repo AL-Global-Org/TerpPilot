@@ -153,6 +153,7 @@ def test_clocks():
 
 def test_routines():
     host = Host("routines"); h = Mine(host)
+    ask(h, "When I say stream mode, open OBS and Discord.", act="routine", name="stream mode", steps=["open OBS", "open Discord"]); ok("the sentence of the front page", h.steps("stream mode") == ["open OBS", "open Discord"]); h.clicked(dict(t="habit", do="remove", name="stream mode"))
     ask(h, "when I say stream mode, open OBS and open Twitch", act="routine", name="stream mode", steps=["open OBS", "open Twitch"])
     ask(h, "add turn the music down to stream mode", act="add", name="stream mode", steps=["turn the music down"])
     ok("add a step", h.steps("stream mode") == ["open OBS", "open Twitch", "turn the music down"])

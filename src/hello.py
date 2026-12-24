@@ -12,12 +12,12 @@ import time
 from urllib.parse import urlsplit
 
 import reflex
+import silent
 import words
 
 LESSONS = 3
 QUIET = 600                 # seconds between two hints
 # What to try in a place. Short commands are checked against the window, everything else goes to the brain.
-BROWSERS = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "arc.exe"}
 IDEAS = {
     "youtube": ["play the second video", "search for lofi beats", "go to subscriptions", "what am I looking at?"],
     "a video": ["what is this video about?", "make it full screen", "turn it down a bit"],
@@ -62,7 +62,7 @@ EDITS = {"drawing", "text", "files", "clipboard"}
 def title(hwnd):
     text = ctypes.create_unicode_buffer(300)
     ctypes.windll.user32.GetWindowTextW(ctypes.c_void_p(hwnd), text, 300)
-    return re.sub(r" - (?:Google Chrome|Microsoft\W+Edge|Brave)$", "", text.value)
+    return words.site(text.value)
 
 
 class Hello:
@@ -109,7 +109,7 @@ class Hello:
         if address.hostname:
             site = next((name for name in IDEAS if host(reflex.HOMES.get(name, "")) == host(address.geturl())), "")
             return "a video" if site == "youtube" and address.path == "/watch" else site
-        name = title(window.at["window_id"]) if app in BROWSERS else ""         # not read yet
+        name = title(window.at["window_id"]) if app in reflex.BROWSERS else ""         # not read yet
         return next((site for site in IDEAS if name and site in reflex.SITES and re.search(reflex.SITES[site], name)), "")
 
     def works(self, text, window):
@@ -284,7 +284,7 @@ class Hello:
         s = self.host.s
         if len(self.scrolls) > 2:
             return "scroll", "Say \u201ckeep scrolling\u201d and it moves until you say stop"
-        if self.typed > 2 and s.voice.kind != "none":
+        if self.typed > 2 and s.voice.kind != "none" and not silent.on:
             return "talk", "You can say that too: click Talk"
         last = self.host.terppilot.past.done[-1:]
         if last and time.time() - last[0].at < 15 and last[0].kind in EDITS and last[0].back:

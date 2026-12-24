@@ -39,10 +39,12 @@ MODELS = dict(large="distil-large-v3", small="small.en", tiny="tiny.en")
 MANY = dict(large=("large-v3-turbo", "large-v3", "small", "base"), small=("small", "base", "tiny"), tiny=("tiny", "base"))
 
 
-def many(use="auto", device="auto"):
-    """Where the model for other languages is on this PC, or nothing."""
+def many(use="auto", device="auto", english=False):
+    """Where the model for other languages is on this PC, or nothing. english: it has to translate into English. The turbo model was never taught that, and the smallest ones get next to nothing right (lab/captions_test.py)."""
     download_model = light.whisper().download_model
     for name in MANY.get(use, MANY["small" if device == "cpu" else "large"]):
+        if english and name in ("large-v3-turbo", "base", "tiny"):
+            continue
         try:
             return download_model(name, local_files_only=True)
         except Exception:                   # not here
@@ -65,7 +67,7 @@ def whisper(use, device):
 
 def load(use="auto", device="auto", other=False, want=None, tell=None):
     """auto: the large model on a graphics card, a small one without. Only models that are already on this PC are used; nothing is downloaded here.
-    other: he does not speak English, or not only.
+    other: he does not speak English, or not only. "translate": what somebody else says is put into English.
     server: the one that want, or else the setup, names. It is asked once, so that it is ready, or this PC's own model is."""
     if use == "server":
         far = nearby.Hears(want or parts.now()["ears"], lambda: load("auto", device, other), tell)
@@ -87,18 +89,19 @@ def load(use="auto", device="auto", other=False, want=None, tell=None):
                 os.add_dll_directory(str(lib))
                 os.environ["PATH"] = str(lib) + os.pathsep + os.environ["PATH"]
     WhisperModel = light.whisper().WhisperModel
-    if other and not many(use, device):
+    english = other == "translate"
+    if other and not many(use, device, english):
         raise RuntimeError("the speech model for other languages is not on this PC")
     try:
         if device == "cpu":
             raise RuntimeError("not on the graphics card")
-        model = WhisperModel(many(use) if other else whisper(use, "gpu"), device="cuda", compute_type="float16")
+        model = WhisperModel(many(use, "auto", english) if other else whisper(use, "gpu"), device="cuda", compute_type="float16")
         model.many = other
         read(model, np.zeros(RATE, np.float32))
     except Exception:
         if device == "gpu":
             raise
-        model = WhisperModel((many(use, "cpu") or many(use)) if other else whisper(use, "cpu"), device="cpu", compute_type="int8", cpu_threads=6)
+        model = WhisperModel((many(use, "cpu", english) or many(use, "auto", english)) if other else whisper(use, "cpu"), device="cpu", compute_type="int8", cpu_threads=6)
         model.many = other
     try:
         model.judge = Judge(model)
@@ -160,6 +163,18 @@ def clean(said):
     return "" if NOTHING.fullmatch(said.strip()) or tongue.has("nothing", said) else said
 
 
+# "This week" as well: that costs two milliseconds, and pointat.py knows better.
+POINTS = re.compile(r"(?i)\b(?:this|that|these|those|here|there|next to it)\b")
+
+
+def spread(text, start, end):
+    """When each word was said, by its length alone."""
+    said = text.split()
+    each = (end - start) / sum(len(x) + 1 for x in said)
+    ends = [start + each * sum(len(y) + 1 for y in said[:n]) for n in range(len(said) + 1)]
+    return list(zip(said, ends, ends[1:]))
+
+
 def usual(levels):
     return sorted(levels)[len(levels) // 2]
 
@@ -197,6 +212,8 @@ class Ears:
         self.far, self.best = None, False       # ElevenLabs, if he chose it, and whether the latest words are from there
         self.here = lambda: False               # are his words for nobody now, as after "hold on a second"? Then only this PC listens
         self.names = None                       # what is on the screen, see likely.Around
+        self.whose = None                       # who hears how each phrase sounded, see whose.py
+        self.when = None                        # is told when each word of "put this there" was said, see pointat.py
         self.apart = lambda: False              # is only the far louder part of a phrase wanted, and not the voice's own words before it? See count.py
         self.whole, self.longest = whole, 28 * RATE if whole else LONGEST
         self.waited = waited or (lambda: None)  # gives a test for how a sentence begins that is wanted whole, however long it is. Else nothing
@@ -226,6 +243,14 @@ class Ears:
     def feed(self, data):
         if self.model:
             self.sound.put((time.perf_counter(), np.frombuffer(data, np.int16).astype(np.float32) / 32768))
+
+    @staticmethod
+    def timed(model, text, start, length, quiet):
+        """[(word, from, to)] by the clock of this PC. Without a judge, or if it cannot say, each word takes as long as it is written."""
+        try:
+            return [(x, start + a, start + b) for x, a, b in model.judge.times(text.split(), length)]
+        except Exception:
+            return spread(text, start + min(.2, length / 4), start + length - quiet)
 
     def close(self):
         """Other ears take over. The model goes, and gives back its memory on the graphics card."""
@@ -376,6 +401,11 @@ class Ears:
                         if self.tell:
                             tell(self.tell, f"{missing}. This PC listens by itself meanwhile" if missing else "ElevenLabs listens again", missing and "ElevenLabs")
                     text = clean(said) if self.best else mine if mine is not None else words_in(np.concatenate(phrase), self.names) if fits else ""
+                    if text and self.when and (POINTS.search(text) or tongue.has("points", text)):
+                        length = len(phrase) * FRAME / RATE
+                        start = at - len(rest) / RATE - length
+                        by_it = not self.best and text == mine or not self.best and mine is None              # the model on this PC wrote this down itself, so it knows when each word was said
+                        tell(self.when, self.timed(model, text, start, length, quiet * FRAME / RATE) if by_it else spread(text, start + min(.2, length / 4), start + length - quiet * FRAME / RATE))
                     if text and burst and quiet == READ and len(phrase) - burst < 48:     # a short "stop" right on top of its own voice: read by itself as well
                         last = words_in(np.concatenate(phrase[max(0, burst - 5):]))
                         if words.quiets(last):
@@ -385,9 +415,14 @@ class Ears:
                 if full or quiet >= OVER:
                     before.clear()
                     before.extend(phrase[-(OVER - READ):] if quiet >= OVER else ())     # not in what was read: if he goes on softly, his next word began here
-                    said, phrase, loud, self.level = text, [], 0, usual(levels) if levels else top
-                    tell(*(self.heard, said, began, at - quiet * FRAME / RATE) if said else (self.nothing,))
+                    said, sound_of, phrase, loud, self.level = text, phrase, [], 0, usual(levels) if levels else top
+                    whose, ended = self.whose if said else None, at - quiet * FRAME / RATE
+                    if whose:
+                        tell(whose.heard, sound_of, said, began, ended, self.level)
+                    tell(*(self.heard, said, began, ended) if said else (self.nothing,))
                     self.talking = False                    # only now, so nobody finds him quiet and his words not there yet
+                    if whose:
+                        tell(whose.learn)
                 elif len(phrase) * FRAME > 30 * RATE:       # a steady noise, not a phrase
                     phrase, loud, self.talking = [], 0, False
                     tell(self.nothing)

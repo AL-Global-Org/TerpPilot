@@ -287,7 +287,7 @@ class Handover:
 
     # ---- what the host asks for ------------------------------------------------
     def quick(self, text, window):
-        return dict(do="his turn") if self.turn and DONE.fullmatch(text) else None
+        return dict(do="his turn") if self.turn and (DONE.fullmatch(text) or tongue.through(self.host.said)) else None
 
     def serve(self, step, window):
         if not self.go():

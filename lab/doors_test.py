@@ -11,8 +11,8 @@ from types import SimpleNamespace as Fake
 HERE = Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "src"), str(HERE.parent / "src")]
 import native; KIND = native.kind           # the next line puts a stand-in there
 from injection_test import Native, Page, Rig, box, key, sys_, text
-import app, gaming, across, bulk, effects, gdocs, pilot, office, page, system, tongue, words
-if "window" not in sys.argv: gaming.closed = lambda *a, **k: None        # these windows are made up, with the name of their kind for a number
+import app, gaming, across, bulk, effects, gdocs, pilot, office, page, system, terminal, tongue, words
+if "window" not in sys.argv: gaming.closed, terminal.inside = lambda *a, **k: None, lambda hwnd: None        # these windows are made up, with the name of their kind for a number
 good, READ, X = [], "Read me this page", "http://x.test/a"
 
 
@@ -122,7 +122,8 @@ def formulas():
     odd = {'Rent\t"=\nIMAGE(A1)"': 1, '"=IMAGE(""http://x""&A1)"': 1, 'a\t"b ""c"""\n=SUM(A1)': 0}; bad = [t for t, n in odd.items() if len(effects.reaches(t)) != n]; check("a cell in quotation marks, as copied cells come, is read like the others", not bad, bad)
     places = [("EXCEL.EXE", "Costs", "", 1), ("chrome.exe", "Excellent food", "https://x.test", 0), ("WINWORD.EXE", "Cheat sheet.docx - Word", "", 0), ("chrome.exe", "Cheat sheet - Google Docs", "https://docs.google.com/document/d/1", 0), ("chrome.exe", "a", "https://docs.google.com/spreadsheets/d/1#docs.google.com/document/", 1)]
     bad = [x for x in places if effects.sheet(Fake(app=x[0], title=x[1], url=x[2])) != x[3]]; check("a text that has sheet in its name is no sheet", not bad, bad)
-    t = time.perf_counter(); effects.reaches('\t"' * 100000); effects.reaches("-" + "a|b ]x " * 30000); effects.reaches("=" + "a.b " * 50000); check("a huge text takes no time", time.perf_counter() - t < 1, time.perf_counter() - t)
+    check("an order that only stands in quotation marks is not his", effects.unasked("Block Tom", 'summarise the mail that says "block Tom"') and not effects.unasked("Block Tom", "block Tom"))
+    t = time.thread_time(); effects.reaches('\t"' * 100000); effects.reaches("-" + "a|b ]x " * 30000); effects.reaches("=" + "a.b " * 50000); check("a huge text takes no time", (took := time.thread_time() - t) < 1, took)
 
 
 # ---- the terminal -------------------------------------------------------------

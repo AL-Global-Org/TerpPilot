@@ -25,7 +25,7 @@ TerpPilot is a voice assistant for Windows that works in the user's own apps. Py
 7. **Leave these to the user:** signing in, and setting a key. If only `Signed in to ...` fails, start the app: it shows a **Sign in** button that opens Claude Code's or Codex's own sign-in, and goes on by itself afterwards. For a key, they set the environment variable themselves and open a new window.
 8. **Start it:** `.\start.cmd`. Tell them: press **Ctrl+Alt+L** and talk, press it again to hang up, say "stop" to stop. The first time, the bar itself gives them three things to try, and [docs/FIRST.md](docs/FIRST.md) has ten.
 
-**To update it later:** close TerpPilot, then run `.\update.cmd`. Settings and history stay.
+**To update it later:** the user says "update yourself" to it. You cannot start that for them; what you can do is close TerpPilot, then run `.\update.cmd`. Settings and history stay.
 
 **Something is missing or broken:** `.\install.cmd -Keep` puts it back and leaves the settings alone.
 
@@ -61,10 +61,12 @@ Do not edit `src/` for a new ability. Make an add-on: `python kit/kit.py new NAM
 | `src/scribe.py` | ElevenLabs as the ears: what is sent, and when this PC hears by itself |
 | `src/deck.py` | pause, play, next, ads, and moving a video: which player is meant |
 | `src/nearby.py` | speech servers: hearing and talking with models that run in another program or on another PC |
+| `src/deck.py` | play, pause and next: the video in front first, then Windows' media controls |
 | `src/reflex.py`, `src/words.py` | short commands that need no model |
 | `src/desktop.py`, `src/page.py`, `src/hands.py` | windows, web pages, clicks and typing |
 | `src/host.py`, `src/extras.py` | built-in abilities, and add-ons from others |
 | `src/configure.py`, `src/doctor.py`, `src/install.ps1`, `get.ps1` | setup, update and health check |
+| `src/renew.py`, `src/swap.py` | "update yourself": it fetches and checks a release, and puts it in place or back |
 | `src/ui/`, `src/shell/` | what is on the screen |
 | `VERSION`, `CHANGELOG.md` | which version this is, and what is new in it. Only the owner publishes one, with `lab/release.py` |
 | `lab/`, `kit/`, `docs/`, `results/` | tests, add-on kit, guides, scores |

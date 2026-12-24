@@ -15,7 +15,8 @@ nav{padding:56px 12px 16px;border-right:1px solid var(--hair);display:flex;flex-
 nav button{height:36px;border-radius:10px;padding:0 12px;color:var(--dim);display:flex;align-items:center;justify-content:space-between;transition:background .12s,color .12s}
 nav button:hover{background:var(--soft);color:var(--ink)}nav button[aria-current=page]{background:rgba(255,255,255,.09);color:var(--ink);font-weight:550}
 nav em{white-space:nowrap;font-style:normal;font-size:12px;color:var(--low);font-variant-numeric:tabular-nums}nav em.on{color:var(--lime)}nav em.ask{color:var(--amber)}
-nav p{margin-top:auto;padding:0 12px;color:var(--low);font-size:12px}
+nav p{padding:0 12px;color:var(--low);font-size:12px}nav button:last-of-type{margin-bottom:auto}
+#news{padding:0 12px 10px;font-size:13px}#news .do{margin-top:6px;flex-wrap:wrap}#news .b{display:block;height:26px;padding:0 8px;font-size:12px}
 main{overflow:auto;padding:0 40px 56px;scrollbar-gutter:stable}
 ::-webkit-scrollbar{width:8px}::-webkit-scrollbar-track{margin:4px 0}::-webkit-scrollbar-thumb{border-radius:4px;background:rgba(255,255,255,.16)}::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3)}
 .page{max-width:760px;padding-top:58px}
@@ -51,10 +52,11 @@ h3{font-size:13px;font-weight:500;color:var(--dim);margin:16px 0 0;display:flex;
 .sw[aria-checked=true]{background:var(--lime)}.sw[aria-checked=true]:after{transform:translateX(18px);background:#11160a}
 .own{grid-column:1/3;width:100%;min-height:60px;max-height:260px;field-sizing:content;resize:none;border:0;border-radius:10px;background:var(--soft);padding:10px 12px;margin-top:8px;line-height:20px}.own::placeholder{color:var(--low)}
 .row.part{display:grid;grid-template-columns:54px 1fr auto;gap:14px;align-items:baseline}.row.now{margin-top:22px}.now .t{font-size:16px;font-weight:550}.bit{margin-top:8px}.bit>b{display:block;font-weight:500;color:var(--dim);font-size:13px}.bit p{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}.bit img{display:block;max-width:100%;border-radius:8px;margin-top:6px}
-.bit summary{padding:3px 0;margin-left:16px;border-radius:6px}.bit summary span{color:var(--low);font-size:13px}.bit summary:hover{color:#fff}.bit details p{max-height:340px;overflow:auto;margin:2px 0 6px 16px;padding:8px 12px;border-radius:10px;background:var(--up);color:var(--dim);font-size:13px}
+.bit summary{padding:3px 0;margin-left:16px;border-radius:6px}.bit summary span{color:var(--low);font-size:13px}.bit summary:hover{color:#fff}.agent{margin-top:8px}.agent summary span,.agent .bit span{color:var(--low);font-size:13px;font-weight:400;margin-left:6px}.agent .bit,.agent>p{margin-left:16px}.agent .bit p{max-height:340px;overflow:auto}.bit details p{max-height:340px;overflow:auto;margin:2px 0 6px 16px;padding:8px 12px;border-radius:10px;background:var(--up);color:var(--dim);font-size:13px}
 #report{max-height:340px;font:12.5px/1.5 Consolas,monospace}
 kbd{font:inherit;font-weight:550;background:var(--soft);border-radius:8px;padding:6px 11px}
 .sums{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.sums td,.sums th{padding:9px 0;border-top:1px solid var(--hair);text-align:right;font-weight:400}.sums tr:first-child td{border:0;color:var(--low);font-size:13px;padding-top:0}.sums th{text-align:left}
+.past{grid-column:2/4;padding:2px 0 4px}.past>details{border-top:1px solid var(--hair);padding:5px 0}.past>details>summary{margin-left:0;font-variant-numeric:tabular-nums}.past summary{border-radius:6px;padding:3px 0}.past summary span,.past .by{color:var(--low);font-size:13px}.past .bit{margin:4px 0 8px 16px}.past .bit summary{margin-left:0}.past .bit>p{font-size:13px}.past .by{display:block}.foot{margin-top:26px;font-size:13px}
 .plan{display:grid;grid-template-columns:minmax(0,1fr) 120px minmax(0,1.3fr);gap:16px;align-items:center;padding:10px 0;border-top:1px solid var(--hair)}.fill{height:5px;border-radius:3px;background:var(--soft);overflow:hidden}.fill i{display:block;height:100%;border-radius:3px;background:var(--lime)}.near .fill i{background:var(--amber)}.near .ms{color:var(--amber)}
 .limit{grid-column:1/3;display:flex;justify-content:space-between;align-items:center;gap:16px;max-width:460px;margin-top:8px;color:var(--ink)}.limit select{font:inherit;height:32px;border:0;border-radius:10px;background:var(--soft);padding:0 10px;width:130px;color:var(--ink)}.limit option{background:var(--up)}.used{color:var(--low);font-variant-numeric:tabular-nums}
 @media (max-width:760px){main{padding:0 22px 40px}#app{grid-template-columns:150px 1fr}}
@@ -65,11 +67,11 @@ kbd{font:inherit;font-weight:550;background:var(--soft);border-radius:8px;paddin
 <div id="app">
  <nav aria-label="Pages"><div id="name"><i><b style="height:5px"></b><b style="height:10px"></b><b style="height:14px"></b><b style="height:8px"></b><b style="height:5px"></b></i>TerpPilot</div>
   <button data-page="history">History</button><button data-page="last">Last request</button><button data-page="agents">Agents<em id="n-agents"></em></button><button data-page="routines">Routines<em id="n-routines" class="on"></em></button><button data-page="lists">Lists</button><button data-page="memory">Memory</button><button data-page="usage">Usage</button><button data-page="settings">Settings</button>
-  <p id="foot"></p></nav>
+  <div id="news" hidden></div><p id="foot"></p></nav>
  <main id="main" tabindex="-1"></main><div id="told" role="status"></div>
 </div>
 <script>
-const $=i=>document.getElementById(i),K=new URLSearchParams(location.search),key=K.get('k');let ws,page='',rows=null,apps=null,work=new Map(),habits=null,mem=null,pins=null,lists=null,wrong='',set={},q='',open=new Set(),keyName='Ctrl+Alt+L',writeKey='',writing=null,sent=new Map(),C=null,hook=null,typed=new Map(),cal=null,sure='',sty=null,saving='',obs=null,redo=new Map(),clock=0;
+const $=i=>document.getElementById(i),K=new URLSearchParams(location.search),key=K.get('k');let ws,page='',rows=null,apps=null,work=new Map(),habits=null,mem=null,pins=null,lists=null,wrong='',set={},q='',open=new Set(),keyName='Ctrl+Alt+L',writeKey='',writing=null,sent=new Map(),C=null,hook=null,typed=new Map(),cal=null,sure='',sty=null,saving='',obs=null,craft=null,redo=new Map(),clock=0;
 const send=m=>ws&&ws.readyState===1&&ws.send(JSON.stringify(m));
 function el(tag,cls,...kids){const e=document.createElement(tag);if(cls)e.className=cls;for(const k of kids)if(k!=null&&k!==false)e.append(k);return e}
 function btn(text,f,cls='b'){const b=el('button',cls,text);b.type='button';b.onclick=e=>{e.stopPropagation();f(b)};return b}
@@ -82,10 +84,11 @@ function tick(){clearTimeout(clock);if(document.hidden)return;const all=document
 /* A result is new until he has opened it, or has left the page where it stood. */
 const read=new Set(JSON.parse(localStorage.read||'[]')),fresh=w=>['done','failed'].includes(w.state)&&!read.has(w.id)&&Date.now()-w.at<864e5;
 function seen(...some){for(const w of some)if(['done','failed','stopped'].includes(w.state))read.add(w.id);localStorage.read=JSON.stringify([...read].slice(-200))}
-const empty=(b,t)=>el('div','empty',el('b','',b),t);
+const ty=t=>set&&set.silent?t.replace(/\b(s)ay(?= ")/gi,(_,s)=>s==='S'?'Type':'type').replace(/\bcan (also )?say\b/,'can $1type'):t;       // a hint, for somebody who types
+const empty=(b,t)=>el('div','empty',el('b','',b),ty(t));
 const secs=ms=>ms==null?'':ms<100?'under 0.1 s':ms<9950?(ms/1000).toFixed(1)+' s':Math.round(ms/1000)+' s';
 function go(p){writing=null;if(page==='agents')seen(...work.values());page=['history','last','agents','routines','lists','memory','usage','settings'].includes(p)?p:'history';document.querySelectorAll('nav button').forEach(b=>b.dataset.page===page?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));$('main').scrollTop=0;ask();draw()}
-function ask(){if(page==='history')send({t:'history'});if(page==='last')look();if(page==='agents'){send({t:'agent',do:'list'});send({t:'work',do:'list'});if(!apps)setTimeout(()=>{if(!apps){apps=[];soon()}},10000)}if(page==='routines')send({t:'habit',do:'list'});if(page==='lists')send({t:'lists',do:'list'});if(page==='memory'){send({t:'memory',do:'list'});send({t:'pin',do:'list'})}if(page==='settings'){send({t:'choose',do:'look'});send({t:'agent',do:'hook'});send({t:'agenda',do:'look'});send({t:'styles',do:'list'});send({t:'obs',do:'look'})}}
+function ask(){if(page==='history')send({t:'history'});if(page==='last')look();if(page==='agents'){book();send({t:'agent',do:'list'});send({t:'work',do:'list'});if(!apps)setTimeout(()=>{if(!apps){apps=[];soon()}},10000)}if(page==='routines')send({t:'habit',do:'list'});if(page==='lists')send({t:'lists',do:'list'});if(page==='memory'){send({t:'memory',do:'list'});send({t:'pin',do:'list'})}if(page==='settings'){send({t:'choose',do:'look'});send({t:'agent',do:'hook'});send({t:'agenda',do:'look'});send({t:'styles',do:'list'});send({t:'obs',do:'look'});send({t:'skills',do:'list'})}}
 function head(title,...right){return el('header','',el('div','',el('h1','',title)),...right)}
 /* ---- pages --------------------------------------------------------------------------------------------------------- */
 const V={
@@ -97,9 +100,9 @@ history(){const f=el('input','find');f.type='search';f.placeholder='Search';f.se
   for(const r of hit){const name=label(new Date(r.at*1000));if(last&&last.day===name&&alike(last.all[0],r))last.all.push(r);else runs.push(last={day:name,all:[r]})}        // ten scrolls in a row are one line
   for(const x of runs){if(x.day!==day){day=x.day;box.append(el('h2','',day));group=el('div');box.append(group)}group.append(asked(x.all))}}
  list();return out},
-last(){const s=sees,turn=n=>{typed.delete('report');open.delete('report');send({t:'sent',n})},off=(b,no)=>{b.disabled=no;return b};if(!s||!s.of)return el('div','page',head('Last request'),s?empty('Nothing asked yet','Ask for something, then look here: what the model was sent, what it answered, and how long each part took.'):null);
+last(){const s=sees,turn=n=>{typed.delete('report');open.delete('report');send({t:'sent',n})},off=(b,no)=>{b.disabled=no;return b};if(!s||!s.of)return el('div','page',head('Last request'),s?empty('Nothing asked yet','Ask for something, then look here: what the model was sent, what it answered, and how long each part took.'):null,...hired(s));
  const out=el('div','page',head('Last request',el('div','do',off(btn('Earlier',()=>turn(s.n+1)),s.n+1>=s.of),off(btn('Later',()=>turn(s.n-1)),!s.n),btn('Copy for a report',copyReport,'b go')))),d=new Date(s.when*1000),n=x=>x.toLocaleString('en-US');
- out.append(el('p','note','What the models were sent and what they answered, for the last ten requests. It is only in memory and goes when TerpPilot closes. Passwords and private windows are left out. The sound of a call and agents that work in the background are not in here.'));
+ out.append(el('p','note','What the models were sent and what they answered, for the last ten requests. It is only in memory and goes when TerpPilot closes. Passwords and private windows are left out. Background agents stand at the end. The sound of a call is not in here. What went to each agent is also on the page Agents, under History.'));
  if(open.has('report')){const a=el('textarea','own');a.id='report';keyed(a,'report');a.spellcheck=false;a.setAttribute('aria-label','The report');a.value=typed.get('report')??s.report;a.oninput=()=>typed.set('report',a.value);out.append(el('p','note','This is all that is copied: times, sizes and kinds of steps, no names, addresses or typed text. You can fill in the first two lines here and copy again.'),a)}
  out.append(el('div','row part now',el('span','when',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false})),el('span','',el('div','t',s.goal||(s.live?'It read ahead while you began to speak':'Nothing you asked for: something it did beside it')),el('div','o',(s.who?'Asked by '+s.who+'. ':'')+(s.live?s.goal&&'Still at work':s.say))),el('span','ms',secs(s.ms))));
  const plus=x=>x<0?'before':'+'+(x/1000).toFixed(1)+' s',asked=s.parts.filter(x=>x.kind==='call');
@@ -113,7 +116,7 @@ last(){const s=sees,turn=n=>{typed.delete('report');open.delete('report');send({
     x.wrong||got?el('div','bit',el('b','',x.wrong?'No answer':x.dropped?'It answered, until it was cut off':'It answered'),el('p','',x.wrong||got)):x.ms==null?el('div','bit',el('b','','Waiting for its answer')):null]}
   else{const say={step:x.text,hold:'Asked you: '+x.text,answer:x.text,away:x.text,voice:'Told the voice at OpenAI: '+x.text}[x.kind];if(x.kind==='step'&&x.ms!=null)ms=secs(x.ms);if(x.kind==='step'&&!x.ok)cls+=' bad';body=[el('div','t',say),x.kind==='step'&&!x.ok?el('div','o','That did not work'):null]}
   out.append(el('div',cls,el('span','when',plus(x.at)),el('span','',...body),el('span','ms',ms)))});
- if(s.left)out.append(el('div','empty',s.left+' more questions of this request are not kept.'));return out},
+ if(s.left)out.append(el('div','empty',s.left+' more questions of this request are not kept.'));out.append(...hired(s));return out},
 agents(){const out=el('div','page',head('Agents')),rank=w=>w.state==='needs_you'?0:['working','queued'].includes(w.state)?1:fresh(w)?2:3,mine=[...work.values()].sort((a,b)=>rank(a)-rank(b)||b.at-a.at);
  out.append(el('h2','','Working for you'));
  if(!mine.length)out.append(empty('No agents running','Say "spawn an agent to research microphones under 200 dollars". It reports back when it is done.'));
@@ -121,12 +124,15 @@ agents(){const out=el('div','page',head('Agents')),rank=w=>w.state==='needs_you'
  if(!open.has('mine')&&mine.filter((w,i)=>i<6||rank(w)<3).length<mine.length)out.append(btn('Show all '+mine.length,()=>{open.add('mine');draw()}));
  out.append(el('h2','','In your apps'));if(!apps){out.append(el('div','empty','Looking at your apps'));return out}
  for(const a of apps.filter(a=>a.agents.length)){out.append(el('h3','',a.app));const box=el('div');out.append(box);
-  for(const g of open.has(a.app)?a.agents:a.agents.filter((g,i)=>i<5||g.state==='needs_you')){const id=a.app+'/'+g.id,act=el('div','do',g.state==='needs_you'&&btn('Open '+a.app,()=>send({t:'agent',do:'open',app:a.app,id:g.id}),'b ask'),g.closed?null:btn('Message',()=>{writing=writing===id?null:id;draw()}));
+  for(const g of open.has(a.app)?a.agents:a.agents.filter((g,i)=>i<5||g.state==='needs_you')){const id=a.app+'/'+g.id,act=el('div','do',was(id,g.name),g.state==='needs_you'&&btn('Open '+a.app,()=>send({t:'agent',do:'open',app:a.app,id:g.id}),'b ask'),g.closed?null:btn('Message',()=>{writing=writing===id?null:id;draw()}));
    const say={working:'Working',needs_you:'Waiting for you',done:'Done'}[g.state],it=el('div','item'+(writing===id?' open':''),state(g.state,say||'Quiet'),el('div','',el('div','t cut',g.name),el('div','o cut',sent.get(id)||[g.closed?'Closed, open it to write to it':say,g.last].filter(Boolean).join('. '))),act);
    if(writing===id){const i=el('input');i.placeholder='Message '+g.name;i.setAttribute('aria-label',i.placeholder);const f=el('form','say',i,el('button','b go','Send'));f.onsubmit=e=>{e.preventDefault();if(!i.value.trim())return;send({t:'agent',do:'send',app:a.app,id:g.id,text:i.value.trim()});sent.set(id,'Sending');writing=null;draw()};i.onkeydown=e=>{if(e.key==='Escape'){writing=null;draw()}};it.append(f);setTimeout(()=>i.focus())}
-   box.append(it)}
+   if(open.has('was '+id))it.append(past(id));box.append(it)}
   if(box.children.length<a.agents.length)box.append(btn('Show all '+a.agents.length,()=>{open.add(a.app);draw()}))}
+ const here=new Set([...[...work.keys()].map(k=>'work/'+k),...apps.flatMap(a=>a.agents.map(g=>a.app+'/'+g.id))]),gone=[...logs.values()].filter(x=>!here.has(x.key));
+ if(gone.length)out.append(el('h2','','Not listed any more'),el('div','',...gone.map(x=>el('div','item',state('','Gone'),el('div','',el('div','t cut',x.name),el('div','o cut',(x.app||'Working for you')+', '+when(x.at))),el('div','do',was(x.key,x.name)),open.has('was '+x.key)&&past(x.key)))));
  const none=apps.filter(a=>!a.agents.length);if(!apps.length)out.append(empty('None found','When Codex, Claude Code or another AI app is open, its agents show up here.'));if(none.length)out.append(el('div','empty',none.map(a=>a.app+': '+(a.ok?'nothing open':a.why||'not running')).join('. ')+'.'));
+ if(logs.size)out.append(el('p','note foot','History is only in memory and goes when TerpPilot closes. Passwords and private windows are left out. What an agent in an app reads by itself is not known here.'));
  return out},
 routines(){const out=el('div','page',head('Routines')),h=habits||{},hints=[];
  const part=(title,list,hint,row)=>{if(!list||!list.length)return hints.push(hint);out.append(el('h2','',title));for(const x of list)out.append(row(x,btn('Remove',()=>send({t:'habit',do:'remove',name:x.name,id:x.id}))))};
@@ -135,7 +141,7 @@ routines(){const out=el('div','page',head('Routines')),h=habits||{},hints=[];
  part('Your routines',h.routines,'"when I say stream mode, open OBS and put Discord on the left"',(x,off)=>el('div','item',state('','Routine'),el('div','',el('div','t cut',x.name),el('div','o cut',sent.get('habit/'+x.name)||x.steps.join(', then '))),el('div','do',btn('Run',()=>{sent.delete('habit/'+x.name);send({t:'habit',do:'run',name:x.name})}),off)));
  part('Watching',h.watchers,'"tell me when the download finishes"',plain);
  part('Scheduled',h.schedules,'"every weekday at nine, open my calendar"',plain);
- if(habits&&hints.length)out.append(el('div','empty',el('b','',hints.length===4?'Nothing set up yet. You can say':'You can also say'),...hints.map(x=>el('div','',x))));
+ if(habits&&hints.length)out.append(el('div','empty',el('b','',hints.length===4?ty('Nothing set up yet. You can say'):ty('You can also say')),...hints.map(x=>el('div','',x))));
  return out},
 memory(){const out=el('div','page',head('Memory')),m=mem||{},item=(t,o,...acts)=>el('div','item plain',el('div','',el('div','t',t),o&&el('div','o',o)),el('div','do',...acts));
  const line=(text,label,go,done)=>{const i=el('input');i.value=text;i.placeholder=label;i.setAttribute('aria-label',label);i.oninput=()=>{if(!writing||writing==='new')writing=i.value?'new':null};const f=el('form','say',i,el('button','b go',done));f.onsubmit=e=>{e.preventDefault();go(i.value.trim())};i.onkeydown=e=>{if(e.key==='Escape'){writing=null;draw()}};return f};
@@ -156,7 +162,7 @@ lists(){const out=el('div','page',head('Lists')),all=[...lists||[]];
  if(wrong)out.append(el('div','empty',wrong));
  for(const l of all){const n=l.items.length,show=open.has('list '+l.name)?l.items:l.items.slice(0,12),copy=btn('Copy',b=>navigator.clipboard.writeText(l.items.join('\r\n')).then(()=>{b.textContent='Copied'},()=>{b.textContent='Open it instead'}));
   copy.setAttribute('aria-label','Copy '+l.title);const file=btn('Open',()=>send({t:'lists',do:'open',name:l.name}));file.setAttribute('aria-label','Open '+l.title);
-  out.append(el('div','set',el('div','',el('div','t',l.title),el('p','',n?n+(n===1?' thing':' things'):{shopping:'Say "add milk and eggs to my shopping list".','to-do':'Say "add call the dentist to my to-do list".',notes:'Say "take a note: the plumber comes Tuesday".'}[l.name]||'Nothing on it')),n?el('div','do',copy,file):el('div')));
+  out.append(el('div','set',el('div','',el('div','t',l.title),el('p','',n?n+(n===1?' thing':' things'):ty({shopping:'Say "add milk and eggs to my shopping list".','to-do':'Say "add call the dentist to my to-do list".',notes:'Say "take a note: the plumber comes Tuesday".'}[l.name]||'Nothing on it'))),n?el('div','do',copy,file):el('div')));
   for(const x of show){const off=btn('Remove',()=>send({t:'lists',do:'remove',name:l.name,item:x}));off.setAttribute('aria-label','Remove '+x);out.append(el('div','item plain',el('div','',el('div','t',x)),el('div','do',off)))}
   if(n>show.length)out.append(btn('Show all '+n,()=>{open.add('list '+l.name);draw()}));
   const k='add '+l.name,i=keyed(el('input'),k),f=el('form','say',i,el('button','b go','Add'));f.style.margin='8px 0 18px';i.placeholder='Add to '+l.title.toLowerCase();i.setAttribute('aria-label',i.placeholder);i.value=typed.get(k)||'';i.oninput=()=>typed.set(k,i.value);
@@ -167,28 +173,30 @@ usage(){const out=el('div','page',head('Usage')),u=U;if(!u)return out;
  out.append(el('table','sums',el('tr','',el('td'),el('td','','Calls'),el('td','','Questions to the model'),el('td','','Tokens')),line(since,u.call),line('Today',u.today),line('Last 7 days',u.week)));
  for(const p of u.plans)out.append(el('div','plan'+(p.used>=80?' near':''),el('span','',p.who+' plan, '+p.what),bar(p.used,p.who+' plan, '+p.what),el('span','ms',p.used+'% used'+(p.again?', starts again '+when(p.again):''))));
  if(!u.plans.length)out.append(el('div','empty','How much of your plan is used shows here after the first question, if the service says so.'));
- out.append(el('p','note','On disk there are numbers for the last 7 days, nothing else. What the models were sent, word for word, is on the page Last request. Background agents count here too. The sound of a call counts as time, not as tokens.'));return out},
+ out.append(el('p','note','On disk there are numbers for the last 7 days, nothing else. What the models were sent, word for word, is on the pages Last request and Agents. Background agents count here too. The sound of a call counts as time, not as tokens.'));return out},
 /* A few groups, a line or two for each thing, the rest behind More or Change. */
-settings(){const out=el('div','page',head('Settings')),P=C?parts():{},group=(title,...some)=>out.append(el('h2','',title),...some.filter(Boolean));
+/* the hints name the way he has: with Silent on he types it */
+settings(){const out=el('div','page',head('Settings')),P=C?parts():{},group=(title,...some)=>{some=some.filter(Boolean);if(some.length)out.append(el('h2','',title),...some)};
  const set_=(title,hint,more,right,...under)=>{const id='more '+title,o=open.has(id),b=more&&btn(o?'Less':'More',flap(id),'more');if(b){b.dataset.k=id;b.setAttribute('aria-expanded',o);b.setAttribute('aria-label',(o?'Less about ':'More about ')+title)}
-  return el('div','set',el('div','',el('div','t',title),el('p','',hint,o?' '+more:'',b&&' ',b)),right||el('div'),...under)},sw=(name,key,on)=>flip(name,on,on=>{set[key]=on;send({t:'set',[key]:on})});
+  return el('div','set',el('div','',el('div','t',title),el('p','',ty(hint),o?' '+ty(more):'',b&&' ',b)),right||el('div'),...under)},sw=(name,key,on)=>flip(name,on,on=>{set[key]=on;send({t:'set',[key]:on})});
  const own=el('textarea','own');own.id='own';own.value=set.words||'';own.placeholder='Siobhan\ncloud code = Claude Code';own.spellcheck=false;own.setAttribute('aria-label','Your words');own.onchange=()=>send({t:'set',words:own.value});
  const line='claude mcp add terppilot -- python "'+(set.client||'terppilot.py')+'" mcp',copy=btn('Copy',()=>{navigator.clipboard.writeText(line).then(()=>{copy.textContent='Copied'},()=>{copy.textContent='Select it instead'});setTimeout(()=>{copy.textContent='Copy'},1600)});
  const some=(key,label,list,say)=>{const s=keyed(el('select'),'limit '+key),now=set[key]??list[0];for(const n of [...new Set([...list,now])].sort((a,b)=>(a||1e9)-(b||1e9))){const o=el('option','',say(n));o.value=n;o.selected=n===now;s.append(o)}s.setAttribute('aria-label',label);s.onchange=()=>{set[key]=+s.value;send({t:'set',[key]:+s.value})};return el('label','limit',label,s)},mins=n=>n+(n===1?' minute':' minutes');
  const skip=el('textarea','own');skip.id='skip';skip.value=set.skip||'';skip.placeholder='WhatsApp\nPhone Link';skip.spellcheck=false;skip.setAttribute('aria-label','Programs whose notifications are never read');skip.onchange=()=>{set.skip=skip.value;send({t:'set',skip:skip.value})};
  if(P.wrong)out.append(P.wrong);
+ group('Sound',set_('Silent','No microphone and no sound, until you switch this off. What would ring or speak is on the bar.','Press '+(writeKey||'the keyboard on the bar')+' and type. Alarms show too, but cannot wake you. "Be silent from now on" and "talk to me again" do the same.',flip('Silent',!!set.silent,on=>{set.silent=on;send({t:'set',silent:on});draw()})));
  group('What it runs on',P.brain,P.thinker,P.voice,P.ears,tongue());
  const say=el('input');say.id='own-phrase';say.value=set.phrase||'';say.maxLength=40;say.spellcheck=false;say.setAttribute('aria-label','Your start phrase');say.onchange=()=>send({t:'set',phrase:say.value});
- group('Keys',set_('Start and end a call','Works in any app, games included.','',el('kbd','',keyName)),
-  set_('Hold to talk','Hold '+(keyName||'the call key')+', speak, let go. You are heard only while it is down.','A tap still starts and ends a call.',sw('Hold to talk','talk',!!set.talk)),
-  set_('Start with a phrase','Say "'+(set.phrase||'Hey Terp')+', open YouTube". The microphone is then open all the time, except while the PC is locked, and the bar shows the phrase.','Until you say it, what is heard stays in memory on this PC for a few seconds and is never kept or sent. Anybody near your PC can say it too; what needs your yes still asks.',sw('Start with a phrase','wake',!!set.wake),el('div','more','Your phrase',say)),
+ group('Keys',!set.silent&&set_('Start and end a call','Works in any app, games included.','',el('kbd','',keyName)),
+  !set.silent&&set_('Hold to talk','Hold '+(keyName||'the call key')+', speak, let go. You are heard only while it is down.','A tap still starts and ends a call.',sw('Hold to talk','talk',!!set.talk)),
+  !set.silent&&set_('Start with a phrase','Say "'+(set.phrase||'Hey Terp')+', open YouTube". The microphone is then open all the time, except while the PC is locked, and the bar shows the phrase.','Until you say it, what is heard stays in memory on this PC for a few seconds and is never kept or sent. Anybody near your PC can say it too; what needs your yes still asks.',sw('Start with a phrase','wake',!!set.wake),el('div','more','Your phrase',say)),
   writeKey&&set_('Type instead of talking','Enter sends, Escape closes. For a yes: the same key, then Alt + Y or Alt + N.','Arrow up brings back what you asked before.',el('kbd','',writeKey)),
-  set_('Hold to dictate','Hold it, speak, let go: it is typed where your cursor is. With text marked, say what to change: that text then goes to the model that plans for you.','Tap it to keep going, tap again to end. '+(C&&C.speech.ears.some(x=>x.on&&x.away)?'Your voice goes to your speech server':'Your voice stays on this PC')+', and no call is needed. Changes are things like "shorter", "more polite" or "in Spanish", and "undo that" brings it back.',holdKey()));
- group('Dictation',set_('Tidy up after dictating','Mends grammar and slips. The text goes to the model that plans for you.','It takes a moment, and is only used when no number, name or "not" has changed.',sw('Tidy up after dictating','tidy',!!set.tidy)),
+  !set.silent&&set_('Hold to dictate','Hold it, speak, let go: it is typed where your cursor is. With text marked, say what to change: that text then goes to the model that plans for you.','Tap it to keep going, tap again to end. '+(C&&C.speech.ears.some(x=>x.on&&x.away)?'Your voice goes to your speech server':'Your voice stays on this PC')+', and no call is needed. Changes are things like "shorter", "more polite" or "in Spanish", and "undo that" brings it back.',holdKey()));
+ set.silent||group('Dictation',set_('Tidy up after dictating','Mends grammar and slips. The text goes to the model that plans for you.','It takes a moment, and is only used when no number, name or "not" has changed.',sw('Tidy up after dictating','tidy',!!set.tidy)),
   set_('Your words','Names and words it should get right, one to a line.','If it always hears something else, write that first: cloud code = Claude Code.',null,own));
- group('What it can do',P.addons,
-  set_('Say every step out loud','You hear each step when it is done, and what needs your yes is read to you in full.','For when you do not look at the screen. Without it you only hear what came of it. "What did you just do?" and "What is on the screen?" always work.',sw('Say every step out loud','steps',!!set.steps)),
-  set_('Hear what the PC plays','Ask "what did he just say?". The words then go to the model and the voice you use. Other people on a call are heard too, so tell them.','Keeps the last three minutes in memory during a call, never on disk. "Tell me when they say my name" asks you first while this is off, and works without a call.'+(C&&C.speech.ears.some(x=>x.on&&x.away)?' When you ask, they go to your speech server, which writes them down.':''),sw('Hear what the PC plays','listen',!!set.listen)),
+ group('What it can do',P.addons,craft&&skills(),
+  !set.silent&&set_('Say every step out loud','You hear each step when it is done, and what needs your yes is read to you in full.','For when you do not look at the screen. Without it you only hear what came of it. "What did you just do?" and "What is on the screen?" always work.',sw('Say every step out loud','steps',!!set.steps)),
+  set_('Hear what the PC plays','Ask "what did he just say?". The words then go to the model and the voice you use. Other people on a call are heard too, so tell them.','Keeps the last three minutes in memory during a call or while captions are on, never on disk. Captions are written down on this PC. "Tell me when they say my name" asks you first while this is off, and works without a call.'+(C&&C.speech.ears.some(x=>x.on&&x.away)?' When you ask, they go to your speech server, which writes them down.':''),sw('Hear what the PC plays','listen',!!set.listen)),
   set_('Read my notifications','Ask "what did I miss?" or "did Sam write?". What is read out goes through the voice you chose, and a question about them to the model that plans for you.'+(set.inbox?' Below: programs that are never read, one to a line.':''),'They are looked at when you ask, or while you wait for somebody, and are in no log. Whatever your phone sends comes from Phone Link, and what a website sends from the browser.',flip('Read my notifications',!!set.inbox,on=>{set.inbox=on;send({t:'set',inbox:on});draw()}),set.inbox&&skip),
   obs&&obsBox(set_),
   cal&&calendar(set_),
@@ -199,10 +207,12 @@ settings(){const out=el('div','page',head('Settings')),P=C?parts():{},group=(tit
   some('silence','Hang up when nobody asks anything for',[1,3,5,10,30],mins),some('longest','Ask whether to go on after a call of',[15,30,60,120,0],n=>n?mins(n):'no limit'),some('agent_minutes','Stop a background agent after',[15,30,60],mins),some('agent_steps','or after',[50,100,300,1000],n=>n+' steps')));
  group('Games and streams',set_('Leave games alone','Never press, type or read in a game. Say "this is not a game" if it took something else for one.','',sw('Leave games alone','games',set.games!==false)),
   set_('Short answers in a game','One sentence out loud. All of it is on the bar.','',sw('Short answers in a game','brief',set.brief!==false)),
-  set_('Turn the game down while it talks','And back up right after.','',sw('Turn the game down while it talks','duck',set.duck!==false)),
-  set_('No pop-ups while you stream','Turns on Do Not Disturb when OBS goes live, and off again at the end.','',sw('No pop-ups while you stream','quiet',set.quiet!==false)));
+  !set.silent&&set_('Turn the game down while it talks','And back up right after.','',sw('Turn the game down while it talks','duck',set.duck!==false)),
+  set_('No pop-ups while you stream','Turns on Do Not Disturb when OBS goes live, and off again at the end.','',sw('No pop-ups while you stream','quiet',set.quiet!==false)),
+  set_('A click for yes while you stream','While OBS is live, a yes to what cannot be taken back is given with the mouse or a key, not out loud. No and stop still work by voice.','A paid message that is read out can say yes as well.',sw('A click for yes while you stream','hand',set.hand!==false)));
  group('Privacy',C&&set_('What leaves this PC',C.leaves,'',btn('Show what was sent',()=>{location.hash='last'})),
   set_('Show in recordings and streams','Off hides the bar and drawings from OBS and screen shares. You still see them.','',sw('Show in recordings','record',set.record!==false)),
+  set_('Look for new versions','Once a day it asks GitHub which one is the newest. Nothing about you goes along. What it finds is one line in this window.','With everything on this PC it only looks when you ask. Say "what\'s new" or "update yourself".',sw('Look for new versions','news',set.news!==false)),
   set_('What is kept',set.keep===0?'Call logs stay on this PC until you delete them.':'Call logs stay on this PC and are deleted after '+(set.keep||30)+' days.','Say "forget the last ten minutes", "never look at Chase" or "delete everything you have on me".'),
   set_('Always asks first','Posting, sending to people, buying, deleting, installing and shutting down. This cannot be switched off.','',null,...yesNo()));
  return out}};
@@ -216,12 +226,29 @@ function asked(all){const r=all[0],id='ask '+all.at(-1).at+r.goal,o=open.has(id)
 function repeat(id,goal){redo.set(id,'Asking');redo.goal=goal;redo.id=id;send({t:'type',text:goal});draw();setTimeout(()=>{if(redo.get(id)==='Asking')told(id,'Nothing started')},3000)}
 function told(id,text){redo.set(id,text);$('told').textContent=text;if(page==='history')draw();setTimeout(()=>{redo.delete(id);if(page==='history')draw()},4000)}
 /* One of his agents */
-function job(w){const id='job '+w.id,over=!['queued','working','needs_you'].includes(w.state),said=w.result||{done:'Done',failed:'Failed',stopped:'Stopped'}[w.state]||'',long=over&&(said.length>110||said.includes('\n')),o=open.has(id),act=el('div','do');
+function job(w){const id='job '+w.id,over=!['queued','working','needs_you'].includes(w.state),said=w.result||{done:'Done',failed:'Failed',stopped:'Stopped'}[w.state]||'',long=over&&(said.length>110||said.includes('\n')),o=open.has(id),act=el('div','do',was('work/'+w.id,w.name));
  if(w.state==='needs_you')act.append(keyed(btn('Answer',()=>{sent.delete(id);send({t:'work',do:'answer',id:w.id});$('told').textContent='The question is in the bar'},'b ask'),'answer '+w.id));if(!over)act.append(btn('Stop',()=>send({t:'work',do:'stop',id:w.id})));
  if(w.state==='done'&&(w.files||[]).length)act.append(btn('Open',()=>{seen(w);send({t:'work',do:'open',id:w.id});draw()}));
  const words=[el('div','t cut',w.name),el('div','o'+(o?'':' cut'),sent.get(id)||(w.state==='queued'?'Waiting for a free place':w.state==='needs_you'?w.step||'Needs your yes':over?said:w.step||'Working')),w.steps?el('div','o used',[lasts(w.seconds),w.steps+(w.steps===1?' step':' steps'),w.tokens&&num(w.tokens)+' tokens'].filter(Boolean).join(', ')):''];let text=el('div','',...words);
  if(long){text=keyed(el('button','use',...words),id);text.type='button';text.setAttribute('aria-expanded',o);text.onclick=flap(id,()=>seen(w))}
- return el('div','item',state(w.state==='queued'?'':w.state==='done'&&fresh(w)?'new':w.state,{needs_you:'Needs your yes',working:'Working',queued:'Waiting',done:fresh(w)?'New result':'Done',failed:'Failed',stopped:'Stopped'}[w.state]),text,act)}
+ return el('div','item',state(w.state==='queued'?'':w.state==='done'&&fresh(w)?'new':w.state,{needs_you:'Needs your yes',working:'Working',queued:'Waiting',done:fresh(w)?'New result':'Done',failed:'Failed',stopped:'Stopped'}[w.state]),text,act,open.has('was work/'+w.id)&&past('work/'+w.id))}
+/* What an agent was told, what went along, what came back and what it asked. Asked for when he looks, so nothing is sent around while nobody does */
+let logs=new Map(),turns=new Map(),looked,aim='';
+function book(){clearTimeout(looked);looked=setTimeout(()=>{if(page!=='agents')return;send({t:'sent',agent:''});for(const k of open)if(k.startsWith('was '))send({t:'sent',agent:k.slice(4)})},150)}
+function booked(m){const was=JSON.stringify(m.agent?turns.get(m.agent):[...logs.values()]);if(m.agent)turns.set(m.agent,m.turns);else logs=new Map(m.all.map(x=>[x.key,x]));if(page==='agents'&&was!==JSON.stringify(m.agent?m.turns:m.all)&&!getSelection().toString())soon();if(m.agent&&m.agent===aim){aim='';draw();document.querySelector('[data-k="was '+CSS.escape(m.agent)+'"]')?.closest('.item').scrollIntoView()}}
+function was(key,name){if(!logs.has(key))return null;const id='was '+key,o=open.has(id),b=keyed(btn('History',()=>{open[o?'delete':'add'](id);if(!o)send({t:'sent',agent:key});draw()}),id);b.setAttribute('aria-expanded',o);b.setAttribute('aria-label','History of '+name);return b}
+function past(key){const box=el('div','past'),all=turns.get(key),n=x=>x.toLocaleString('en-US');if(!all||!all.length){box.append(el('p','o',all?'Nothing kept about it.':'Looking'));return box}
+ const fold=(k,title,more,text,start)=>{const e=el('details','',el('summary','',title+' ',more&&el('span','',more)),...[].concat(text).map(x=>x instanceof Node?x:el('p','',x)));k='was/'+key+'/'+k;e.open=open.has(k)||!!start&&!open.has('-'+k);e.ontoggle=()=>{open[e.open?'add':'delete'](k);open[e.open?'delete':'add']('-'+k)};return e};
+ all.forEach((t,i)=>{const k=String(t.at),body=[],kinds={file:'Files',folder:'Folders',page:'Pages',search:'Searches',command:'Commands',agent:'Results of other agents'},time=x=>new Date(x*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});
+  const said=t.said.replace(/\s+/g,' '),long=said.length>70;if(long)body.push(el('div','bit',el('b','','You said'),el('p','',t.said)));
+  if(t.shut)body.push(el('div','bit',el('b','','Not shown'),el('p','','A private window was in view, or one that may be private.'+(t.chars?' '+n(t.chars)+' characters were sent.':''))));
+  else if(t.lost)body.push(el('div','bit',el('b','','It was sent'),el('p','','That was before TerpPilot was started again. The exact words are not kept.')));
+  else if(t.sent.length)body.push(el('div','bit',...t.sent.map((x,j)=>fold(k+'/sent'+j,j?'Then it was sent':'It was sent',time(x.at)+', '+n(x.chars)+' characters',x.text+(x.chars>x.text.length+2000?'\n(the rest is not kept)':''),x.chars<400))));
+  for(const[kind,name]of Object.entries(kinds))if(t.went[kind])body.push(el('div','bit',fold(k+'/'+kind,name,String(t.went[kind].length),t.went[kind].join('\n'),t.went[kind].length<4)));
+  if(t.asked.length)body.push(el('div','bit',el('b','','It asked you'),...t.asked.map(x=>el('p','',x.text,el('span','by',time(x.at)+'. '+x.by)))));
+  if(t.answer||t.why)body.push(el('div','bit',t.answer?fold(k+'/answer','It answered',n(t.answer.length)+' characters',t.answer,t.answer.length<600):null,t.why&&el('p','',t.why)));
+  box.append(fold(k,when(t.at).replace(/^at /,'')+(said?', '+(long?said.slice(0,64)+'...':said):''),[t.calls?'Only its questions':t.live?'Still at work':t.ms&&secsLong(t.ms),t.tokens&&num(t.tokens)+' tokens'].filter(Boolean).join(', '),body,!i))});return box}
+const secsLong=ms=>ms<1000?'':lasts(ms/1000);
 function tongue(){if(!set.tongues)return null;const mine=set.language||'en',chosen=set.tongues.find(t=>t[0]===mine),deaf=set.ears===false;
  const now=(chosen?chosen[1]:'Detected from your longer sentences')+(set.ears&&chosen&&!chosen[2]?'. Windows has no voice for it here, so you read the answers in the bar':'');
  return fold('tongue','Language',now,deaf?'This PC needs another speech model for more than English. In the TerpPilot folder, run .venv\\Scripts\\python src\\configure.py --ears gpu --languages (cpu without an NVIDIA card)':
@@ -253,6 +280,10 @@ function texts(){const form=(was,text)=>{const k='text '+was,n=keyed(el('input')
  const names=sty.texts.map(x=>x[0]),e=group('texts','Saved texts',names.length?'Say "insert" and the name: '+names.slice(0,4).join(', ')+(names.length>4?' and '+(names.length-4)+' more':'')+'.':'An address, a closing, a link: saved once, then "insert my address" puts it in.','Say "insert" and the name, while you dictate or in a call. Kept as plain text in data/dictation.toml, so no passwords.',()=>[
   ...sty.texts.map(([n,t])=>open.has('text '+n)?form(n,t):el('div','pick',el('i','dot'),el('div','',el('div','t',n),el('div','o',t.length>90?t.slice(0,90)+'\u2026':t)),el('div','side',keyed(btn('Change',()=>{open.add('text '+n);draw()}),'change '+n),keyed(btn('Remove',()=>send({t:'styles',do:'remove',name:n})),'remove '+n)))),form('','')]);
  if(sty.wrong)e.firstChild.append(el('p','no',sty.wrong[0].toUpperCase()+sty.wrong.slice(1)+'.'));return e}
+/* Skills he has, with a switch each: skills.py */
+function skills(){const n=craft.rows.filter(x=>x.on).length;
+ return fold('skills','Skills',craft.rows.length?n+' of '+craft.rows.length+' on.'+(n?' Say "use my '+craft.rows.find(x=>x.on).name+' skill".':''):'None yet. Say "make a skill out of what we just did".','Yours, those of your Claude Code plugins, and those of the project in front. Each is shown to you before it is used for the first time. Off means it is never used and never named to a model.',()=>[...craft.rows.map(x=>{const s=flip(x.name,x.on,on=>send({t:'skills',do:'switch',id:x.id,on}));s.dataset.k='skill '+x.id;
+  return el('div','pick',el('i'),el('div','',el('div','t',x.name),el('div','o',x.about||'It does not say what it is for')),el('div','side',s),x.of?el('div','r','From '+x.of):null)}),craft.more?el('div','more','And '+craft.more+' more'):null])}
 /* OBS: the password goes one way, from here to its file, and never comes back */
 function obsBox(row){const box=(k,name,hint,type)=>{const i=keyed(el('input'),'obs '+k);i.type=type;i.placeholder=hint;i.setAttribute('aria-label',name);i.autocomplete='off';i.value=typed.get('obs '+k)??(k==='port'?obs.port:'');i.oninput=()=>typed.set('obs '+k,i.value);return i};
  const p=box('password','Password of OBS',obs.has?'Saved. Paste another one':'Server password','password'),n=box('port','Port of OBS','4455','text');n.style.maxWidth='76px';
@@ -264,7 +295,7 @@ function flip(name,on,f){const s=el('button','sw');s.type='button';s.dataset.k='
 function keyed(e,k){e.dataset.k=k;return e}
 /* A row that says what is chosen, and opens for the rest */
 function fold(what,title,now,about,body,...notes){const o=open.has('set '+what),b=keyed(btn(o?'Close':'Change',flap('set '+what)),'open '+what);b.setAttribute('aria-expanded',o);b.setAttribute('aria-label',(o?'Close ':'Change ')+title.toLowerCase());
- return el('div','set',el('div','',el('div','t',title),el('p','',o?about:now),...notes),b,o&&el('div','picks',...body()))}
+ return el('div','set',el('div','',el('div','t',title),el('p','',ty(o?about:now)),...notes),b,o&&el('div','picks',...body()))}
 const group=(what,title,now,about,body)=>fold(what,title,now,about,body,C.note&&C.at===what?el('p','',C.note):null);
 /* x: id, name, about, fix (why it cannot be used now), side (what stands on the right) */
 function pick(what,x,on,use,...side){const mark=what+' '+x.id,doing=C.doing&&C.doing.what===what&&C.doing.id===x.id,got=C.tried[mark],off=!!x.fix;
@@ -302,23 +333,34 @@ function parts(){const has=n=>C.brains.some(b=>b.id===n),use=(what,id,more)=>sen
   const name=()=>typed.get('voice')||names.value;if(typed.has('voice'))names.value=typed.get('voice');keyed(names,'voice name').setAttribute('aria-label','Which Windows voice');names.onchange=()=>{typed.set('voice',names.value);own?use('voice','local',{name:names.value}):draw()};
   const live=pick('voice',{id:'chatgpt',name:'ChatGPT live voice',about:'Sounds best. Goes to OpenAI, on your plan',fix:C.live},C.voice==='chatgpt',()=>use('voice','chatgpt'),/^Sign/.test(C.live)&&keyed(btn('Sign in',()=>send({t:'signin',who:'chatgpt'})),'sign voice'));
   if(C.voice==='chatgpt')live.append(el('div','voices',...['cove','arbor','breeze','ember','juniper','maple','sol','spruce','vale'].map(n=>{const b=keyed(btn(n,()=>{localStorage.voice=n;draw()}),'name '+n);b.setAttribute('aria-pressed',n===mine);return b})));
-  const s=server('voice',here&&'The speech model is not on this PC');return [live,pick('voice',{id:'local',name:'On this PC',about:C.ears==='server'?'Windows\u2019 own voice, and the ears of your speech server':'Windows\u2019 own voice, and this PC\u2019s ears. No sound leaves it',fix:here&&'The speech model is not on this PC'},own,()=>use('voice','local',{name:name()}),C.voices.length>0&&names,C.voices.length>0&&keyed(btn('Hear it',()=>send({t:'choose',do:'hear',name:name()})),'hear')),
-   ...s.rows,pick('voice',{id:'none',name:'Typing only',about:'No microphone, no sound'},C.voice==='none',()=>use('voice','none')),...s.more,...readers()]});
+  const s=server('voice',here&&'The speech model is not on this PC');return [live,pick('voice',{id:'local',name:'On this PC',about:C.ears==='server'?'Windows\u2019 own voice, and the ears of your speech server':'Windows\u2019 own voice, and this PC\u2019s ears. No sound leaves it',fix:here&&'The speech model is not on this PC'},own,()=>use('voice','local',{name:name()}),C.voices.length>0&&names,C.voices.length>0&&!set.silent&&keyed(btn('Hear it',()=>send({t:'choose',do:'hear',name:name()})),'hear')),
+   ...s.rows,pick('voice',{id:'none',name:'Typing only',about:'No calls. Timers still ring, and Silent above turns that off too'},C.voice==='none',()=>use('voice','none')),...s.more,...readers()]});
  out.ears=group('ears','Ears',C.told.ears[0].toUpperCase()+C.told.ears.slice(1),'Hear short commands, so they are done at once. Changes with the next call.',()=>{const s=server('ears');return [...C.hears.map(x=>pick('ears',x.id==='off'&&C.voice==='local'?{...x,fix:'The voice on this PC needs them'}:x,C.ears===x.id,()=>use('ears',x.id))),...s.rows,...s.more]});
  out.addons=group('addons','Add-ons',C.addons.filter(x=>x.on).length+' of '+C.addons.length+' on','What Terp can do besides clicking and typing.',()=>[...C.addons.map(x=>{const ask=sure===x.id,put=on=>{if(on&&x.by&&!ask){sure=x.id;return draw()}sure='';use('addons',x.id,{on,seal:x.seal})};
   const e=pick('addons',{...x,name:x.name,about:x.about+(x.by?'. By '+x.by:''),fix:x.fix},x.on,()=>{},ask?keyed(btn('Leave off',()=>{sure='';draw()}),'sw '+x.name):flip(x.name,x.on,put),ask&&keyed(btn('Switch on',()=>put(true)),'sure '+x.name));e.querySelector('.use').replaceWith(el('div','',...e.querySelector('.use').childNodes));
   if(x.by)e.append(el('div','r'+(ask?' ask':''),(x.may.length?'It may '+x.may.join(', ')+'.':'It needs access to nothing.')+(ask?' Somebody else wrote it, and it runs inside TerpPilot. Switch it on only if you trust it.':'')));return e}),...C.bad.map(b=>el('div','more',b))]);
  return out}
 function chosen(m){C=m;$('told').textContent=m.doing?m.doing.say:m.note||(m.last?m.last.wrong||m.last.said||'Changed':'');if(page==='settings'&&!['own','skip','own-phrase'].includes(document.activeElement?.id))draw()}
-function sample(m){const a=new Audio(URL.createObjectURL(new Blob([Uint8Array.from(atob(m.wav),c=>c.charCodeAt(0))],{type:'audio/wav'})));a.onended=()=>URL.revokeObjectURL(a.src);a.play()}
+function sample(m){if(set.silent)return;const a=new Audio(URL.createObjectURL(new Blob([Uint8Array.from(atob(m.wav),c=>c.charCodeAt(0))],{type:'audio/wav'})));a.onended=()=>URL.revokeObjectURL(a.src);a.play()}
 function label(d){const n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),k=Math.round((day(n)-day(d))/864e5);return k===0?'Today':k===1?'Yesterday':d.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}
 /* What the models were sent. Which one of the last ten he looks at, and what came for it */
-let sees=null,back=0;
+let sees=null,back=0,looking;
+/* What background agents were sent. Only the one he opens is fetched whole. */
+const whole=new Map(),fetched=new Map();
+function hired(s){if(!s||!(s.agents||[]).length)return[];const n=x=>x.toLocaleString('en-US'),KIND={told:'You and TerpPilot told it',back:'Came back from that',asked:'It used',wrote:'It wrote'};
+ return[el('h2','','Background agents',el('span','','What each was sent, in full only once you open it.')),...s.agents.map(a=>{const k='agent/'+a.id,all=whole.get(a.id),d=el('details','agent',el('summary','',a.shut?'Started at a private window ':a.name+' ',el('span','',(a.live?'at work, ':'')+n(a.sent)+(a.sent===1?' message, ':' messages, ')+n(a.chars)+' characters to '+a.model+' at Anthropic')));
+  d.open=open.has(k);d.ontoggle=()=>{if(d.open===open.has(k))return;open[d.open?'add':'delete'](k);if(d.open)send({t:'sent',agent:a.id})};
+  if(a.shut)d.append(el('p','','What it was sent is not shown and not kept in a file.'));else if(!all)d.append(el('p','','Looking'));
+  else{if(all.left)d.append(el('p','o',n(all.left)+' older messages are not kept.'));for(const x of all.rows)d.append(el('div','bit',el('b','',KIND[x.kind]+' ',el('span','',n(x.chars)+' characters')),el('p','',x.text+(x.text!=='(private)'&&x.chars>12000?'\n('+n(x.chars-12000)+' more characters are not kept)':''))))}
+  return d})]}
+/* Why others can see his screen now, or nothing. Then what is private waits behind a click. */
+let air='';const SHY={history:'History',last:'Last request',memory:'Memory',lists:'Lists',routines:'Routines'};
+const shy=()=>el('div','page',head(SHY[page]),empty('Hidden while '+air,'Whoever sees your screen would see this too. It comes back by itself.'),btn('Show it anyway',()=>{open.add('shown');draw()}));
 function look(){send({t:'sent',n:back,when:(back||open.has('report'))&&sees?sees.when:0})}
-function came(m){if(page!=='last')return;if(sees&&sees.when!==m.when){typed.delete('report');open.delete('report')}sees=m;back=m.n;draw()}
+function came(m){if(m.agent){whole.set(m.agent.id,m.agent);if(page==='last')soon();return}if(page!=='last')return;for(const a of m.agents||[])if(open.has('agent/'+a.id)&&(!a.live||Date.now()-(fetched.get(a.id)||0)>5000)){fetched.set(a.id,Date.now());send({t:'sent',agent:a.id})}if(sees&&sees.when!==m.when){typed.delete('report');open.delete('report')}sees=m;back=m.n;draw()}
 /* Copied from a text he can see. The other way to copy needs a permission, and this window gives none */
 function copyReport(){open.add('report');draw();const a=$('report');a.focus();a.select();a.scrollTop=0;const ok=document.execCommand('copy');$('told').textContent=ok?'Copied':'Press Ctrl and C to copy';const b=document.querySelector('.b.go');b.textContent=ok?'Copied':'Press Ctrl + C';setTimeout(()=>b.textContent='Copy for a report',2000)}
-function draw(){const top=$('main').scrollTop,was=document.activeElement,k=was?.dataset?.k,at=k&&/INPUT|TEXTAREA/.test(was.tagName)?[was.selectionStart,was.selectionEnd]:null;$('main').replaceChildren(V[page]());$('main').scrollTop=top;count();
+function draw(){const top=$('main').scrollTop,was=document.activeElement,k=was?.dataset?.k,at=k&&/INPUT|TEXTAREA/.test(was.tagName)?[was.selectionStart,was.selectionEnd]:null;$('main').replaceChildren(air&&SHY[page]&&!open.has('shown')?shy():V[page]());$('main').scrollTop=top;count();
  if(k){const all=[...document.querySelectorAll('[data-k]')],e=all.find(e=>e.dataset.k===k)||all.find(e=>e.dataset.k===k.replace(/^sure /,'sw '));if(e){e.focus({preventScroll:true});at&&e.setSelectionRange(...at)}}}      // the keyboard stays where it was
 function count(){const run=[...work.values()],n=run.filter(w=>w.state==='working'||w.state==='queued').length,a=run.filter(w=>w.state==='needs_you').length+(apps||[]).flatMap(x=>x.agents||[]).filter(g=>g.state==='needs_you').length,f=run.filter(fresh).length,e=$('n-agents');e.textContent=a?a+' waiting':n||(f?f+' new':'');e.className=a?'ask':'on';
  const r=$('n-routines'),t=habits&&habits.timers&&habits.timers[0],w=habits&&habits.watchers?habits.watchers.length:0;if(t){r.dataset.at=t.at;r.title='Until the next one rings'}else{delete r.dataset.at;r.title='';r.textContent=w?w+' on':''}tick()}
@@ -334,12 +376,15 @@ function metered(m){
  const other=shown(U)!==shown(m);if(other&&!getSelection().toString()){U=m;if(page==='usage')draw()}}
 let later;const soon=()=>{clearTimeout(later);later=setTimeout(()=>{if(!writing&&document.activeElement?.id!=='find')draw();else count()},60)};
 function on(m){if(m.t==='result'&&page!=='last'){sees=null;back=0}switch(m.t){
- case'sent':came(m);break;
+ case'sent':'agent'in m?booked(m):came(m);break;
+ case'veil':air=m.why;open.delete('shown');if(SHY[page])draw();break;
+ case'news':{const n=$('news'),ask=text=>()=>send({t:'type',text});n.hidden=!m.to;n.replaceChildren('Version '+m.to+' is out',el('div','do',btn('Update',ask('update yourself'),'b'),btn("What's new",ask("what's new in the new version"))));break}
  case'history':rows=m.rows;if(page==='history'){const typing=document.activeElement?.id==='find';draw();if(typing){$('find').focus()}}break;
- case'settings':set={...set,...m};if(page==='settings'&&!['own','skip','own-phrase'].includes(document.activeElement?.id))draw();break;case'choices':if(!m.addons.some(x=>x.id==='agenda'&&x.on))cal=null;else if(!cal)send({t:'agenda',do:'look'});chosen(m);if(!obs&&page==='settings')send({t:'obs',do:'look'});break;case'sample':sample(m);break;case'signed in':if(page==='settings')ask();break;case'key':keyName=m.name||'Taken by another program';writeKey=m.write||'';if(page==='settings')draw();break;
- case'agent':if(m.do==='hook'){hook=m;if(page==='settings')soon();break}if(m.do==='list')apps=m.apps;else{const id=m.app+'/'+m.id;if(m.do==='trouble')sent.set(id,m.why||'It did not open');if(m.do==='sent')sent.set(id,m.ok===false?m.why||'Not delivered':'Delivered');if(m.do==='answer'||m.do==='done')sent.set(id,String(m.text||'Answered').slice(0,240))}if(page==='agents')soon();count();break;
- case'work':if(m.do==='trouble')sent.set('job '+m.id,m.text);else if(m.do==='card'){sent.delete('job '+m.id);work.set(m.id,{at:Date.now(),...m})}else if(m.do==='list')for(const w of m.jobs||[])work.set(w.id,{at:Date.now(),...w});if(page==='agents')soon();count();break;
+ case'settings':set={...set,...m};if(set.news===false)$('news').hidden=true;if(page==='settings'&&!['own','skip','own-phrase'].includes(document.activeElement?.id))draw();break;case'choices':if(!m.addons.some(x=>x.id==='skills'&&x.on))craft=null;else if(!craft&&page==='settings')send({t:'skills',do:'list'});if(!m.addons.some(x=>x.id==='agenda'&&x.on))cal=null;else if(!cal)send({t:'agenda',do:'look'});chosen(m);if(!obs&&page==='settings')send({t:'obs',do:'look'});break;case'sample':sample(m);break;case'signed in':if(page==='settings')ask();break;case'key':keyName=m.name||'Taken by another program';writeKey=m.write||'';if(page==='settings')draw();break;
+ case'agent':if(m.do==='hook'){hook=m;if(page==='settings')soon();break}if(m.do==='list')apps=m.apps;else{const id=m.app+'/'+m.id;if(m.do==='trouble')sent.set(id,m.why||'It did not open');if(m.do==='sent')sent.set(id,m.ok===false?m.why||'Not delivered':'Delivered');if(m.do==='answer'||m.do==='done')sent.set(id,String(m.text||'Answered').slice(0,240))}if(page==='agents'){soon();if(m.do!=='list')book()}count();break;
+ case'work':if(page==='last'&&m.do==='card'){clearTimeout(looking);looking=setTimeout(look,700)}if(m.do==='trouble')sent.set('job '+m.id,m.text);else if(m.do==='card'){sent.delete('job '+m.id);work.set(m.id,{at:Date.now(),...m})}else if(m.do==='list')for(const w of m.jobs||[])work.set(w.id,{at:Date.now(),...w});if(page==='agents'){soon();if(m.do==='card')book()}count();break;
  case'access':{const was=beside;beside=m;if(page==='settings'&&(was.name!==m.name||was.mode!==m.mode)&&!['own','skip'].includes(document.activeElement?.id))draw();break}
+ case'skills':craft=m;if(page==='settings')soon();break;
  case'obs':obs=m;if(page==='settings')soon();break;
  case'lists':lists=m.lists;wrong='';if(page==='lists')soon();break;
  case'note':if(page==='lists'){wrong=$('told').textContent=m.text;soon()}break;
@@ -350,10 +395,10 @@ function on(m){if(m.t==='result'&&page!=='last'){sees=null;back=0}switch(m.t){
  case'habit':if(m.do==='list')habits=m;if(m.do==='ran'&&!m.ok)sent.set('habit/'+m.name,m.text);if(page==='routines')soon();count();break;case'result':if(page==='history'||page==='last')setTimeout(ask,300);break}}
 addEventListener('visibilitychange',()=>{if(document.hidden&&page==='agents')seen(...work.values());else if(!document.hidden){if(page!=='settings'&&!writing)ask();tick()}});
 /* 'settings/brain' opens that part of the page as well */
-function visit(p){const[to,part]=decodeURIComponent(p).split('/');if(part){open.add('set '+part);history.replaceState(null,'','#'+to)}go(to)}
+function visit(p){const[to,...rest]=decodeURIComponent(p).split('/'),part=rest.join('/');if(part){open.add((to==='agents'?'was ':'set ')+part);if(to==='agents'){aim=part;open.add(part.startsWith('work/')?'mine':part.split('/')[0])}history.replaceState(null,'','#'+to)}go(to)}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{location.hash=b.dataset.page});addEventListener('hashchange',()=>visit(location.hash.slice(1)));
 addEventListener('keydown',e=>{const near=e.target.closest?.('.picks');if(near&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&e.target.matches('.use,.sw')){const all=[...near.querySelectorAll('.use,.sw')],n=all[all.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)];if(n){e.preventDefault();n.focus()}}
  if(e.key==='/'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();location.hash='history';setTimeout(()=>$('find')?.focus(),30)}});
-function connect(){ws=new WebSocket(`ws://127.0.0.1:${location.port}/live?k=${encodeURIComponent(key)}&role=panel`);ws.onopen=()=>{ask();usedNow()};ws.onmessage=e=>on(JSON.parse(e.data));ws.onclose=()=>{$('foot').textContent='Not connected'}}
+function connect(n=0){ws=new WebSocket(`ws://127.0.0.1:${location.port}/live?k=${encodeURIComponent(key)}&role=panel`);ws.onopen=()=>{n=0;ask();usedNow()};ws.onmessage=e=>on(JSON.parse(e.data));ws.onclose=()=>{if(n>3)$('foot').textContent='Not connected';setTimeout(connect,Math.min(4000,250*2**n),n+1)}}
 if(K.has('preview')){window.on=on}else connect();visit(location.hash.slice(1)||'history');
 </script></body></html>

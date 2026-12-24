@@ -466,6 +466,7 @@ class Shelf:
 class Papers(Reader):
     """Speaks and stops the way Reader does; only where the text comes from is another matter."""
     DO = {"papers"}
+    SHORT, WHEN = "", None                     # not those of page, which this is built on
     PROMPT = '''{"do":"papers","ask":"..."}  answers from his files, says it itself. Just "file":"lease": gives its text, then look'''
 
     def __init__(self, host):

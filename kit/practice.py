@@ -70,10 +70,10 @@ class Host:
 
 def own_clipboard():
     """The clipboard belongs to everything the user has open, also on a hidden desktop. After this line the test works on another one.
-    Windows gives all background programs of a user the same other one, so a second test at the same moment can get in between: try again then.
+    Windows gives all background programs of a user the same other one, so these tests take turns.
     It starts the test once more in a place nobody else is in, and ends the first one with what came of it. Call it before load."""
     sys.path.append(str(ROOT / "lab"))
-    from aside import Made, Startup, c, k, u, w
+    from aside import Made, Startup, alone, c, k, u, w
     u.CreateWindowStationW.restype = u.CreateDesktopW.restype = u.GetProcessWindowStation.restype = w.HANDLE
 
     def here():
@@ -84,6 +84,7 @@ def own_clipboard():
         if here() == os.environ[APART]:         # still where the first one is
             sys.exit("no clipboard of its own, so nothing was tried")
         return
+    alone(2)
     first, place = here(), u.CreateWindowStationW(None, 0, 0x37F, None)
     if not place or not u.SetProcessWindowStation(w.HANDLE(place)) or not u.CreateDesktopW("practice", None, None, 0, 0x10000000, None):
         sys.exit("Windows gives no second clipboard here")

@@ -32,4 +32,4 @@ Ask for everything in one sentence and it is done in one go, in the background. 
 
 - "Read this page to me." "Skip this part." "Go on where you stopped."
 - "Give me the short version of this video." "Jump to where he talks about the price." On YouTube, from the video's own transcript.
-- "What did he just say?" about whatever is playing. This is **off** until you turn on "Hear what the PC plays" in Settings, because it hears the other people in a call as well. It keeps the last three minutes in memory during a call, or while you have it listen for a name, and never on disk.
+- "What did he just say?" about whatever is playing. This is **off** until you turn on "Hear what the PC plays" in Settings, because it hears the other people in a call as well. It keeps the last three minutes in memory during a call, while captions are on, or while you have it listen for a name, and never on disk.

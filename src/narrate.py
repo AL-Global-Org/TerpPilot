@@ -14,11 +14,12 @@ import gaming
 import privacy
 import reflex
 import tongue
+import when
 import words
 from pilot import CAPTION, Private
 
 KEEPS = 180                 # seconds in which "go on" means what he cut off
-NOW = r"(?: (?:right now|now|please|again|for me|exactly|bro|man))*"
+NOW = r"(?: (?:right now|now|please|thanks|thank you|terp ?pilot|terp|again|for me|exactly|bro|man))*"
 AGAIN = re.compile(r"(?:say|repeat) (?:that|it) (?:again|once more|one more time)|repeat (?:that|yourself|what you (?:just )?said|(?:the|your) (?:last )?(?:answer|sentence|question))|say again|come again|pardon(?: me)?|"
                    r"what (?:did you|was it you) (?:just )?(?:say|said)(?: again| just now)?|what was that(?: again)?|i (?:didn't|did not|couldn't) (?:quite )?(?:catch|hear) (?:that|you|it|what you said)|"
                    r"read (?:me )?(?:the|your) last (?:answer|message)(?: again)?")
@@ -27,6 +28,7 @@ ON = re.compile(rf"{BARE}|keep talking|go on with (?:that|it|what you were sayin
                 r"what were you (?:saying|going to say|about to say)|(?:so )?you were saying|where were we|what was the last part")
 DID = re.compile(r"what (?:did you|have you) (?:just )?(?:do|done|change|changed)(?: just now| there| last)?|what was the last thing (?:that )?you did|what just happened")
 BEFORE = re.compile(r"(?:and )?(?:what (?:did you do|was) )?before that")
+CLOCK = re.compile(r"what time is it|(?:what's|what is) the time|(?P<day>what day is (?:it|today)|(?:what's|what is) (?:the date|today's date|the date today|today)|what date is it)(?: today)?")
 SCREEN = re.compile(r"(?:tell me |read me )?what(?:'s| is) (?:open )?on (?:the|my|this) screen|describe (?:the|my|this) (?:screen|window)|(?:what|which) window (?:is this|am i in)")
 FOCUS = re.compile(r"where(?:'s| is) (?:the|my) (?:focus|cursor|caret|keyboard)|what(?:'s| is) (?:focused|in focus)|what has (?:the )?(?:focus|keyboard)|(?:what|which) (?:box|field|control) am i in|where am i typing")
 LOUD, STEP = r"(?: (?:out loud|aloud))*", r"(?: (?:step|thing|move)s?(?: (?:that )?you (?:do|take|make))?)"
@@ -90,6 +92,8 @@ class Narrate:
         if tongue.code == "en":                 # the answers to these are put together here, in English. In another language the brain gives them
             if SCREEN.fullmatch(said) or FOCUS.fullmatch(said):
                 return act("focus" if FOCUS.fullmatch(said) else "screen") if self.reads(window) else None
+            if m := CLOCK.fullmatch(said):
+                return act("clock", **(dict(day=True) if m["day"] else {}))
             if DID.fullmatch(said) and (said != "what just happened" or self.done and time.time() - self.done[-1]["at"] < 60):         # else it is about the video
                 return act("did")
             if BEFORE.fullmatch(said) and time.time() - self.asked < 40:
@@ -116,7 +120,7 @@ class Narrate:
 
     def serve(self, step, window):
         s, act = self.host.s, step.get("act")
-        if getattr(s.terppilot, "guest", None) or act not in ("again", "on", "steps", "did", "screen", "focus"):
+        if getattr(s.terppilot, "guest", None) or act not in ("again", "on", "steps", "did", "screen", "focus", "clock"):
             raise RuntimeError("Only the user can ask for that.")
         if act in ("again", "on"):
             text = s.lastly if act == "again" else s.rest["text"] if s.rest else "That was all."
@@ -130,6 +134,8 @@ class Narrate:
             if self.on() != step["on"]:
                 raise RuntimeError("the setting could not be written")
             return "Okay, I say every step." if step["on"] else "Okay, I only tell you what came of it."
+        if act == "clock":
+            return time.strftime("It is %A, %B ") + f"{time.localtime().tm_mday}." if step.get("day") else f"It is {when.clock(time.time())}."
         if act == "did":
             return self.did(step.get("before"))
         if window is None:
@@ -141,7 +147,7 @@ class Narrate:
         return self.focus(window) if act == "focus" else self.screen(window)
 
     def told(self, step):
-        return dict(again="Said it again", on="Went on", did="Told you what I did", screen="Told you what is there", focus="Told you where the keyboard is").get(step["act"], "Steps out loud: " + ("on" if step.get("on") else "off"))
+        return dict(again="Said it again", on="Went on", did="Told you what I did", clock="Told you the time", screen="Told you what is there", focus="Told you where the keyboard is").get(step["act"], "Steps out loud: " + ("on" if step.get("on") else "off"))
 
     # ---- what it did ------------------------------------------------------
     def stepped(self, text, ok):

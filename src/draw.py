@@ -172,6 +172,9 @@ def flat(s):
 class Draw:
     DO = {"draw"}
     PAGE = ("draw ready", "draw done", "draw empty", "draw bar", "draw clear", "shell up")            # what ui/overlay.html tells, the bar, and the shell when the monitors changed: host.clicked(d) passes it to clicked()
+    SHORT = '''draw: {"do":"draw","shapes":[{"k":"ring","on":5}]} k: ring, underline, mark, cross ("cross out"), tick, point (arrow to it); on: a control's id, or words exactly as in the window. {"do":"draw","picture":"a cat"} {"do":"draw","diagram":"our signup, step by step"} with every fact from the talk or window. {"do":"draw","explain":"how attention works"} "explain", "show me how it works". "What am I looking at", "walk me through this", "what is wrong here": explain with "about":"screen", not answer. Then no say. {"do":"draw","clear":true}
+More: big text, arrows and shapes anywhere, charts, math, colours, change the diagram that is up, another monitor.'''
+    WHEN = re.compile(r"(?i)\b(?:arrows?|(?:big|huge|large|giant) (?:letters|text|words|writing)|(?:write|put|text)\b.*\b(?:on|across|over) (?:the|my) (?:\w+ )?screen|(?:bar|line|pie)? ?charts?|graph|equation|formula|(?:drawing|circle|arrow|diagram|picture)\b.*\b(?:red|blue|green|white|bigger|smaller|simpler|(?:screen|monitor))|(?:draw|circle|underline|mark|show)\b.*\b(?:screen|monitor))\b")          # his words that need all of PROMPT at once
     PROMPT = '''
     A thing to draw or to mark goes straight onto the user's screen, over everything:
     {"do":"draw","shapes":[{"k":"ring","on":5}]}  on something in the window. k: ring (circle it), underline, mark (highlighter), cross (cross out), tick, point (arrow to it), spot (dim the rest), badge with "n":1. on: a control's id, or words exactly as they stand in the window. Optional "text":"short note", "tone":"lime|white|amber|red|blue|violet".
@@ -867,8 +870,8 @@ class Draw:
                 b = rects[0] if rects else a
                 dx, dy = round(b[0] - a[0], 1), round(b[1] - a[1], 1)
                 home = self.over(rects) if rects and show else None
-                if rects and show and (abs((b[2] - b[0]) - (a[2] - a[0])) > 3 or len(rects) != len(glue.first) or home and home["id"] != m["screen"]):
-                    again.append((m, rects))                    # the page was zoomed or laid out anew, or its window went to another screen
+                if rects and show and (len(rects) != len(glue.first) or any(abs((r[n + 2] - r[n]) - (f[n + 2] - f[n])) > 3 for r, f in zip(rects, glue.first) for n in (0, 1)) or home and home["id"] != m["screen"]):
+                    again.append((m, rects))                    # the page was zoomed or laid out anew, a line at its edge has scrolled in to the whole, or its window went to another screen
                 elif show != m["show"] or show and (dx, dy) != (m["dx"], m["dy"]):
                     m.update(show=show, **(dict(dx=dx, dy=dy) if show else {}))
                     moves.setdefault(m["screen"], []).append([m["id"], m["dx"], m["dy"], show])
@@ -884,8 +887,9 @@ class Draw:
 
     @staticmethod
     def same_page(glue):
-        try:
-            return address(glue.doc) == glue.url and not (glue.doc.CurrentIsOffscreen and u.IsWindowVisible(w.HWND(glue.hwnd)) and not u.IsIconic(w.HWND(glue.hwnd)))
+        import page
+        try:                                                    # Chrome keeps the page he left alive for "back". It answers as before, but belongs to no window any more
+            return address(glue.doc) == glue.url and bool(page.client().RawViewWalker.GetParentElement(glue.doc)) and not (glue.doc.CurrentIsOffscreen and u.IsWindowVisible(w.HWND(glue.hwnd)) and not u.IsIconic(w.HWND(glue.hwnd)))
         except Exception:
             return False
 
@@ -903,7 +907,11 @@ class Draw:
             groups = scene.Scene(dict(screen=(0, 0, at["w"], at["h"])), at["scale"]).place([dict(m["raw"], on="it")], lambda _: [(a - at["x"], b - at["y"], x - at["x"], y - at["y"]) for a, b, x, y in rects])
         if groups:
             m.update(parts=groups[0]["parts"], dx=0, dy=0, show=True)
-            self.host.push(t="draw", op="add", screen=m["screen"], seq=0, still=True, groups=[self.wire(m)])
+            self.shows(m)
+
+    def shows(self, m):
+        """Put it up as it is now, without drawing itself on again."""
+        self.host.push(t="draw", op="add", screen=m["screen"], seq=0, still=True, groups=[self.wire(m)])
 
     # ---- lessons --------------------------------------------------------------
     def explain(self, topic, about, window, title=None, step={}):
@@ -1022,9 +1030,9 @@ class Draw:
 
     def around(self):
         with self.lock:
-            if not self.made:
+            if all(m["k"] == "cover" for m in self.made):       # what is covered in a test is not given away
                 return ""
-            names = [f"{m['k']} on {m['raw']['on']!r}" if m["raw"] and m["raw"].get("on") is not None else f"{m['k']} {m['words'][:40]!r}" for m in self.made if m["k"] != "board" and (m["words"] or m["raw"])][-8:]
+            names = [f"{m['k']} on {m['raw']['on']!r}" if m["raw"] and m["raw"].get("on") is not None else f"{m['k']} {m['words'][:40]!r}" for m in self.made if m["k"] not in ("board", "cover") and (m["words"] or m["raw"])][-8:]
             up = {m["batch"] for m in self.made}
         big = [f"your diagram {self.script['title'][:80]!r}, on a board over the screen (draw with change changes it)"] if self.script and self.script["batch"] in up else []
         big += [f"{'a picture of' if x.free else 'a lesson about'} {x.topic[:120]!r}" for x in (self.lesson, self.art) if x and x.batch in up]

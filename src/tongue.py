@@ -99,7 +99,7 @@ class Words:
     def __init__(self, of):
         import reflex                           # not above: it needs words.py, and that needs this file
         d = ALL[of]
-        self.says = [(re.compile(re.escape(k).replace(r"\{\}", "(.+?)"), re.S), v) for k, v in sorted(d["says"].items(), key=lambda x: -len(x[0].replace("{}", "")))]
+        self.says, self.cards, self.about, self.gaps = ([(re.compile(re.escape(k).replace(r"\{\}", "(.+?)"), re.S), v) for k, v in sorted(d.get(kind, {}).items(), key=lambda x: -len(x[0].replace("{}", "")))] for kind in ("says", "cards", "about", "gaps"))
         polite, yes = either(d["please"]), either(d["yes"])
         self.front, self.back = re.compile(rf"(?:(?:{polite}) )+(?=\S)"), re.compile(rf"(?: (?:{polite}))+$")
         self.yes, self.no = re.compile(rf"(?=(?:.* )?(?:{yes})(?: |$))(?:(?:{yes}|{polite})(?: |$))+"), re.compile(rf"\b(?:{either(d['no'])})\b")
@@ -115,15 +115,23 @@ class Words:
         self.join = re.compile(rf"\b(?:{either(d['and'])})\b")
         self.numbers = {plain(w): n for n, w in enumerate(d["numbers"]["words"])} | {plain(w): n for w, n in d["numbers"]["more"].items()}
         self.breaks = [(re.compile(rf"[ ,.]*\b(?:{'|'.join(re.escape(x) for x in d[k])})\b[,.]? *", re.I), mark) for k, mark in (("paragraph", "\n\n"), ("line", "\n"))]
-        slots = dict(n=rf"(?P<n>\d+|{either(self.numbers)})", x=r"(?P<x>\S+(?: \S+){0,4})", words=r"(?P<words>\S.*)", site=rf"(?P<site>{reflex.WHERE})")
+        self.clock = Clock(d["when"], self.numbers) if "when" in d else None
+        slots = dict(n=rf"(?P<n>\d+|{either(self.numbers)})", x=r"(?P<x>\S+(?: \S+){0,4})", words=r"(?P<words>\S.*)", site=rf"(?P<site>{reflex.WHERE})",
+                     items=r"(?P<items>\S+(?: \S+){0,19}?)", when=rf"(?P<when>{self.clock.words})" if self.clock else "(?!)")
+        self.amid = re.compile(rf" (?:{either(d.get('amid', []))})(?: (?:{either(d.get('amid', []))}))*(?= )")
+        self.some = re.compile("(?:" + "|".join(re.escape(plain(x)) + ("" if x.endswith("'") else " ") for x in sorted(d["the"] + d.get("some", []), key=len, reverse=True)) + ")")
+        self.through = {plain(x) for x in d.get("through", [])}
+        self.brings = {name: re.compile(r"\b(?:" + "|".join(".*".join(re.escape(plain(b)) + r"\w*" * b.endswith("*") for b in x.split("...")) for x in d["brings"][name]) + r")\b") for name in d.get("brings", ())}
         self.fixed, self.open = {}, []          # whole sentences, and those with something in them to fill in
         for english, patterns in d["do"].items():
+            ways = {}                           # what stands from the first gap on: all the ways to begin before it. One rule for them together, or five languages take eight seconds to get ready
             for p in sorted((p for pattern in patterns for p in spread(tidy(pattern))), key=len, reverse=True):         # "press the button {x}" before "press {x}"
                 bits = [slots[b[1:-1]] if b[:1] == "{" else re.sub(r"\S+", lambda m: re.escape(fold(m[0])), b.replace("-", " ")) for b in re.split(r"(\{\w+\})", " ".join(p.split()))]
                 if len(bits) == 1:
                     self.fixed.setdefault(plain(p), english)
                 else:
-                    self.open.append((re.compile("".join(bits)), english))
+                    ways.setdefault("".join(bits[1:]), []).append(bits[0])
+            self.open += [(re.compile(f"(?:{'|'.join(fronts)}){rest}"), english) for rest, fronts in ways.items()]
 
     def peel(self, said):
         """Without the politeness around it, and how much of that was in front."""
@@ -133,7 +141,18 @@ class Words:
         return said[first:m.start() if m and m.start() > first else None], first
 
     def command(self, text):
-        """The English command for one of this language, or nothing."""
+        """The English command for one of this language, or nothing. "Drück bitte auf Teilen" is one too: if the words are none as they stand, then perhaps without the politeness in the middle."""
+        if len(text) > 1000:                    # a whole letter pasted in is no command, and looking at every part of it took seconds
+            return None
+        done = self.exactly(text)
+        if not done:
+            said, where = flat(text)
+            m = self.amid.search(said)
+            done = m and self.exactly(text[:where[m.start()]] + text[where[m.end()]:])
+            done = None if done in ("volume up", "volume down") else done        # "mach bitte die Musik lauter" is the brain's, lab/tongue_test.py holds that
+        return done or None
+
+    def exactly(self, text):
         whole, where = flat(text)
         said, first = self.peel(whole)
         if whole in self.fixed or said in self.fixed:           # "ya está" as well, though "ya" is only polite elsewhere
@@ -145,21 +164,44 @@ class Words:
             fill = {}
             for slot, got in m.groupdict().items():
                 a, b = (first + i for i in m.span(slot))
+                if slot == "when":
+                    fill[slot] = self.clock.read(got)
+                    continue
+                if slot == "items":             # "du lait et des œufs": what goes on a list, each without its article
+                    bare = a == first and (self.tells.match(got) or "?" in text and not first)       # no order in front: "kommt Milch auf die Einkaufsliste?" only asks
+                    fill[slot] = None if bare or self.no.search(got) or self.points.search(got) or self.orders.match(got) or self.asking.match(got) else self.things(got, text, where[a:b])
+                    continue
                 if slot in ("n", "site"):
                     fill[slot] = self.numbers.get(got, got)
                     continue
                 if slot == "x":                 # "the browser" is the browser
+                    if self.amid.match(f" {got} "):
+                        return None             # "drück bitte auf Teilen" is asked again without the "bitte"
                     skip = re.match(rf"(?:{self.front.pattern}|{self.the.pattern})*", got).end()
                     a, got = a + skip, got[skip:]
                     if self.no.search(got) or self.join.search(got) or self.points.search(got):
                         return None             # more than a name, or a name that is none
-                elif self.asking.match(got) or english == "search for {words}" and self.the.match(got):
-                    return None                 # he wants an answer or a thing of his, not a page of results
+                elif self.asking.match(got) or english == "search for {words}" and (self.the.match(got) or self.no.match(got)):
+                    return None                 # he wants an answer or a thing of his, not a page of results, or no search at all
                 if not got or self.more.search(got):
                     return None                 # he is not done
                 fill[slot] = text[where[a]:where[b] if b < len(where) else None].rstrip(" .,!?;:\u2026\"")      # as he wrote it: "C++" stays that
+            if None in fill.values():
+                continue                        # no time of day, or nothing for a list: another way of saying it may fit
             return english.format(**fill)
         return None
+
+    def things(self, said, text, where):
+        """"Milch und die Eier" as "Milch, Eier", written the way he wrote it."""
+        out, at = [], 0
+        for a, b in [*((m.start(), m.end()) for m in self.join.finditer(said)), (len(said), len(said))]:
+            for piece in re.split(r"[,;]", text[where[at]:where[a] if a < len(said) else where[-1] + 1]) if at < a else ():
+                bare, own = flat(piece)
+                skip = self.some.match(bare)
+                piece = piece[own[skip.end()]:] if skip and skip.end() < len(own) else piece
+                out += [piece.strip(" .!?")] if bare else []
+            at = b + 1
+        return ", ".join(out) or None
 
     def pieces(self, text):
         """One request after the other, each in English if it is a command here, and whether it is."""
@@ -175,7 +217,7 @@ class Words:
             left = part[where[at]:]
             # "YouTube öffnen und nach unten scrollen": where the verb comes last, both halves have to be commands
             halves = next(((x, y) for m in self.join.finditer(said, at) if at < m.start() and m.end() < len(said)
-                           for x, y in [(part[where[at]:where[m.start()]], part[where[m.end()]:])] if self.command(x) and self.command(y)), None) if not self.command(left) else None
+                           for x, y in [(part[where[at]:where[m.start()]], part[where[m.end()]:])] if self.command(x) and self.command(y)), None) if len(left) <= 1000 and not self.command(left) else None
             out += halves or [left]
         done = [self.command(p) for p in out]
         return [(d or p.strip(" ,;"), bool(d)) for d, p in zip(done, out)]
@@ -187,6 +229,54 @@ def spread(pattern):
     if not m:
         return [pattern]
     return [p for x in (m[1] if m[1] is not None else m[2]).split("|") + [""] * (m[1] is not None) for p in spread(pattern[:m.start()] + x + pattern[m.end():])]
+
+
+class Clock:
+    """The day and the time of day in one language: "morgen um halb acht" is "tomorrow at 7:30"."""
+
+    def __init__(self, d, numbers):
+        some = lambda phrases: [plain(p) for p in phrases]
+        self.days = {p: english for english, phrases in d["days"].items() for p in some(phrases)}
+        for day, names in zip("monday tuesday wednesday thursday friday saturday sunday".split(), d["week"]):
+            for k, how in (("every", d["every"]), ("on", d["on"])):
+                self.days.update({plain(p.replace("{d}", n)): f"{k} {day}" for p in how for n in names.split("|")})
+        self.part = {p: k for k in ("am", "pm", "evening") for p in some(d[k])}
+        self.numbers, word = numbers, either(numbers)
+        self.first = re.compile(rf"({either([*self.days, *self.part])})(?: |$)")
+        self.at = re.compile(rf"(?:{'|'.join(re.escape(x) for x in sorted(some(d['at']), key=len, reverse=True))})(?: |(?<=')|$)")
+        self.clocks = [(re.compile(re.sub(r"\\\{([hm])\\\}", rf"(?P<\1>\\d\\d?|{word})", re.escape(" ".join(p.casefold().split()))) + r"(?: |$)"), plus)
+                       for plus, p in sorted(((k, p) for k, ps in d["clock"].items() for p in ps), key=lambda x: -len(x[1]))]
+
+        one = "|".join([either([*self.days, *self.part]), *(re.sub(r"\(\?P<\w>", "(?:", rule.pattern.removesuffix("(?: |$)")) for rule, _ in self.clocks), *(re.escape(x) for x in sorted(some(d["at"]), key=len, reverse=True))])
+        self.words = rf"(?:{one})(?:(?: |(?<='))(?:{one}))*"          # as many of these as stand there: "mañana a las siete y media llamar a Ana"
+
+    def read(self, said):
+        """In English, or nothing if there is anything else in it, or no time of day."""
+        day = part = clock = None
+        while said:
+            if m := self.first.match(said):
+                if m[1] in self.days and not day:
+                    day = self.days[m[1]]
+                elif m[1] in self.part and not part:
+                    part = self.part[m[1]]
+                else:
+                    return None
+            elif not clock and (m := next((x for rule, _ in self.clocks if (x := rule.match(said))), None)):
+                clock = m, next(plus for rule, plus in self.clocks if rule is m.re)
+            elif not (m := self.at.match(said)) or not m.end():
+                return None
+            said = said[m.end():]
+        if not clock:
+            return None
+        m, plus = clock
+        num = lambda k: int(self.numbers.get(m[k], m[k])) if m.groupdict().get(k) else 0
+        h, more = num("h"), num("m")
+        at = 60 * h + (more if plus in ("0", "m") else -more if plus == "-m" else int(plus))
+        if h > 23 or more > 59 or part and (not 0 < h < 13 or h == 12 or part == "evening" and h < 5):
+            return None                         # "las doce de la noche" is midnight and "la una de la noche" is early: whoever thinks takes those
+        at += 720 * (at < 60 and h == 1)        # "halb eins" is half past twelve
+        clock = f"{at // 60}:{at % 60:02}" if at % 60 or at >= 780 or at < 60 else str(at // 60)
+        return f"{day + ' ' if day else ''}at {clock}{' am' if part == 'am' else ' pm' if part else ''}"
 
 
 known = functools.lru_cache(None)(Words)
@@ -216,6 +306,9 @@ def parts(text):
     return reflex.parts(reflex.gist(text)) or [text]
 
 
+WENT_WRONG = re.compile(rf"\b(?:{either(p for d in ALL.values() for x in d.get('wrong', ()) for p in spread(x))})\b")
+
+
 # ---- stop, yes and no ------------------------------------------------------
 STOPS = {plain(x) for d in ALL.values() for x in d["stop"]}
 
@@ -242,12 +335,31 @@ def asks(text):
     return code != "en" and any(p.rstrip().endswith("?") and plain(p) in known(code).go for p in ENDS.split(text))
 
 
-def puts(said, label, need):
-    """Was this our own question, word for word, about the button with this label, or with most of the words that it has to be about?"""
+def puts(said, label, need, own="", question=""):
+    """Was this our own question, word for word, about the button with this label, or with most of the words that it has to be about?
+    question: all of it as it is asked in his language. own: the words of this program in it, if they are translated: nearly all of those have to be there, with every
+    name (of five or more all but one), because another routine is another question, and at least half of the rest."""
     if not asks(said):
         return False
     label, need, named = {fold(w) for w in label}, {fold(w) for w in need}, set(plain(said).split())
-    return bool(label) and label <= named or 2 * len(need & named) >= len(need) > 0
+    if not own and (label and label <= named or 2 * len(need & named) >= len(need) > 0):
+        return True
+    every = {w for p in ENDS.split(question) if plain(p) not in known(code).go for w in plain(p).split()}
+    own = set(plain(own).split()) or every
+    names = need & own
+    return bool(own) and 4 * len(own & named) >= 3 * len(own) and 2 * len(every & named) >= len(every) and len(names - named) <= max(0, len(names) - 1) // 4
+
+
+def through(text):
+    """Has he done his part, while a request waits for him? "Weiter" and "c'est bon" are that only then."""
+    said = plain(text) if code != "en" else ""
+    return bool(said) and not {said, known(code).peel(said)[0]}.isdisjoint(known(code).through)
+
+
+def put(said, question, about):
+    """The same for a question about a whole list: was it said as it was meant to be, and with the buttons and items in it that it is about?"""
+    want, named = set(plain(question).split()), set(plain(said).split())
+    return asks(said) and all(5 * len(x & named) >= 4 * len(x) for x in (want, want & set(plain(about).split())))
 
 
 def only_answer(text):
@@ -276,11 +388,23 @@ def edits(text):
     return bool(re.match(rf"(?:{either(x for p in ALL[code]['edits'] for x in spread(tidy(p)))})(?: |$)", w.peel(plain(text))[0]))
 
 
+def wrong(text):
+    """Does a page say in one of the languages that something went wrong?"""
+    return bool(WENT_WRONG.search(plain(text)))
+
+
 def breaks(text):
     """"Neue Zeile" while he dictates."""
     for rule, mark in known(code).breaks if code != "en" else ():
         text = rule.sub(mark, text)
     return text
+
+
+def brings(name, text):
+    """How many letters of these words call for the full instructions of this ability, by the list of the language."""
+    rule = known(code).brings.get(name) if code != "en" else None
+    m = rule and rule.search(plain(text))
+    return len(m[0]) if m else 0
 
 
 # ---- what it says ----------------------------------------------------------
@@ -291,6 +415,20 @@ def say(text):
         if m:
             return line.format(*m.groups())
     return text
+
+
+def card(text, kind="cards"):
+    """What it asks a yes for, in his language, if these are words of this program. A name in it stays as it is, and so does what stands on a page."""
+    for rule, line in getattr(known(code), kind) if code != "en" else ():
+        if m := rule.fullmatch(text):
+            return line.format(*(next((x.format(*n.groups()) for gap, x in known(code).gaps if (n := gap.fullmatch(got))), got) for got in m.groups()))
+    return text
+
+
+def about(text):
+    """What stands below that question, sentence by sentence. Only what this program wrote itself: a note, a file or a request of his is saved as he said it, so it is shown that way too."""
+    said = card(text, "about")
+    return said if said != text or code == "en" else ". ".join(card(x, "about") for x in text.split(". "))
 
 
 def note():
@@ -310,9 +448,10 @@ class Risky:
 
     def __init__(self, english, *kinds):
         self.english = english
-        lists = {k: [x for d in ALL.values() for x in d[k]] for k in kinds}
+        lists = {k: [x for d in ALL.values() for x in d.get(k, [])] for k in kinds}
         rules = [rf"\b(?:{either(lists['risky'])})\b"] if "risky" in kinds else []
         rules += [rf"\b(?:{either(lists['link'])})\b"] if "link" in kinds else []
+        rules += [rf"\b(?:{either(p for x in lists['wrong'] for p in spread(x))})\b"] if "wrong" in kinds else []
         rules += [rf"(?:{either(x for x in lists['first'] if x[0] != '=')})\b|(?:{either(x for x in lists['first'] if x[0] == '=')})$"] if "first" in kinds else []
         self.start = re.compile("|".join(rules))
         self.anywhere = re.compile(("^(?:%s)" if kinds == ("first",) else "%s") % "|".join(rules))

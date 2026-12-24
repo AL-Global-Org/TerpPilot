@@ -3,6 +3,7 @@
     python lab/check.py               all of it, in under three minutes
     python lab/check.py quick         only reads the files: a few seconds
     python lab/check.py parts rules   only the tests with these names
+    python lab/check.py once ...      no second try for one that fails: lab/publicgate.py tries it again itself
 
 Your own settings, history and temp folder are left alone, and nothing is opened, played or sent. A test that needs a Chrome is left out where there is none.
 """
@@ -17,66 +18,87 @@ HIDE, CI = 0x08000000, bool(os.environ.get("GITHUB_ACTIONS"))
 CHROME = any(Path(os.environ.get(v) or "none", "Google/Chrome/Application/chrome.exe").is_file() for v in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"))
 
 # The slowest first. Several run at once, so each has to keep to files of its own under the temp folder it is given.
-TESTS = ["envelope_test.py", "soak_test.py net brain limit disk files sleep call lock ears over", "voice/rules.py talk", "voice/rules.py paint", "injection_test.py", "doors_test.py", "choices_test.py", "asks_test.py", "ends_test.py", "privacy_test.py", "tongue_test.py", "aloud_test.py", "bench_test.py", "listen_test.py plain", "rest_test.py words", "sheet_test.py startup", "habits_test.py words routines schedules files", "meetings_test.py", "agents_test.py", "deeds_test.py", "head_test.py", "pauses_test.py", "parts_test.py", "first_test.py",
+TESTS = ["envelope_test.py", "soak_test.py forgets net brain limit disk files sleep call lock ears over", "voice/rules.py talk", "voice/rules.py paint", "injection_test.py", "doors_test.py", "choices_test.py", "asks_test.py", "ends_test.py", "privacy_test.py", "tongue_test.py", "ownlanguage_test.py", "aloud_test.py", "bench_test.py", "listen_test.py plain", "rest_test.py words", "sheet_test.py startup", "habits_test.py words routines schedules files", "meetings_test.py", "agents_test.py", "deeds_test.py", "head_test.py", "pauses_test.py", "parts_test.py", "first_test.py",
          "tunes_test.py plain", "diffs_test.py",
          "instant_test.py", "narrate_test.py",
          "pulse_test.py plain",
-         "interrupt_test.py", "told_test.py",
-         "system_test.py clip", "fixit_test.py", "obs_test.py", "forget_test.py", "undo_test.py plain", "memory_test.py", "small_test.py", "outside_test.py rules", "waits_test.py", "rightplace_test.py", "workers_test.py gate", "pins_test.py", "tweaks_test.py", "kit_test.py", "agenda_test.py", "servers_test.py", "commands_test.py", "hello_test.py", "weather_test.py", "lists_test.py", "count_test.py", "alarms_test.py", "space_test.py",
+         "interrupt_test.py", "warm_test.py", "told_test.py",
+         "system_test.py clip", "fixit_test.py", "obs_test.py", "forget_test.py", "undo_test.py plain", "memory_test.py", "small_test.py", "outside_test.py rules", "waits_test.py", "rightplace_test.py", "workers_test.py gate", "pins_test.py", "tweaks_test.py", "kit_test.py", "agenda_test.py", "servers_test.py", "commands_test.py", "hello_test.py", "weather_test.py", "lists_test.py", "count_test.py", "alarms_test.py", "latecare_test.py", "space_test.py",
          "going_test.py", "picture_test.py", "marks_test.py", "docs_test.py", "chords_test.py words", "papers_test.py", "check_test.py", "release_test.py", "dictate_test.py", "styles_test.py", "rewrite_test.py", "planner_test.py", "likely_test.py", "bell_test.py", "programs_test.py", "redpen_test.py", "skills_test.py", "gaming_test.py", "handover_test.py", "panel_test.py"]
 STRICT = {"envelope", "waits", "rules", "asks", "ends", "injection", "doors", "privacy", "outside", "servers", "workers", "tongue", "skills"}            # who may do what, and what needs a yes: these get no second try
 TESTS.append("wake_test.py")
 TESTS.insert(9, "terminal_test.py"); STRICT.add("terminal")
+TESTS.insert(20, "sentences_test.py")
+TESTS.insert(9, "account_test.py"); STRICT.add("account")
 TESTS.insert(9, "mailweb_test.py words")
 TESTS.insert(9, "livetab_test.py"); STRICT.add("livetab")          # with "window" it opens a real Chrome
 TESTS.insert(9, "sent_test.py"); STRICT.add("sent")
 ELSEWHERE = {"diagram": "excalidraw.com in a Chrome", "draw": "Chrome and Cua Driver", "ears": "the speech model and clips from lab/voice/say.ps1", "flow": "Chrome and Cua Driver", "follow": "Chrome and a hidden desktop", "guide": "Chrome and Cua Driver", "guide_words": "Chrome, and a PC that is not busy",
              "media": "ffmpeg", "strokes": "excalidraw.com in a Chrome", "app": "a hidden desktop", "bar": "a hidden desktop", "panel_look": "a hidden desktop", "film": "a hidden desktop", "asks_real": "Chrome and a hidden desktop", "envelope_real": "Chrome and a hidden desktop", "yes": "Chrome and a hidden desktop", "tidy": "a hidden desktop",
-             "across": "Chrome and a hidden desktop", "alarm_bar": "a hidden desktop", "gdocs": "Chrome and a hidden desktop", "bulk": "Chrome and a hidden desktop", "carry": "Chrome and a hidden desktop", "controls": "a hidden desktop", "electron": "Electron", "fresh": "Chrome and a hidden desktop",
+             "across": "Chrome and a hidden desktop", "alarm_bar": "a hidden desktop", "latecare_bar": "a hidden desktop", "gdocs": "Chrome and a hidden desktop", "bulk": "Chrome and a hidden desktop", "carry": "Chrome and a hidden desktop", "controls": "a hidden desktop", "electron": "Electron", "fresh": "Chrome and a hidden desktop", "round": "Chrome and a hidden desktop",
              "long": "Chrome and a hidden desktop", "pickers": "Chrome and a hidden desktop", "proof": "Chrome and a hidden desktop", "reader": "Chrome and a hidden desktop", "right": "Chrome and a hidden desktop", "sight": "Chrome and a hidden desktop", "surf": "Chrome and a hidden desktop",
              "teach": "Chrome and a hidden desktop", "type": "a hidden desktop", "mouth": "a hidden desktop", "call": "a hidden desktop, the speech model and clips from lab/voice/say.ps1", "office": "a hidden desktop", "names": "the speech model", "turns": "two minutes of its own",
              "undo": "Chrome and a hidden desktop", "day": "Chrome and a hidden desktop",
              "install": "PowerShell and three minutes; the installer has a workflow of its own"}
 
 TESTS.append("deck_test.py plain"); ELSEWHERE["deck"] = "Chrome and a hidden desktop"
+TESTS.append("quiz_test.py")
 ELSEWHERE["board"] = "excalidraw.com in a Chrome"
-TESTS.insert(8, "speakers_test.py plain")
+TESTS.append("pointat_test.py")
+ELSEWHERE["drops"] = "Chrome and a hidden desktop"
+ELSEWHERE["yourown"] = "a hidden desktop"
+TESTS.insert(8, "speakers_test.py plain"); TESTS.insert(8, "ownwords_test.py plain"); STRICT.add("ownwords")
+TESTS.insert(9, "donation_test.py plain"); STRICT.add("donation")
+TESTS.insert(8, "captions_test.py")
 TESTS.append("spoken_test.py")
 TESTS.insert(7, "inbox_test.py"); STRICT.add("inbox")
 TESTS.insert(8, "hearsay_test.py"); STRICT.add("hearsay"); ELSEWHERE["hearsay_real"] = "the speech model, two Windows voices and a hidden desktop"
 TESTS.insert(12, "chores_test.py"); STRICT.add("chores")
 TESTS.insert(20, "java_test.py plain"); ELSEWHERE["tk"] = "a hidden desktop"
 
+TESTS.insert(8, "renew_test.py"); STRICT.add("renew")
 TESTS.append("start_test.py")
 TESTS.insert(8, "mate_test.py"); TESTS.append("patience_test.py")          # not in the list above: every lane writes there
 TESTS.append("react_test.py"); STRICT.add("react")
 
 TESTS.append("held_test.py plain")
+TESTS.append("gecko_test.py"); ELSEWHERE["tour"] = "Chrome or Edge, and a hidden desktop"
+TESTS.append("deaf_test.py plain"); STRICT.add("deaf")
 TESTS.append("realgate_test.py"); STRICT.add("realgate"); ELSEWHERE["real"] = "a Windows that is thrown away afterwards; it has a workflow of its own"
 ELSEWHERE["mailweb"] = "Chrome and a hidden desktop"
+ELSEWHERE["camera"] = "ffmpeg and a hidden desktop"
+TESTS.append("backup_test.py")
 PRIVATE = {"a path on somebody's PC": r"(?<![A-Za-z\\])[ABD-Zabd-z]:[\\/]{1,2}(?=\w)(?!folder)|(?i:[\\/]Users[\\/]+(?!Public\b|you\b|name\b)\w)|/home/\w|/mnt/\w",
            "a key": r"sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|hf_[A-Za-z0-9]{20,}|eyJ[\w-]{15,}\.[\w-]{10,}|-----BEGIN [A-Z ]*PRIVATE",
            "somebody's e-mail address": r"[\w.+-]+@(?!example\.|x\.com|users\.noreply|[\w.-]+\.(?:example|test|invalid)\b)[\w-]+\.[a-z]{2,}"}
 TESTS.insert(8, "callers_test.py"); STRICT.add("callers")
-TEXT = {".py", ".md", ".toml", ".json", ".js", ".cjs", ".mjs", ".html", ".css", ".ps1", ".cmd", ".yml", ".txt", ".svg", ".java", ""}
+TEXT = {".py", ".md", ".toml", ".json", ".js", ".cjs", ".mjs", ".html", ".css", ".ps1", ".cmd", ".yml", ".txt", ".svg", ".java", ".cs", ""}
 TESTS.append("gamefeed_test.py")
+TESTS.insert(9, "veil_test.py"); STRICT.add("veil")          # with "window" it opens a real Chrome and a real Edge
 TESTS.insert(12, "oddpcs_test.py")
 TESTS.insert(12, "breath_test.py"); ELSEWHERE["lastword"] = "the speech model, four of Windows' voices and two minutes of its own"
-ELSEWHERE["card"] = "Chrome and a hidden desktop"
+ELSEWHERE["card"] = ELSEWHERE["ordinary"] = "Chrome and a hidden desktop"
+ELSEWHERE["longday"] = "Chrome, Electron and a hidden desktop: `longday.py short` takes five minutes, the whole day an hour"
 TESTS.insert(8, "access_test.py"); STRICT.add("access"); ELSEWHERE["screenreader"] = "a hidden desktop"
 MISTAKES = "UndefinedName UndefinedLocal UndefinedExport ImportStarUsage DuplicateArgument IfTuple AssertTuple IsLiteral MultiValueRepeatedKeyLiteral RaiseNotImplemented ReturnOutsideFunction".split()
 TESTS.append("meter_test.py")
+TESTS.append("saves_test.py")
 
 TESTS.insert(3, "attacker_test.py"); STRICT.add("attacker"); ELSEWHERE["attacker_real"] = "Chrome and a hidden desktop"
 
 TESTS.insert(20, "form_test.py")
+TESTS.insert(20, "heed_test.py")
 TESTS.insert(20, "pdfform_test.py"); STRICT.add("pdfform")
 TESTS.append("local_test.py")
 ELSEWHERE["paint"] = "Paint itself, which only Windows 11 has; GitHub opens it there when the drawing has changed"
 ELSEWHERE["explorer"] = "a File Explorer window; GitHub runs it as a step of its own"
+TESTS.append("borrow_test.py")          # with "page" it opens excalidraw.com in a Chrome
+TESTS.append("asked_test.py")
+TESTS.append("said_test.py"); STRICT.add("said")         # every sentence the documents tell people to say
 TESTS.insert(21, "monitors_test.py")
 
 
+TESTS.append("far_test.py")
 TESTS.append("questions_test.py")       # a yes that comes too soon
 TESTS.insert(1, "nearby_test.py")          # with "window" it clicks through the settings page in a Chrome
 
@@ -89,13 +111,14 @@ TESTS.insert(20, "onair_test.py words")
 
 TESTS.append("ways_test.py")
 TESTS.append("player_test.py"); ELSEWHERE["pill"] = ELSEWHERE["front"] = "a hidden desktop"
+TESTS.insert(8, "silence_test.py"); STRICT.add("silence")          # with "window" the whole way by keys, on a hidden desktop
 
 
 def files(top=TOP):
     """What belongs to the project: what Git knows or would take, so nobody's data/ or .venv/ is looked at."""
     git = shutil.which("git") if (top / ".git").exists() else None
     r = git and subprocess.run([git, "-C", str(top), "ls-files", "-coz", "--exclude-standard"], capture_output=True, encoding="utf-8", creationflags=HIDE)
-    if r and r.stdout: found = [top / x for x in r.stdout.split("\0") if x]
+    if r and r.stdout: found = [top / x for x in r.stdout.split("\0") if x and not x.startswith(".check-")]         # the last ones: another check that runs right now
     else:               # no Git, or it refuses, as in a folder that belongs to somebody else: nothing read must not look like nothing wrong
         found = [p for p in top.rglob("*") if not {"data", ".venv", "node_modules", "__pycache__", ".git", "seen"} & set(p.relative_to(top).parts) and not p.name.startswith(".check-")]
     return sorted(p for p in set(found) if p.is_file())
@@ -158,6 +181,7 @@ def javascript(job):
     return first + int(line[1]) - 1 if line else first, "does not compile: " + (why[0] if why else r.stderr[-200:])
 
 
+# The names go in without the folder they are under: PowerShell reads them in another alphabet, and somebody's folder may be called Müller.
 POWERSHELL = r"""foreach ($f in $input) { $bad = $null; [void][Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$bad)
 foreach ($b in $bad) { "$f|$($b.Extent.StartLineNumber)|$($b.Message -replace '\s+', ' ')" } }"""
 
@@ -175,7 +199,7 @@ def read(paths, tmp, top=TOP, public=SRC != TOP):
             try: (json if p.suffix == ".json" else tomllib).loads(text)
             except ValueError as e: got.append((0, f"cannot be read: {e}"))
         if p.suffix in (".js", ".cjs", ".mjs", ".html"): js += [(p, x) for x in scripts(p, text)]
-        if p.suffix == ".ps1": ps.append(str(p))
+        if p.suffix == ".ps1": ps.append(p.relative_to(top).as_posix())
         bad += [(p, *x) for x in got]
     if js and shutil.which("node"):
         with ThreadPoolExecutor(8) as pool:
@@ -183,18 +207,108 @@ def read(paths, tmp, top=TOP, public=SRC != TOP):
             bad += [(p, *x) for (p, _), x in zip(js, found) if x]
     elif js: print("LOOK  no Node.js here, so the windows' JavaScript was not read")
     if ps:
-        r = subprocess.run(["powershell", "-NoProfile", "-Command", POWERSHELL], input="\n".join(ps), capture_output=True, encoding="utf-8", errors="replace", creationflags=HIDE)
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", POWERSHELL], cwd=top, input="\n".join(ps), capture_output=True, encoding="utf-8", errors="replace", creationflags=HIDE)
         rows = [x.split("|", 2) for x in r.stdout.splitlines() if x.count("|") > 1]
-        bad += [(Path(f), int(n), "does not compile: " + why) for f, n, why in rows]
-        if r.returncode or r.stderr.strip(): bad.append((Path(ps[0]), 0, "PowerShell could not look at the scripts: " + r.stderr.strip()[:300]))
+        bad += [(top / f, int(n), "does not compile: " + why) for f, n, why in rows]
+        if r.returncode or r.stderr.strip(): bad.append((top / ps[0], 0, "PowerShell could not look at the scripts: " + r.stderr.strip()[:300]))
     return bad
+
+
+# ---- what two files have to say alike --------------------------------------------------------
+# A merge that keeps one half of a change leaves files that read well and do nothing. These look for the other half.
+def pages(html):
+    """The settings window: every button in the list at its side opens a page, and every page has a button."""
+    side = re.search(r"<nav\b.*?</nav>", html, re.S); nav = re.findall(r'data-page="(\w+)"', side[0]) if side else []
+    made = re.findall(r"^(\w+)\(\)\{", html, re.M)
+    opened = re.search(r"page=\[([^]]*)\]\.includes\(p\)", html); opened = re.findall(r"\w+", opened[1]) if opened else []
+    at = lambda what: html[:max(0, html.find(what))].count("\n") + 1
+    out = [(1, "has no list of pages at its side, or this check no longer knows how it is written")] if min(len(nav), len(made), len(opened)) < 2 else []
+    out += [(at(f'data-page="{x}"'), f"the button {x} at the side has no page: V has no {x}()") for x in nav if x not in made]
+    out += [(at(f'data-page="{x}"'), f"the button {x} at the side opens the history: go() does not know it") for x in nav if x not in opened]
+    out += [(at(f"\n{x}(){{") + 1, f"no button at the side opens the page {x}") for x in made if x not in nav]
+    out += [(at("page=["), f"go() knows a page {x} that is not there") for x in opened if x not in made]
+    made, shown = set(re.findall(r"\bout\.(\w+)=group\(", html)), set(re.findall(r"\bP\.(\w+)", html))         # the parts on the page Settings: planning, voice, add-ons, ...
+    return out + [(at(f"out.{x}=group("), f"the part {x} of the settings is made and never shown") for x in sorted(made - shown)] + [(at(f"P.{x}"), f"the part {x} of the settings is shown and never made") for x in sorted(shown - made - {"wrong"})]
+
+
+def switches(html, code):
+    """What the settings window sends: somebody in the program takes it, and a switch is one that the program keeps. Anything else is dropped without a word."""
+    app = code["app.py"]; line = lambda x: html[:x.start()].count("\n") + 1
+    kinds = {k for x in re.findall(r"""kind (?:==|in) (\([^)]*\)|["'][\w ]+["'])""", app) for k in re.findall(r"""["']([\w ]+)["']""", x)} | {k for t in code.values() for x in re.findall(r"^    (?:\w+, )*PAGE\b.*", t, re.M) for k in re.findall(r"""["']([\w ]+)["']""", x)}
+    rows = "\n".join(re.findall(r"self\.settings(?:, path)? = dict\(.*|self\.settings\.update\(.*", app)); there = [x for m, name in re.findall(r"\b(\w+)\.(\w+)", rows) for x in re.findall(rf"^{name} = .*", code.get(m + ".py", ""), re.M)]
+    kept = set(re.findall(r"\b(\w+)=", "\n".join([rows, *there])))          # named there, or in the list of a part that is named there: gaming.wants
+    out = [(line(x), f"sends '{x[1]}', and nothing in the program takes that") for x in re.finditer(r"send\(\{t:'([\w ]+)'", html) if x[1] not in kinds]
+    return out + [(line(x), f"has a switch '{x[1] or x[2]}' that the program does not keep") for x in re.finditer(r"send\(\{t:'set',(\w+):|\b(?:sw|some|choice)\((?:'[^']*',)??'(\w+)',", html) if (x[1] or x[2]) not in kept]
+
+
+def settings(example, code, parts):
+    """setup.example.toml shows every setting that parts.py takes, with every choice, and nothing else. And every one that the code reads can be set, and the other way round."""
+    out, there, table = [], {}, None
+    for n, line in enumerate(example.splitlines(), 1):
+        if head := re.match(r"(?:# )?\[(\w+)(?:\.\w+)?\]", line): table = there.setdefault(head[1], [n, {}, ""]); fields = {k: list for k in parts.SERVER} | dict(command=str) if head[1] == "servers" else parts.FIELDS.get(head[1]); continue
+        if table is None: continue
+        table[2] += line + "\n"; said = re.match(r"#?\s*(\w+) = (.+)", line)
+        if not said: continue
+        name, at = said[1], next(k for k, v in there.items() if v is table); table[1][name] = n
+        try: value = tomllib.loads(said[0].lstrip("# "))[name]
+        except tomllib.TOMLDecodeError: out.append((n, f"{name} = ... cannot be read when the # is taken away")); continue
+        if fields is None or name not in fields: out.append((n, f"shows {name} in [{at}], and TerpPilot does not take that"))
+        elif type(value) is not fields[name] or value not in parts.CHOICES.get((at, name), (value,)): out.append((n, f"shows {name} = {value!r} in [{at}], and TerpPilot refuses it"))
+    for at, fields in {**parts.FIELDS, "servers": dict.fromkeys(parts.SERVER)}.items():
+        first, shown, words = there.get(at) or (0, {}, "")
+        if at == "thinker": shown, words = {**there.get("brain", (0, {}))[1], **shown}, words + there.get("brain", (0, {}, ""))[2]          # takes the same as the brain
+        out += [(first, f"does not show {name}, which can be set in [{at}]") for name in fields if name not in shown]
+        out += [(first, f'does not say that {name} in [{at}] can be "{c}"') for name in fields for c in parts.CHOICES.get((at, name), ()) if name in shown and f'"{c}"' not in words]
+    every = "\n".join(code.values()); reads = {x for how in (r"\['(\w+)'\]", r"\.get\('(\w+)'(?:, \{\})?\)") for x in re.findall(how + r"(?:\.get\(|\[)'(\w+)'", every.replace('"', "'"))}
+    out += [(0, f"the code reads {name} in [{at}], and that can not be set") for at, name in sorted(reads) if at in parts.FIELDS and name not in parts.FIELDS[at]]
+    return out + [(0, f"nothing in the code reads {name}, which can be set in [{at}]") for at, fields in parts.FIELDS.items() for name in fields if not re.search(rf"""(?:\[|get\(|default\(|pop\()["']{name}["']""", every)]
+
+
+def sentences(readme, tests):
+    """Every sentence that the front page tells people to say is said in a test, word for word. What stands in quotes under "Something wrong?" is what they complain about."""
+    plain = lambda s: " " + " ".join(re.findall(r"[a-z0-9']+", s.lower().replace("\u2019", "'"))) + " "
+    said = plain("\n".join(tests)); text = re.sub(r"```.*?```|<[^>]+>|\]\([^)]*\)", lambda x: "\n" * x[0].count("\n"), readme.split("## Something wrong?")[0], flags=re.S)
+    return [(n, f"tells people to say \"{s}\", and no test in lab/ says it") for n, line in enumerate(text.splitlines(), 1) for s in dict.fromkeys(re.findall(r'"([^"]+)"', line)) if plain(s) not in said]
+
+
+def agree(read, code, tests, parts):
+    """All of these: (file, line, what). read: gives a file of the project by its name."""
+    found = {"ui/panel.html": pages(read("ui/panel.html")) + switches(read("ui/panel.html"), code), "setup.example.toml": settings(read("setup.example.toml"), code, parts), "README.md": sentences(read("README.md"), tests)}
+    return [(f, n, what) for f, rows in found.items() for n, what in rows]
+
+
+def where(name):
+    """A file as it is called in the public copy. In the workshop the front page lies in release/public."""
+    return next((p for p in (TOP / "release/public" / name, SRC / name, TOP / name) if p.is_file()), TOP / name)
+
+
+def whole():
+    """agree() with the project as it lies here."""
+    sys.path.insert(0, str(SRC)); import parts
+    text = lambda p: p.read_text("utf-8-sig")
+    code = {p.name: text(p) for p in SRC.glob("*.py")}; tests = [text(p) for p in LAB.rglob("*.py") if p.name != "check.py"]
+    return [(where(f), n, what) for f, n, what in agree(lambda name: text(where(name)), code, tests, parts)]
 
 
 # ---- the tests ---------------------------------------------------------------------
 GOING = set()
 TESTS.append("oneword_test.py")
-TESTS.append("idle_test.py")
+TESTS += ["idle_test.py", "field_test.py"]
 TESTS += ["been_test.py", "scribe_test.py", "truth_test.py"]
+TESTS.append("agentlog_test.py"); STRICT.add("agentlog")
+TESTS += [p.name for p in LAB.glob("publicgate_*.py")]          # only in the workshop: the public copy has no copy to build
+ELSEWHERE["guardrun"] = "up to three minutes of its own, and only who changes lab/guardrun.py needs it"
+
+
+def gone(folder):
+    """Takes a folder of ours away. Git writes its files read-only, and a program that is just ending may still hold one."""
+    def loose(do, path, _):
+        try: os.chmod(path, 0o666); do(path)
+        except OSError: pass
+    for _ in range(20):
+        shutil.rmtree(folder, onerror=loose)
+        if not folder.exists(): break
+        time.sleep(.25)
 
 
 def end(p): subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=HIDE); p.wait()
@@ -203,7 +317,8 @@ def end(p): subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture
 def run(test, tmp, limit=170):
     """One test in a temp folder of its own: (exit code, seconds, what it printed)."""
     own = Path(tempfile.mkdtemp(prefix=name(test) + "-", dir=tmp)); env = {k: v for k, v in os.environ.items() if not k.startswith(("TERPPILOT_", "TERPPILOT_"))}
-    env.update(TEMP=str(own), TMP=str(own), TERPPILOT_SETUP=str(own / "none.toml"), TERPPILOT_DATA=str(own / "data"), PYTHONUTF8="1", PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
+    env.update(TEMP=str(own), TMP=str(own), TERPPILOT_SETUP=str(own / "none.toml"), TERPPILOT_DATA=str(own / "data"), PYTHONUTF8="1", PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1",
+               TERPPILOT_LAB=f"check-{name(test)}-{own.name[-6:]}")        # what somebody plays on this PC meanwhile is not the test's business: with a voice in it, a spoken yes would not count
     start = time.perf_counter()
     with open(own / "said.txt", "w+b") as said:
         p = subprocess.Popen([sys.executable, str(LAB / test.split()[0]), *test.split()[1:]], cwd=TOP, env=env, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT, creationflags=HIDE); GOING.add(p)
@@ -224,7 +339,7 @@ def say(good, test, seconds, more=""):
     print(f"{'PASS' if good else 'FAIL'}  {test:58}{seconds:6.1f} s{more}", flush=True)
 
 
-def tests(picked, tmp):
+def tests(picked, tmp, once=False):
     """Runs them side by side. One that fails because the PC was busy passes when it is alone; one that found a mistake does not. Both are told."""
     lock, stopped, again, bad = threading.Lock(), threading.Event(), [], []
     def one(test):
@@ -232,7 +347,7 @@ def tests(picked, tmp):
         if stopped.is_set(): return
         with lock:
             if code == 0: return say(True, test, seconds)
-            if name(test) in STRICT: bad.append(test); say(False, test, seconds, f"   exit {code}"); print(failures(text), flush=True)
+            if code != 75 and (once or name(test) in STRICT): bad.append(test); say(False, test, seconds, f"   exit {code}"); print(failures(text), flush=True)
             else: again.append((test, code, text)); print(f"      {test} did not pass and gets a second try, alone", flush=True)
     with ThreadPoolExecutor(int(os.environ.get("CHECK_AT_ONCE") or min(4, os.cpu_count() or 2))) as pool:
         jobs = [pool.submit(one, t) for t in picked]
@@ -245,6 +360,7 @@ def tests(picked, tmp):
         for j in jobs: j.result()
     for test, code, text in again:
         second, seconds, more = run(test, tmp)
+        if second == 75: print(f"LOOK  {test}: other tests had the spare clipboard both times, so it was not tried", flush=True); continue
         say(second == 0, test, seconds, "   at the second try. The first said:" if second == 0 else f"   exit {second}, twice"); print(failures(text if second == 0 else more), flush=True)
         if second: bad.append(test)
         elif CI: print(f"::warning title=Not steady::{test} passed only at the second try")
@@ -252,7 +368,7 @@ def tests(picked, tmp):
 
 
 def main(words):
-    start, quick = time.perf_counter(), words == ["quick"]
+    once, words = "once" in words, [w for w in words if w != "once"]; start, quick = time.perf_counter(), words == ["quick"]
     unknown = set(words) - {"quick"} - {name(t) for t in TESTS}
     if unknown or quick != ("quick" in words): print(f"There is no test called {', '.join(sorted(unknown)) or 'quick beside others'}. These run here: {', '.join(map(name, TESTS))}"); return 2
     if missing := [m for m in ("pyflakes", "aiohttp", "playwright") if not importlib.util.find_spec(m)]:
@@ -260,7 +376,7 @@ def main(words):
     tmp = Path(tempfile.mkdtemp(prefix=".check-", dir=TOP)); (tmp / ".gitignore").write_text("*\n", "utf-8"); bad, failed = [], []      # next to the project: workers.py keeps out of AppData, where the usual one is
     try:
         if quick or not words:
-            paths = files(); bad = read(paths, tmp); say(not bad, f"{len(paths)} files read", time.perf_counter() - start)
+            paths = files(); bad = read(paths, tmp) + whole(); say(not bad, f"{len(paths)} files read", time.perf_counter() - start)
             for p, line, what in bad:
                 at = p.relative_to(TOP).as_posix(); print(f"      {at}:{line}  {what}")
                 if CI: print(f"::error file={at},line={max(line, 1)}::{what}")
@@ -271,13 +387,10 @@ def main(words):
             if not CHROME and "sheet_test.py startup" in picked: picked.remove("sheet_test.py startup"); print("LOOK  no Chrome here, so lab/sheet_test.py was left out")
             if not shutil.which("node") and "mate_test.py" in picked: picked.remove("mate_test.py"); print("LOOK  no Node.js here, so lab/mate_test.py was left out")
             if CI and "bell_test.py" in picked: picked.remove("bell_test.py"); print("LOOK  nobody has tried yet whether Windows keeps timers for programs on GitHub's machines, so lab/bell_test.py was left out")
-            failed = tests(picked, tmp)
+            failed = tests(picked, tmp, once)
     except KeyboardInterrupt: print("stopped"); return 130
     finally:
-        for _ in range(20):         # a program that is just ending may still hold a file
-            shutil.rmtree(tmp, ignore_errors=True)
-            if not tmp.exists(): break
-            time.sleep(.25)
+        gone(tmp)
     print(f"{'all good' if not bad and not failed else f'{len(bad)} mistakes in the files, {len(failed)} tests failed: ' + ', '.join(map(name, failed))}, after {time.perf_counter() - start:.0f} s", flush=True)
     return int(bool(bad or failed))
 

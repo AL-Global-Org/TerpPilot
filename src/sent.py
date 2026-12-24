@@ -10,6 +10,7 @@ import re
 import threading
 import time
 
+import native
 import parts
 import privacy
 import reflex
@@ -17,7 +18,13 @@ from steps import FORMS, Steps
 
 KEEP, CALLS, MOST = 10, 60, 24_000_000          # requests; questions and other lines in one of them; characters of pictures and text in all
 LATER = 120                                     # seconds after which a question no longer belongs to the request before it
+AGENTS, ROWS, EACH, ROOM = 8, 200, 12_000, 400_000        # background agents; what is kept of each: messages, characters of one, characters in all
+AGAIN = 5                                       # seconds until a window that counts as private is looked at once more: a browser can have been too busy to answer
 HIDDEN = "(private)"
+SHUT = "(private window)"
+# How a browser says behind its own name that a window is private. In a language nobody listed here something in brackets still stands there.
+WORDS = re.compile(r"(?i)\bin[ck][oó]gnito\b|inprivate|\bprivate browsing\b|navigation privée|navegación privada|navigazione anonima|privater? (?:modus|tab|fenster)|^tor browser")
+BRAND = re.compile(r"\W*(?:Google Chrome|Chromium|Microsoft\W+Edge|Brave|Opera|Vivaldi|Arc)\b[^(\uff08]*[(\uff08]|(?:Mozilla Firefox|Firefox (?:Nightly|Developer Edition)|Nightly|Zen Browser|LibreWolf|Waterfox|Floorp)\W+\w")
 HEADS = [(re.compile(r), title) for r, title in (
     (r"Goal: |Now he said it\. Goal: |The goal was misheard|He has just begun|He went on talking", "What you asked"), (r"Recent talk:", "What was said before"), (r"Problem: ", "What had not worked"),
     (r"What came back|What they brought back|What was looked up", "What its steps brought back"), (r"Steps that already ran", "What was done already"), (r"The picture shows", "The picture"),
@@ -30,7 +37,7 @@ ROLES = set("button checkbox combobox edit hyperlink image listitem menuitem rad
 DID = set("clicked set erased searched chose pressed opened typed found scrolled scrolling switched wrote put cancelled looked".split())
 ENDS = {"done", "unproven", "unverified", "answer", "ask", "fail", "error", "stopped", "declined", "think"}
 MODELS = set("claude gpt sonnet opus haiku fable sol astra terra luna mini nano codex qwen llama gemma mistral ministral devstral phi deepseek glm gemini kimi minimax granite coder instruct".split())
-APPS = set("chrome msedge firefox brave opera vivaldi explorer notepad winword excel powerpnt outlook code discord slack spotify steam obs64 word edge soffice windowsterminal mspaint calculatorapp".split())
+APPS = set("chrome msedge firefox brave opera vivaldi chromium zen librewolf waterfox floorp explorer notepad winword excel powerpnt outlook code discord slack spotify steam obs64 word edge soffice windowsterminal mspaint calculatorapp".split())
 SLIPS = [(re.compile(r), say) for r, say in ((r"these checks do not hold", "its proof did not hold"), (r"nothing in the window changed", "nothing changed after the press"), (r"this came up", "something came up after the press"),
          (r"already held before", "its proof held before it began"), (r"no step in your answer", "there was no step in its answer"), (r"unknown step|unreadable", "a step could not be read"))]
 
@@ -49,6 +56,22 @@ class Request:
     def __init__(self, goal, who=""):
         self.at, self.wall, self.goal, self.who = time.perf_counter(), time.time(), goal, who
         self.calls, self.marks, self.over, self.status, self.say, self.ms, self.left, self.windows = [], [], None, "", "", None, 0, ({}, {})
+        self.private = False                            # was it at a private window of a browser at any time
+
+
+class Agent:
+    """What one background agent was sent, and what it wrote. Of a long text the beginning is kept, and of a long job the newest, behind what it was told first."""
+
+    def __init__(self, job):
+        self.id, self.job, self.wall, self.rows, self.left, self.sent, self.chars = job.id, job, time.time(), [], 0, 0, 0
+
+    def add(self, kind, text, of):
+        self.rows.append(dict(wall=time.time(), kind=kind, chars=len(text), text=text[:EACH], of=of))
+        if kind in ("told", "back"):
+            self.sent, self.chars = self.sent + 1, self.chars + len(text)
+        while len(self.rows) > ROWS or len(self.rows) > 2 and sum(len(x["text"]) for x in self.rows) > ROOM:
+            self.rows.pop(1)
+            self.left += 1
 
 
 def named(m, system, web):
@@ -88,7 +111,9 @@ def watch(brain, m, system, web=False):
 class Book:
     def __init__(self):
         self.lock, self.list, self.session = threading.RLock(), [], None
+        self.agents = []                                # the last background agents, the newest last
         self.veiled, self.news = {}, queue.Queue()      # window -> is it a private window of a browser; the ones nobody has looked at yet
+        self.looked = {}                                # window -> when it was looked at
         self.looking = None
 
     # ---- writing it down: this runs while he waits, so it only puts things on a list
@@ -141,6 +166,15 @@ class Book:
             if r and (not r.over or time.perf_counter() - r.over < LATER) and len(r.marks) < CALLS:
                 r.marks.append((time.perf_counter(), kind, dict(f), None))
 
+    def agent(self, job, kind, text, of=""):
+        """What a background agent was told, what came back to it from a tool, or what it wrote. job: the one of workers.py. of: the call that this came back from."""
+        with self.lock:
+            a = next((a for a in self.agents if a.id == job.id), None)
+            if a is None:
+                a = Agent(job)
+                self.agents = self.agents[1 - AGENTS:] + [a]
+            a.add(kind, str(text or ""), of)
+
     def told(self, text):
         """What the live voice was told, which is a model too."""
         with self.lock:
@@ -166,18 +200,69 @@ class Book:
         if front := getattr(d, "front", None):
             about.setdefault(front, ("", "", ""))
         numbers = {n: h for h, n in dict(getattr(d, "numbers", None) or {}).items()}
-        for h in {*about, *numbers.values()} - self.veiled.keys():
-            self.veiled[h] = None
-            self.news.put(h)
-            if self.looking is None:
-                self.looking = threading.Thread(target=self.look, daemon=True, name="private windows")
-                self.looking.start()
+        for h in {*about, *numbers.values()}:
+            self.meet(h)
         return about, numbers
+
+    def meet(self, hwnd):
+        """A window that may be asked about soon. It is looked at on a thread of its own, so nobody waits for it."""
+        if hwnd not in self.veiled:
+            self.veiled[hwnd] = None
+            self.later(hwnd)
+
+    def later(self, hwnd):
+        self.news.put(hwnd)
+        if self.looking is None:
+            self.looking = threading.Thread(target=self.look, daemon=True, name="private windows")
+            self.looking.start()
 
     def look(self):
         while True:
             h = self.news.get()
-            self.veiled[h] = veiled(h)
+            if self.veiled.get(h) is not False:
+                self.check(h)
+
+    def check(self, hwnd):
+        self.looked[hwnd] = time.monotonic()
+        self.veiled[hwnd] = out = veiled(hwnd)
+        return out
+
+    # ---- private windows of browsers: the one place that says so, for every part of the program
+    def shut(self, hwnd):
+        """Is this one? Then nothing of it is kept, written down or handed on. A window stays what it is, so it is looked at once, which takes 5 to 10 ms."""
+        known = self.veiled.get(hwnd)
+        if known is None:
+            return self.check(hwnd)
+        if not known and native.kind(hwnd) == "MozillaWindowClass" and marked(native.title(hwnd)):         # Firefox may name a new window before it says that it is a private one
+            self.veiled[hwnd] = known = True
+        if known and time.monotonic() - self.looked.get(hwnd, 0) > AGAIN:       # not here: a browser that hangs would hold up whoever asks, and that can be the voice
+            self.looked[hwnd] = time.monotonic()
+            self.later(hwnd)
+        return known
+
+    def here(self, within=10):
+        """Is he at one now, or was the request that is running, or was over at most this many seconds ago?"""
+        if self.session is None:
+            return False
+        r = self.list[-1] if self.list else None
+        mine = r and (not r.over or time.perf_counter() - r.over < within)
+        if mine and not r.private:
+            r.private = any(self.shut(h) for w in (self.windows(), *(c.windows for c in list(r.calls))) for h in w[0])
+        front = getattr(getattr(self.session, "desktop", None), "front", None)
+        return bool(mine and r.private or front and self.shut(front))
+
+    def kept(self, kind, f):
+        """A line of the call log as it may be written down. Of a private window only what kind of thing was done, and how it went."""
+        if kind in ("start", "end", "mode", "dropped", "failed", "away") or not self.here(LATER if kind in ("said", "tell", "quiet", "late", "result", "trace") else 10):
+            return f
+        done = kind == "step" and kind_of(f.get("text"))
+        return {k: v if v is None or isinstance(v, (bool, int, float)) or k in ("status", "way", "how") else f"{done} in a private window" if done and k == "text" else SHUT for k, v in f.items()}
+
+    def settle(self):
+        """Some windows may be being looked at right now."""
+        end = time.time() + 1
+        while time.time() < end and None in list(self.veiled.values()):
+            time.sleep(.02)
 
     def forget(self, since=0):
         """Everything from then on. The request that is running now stays, without what it was asked."""
@@ -186,6 +271,9 @@ class Book:
                 r.calls = [c for c in r.calls if c.wall < since]
                 r.marks = [] if r.wall >= since else r.marks
             self.list = [r for r in self.list if r.wall < since or not r.over]
+            for a in self.agents:
+                a.rows = [x for x in a.rows if x["wall"] < since]
+            self.agents = [a for a in self.agents if a.rows]
 
     # ---- reading it
     def view(self, n=0, when=None):
@@ -196,10 +284,8 @@ class Book:
             r = rows[n] if rows else None
             calls, marks = (sorted(r.calls, key=lambda c: c.at), list(r.marks)) if r else ((), ())
         if r is None:
-            return dict(n=0, of=0)
-        end = time.time() + 1
-        while time.time() < end and None in list(self.veiled.values()):         # it is being looked at right now
-            time.sleep(.02)
+            return dict(n=0, of=0, agents=self.hired(Cover(Request(""), (), self.veiled)))
+        self.settle()
         cover = Cover(r, calls, self.veiled, rows[n + 1:])
         out, names, shut, ms = [], {}, False, lambda t: round(1000 * (t - r.at))
         for c in (c for q in rows[:n:-1] for c in q.calls if not cover.shuts(c.windows)):           # a number can be one it was told in an earlier request
@@ -225,14 +311,33 @@ class Book:
             elif kind == "voice":
                 out.append(dict(kind=kind, at=ms(at), text=HIDDEN if shut or cover.shuts(windows) else cover(f["text"])))
         out.sort(key=lambda x: x["at"])
-        return dict(n=n, of=len(rows), live=not r.over, goal=cover(r.goal), who=cover(r.who), when=r.wall, status=r.status, say=HIDDEN if shut and r.say else cover(r.say), ms=r.ms, left=r.left, parts=out, report=report(r, calls, marks))
+        return dict(n=n, of=len(rows), live=not r.over, goal=cover(r.goal), who=cover(r.who), when=r.wall, status=r.status, say=HIDDEN if shut and r.say else cover(r.say), ms=r.ms, left=r.left, parts=out, report=report(r, calls, marks), agents=self.hired(cover))
+
+    def hired(self, cover):
+        """The background agents, the newest first: who, for what, and how much each was sent. All of it only when he opens one."""
+        with self.lock:
+            return [dict(id=a.id, name=HIDDEN if a.job.private else cover(a.job.name), when=a.wall, live=a.job.ended is None, sent=a.sent, chars=a.chars, model=parts.called(a.job.model), shut=a.job.private) for a in self.agents[::-1]]
+
+    def one(self, id):
+        """All that is kept of one of them, ready for the page."""
+        with self.lock:
+            a, rest = next((a for a in self.agents if a.id == id), None), list(self.list)
+            rows = list(a.rows) if a else []
+        if a is None or a.job.private:
+            return dict(id=id, rows=[], left=0)
+        cover, out = Cover(Request(a.job.ask), [Call(None, x["text"], None, 0, ({}, {})) for x in rows], self.veiled, rest), []
+        calls = {x["of"]: x["text"] for x in rows if x["kind"] == "asked"}
+        for x in rows:
+            shut = x["kind"] == "back" and cover(calls.get(x["of"], "")) == HIDDEN           # it asked for a page of a site that is private by now
+            out.append(dict(kind=x["kind"], at=round(1000 * (x["wall"] - a.wall)), chars=x["chars"], text=HIDDEN if shut else "\n".join(map(cover, x["text"].split("\n")))))
+        return dict(id=id, rows=out, left=a.left)
 
 
 # ---- what must not be seen ----------------------------------------------------
 def veiled(hwnd):
-    """Is this a private window of a browser? Chrome says so only in the name of the part that holds its whole content, Firefox in the title. One that is gone before anybody looked counts as private."""
+    """Is this a private window of a browser? Chrome says so only in the name of the part that holds its whole content, Firefox in the title. One that is gone before anybody looked counts as private.
+    This looks every time. Everybody else asks BOOK.shut(), which remembers it."""
     import page                                         # here, because it needs brain.py by way of others
-    from reader import PRIVATE
     try:
         pid, h = page.native.w.DWORD(), page.native.w.HWND(hwnd)
         if not page.native.u.GetWindowThreadProcessId(h, page.native.c.byref(pid)):
@@ -242,15 +347,15 @@ def veiled(hwnd):
             return False
         root = a.ElementFromHandle(hwnd)
         name = (root if fox else root.FindFirst(4, a.CreatePropertyCondition(30012, "BrowserRootView"))).CurrentName or ""         # 30012: the name of its class
-        return marked(name, PRIVATE)
+        return marked(name)
     except Exception:
         return True
 
 
-def marked(name, words):
-    """Does a browser's window say that it is private? In a language nobody listed here it still says something behind its own name: "Google Chrome (...)", "Mozilla Firefox ..."."""
+def marked(name, words=WORDS):
+    """Does a browser's window say that it is private? A profile can be called "Work (Berlin)", so brackets count only behind the browser's own name."""
     end = re.split(r" [-\u2013\u2014] ", name)[-1]
-    return not name.strip() or "[InPrivate" in name or bool(words.search(end) or re.search(r"[(\uff08]", end) or re.match(r"Mozilla Firefox\W+\w", end))
+    return not name.strip() or "[InPrivate" in name or bool(words.search(end) or BRAND.match(end))
 
 
 class Cover:

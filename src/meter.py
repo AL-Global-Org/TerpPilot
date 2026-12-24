@@ -243,7 +243,7 @@ def tails():
         brain, lock = TAILS.get()
         with lock:
             try:
-                brain.rest()
+                brain.tidy()
             except Exception:                   # it ended. Whoever asks it next hears that
                 pass
 

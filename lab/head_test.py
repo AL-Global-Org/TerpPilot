@@ -264,6 +264,11 @@ check("a pause: it reads the window", head and head.idle and head.text == "" and
 time.sleep(.15); before = head.waits; read[0] = True; time.sleep(.15); check("it has read, and nobody talks: over", before and not head.waits and head.text is None and s.head is None, (before, head.waits, head.text))
 read = [False]; s, head = pause(read); s.begins(); read[0] = True; time.sleep(.15)
 check("he begins to talk meanwhile: it waits for his words, and reads only once", head.waits and s.head is head and waits(s) == [head], (head.waits, waits(s)))
+for text, again in (("the same page", False), ("the mail he opened since", True)):
+    read = [False]; s, head = pause(read); see = lambda text: Fake(at=dict(window_id=1), text=text, recent=lambda: see(text)); s.terppilot.window, s.desktop = see("the same page"), Fake(current=lambda: see(text))
+    s.begins(); time.sleep(.1); early = s.head is head; read[0] = True; time.sleep(.15); new = s.head
+    check(f"he began to talk while it read, and now the window shows {text}: " + ("read once more" if again else "read once"), early and (new is not head and not head.waits and new.waits and not new.idle and waits(s)[-1] is new if again else new is head and head.waits), (early, waits(s)))
+read = [False]; s, head = pause(read); s.begins(); read[0] = True; time.sleep(.15)
 s.nothing(); check("it was only a cough", not head.waits and s.head is None, head.waits)
 read = [False]; s, head = pause(read); s.jobs = outside.Jobs(); s.jobs.put((3, "volume up", [], None)); time.sleep(.15)
 check("something else to do does not wait for the reading", not head.waits and s.head is None, head.waits)

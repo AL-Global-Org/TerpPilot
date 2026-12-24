@@ -19,7 +19,7 @@ KINDS = dict(rect="box", rectangle="box", square="box", node="box", circle="elli
              label="text", title="text", connector="arrow", curve="free", freehand="free", polyline="free", pen="free", svg="path", picture="path", formula="math",
              equation="math", latex="math", circled="ring", highlight="mark", highlighter="mark", strike="cross", x="cross", check="tick", number="badge",
              spotlight="spot", focus="spot", pointer="point", graph="chart", rhombus="diamond", process="flow", diagram="flow")
-AROUND = {"ring", "underline", "mark", "cross", "tick", "point", "badge", "spot"}        # drawn on something that is already there
+AROUND = {"ring", "underline", "mark", "cross", "tick", "point", "badge", "spot", "cover"}        # drawn on something that is already there
 NODES = {"box", "ellipse", "diamond", "cylinder", "cloud", "note"}
 SIZES = dict(xs=17, s=21, m=25, l=36, xl=54, xxl=120, small=21, medium=25, large=36, big=54, huge=120)          # meant to be read in a stream or a short clip too
 
@@ -1049,6 +1049,14 @@ class Scene:
             bx, by = (cx, cy) if dot else (max(fx + r + 2 * e, x0 - r * .55), max(fy + r + 2 * e, y0 - r * .35))
             parts = [self.fill(arc(bx, by, r, r), tone, 1, 180, solid=True)] + self.text(bx, by, [str(int(s.get("n") or 1))], 19 * e, "ink", t=70, weight=700)
             box = (min(x0, bx - r), min(y0, by - r), max(x1, bx + r), max(y1, by + r))
+        elif k == "cover":                                      # hides what is under it, see quiz.py. Its number stands on the longest line
+            for r in rects:
+                lid = dict(k="pane", x=round(r[0] - 1.5 * e, 1), y=round(r[1] - e, 1), w=round(r[2] - r[0] + 3 * e, 1), h=round(r[3] - r[1] + 2 * e, 1), r=round(min(5 * e, (r[3] - r[1]) / 4), 1), kind="cover", t=0, ms=90)
+                parts.append(dict(lid, c=s["tone"]) if s["tone"] else lid)
+            r = max(rects, key=lambda r: r[2] - r[0])
+            size, n = min(.62 * (r[3] - r[1]), 17 * e), str(int(s.get("n") or 0) or "")
+            if n and wide(n, size) + 6 * e < r[2] - r[0]:
+                parts += self.text((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, [n], size, s["tone"] or "grey", t=0)
         elif k == "spot":
             p = 90 * e if dot else 12 * e
             box = (max(fx, x0 - p), max(fy, y0 - p), min(fx + fw, x1 + p), min(fy + fh, y1 + p))

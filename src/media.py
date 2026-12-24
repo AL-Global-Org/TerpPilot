@@ -518,9 +518,12 @@ LONG = re.compile(r"how long is (?:that|the|my)(?: (?:last|latest|new|newest))? 
 
 class Media:
     DO, PAGE = {"media"}, ("work",)
+    SHORT = '''media: {"do":"media","act":"edit","first":10} off the start of his newest recording; "last":5 off the end, "vertical":true, "subtitles":true, "silence":true (taken out), "as":"gif" or "mp3". All he asks for in ONE step, no find before it. Say only that you are on it.
+More: keep or cut a part, join, make smaller, best clips, thumbnail, length, zip, rename many, copy, stop.'''
+    WHEN = re.compile(r"(?i)\b(?:clips?|for (?:shorts|tiktok|reels)|highlights|best (?:parts?|moments?|bits?)|thumbnail|zip|megabytes?|\d+ ?mb|subtitles?|gif|(?:stop|cancel)\b.*\b(?:video|clip|gif)|the first and (?:the )?\w+ one|(?:cut|chop|take|trim|keep|turn|remove)\b.*\b(?:part|bit|between|last|original|\d+:\d\d)|(?:recording|video)\b.*\b(?:smaller|together|joined)|put\b.*\btogether|join|so i can post|how long is (?:it|that|the (?:video|recording|clip))|rename (?:all|these|them|every\w*)|copy it)\b")          # his words that need all of PROMPT at once
     PROMPT = '''
     {"do":"media","act":"edit",...}  makes a new video or sound file beside the old one. ALL he asks for in one sentence goes into ONE step, and only that:
-       "first":10, "last":5  cut that many seconds off the start or end.  "from":"1:20","to":"2:05"  keep only this ("from":"-30": the last 30 seconds).  "cut":["0:30-0:45"]  take parts out
+       "first":10, "last":5  cut that many seconds off the start or end.  "from":"1:20","to":"2:05"  keep only this ("from":"-30": the last 30 seconds).  "cut":["0:30-0:45"]  takes parts out ("chop out the bit between ...") and keeps the rest
        "silence":true  silent parts out.  "vertical":true  for shorts, with his face ("whole":true: the whole screen).  "subtitles":true
        "speed":1.5.  "small":true  to post it, or "mb":10.  "as":"gif", "mp3" or "wav" (just the sound).  "file":["a","b"]  joins them, in the order they play
     {"do":"media","act":"clips","count":3,"vertical":true,"subtitles":true}  the best parts of a recording as clips. It finds them and asks him itself. "go":true makes a plan that is there, "only":[1,3] some of it

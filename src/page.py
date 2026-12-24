@@ -7,6 +7,8 @@ what is visible, and answers in 50 to 350 ms however long the page is.
 Clicks and typing are posted to the window itself. It stays in the background:
 the keyboard, the pointer and the window in front are left alone.
 """
+import bisect
+import contextlib
 import ctypes as c
 import itertools
 import json
@@ -14,11 +16,13 @@ import re
 import sys
 import threading
 import time
+from collections import Counter
 
 sys.coinit_flags = 0        # one shared COM apartment, so any thread may use what another one found
 import comtypes                                                         # noqa: E402
 import comtypes.client                                                  # noqa: E402
 
+import gecko                                                            # noqa: E402
 import handover                                                         # noqa: E402
 import knobs                                                            # noqa: E402
 import gaming                                                           # noqa: E402
@@ -41,10 +45,13 @@ ROLES = {50000: "Button", 50002: "CheckBox", 50003: "ComboBox", 50004: "Edit", 5
 WRAP = {"ListItem", "Group", "DataItem", "TreeItem"}                    # often just boxes around the real controls
 RUNTIME, RECT, KIND, NAME, FOCUS, ENABLED, AUTO, PASSWORD, OFF, VALUE, PICKED, TOGGLE = \
     30000, 30001, 30003, 30005, 30008, 30010, 30011, 30019, 30022, 30045, 30079, 30086
-SCROLLS, UNFOLDED, READONLY, CLASS, ABOUT = 30058, 30070, 30046, 30012, 30159
+SCROLLS, UNFOLDED, READONLY, CLASS, ABOUT, DEEP, SHARE = 30058, 30070, 30046, 30012, 30159, 30055, 30056
 CANSELECT, CANINVOKE, CANTYPE, CANFOCUS, VALID = 30036, 30031, 30149, 30009, 30103
 WANTED = (RUNTIME, RECT, KIND, NAME, FOCUS, ENABLED, AUTO, PASSWORD, VALUE, PICKED, TOGGLE, CANSELECT, CANINVOKE, CANTYPE, CANFOCUS, UNFOLDED, VALID, READONLY)
 MODERN = "Chrome_WidgetWin_"
+ERRORS = ("chrome-error", "about:neterror", "about:certerror")          # where a browser is when a page did not load
+VIVALDI = "chrome-extension://mpognobbkildjkofajifpdfhcoklimli/"        # its own window is a page as well, with the name of the page in it
+LIVELY = 20                              # seconds a page counts as one that changes by itself, after it was seen to
 THIN = 6                                # fewer things than this on a web page: probably not described yet
 KEYS = dict(enter=13, tab=9, escape=27, esc=27, space=32, backspace=8, delete=46, up=38, down=40, left=37, right=39,
             pageup=33, pagedown=34, home=36, end=35, f5=116, f11=122, plus=187, minus=189)
@@ -88,6 +95,9 @@ def client():
             _client.glimpse = a.CreateCacheRequest()        # enough to know what a row says and where it is
             for p in (RECT, KIND, NAME):
                 _client.glimpse.AddProperty(p)
+            _client.scrolled = a.CreateCacheRequest()       # how far down a list is, and how long
+            for p in (DEEP, SHARE):
+                _client.scrolled.AddProperty(p)
             _client.lists = a.CreateAndCondition(a.CreateOrCondition(a.CreatePropertyCondition(KIND, 50008), a.CreatePropertyCondition(KIND, 50023)), a.CreatePropertyCondition(OFF, False))
             _client.document = a.CreatePropertyCondition(KIND, 50030)
             _client.tab = a.CreatePropertyCondition(KIND, 50019)
@@ -98,7 +108,7 @@ def client():
 
 
 def modern(window_id):
-    return native.kind(window_id).startswith(MODERN)
+    return native.kind(window_id).startswith(MODERN) or gecko.ours(window_id)
 
 
 def wake(hwnd):
@@ -135,6 +145,9 @@ def same(want, now, part=False):
     return TURNS.sub(lambda m: next(names) if m["who"] else m[0], want) if hit else ""
 
 
+MANY = 60_000                   # controls of one window whose numbers are remembered
+
+
 class Known(Kept):
     """What stays true for one window between reads: the number of each control, and where its tabs are."""
     windows = {}
@@ -145,21 +158,32 @@ class Known(Kept):
         self.reload = None                      # its reload button, which says when a page is loading
         self.frame = None                       # how big the window was when its tabs were looked for: a full screen video hides them
         self.told = None                        # the list that enter was held back for
+        self.trails = {}                        # what was seen of its long lists, see Trail
         self.bare = False                       # it does not describe itself, however long one waits
-        self.view = None                        # the window the page itself is drawn in
+        self.over = []                          # Firefox: the questions that lie over the page
+        self.full = None                        # the tab that was last read with something on it
+        self.lively = -1e9                      # when it last changed although nothing was done here
         self.thin, self.counting = None, threading.Lock()      # a page that really has next to nothing on it; one reader at a time
 
     def number(self, key):          # never reused, so an old number can only miss, not hit something else
         with self.counting:             # not "busy": a page being waited for must not hold up a look at the tabs
-            if key not in self.ids:
-                self.ids[key] = self.next
-                self.next += 1
-            return self.ids[key]
+            n = self.ids[key] = self.ids.pop(key, 0) or self.next       # what was seen last stands last
+            self.next += n == self.next
+            if len(self.ids) > MANY:        # a browser that stays open for days shows new controls with every page
+                for old in list(self.ids)[:MANY // 2]:
+                    del self.ids[old]
+            return n
 
 
 def clean(value):
     """Rich text boxes pad themselves with invisible characters and an empty last line."""
     return str(value or "").replace("\u200b", "").replace("\ufeff", "").strip()
+
+
+def wordings(rows):
+    """What the rows of a page say, without the numbers in it: those go on by themselves."""
+    bare = lambda t: re.sub(r"\d+", "#", str(t or ""))
+    return Counter((r["role"], bare(r["label"]), bare(r["value"]), r["enabled"], r["selected"]) for r in rows)
 
 
 def written(el):
@@ -254,6 +278,8 @@ def size(pane):
 
 def fits(doc, title):
     """How well a page goes with the title of its window: 3 the same, 2 the beginning, 1 no name of its own but its address is there, 0 not at all."""
+    if (doc.GetCurrentPropertyValue(VALUE) or "").startswith(VIVALDI):
+        return 0
     name, title = " ".join(tab_name(doc.CurrentName or "").split()).casefold(), " ".join(title.split()).casefold()
     if name:
         rest = title[len(name):] if title.startswith(name) else None
@@ -270,10 +296,14 @@ def showing(root, window_id):
     """The page he sees. A window can hold several that all say they are visible: tabs behind (Brave), a split view, the developer tools.
     The first one is not always his, and what is read or pressed there would happen where he is not looking."""
     a = client()
-    first = root.FindFirst(4, a.document)
-    if not first or native.kind(window_id) != MODERN + "1":
+    if fox := gecko.ours(window_id):
+        docs, Known.of(window_id).over = gecko.pages(a, root)
+        first = docs[0] if docs else None
+    else:
+        first = root.FindFirst(4, a.document)
+    if not first or not fox and native.kind(window_id) != MODERN + "1":
         return first
-    docs = [d for d in (a.ElementFromHandle(x).FindFirst(7, a.document) for x in panes(window_id)) if d]
+    docs = docs if fox else [d for d in (a.ElementFromHandle(x).FindFirst(7, a.document) for x in panes(window_id)) if d]
     if len(docs) == 1:                      # the browser's own word, and it holds when two tabs have the same name
         return docs[0]
     if not docs:
@@ -299,6 +329,17 @@ def makes_sound(name):
     return " - Audio playing" in name
 
 
+def drawn(el, root):
+    """Is this a part of a page, and not of the browser around it?"""
+    a, up = client(), el
+    while up := a.ControlViewWalker.GetParentElement(up):
+        if up.CurrentControlType == 50030:
+            return True
+        if a.CompareElements(up, root):
+            break
+    return False
+
+
 def tabs(window_id):
     """The open tabs of a browser window, in order. Fast after the first time."""
     a, known, frame = client(), Known.of(window_id), frame_of(window_id)
@@ -307,24 +348,18 @@ def tabs(window_id):
     try:
         if known.strip is None and not known.looked:
             root = a.ElementFromHandle(window_id)
-            first = root.FindFirst(4, a.tab)
-            walker, up = a.ControlViewWalker, first
-            while up:                       # tabs drawn by the page itself do not count
-                if up.CurrentControlType == 50030:
-                    first = None
-                    break
-                up = walker.GetParentElement(up)
-                if not up or a.CompareElements(up, root):
-                    break
-            if not first and native.kind(window_id) == MODERN + "1":
-                found = root.FindAll(4, a.tab)
-                for i in range(found.Length - 1, -1, -1):
-                    if "Tab" in (found.GetElement(i).CurrentClassName or ""):
-                        first = found.GetElement(i)
-                        break
+            fox = gecko.ours(window_id)
+            first = root.FindFirst(4, a.tab) if not fox else None
+            if first and drawn(first, root):        # tabs drawn by the page itself do not count
+                first = None
+                if native.kind(window_id) == MODERN + "1":
+                    found = root.FindAll(4, a.tab)
+                    first = next((e for e in (found.GetElement(i) for i in range(found.Length - 1, -1, -1)) if "Tab" in (e.CurrentClassName or "") and not drawn(e, root)), None)
             known.looked, known.frame = True, frame
-            if first:
-                known.strip = walker.GetParentElement(first)
+            if fox:
+                known.strip = gecko.called(a, root, "tabbrowser-tabs") or None         # a window of its own has none, such as that of the bookmarks
+            elif first:
+                known.strip = a.ControlViewWalker.GetParentElement(first)
         if known.strip is None:
             return []
         found = rows_of(known.strip.FindAllBuildCache(4, a.tab, a.wanted), known, False)
@@ -339,111 +374,366 @@ def tabs(window_id):
     return found
 
 
-class Lift:
-    """One part of a window that scrolls: screen by screen, and back to where it was."""
+class Trail:
+    """What was seen of one list or talk while going through it, each row at its height counted from where the first look began. In memory only, and for a few minutes."""
+    lasts, most = 300, 40000
 
-    def __init__(self, page, part):
-        self.page, self.part, self.turns, self.seen = page, part, 0, set()
-        self.box, self.p = page.inside(part), page.scroller(part)
-        whole = not self.p and page.doc and page.doc.GetCurrentPattern(10017)
+    def __init__(self):
+        self.rows, self.tops, self.when = {}, {}, time.perf_counter()
+        self.lo = self.hi = None                # from where to where everything was seen
+        self.ends, self.holes = set(), False    # which ends were reached (-1 the upper one); a place where something may have been missed
+        self.tall = None                        # how long the whole of it was then
+
+    def add(self, rows, shift):
+        for r in rows:
+            y = r["at"][1] + shift
+            if r["label"] and (key := (r["label"], round(y / 24))) not in self.rows and (r["label"], key[1] - 1) not in self.rows and (r["label"], key[1] + 1) not in self.rows:
+                if len(self.rows) >= self.most:
+                    self.holes = True
+                    return
+                self.rows[key] = dict(role=r["role"], label=r["label"], at=(r["at"][0], y, r["at"][2], r["at"][3] + shift))
+                self.tops.setdefault(r["label"], []).append(y)
+
+    def shift(self, rows, guess=None):
+        """How far the list has been moved since that first look, by the rows that were seen before. Most of them have to agree: a heading that stays on top of everything does not."""
+        votes = {}
+        for r in rows:
+            for y in tops if 0 < len(tops := self.tops.get(r["label"], ())) < 6 else ():
+                by = round((y - r["at"][1]) / 4)
+                n, sure, real = votes.get(by, (0, False, 0))
+                votes[by] = n + 1, sure or len(r["label"]) > 7, y - r["at"][1]
+        near = lambda by: sum(votes.get(b, (0,))[0] for b in (by - 1, by, by + 1))
+        best = max(votes, key=lambda by: (near(by), -abs(votes[by][2] - guess) if guess is not None else 0), default=None)
+        return votes[best][2] if best is not None and (near(best) > 1 or votes[best][1]) else None
+
+    def fits(self, rows, shift):
+        """Is it still the same list? Not if most of what stands in the part that was seen is new."""
+        there = [r["label"] for r in rows if r["label"] and self.lo <= r["at"][1] + shift and r["at"][3] + shift <= self.hi]
+        now = [n in self.tops for n in [n for n in there if len(n) > 7] or there]       # who wrote it says little
+        return 2 * sum(now) >= len(now)
+
+
+class Lift:
+    """One part of a window that scrolls: through it in steps as long as nothing can be missed, and back to where it was."""
+
+    def __init__(self, page, part, check=lambda: None):
+        self.page, self.part, self.check, self.wide = page, part, check, True
+        self.full = False                       # all of it is there without going anywhere
+        self.grew, self.sure, self.stuck, self.due, self.slow = False, True, False, 0, 0            # did it load more; is it certain where it stands; it does not answer; how far it still has to glide; how long reading it took at most, which tells how busy the PC is
+        self.box, self.p, b = page.inside(part), page.scroller(part), part.CurrentBoundingRectangle
+        self.high = b.bottom - b.top
+        whole = page.doc and page.doc.GetCurrentPattern(10017)
         self.nudge = whole and whole.QueryInterface(U.IUIAutomationScrollItemPattern)
-        self.first, self.start = self.p and self.p.CurrentVerticalScrollPercent, self.look()
+        self.first, self.way, self.behind = self.p and self.where(), 0, 0           # way: the one it goes
+        self.tall = self.p and self.height(self.first[1])
+        self.look()
+        self.recalled = False                   # it was not gone through again, so something new in it may have been missed
+        for known in list(Known.windows.values()):
+            for old in [k for k, t in list(known.trails.items()) if time.perf_counter() - t.when > t.lasts]:
+                known.trails.pop(old, None)
+        trails = Known.of(page.at["window_id"]).trails
+        key = self.key = tuple(part.GetRuntimeId()), re.sub(r"^\(\d+\+?\) ", "", page.title), re.sub(r"#[\w-]*$", "", page.url)        # another talk often stands in the same box
+        self.trail = trails.get(key)
+        self.shift = self.trail.shift(self.rows) if self.trail else None
+        if self.shift is None or not self.trail.fits(self.rows, self.shift):        # not seen before, or something else is in it by now
+            self.trail, self.shift = Trail(), 0
+        trails[key] = self.trail
+        self.home = self.top
+        if not self.joins():                    # it was scrolled to a place that was not come by
+            self.trail = trails[key] = Trail()
+            self.shift, self.home = 0, self.box[1]
+            self.joins()
+
+    @property
+    def top(self):
+        """The height of the upper edge of what can be seen."""
+        return self.box[1] + self.shift
+
+    def where(self):
+        """How far down it is, 0 to 100, and what share of it can be seen. One question instead of two: on a busy PC every one waits for its turn."""
+        e = self.part.BuildUpdatedCache(client().scrolled)
+        return e.GetCachedPropertyValue(DEEP), e.GetCachedPropertyValue(SHARE)
+
+    def height(self, share):
+        """The whole of it, in points of the screen."""
+        return self.high * 100 / max(.01, share)
 
     def look(self):
+        a, begun = client(), time.perf_counter()
         for left in (3, 2, 1, 0):
             try:
-                found = self.part.FindAllBuildCache(4, client().visible, client().glimpse)
-                self.rows = [dict(role=ROLES.get(e.CachedControlType, "Text"), label=(e.CachedName or "").strip(), at=(b.left, b.top, b.right, b.bottom))
-                             for e in (found.GetElement(i) for i in range(found.Length)) for b in [e.CachedBoundingRectangle]]
+                found = self.part.FindAllBuildCache(4, a.kinds if self.wide else a.visible, a.glimpse)      # also what is there already a little above and below what can be seen
+                rows = []
+                for i in range(found.Length):
+                    if i % 200 == 199:          # he may say stop while a very long page is read
+                        self.check()
+                    e = found.GetElement(i)
+                    b = e.CachedBoundingRectangle
+                    rows.append(dict(role=ROLES.get(e.CachedControlType, "Text"), label=(e.CachedName or "").strip(), at=(b.left, b.top, b.right, b.bottom)))
+                self.rows = rows
                 break
             except comtypes.COMError:           # a row went away while it was read
                 if not left:
                     raise
                 time.sleep(.01)
-        self.place = [(r["label"], r["at"][1]) for r in self.rows if r["label"]]
-        return self.place
+        self.slow = max(self.slow, time.perf_counter() - begun)
+        many = Counter(r["label"] for r in self.rows)
+        self.place = {r["label"]: r["at"][1] for r in self.rows if r["label"] and many[r["label"]] == 1}
 
-    def turn(self, way, wait=.4):
-        """Most of a screen further. Says whether there was any more."""
+    def reach(self):
+        """From where to where on the screen everything is known, also beyond what can be seen, and whether the part that can be seen is filled.
+        By the lines of the list: as wide as the list, with words in them, one right after the other."""
+        x0, y0, x1, y1 = self.box
+        said = sorted((r["at"][1] + r["at"][3]) / 2 for r in self.rows if r["label"] and r["at"][3] > r["at"][1])
+        lines = sorted((r["at"][1], r["at"][3]) for r in self.rows if r["at"][2] - r["at"][0] >= (x1 - x0) / 2 and 0 < r["at"][3] - r["at"][1] <= self.high
+                       and (n := bisect.bisect_left(said, r["at"][1])) < len(said) and said[n] <= r["at"][3])
+        runs, gap = [], max(24, (y1 - y0) / 8)
+        for a, b in lines:
+            if runs and a <= runs[-1][1] + gap:
+                runs[-1][1] = max(runs[-1][1], b)
+            else:
+                runs.append([a, b])
+        run = next(([a, b] for a, b in runs if a <= y0 + gap and b >= y1 - gap), None)
+        words = [y for y in said if y0 <= y <= y1]
+        return (min(run[0], y0), max(run[1], y1), True) if run else (y0, y1, bool(words) and max(b - a for a, b in zip([y0] + words, words + [y1])) < (y1 - y0) / 3)
+
+    def whole(self):
+        """Is all of it there already, as on most plain pages? Then its words stand from its very beginning to its end, without a larger gap."""
+        if not self.p or self.way:              # asked once, before it goes anywhere
+            return None
+        at, share = self.where()
+        lo = self.box[1] - at / 100 * (self.height(share) - self.high)
+        hi = lo + self.height(share)
+        said = [lo] + sorted(y for r in self.rows if r["label"] and lo <= (y := (r["at"][1] + r["at"][3]) / 2) <= hi) + [hi]
+        self.full = max(b - a for a, b in zip(said, said[1:])) < self.high / 2
+        return (lo, hi, True) if self.full else None
+
+    def joins(self):
+        """Adds what is there now to what was seen, if the two touch. Says whether they do."""
+        t, (lo, hi, _) = self.trail, self.whole() or self.reach()
+        lo, hi = lo + self.shift, hi + self.shift
+        if t.lo is not None and (lo > t.hi or hi < t.lo):
+            return False
+        self.behind = max(0, hi - self.top - self.box[3] + self.box[1] if self.way < 0 else self.top - lo)      # so much is read ahead on the other side
+        t.lo, t.hi = min(lo, t.lo if t.lo is not None else lo), max(hi, t.hi if t.hi is not None else hi)
+        t.add(self.rows, self.shift)
+        self.wide = self.wide and len(self.rows) < 1500         # a whole long page: once is enough
+        return True
+
+    def by(self, far):
+        """Moves it by so many points, down if more than 0. Says whether it moved."""
+        self.stuck = False
         if self.p:
-            at, seen = self.p.CurrentVerticalScrollPercent, self.p.CurrentVerticalViewSize
-            if at > 99.9 if way > 0 else at < .1:
+            at, share = self.where()
+            self.tall = self.height(share)
+            each = 100 / max(1, self.tall - self.high)      # what a point is on its scale
+            to = max(0, min(100, at + far * each))
+            if abs(to - at) < 2 * each:
                 return False
-            return self.moved(lambda: self.p.SetScrollPercent(-1, max(0, min(100, at + way * 85 * seen / max(.5, 100 - seen)))))
-        self.turns += way
-        done = self.moved(lambda: self.wheel(-way * .8 * (self.box[3] - self.box[1])), wait)
-        self.turns -= 0 if done else way
+            self.due = far = (to - at) / each
+            done = self.moved(lambda: self.p.SetScrollPercent(-1, to), 2)       # it is not at its end, so it will: a busy PC only takes longer
+            self.stuck = not done and abs(to - self.where()[0]) > 3 * each
+        else:
+            for _ in range(2):                              # nobody says whether it is at its end
+                turn = far - self.due                       # it may still be gliding from the last time
+                self.due += turn
+                done = self.moved(lambda: self.wheel(-turn) if abs(turn) > 2 else None, max(.3, min(1.5, 20 * self.slow)))
+                if done or self.stuck:
+                    break
+                self.due = 0
+        if done:
+            self.stand(self.shift + far)
         return done
 
-    def wheel(self, far):
+    def stand(self, guess):
+        """Where it is by now. If nothing in view was seen before: probably there."""
+        shift = self.trail.shift(self.rows, guess)
+        if shift is None and self.p and self.way < 0:       # perhaps more was put on top, and then all that was seen is further down now
+            was, self.tall = self.tall, self.height(self.where()[1])
+            guess -= max(0, self.tall - was)
+        left = self.due - (guess if shift is None else shift) + self.shift
+        self.sure, self.shift, self.due = shift is not None, guess if shift is None else shift, 0 if self.p or left * self.due < 0 else left
+
+    def wheel(self, far, wait=2):
         """As if the wheel were turned over the middle of it, so that it moves by this many points of the screen."""
-        h, b, end = w.HWND(self.page.at["window_id"]), self.box, time.perf_counter() + 2
-        while (u.GetAsyncKeyState(0x11) | u.GetAsyncKeyState(0x10)) & 0x8000 and time.perf_counter() < end:
-            time.sleep(.02)                     # with ctrl the wheel zooms, with shift it goes sideways; he is pressing one of them
-        step = round(far * 1.2 / (u.GetDpiForWindow(h) / 96))          # 120 on the wheel are 100 points on a page
-        u.PostMessageW(h, 0x20A, (step & 0xFFFF) << 16, ((b[1] + b[3]) // 2 & 0xFFFF) << 16 | (b[0] + b[2]) // 2 & 0xFFFF)
+        h, b, end = w.HWND(self.page.at["window_id"]), self.box, time.perf_counter() + wait
+        while (u.GetAsyncKeyState(0x11) | u.GetAsyncKeyState(0x10)) & 0x8000:
+            if time.perf_counter() > end:       # with ctrl the wheel zooms, with shift it goes sideways; he is pressing one of them
+                self.stuck = True
+                return
+            self.check()
+            time.sleep(.02)
+        most = .95 * (b[3] - b[1])              # a page takes no more than a screen at once
+        for _ in range(min(200, int(abs(far) / most) + 1)):
+            now = max(-most, min(most, far))
+            far, step = far - now, round(now * 1.2 / (u.GetDpiForWindow(h) / 96))         # 120 on the wheel are 100 points on a page
+            u.PostMessageW(h, 0x20A, (step & 0xFFFF) << 16, ((b[1] + b[3]) // 2 & 0xFFFF) << 16 | (b[0] + b[2]) // 2 & 0xFFFF)
 
     def moved(self, act, wait=.4):
-        old = self.place
+        """Does it, and waits until the rows of the new place are there. First they slide, and a moment later the empty place is filled."""
+        old, last, since, first = self.place, None, 0, 0
+
+        def slid():
+            """Rows that are read ahead come and go as well. It has moved when what is still there is somewhere else."""
+            both = [n for n in old if n in self.place]
+            return 2 * sum(abs(old[n] - self.place[n]) > 2 for n in both) > len(both) if both else self.place != old
         act()
         end = time.perf_counter() + wait
-        while time.perf_counter() < end:
-            time.sleep(.015)
-            if self.nudge:                      # asked to show what is already showing, a page tells at once what has changed, and not only 150 ms later
+        for n in itertools.count():
+            self.check()
+            if n or not self.p:                 # a part that scrolls when asked is there already with the first look
+                time.sleep(.004)
+            if self.nudge and (n or not self.p):                      # asked to show what is already showing, a page tells at once what has changed, and not only 150 ms later
                 try:
                     self.nudge.ScrollIntoView()
                 except comtypes.COMError:
                     pass
-            if self.look() and self.place != old:
-                return True
-        return False
+            now = time.perf_counter()
+            self.look()
+            if slid():
+                if self.place != last:
+                    last, since, first = self.place, now, first or now
+                if self.reach()[2] or now - since > .15 or now - first > .6:       # a picture, or the end of it, or something in it never stands still
+                    return True
+            elif now > end:
+                return False
 
     def rest(self):
         """The wheel makes a list glide. Wait until it stands still."""
-        for _ in range(40):                     # some never do: a clock in it, a talk that goes on
-            if not self.moved(lambda: None, .06):
+        end = time.perf_counter() + 3           # some never do: a clock in it, a talk that goes on
+        while self.moved(lambda: None, .06) and time.perf_counter() < end:
+            pass
+        self.stand(self.shift)
+        self.due = 0
+
+    def go(self, top):
+        """To where this height is the upper edge of what can be seen, or as near as it gets."""
+        end = time.perf_counter() + 8
+        while time.perf_counter() < end:
+            if abs(top - self.top) < 3:
+                self.rest()
+            if abs(top - self.top) < 3 or not self.by(top - self.top):
                 break
+
+    def longer(self):
+        """Did a list load more after it had been gone through to its end? That can take a second, so it is not waited for but looked at once more in the end."""
+        if self.p and 1 in self.trail.ends and self.height(self.where()[1]) > 1.001 * self.tall:
+            self.trail.ends.discard(1)
+            return True
 
     def grows(self, over, wait=1.2):
         """At its end some lists load more. Then the part that shows is a smaller share of it, or no longer the last one."""
-        now = lambda: (self.p.CurrentVerticalScrollPercent, self.p.CurrentVerticalViewSize)
-        was, end = now(), time.perf_counter() + wait
-        if was[0] < 99.9 and self.moved(lambda: self.p.SetScrollPercent(-1, 100)):      # what it says about itself lags behind while it loads
-            return True
-        while not (more := now() != was) and time.perf_counter() < end and not over():
+        was, end = self.where(), time.perf_counter() + wait
+        while not (more := self.where() != was) and time.perf_counter() < end and not over():
             time.sleep(.025)
+        if more:
+            self.grew = True
+            self.rest()
         return more
 
     def screens(self, way, over, loads=False):
-        """Every screenful from here to the end, while it glides on. If a slow moment made it miss some, it goes back for them."""
-        told = lambda: {t for t, _ in self.place if len(t) > 7}
-        self.seen |= told()
-        while not over() and (self.turn(way) or loads and self.p and way > 0 and self.grows(over)):
-            if self.seen and not self.seen & told():
-                for _ in range(8):
-                    self.rest()
-                    yield self.rows
-                    if self.seen & told() or not self.turn(-way):
-                        break
-            self.seen |= told()
+        """Everything from the end of what was seen up to the end of the list. Where a step was too long it goes back for what is between."""
+        t, long, self.way = self.trail, 1, way
+        if self.full and not loads:
+            t.ends.add(way)
+        while way not in t.ends and not over():
+            view = self.box[3] - self.box[1]
+            ahead = max(0, t.hi - self.top - view if way > 0 else self.top - t.lo)     # so much is known already
+            step = way * ((ahead + .8 * self.behind) * long + .85 * view)
+            if not self.by(step):
+                if self.stuck or over():
+                    return
+                if not loads or not self.p or not self.grows(over):
+                    if not over():
+                        t.ends.add(way)
+                        t.tall = self.tall = self.p and self.height(self.where()[1])
+                    return
+            for n in range(6 if t.holes else 10):
+                if self.sure and self.joins():
+                    long = min(1, long * 1.2)
+                    break
+                if over():
+                    return
+                if n > 2:                       # a very busy PC draws the rows later
+                    self.check()
+                    time.sleep(.1)
+                self.rest()                     # perhaps it is only not there yet
+                if not self.sure:
+                    apart = t.lo - self.top - view if way < 0 else t.hi - self.top
+                    long, step = .5, apart - way * .3 * view if apart * way < 0 else -way * abs(step) / 2
+                    self.by(step)
+            else:                               # nothing in it can be told apart
+                t.holes = self.sure = True
+                t.lo, t.hi = min(t.lo, self.top), max(t.hi, self.top + view)
+                self.joins()
+            t.when = time.perf_counter()
             yield self.rows
+
+    def all(self, talk, until, more, loads):
+        """All rows there are, first those that were seen before, then the way that is more likely. more: so much longer it may take if that brings it to the end.
+        A talk is gone through from its newest line up. What is under the part that he sees stays there: showing a new message can mark it as read for the one who wrote it."""
+        t, self.far, begun = self.trail, "", time.perf_counter()
+        self.recalled = not talk and not self.full and {-1, 1} <= t.ends
+        if not self.recalled and t.tall and self.p and abs(self.tall - t.tall) > 4 + t.tall / 1e5:       # more was loaded since its end was reached
+            t.ends.clear()
+        yield sorted((dict(r, seen=True) for r in t.rows.values()), key=(lambda r: -r["at"][1]) if talk else lambda r: (r["at"][1] < self.home, abs(r["at"][1] - self.home)))
+        for way, share in ((-1, 1),) if talk else ((1, 1 if self.p and self.first[0] < .1 else .5), (-1, 1), (1, 1)):
+            stop = [time.perf_counter() + (until - time.perf_counter()) * share, more]
+
+            def over():
+                self.check()
+                now = time.perf_counter()
+                if now > stop[0] and stop[1] and self.p and share == 1 and not self.grew:         # nearly there? One that loads more never is
+                    at, share_ = self.where()
+                    left = (at if way < 0 else 100 - at) / 100 * (self.height(share_) - self.high)
+                    took = (now - begun) / max(1, abs(self.top - self.home))
+                    stop[:] = now + stop[1] if left * took < stop[1] else 0, 0
+                return now > stop[0]
+            for rows in self.screens(way, over, loads and way == (-1 if talk else 1)):
+                yield rows[::-1] if talk else rows
+        ways = [w for w in ((-1,) if talk else (-1, 1)) if w not in t.ends]
+        if ways:
+            edge = lambda way: next((r["label"][:60] for r in sorted(t.rows.values(), key=lambda r: way * -r["at"][1]) if len(r["label"]) > 7), "")
+            far = " and ".join(f"{'up' if w < 0 else 'down'} to {json.dumps(edge(w), ensure_ascii=False)}" for w in ways)
+            self.far = f"In the time I had I got {far}, and there may be more. The same scroll again goes on from there. "
+        if t.holes:
+            t.when, self.far = 0, self.far + "Some of it could not be read. "
+        if talk and not (self.p and self.first[0] > 99.9):
+            self.far += "I left what is further down in this talk alone, because showing new messages can mark them as read. If the user wants that, or this is no talk, scroll to the bottom first. "
 
     def back(self):
         """To where it was."""
-        if self.p:
-            return self.moved(lambda: self.p.SetScrollPercent(-1, self.first), .2)
-        way = 1 if self.turns > 0 else -1
-        while self.turns and (self.turn(-way, 1.5) or self.turn(-way, 1.5)):   # one by one: a page takes no more than a screen at once, and a busy one can miss one
-            pass
-        for _ in range(3):                      # and exactly: the last turn at the end of a list was a short one, so this is a little too far
+        there = False
+        for _ in range(6 if self.p else 0):     # more than once: a list that is just loading more ends up a little off
+            at, share = self.where()
+            if self.first[0] <= 99.9 and abs(share - self.first[1]) > .001 * self.first[1]:
+                break                           # it is longer now, so this share of it is another place
+            if abs(at - self.first[0]) <= .001:
+                if there:                       # a page can be late to tell that it is longer now, and then only the wheel gets to its end
+                    if self.sure and 3 <= abs(self.top - self.home) < self.high / 2:
+                        self.moved(lambda: self.wheel(self.top - self.home, .15), .3)
+                    return
+                there = True                    # but the last row may still grow when it is drawn
+            else:
+                self.moved(lambda: self.p.SetScrollPercent(-1, self.first[0]), 1)
             self.rest()
-            now = dict(self.place)
-            far = next((y - now[t] for t, y in self.start if len(t) > 7 and t in now), None)
-            if far:
-                self.moved(lambda: self.wheel(far))
-            if far is not None or not self.turn(way):
-                break
-        self.turns = 0
+        self.rest()
+        self.go(self.home)
+
+    def forget(self):
+        Known.of(self.page.at["window_id"]).trails.pop(self.key, None)
+        return self.part
+
+    def leave(self):
+        """The same without looking at it: he said stop."""
+        self.check = lambda: None
+        far = self.home - self.top - self.due
+        if self.p:
+            at, share = self.first if self.first[0] > 99.9 else self.where()
+            same = abs(share - self.first[1]) < .001 * self.first[1]
+            self.p.SetScrollPercent(-1, self.first[0] if same else max(0, min(100, at + far * 100 / max(1, self.height(share) - self.high))))
+        else:
+            self.wheel(-far, .15)               # the keys that say stop may still be down
 
 
 def bubbles(hwnd):
@@ -453,6 +743,10 @@ def bubbles(hwnd):
         if u.GetWindow(x, 4) == hwnd and u.IsWindowVisible(w.HWND(x)) and u.GetWindowTextLengthW(w.HWND(x)):
             out.append(x)
     return out
+
+
+class NoBar(Stop):
+    """There is no address field here that takes an address. Nothing was opened, so it can go into a new tab."""
 
 
 class Page(Window):
@@ -467,23 +761,38 @@ class Page(Window):
     asks, left, felt = "", None, None       # the browser's own question over the page; how it was before the last press; the spot that was just looked at
     cleared = ""                # what was closed on the way to a control
 
+    @property
+    def fox(self):
+        """Is it a Firefox? Its window takes the same presses and letters, and tells less about itself."""
+        return gecko.ours(self.at["window_id"])
+
     def read(self):
         """Right after a tab is switched to, a browser says the page is empty for up to a few seconds, until it has described it.
-        Taking that for an answer once made TerpPilot open X in a new tab instead of pressing Home."""
+        Taking that for an answer once made TerpPilot open X in a new tab instead of pressing Home. A tab it has described already is believed sooner: "Thank you" can be all there is."""
         known = Known.of(self.at["window_id"])
         with known.busy:
+            was = known.last
             self.steady()
             end = time.perf_counter() + 3
-            while self.tabs and not self.asks and (not self.doc or len(self.body) < THIN and not self.canvas) and known.thin != (self.title, self.url) and native.kind(self.at["window_id"]) == MODERN + "1":
-                if time.perf_counter() > end or not u.IsWindow(w.HWND(self.at["window_id"])):
+            while self.tabs and not self.asks and (not self.doc or len(self.body) < THIN and not self.canvas) and known.thin != (self.title, self.url) and (native.kind(self.at["window_id"]) == MODERN + "1" or self.fox):
+                if time.perf_counter() > end or not u.IsWindow(w.HWND(self.at["window_id"])) or \
+                        self.body and not self.fox and known.full == self.open_tab() and changes.quiet(self.at["window_id"]) > .6 and not self.loading() and not overlay.waiting(self.body):
                     known.thin = (self.title, self.url)
                     break
                 time.sleep(.07)
                 self.steady()
             if self.blind and not self.tabs:
                 self.unveil(known)
+            if len(self.body) >= THIN:
+                known.full = self.open_tab()
+            if was and was[0] - known.stirred > 1.2 and was[4]["url"] == self.url and [r["label"] for r in was[4]["body"]] != [r["label"] for r in self.body] and wordings(was[4]["body"]) != wordings(self.body):
+                known.lively = time.perf_counter()      # nothing was done here, so that was the page itself: a chat, a ticker
             self.keep(self.begun)
         return self
+
+    def open_tab(self):
+        """The number of the tab that is open."""
+        return next((t["id"] for t in self.tabs if t["selected"]), None)
 
     def unveil(self, known):
         """An app such as Discord describes itself only once it is asked, and not while it is busy, as it is right after its start. An empty answer
@@ -498,6 +807,8 @@ class Page(Window):
 
     def holds_still(self, was):
         client()                                # perhaps the first time on this thread
+        if self.fox:
+            return False                        # nobody has seen yet whether it announces every change
         if any(r.get("win") for r in was["body"]) != bool(was["tabs"] and bubbles(self.at["window_id"])):
             return False                        # the browser asks something, or does not any more, in a window of its own
         try:
@@ -566,7 +877,7 @@ class Page(Window):
             self.tabs = tabs(hwnd)
             look = lambda doc: rows_of(doc.FindAllBuildCache(4, a.showing, a.wanted), known, True)
             body = look(self.doc) if self.doc and not known.layers else []
-            if self.doc and len(body) < 2:                  # some apps stack several pages, and the first can be an empty one
+            if self.doc and len(body) < 2 and not self.fox:             # there the one that can be seen is known, and another would be a sidebar. Some apps stack several pages, and the first can be an empty one
                 docs = root.FindAll(4, a.document)
                 area = lambda d: (lambda b: (b.right - b.left) * (b.bottom - b.top))(d.CurrentBoundingRectangle)
                 for doc in sorted([docs.GetElement(i) for i in range(min(docs.Length, 12))], key=area, reverse=True):
@@ -582,12 +893,12 @@ class Page(Window):
                 body = rows_of(root.FindAllBuildCache(4, a.showing, a.wanted), known, False)
             question = lambda rows: " ".join(r["label"] for r in rows if r["role"] == "Text")[:400] if any(r["focused"] and r["role"] == "Button" for r in rows) else ""
             self.asks = question(body) if self.tabs and not self.doc else ""
-            for x in bubbles(hwnd) if self.tabs else ():
+            for x, box in [(x, None) for x in bubbles(hwnd) if self.tabs] + [(hwnd, d) for d in known.over]:
                 try:
-                    more = [dict(r, win=x) for r in rows_of(a.ElementFromHandle(x).FindAllBuildCache(4, a.visible, a.wanted), known, False)]
+                    more = [dict(r, win=x) for r in rows_of((box or a.ElementFromHandle(x)).FindAllBuildCache(4, a.visible, a.wanted), known, False)]
                 except comtypes.COMError:
                     continue                    # it went away meanwhile; the page itself can be read all the same
-                body, self.asks = body + more, self.asks or question(more)
+                body, self.asks = body + more, self.asks or question(more) or box and " ".join(r["label"] for r in more if r["role"] == "Text")[:400] or ""
         except comtypes.COMError as e:
             raise Stop(f"cannot read the window ({e.hresult & 0xFFFFFFFF:#x})")
         self.app = getattr(self, "app", "") or ""
@@ -838,13 +1149,11 @@ class Page(Window):
 
     def guess(self, x, y):
         """Ask the page what lies there, and do not wait for the answer. Gives whom to ask again."""
-        known = self.known_page
-        if not known.view or not holds(known.view, x, y):
-            there = panes(self.at["window_id"])
-            known.view = min((h for h in there if holds(h, x, y)), key=size, default=there[0] if there else None)     # a split view has one each; that of the developer tools lies around the page's own
-        if known.view:
+        there = [self.at["window_id"]] if self.fox else panes(self.at["window_id"])
+        view = min((h for h in there if holds(h, x, y)), key=size, default=there[0] if there else None)     # a split view and the developer tools have one each. That of the tools lies behind the whole page, so the smallest one counts
+        if view:
             top = c.POINTER(U.IAccessible)()
-            c.oledll.oleacc.AccessibleObjectFromWindow(w.HWND(known.view), 0xFFFFFFFC, c.byref(U.IAccessible._iid_), c.byref(top))
+            c.oledll.oleacc.AccessibleObjectFromWindow(w.HWND(view), 0xFFFFFFFC, c.byref(U.IAccessible._iid_), c.byref(top))
             top.accHitTest(x, y)
             return top
 
@@ -1011,7 +1320,9 @@ class Page(Window):
             raise Stop("this window has no tabs")
         if len(open_) < 2:
             raise Stop("it is the only tab, so closing it closes the window; use close for that")
-        x = now["el"].FindFirst(4, a.CreatePropertyCondition(KIND, 50000))
+        found = now["el"].FindAll(4, a.CreatePropertyCondition(KIND, 50000))
+        inside_ = [found.GetElement(i) for i in range(found.Length)]        # a tab that plays has a button for its sound as well, and in Firefox that is the first one
+        x = next((e for e in inside_ if "close" in (e.CurrentClassName or "").casefold()), inside_[0] if len(inside_) == 1 else None)
         if not x:
             raise Stop("this tab has no close button")
         r = x.CurrentBoundingRectangle
@@ -1168,7 +1479,7 @@ class Page(Window):
     def click(self, r):
         if not r["web"] and r["role"] == "TabItem":
             b = r["el"].CurrentBoundingRectangle
-            if b.right - b.left > 24 and not u.IsIconic(w.HWND(self.at["window_id"])) and not r["el"].CurrentIsOffscreen:
+            if not self.fox and b.right - b.left > 24 and not u.IsIconic(w.HWND(self.at["window_id"])) and not r["el"].CurrentIsOffscreen:
                 return self.tap((b.left + b.right) // 2 - 8, (b.top + b.bottom) // 2)      # left of its close button
             p = r["el"].GetCurrentPattern(10010)
             if p:
@@ -1224,7 +1535,7 @@ class Page(Window):
             u.AttachThreadInput(me, them, False)
 
     def lines(self, r):
-        """Does this box hold more than one line?"""
+        """Does this box hold more than one line? Firefox does not say, and then a new line becomes a space."""
         try:
             return "multiline=true" in (r["el"].CurrentAriaProperties or "")
         except comtypes.COMError:
@@ -1237,8 +1548,13 @@ class Page(Window):
         parts = text.replace("\r", "").split("\n")
         if not many:
             return self.chars(" ".join(parts))
+        if not parts[0]:
+            self.aimed()                        # it begins with a new line, and that is a key as well
+        over = self.quit()                      # a stop from before is not about this: he may be dictating by now
         for n, part in enumerate(parts):
             if n:
+                if self.quit() and not over:
+                    raise Stop("he said stop in the middle of the text")
                 time.sleep(.05)
                 self.chord("shift+enter")
                 time.sleep(.03)
@@ -1310,6 +1626,8 @@ class Page(Window):
     def add(self, r, value):
         """Type after what is already in the box."""
         had = self.value_of(r)
+        if self.fox:
+            return self.set(r, had + ("" if not had or had[-1:].isspace() or value[:1] in "\n ,.;:!?" else "\n" if "\n" in had else " ") + value)
         self.tap(*self.reach(r))
         time.sleep(.06)
         if had or self.pictures(r):
@@ -1329,6 +1647,8 @@ class Page(Window):
         """Type a text while it is still being written. If he clicks somewhere else meanwhile, nothing more is typed until all of it is there."""
         if not r or r["role"] not in ("Edit", "Document"):
             raise Stop("there is no box to type into")
+        if self.fox and not here:               # all at once: see set()
+            return (self.add if add else self.set)(r, flow.whole(check))
         had, many = self.value_of(r), self.lines(r)
         flat = lambda t: " ".join(t.split()).casefold()
         if not here:
@@ -1375,7 +1695,14 @@ class Page(Window):
         before = "" if not add or not had else had + ("" if had[-1:].isspace() else "\n" if many else " ")
         self.set(r, before + text)
 
-    def chars(self, text):
+    def aimed(self):
+        """Letters without a box are shortcuts on many sites, and a Firefox behind other windows does not say where they would go."""
+        if self.fox and not self.typing():
+            raise Stop("Firefox does not say where its cursor is while it is behind other windows, so nothing was typed. Use set with the number of the box")
+
+    def chars(self, text, sure=False):
+        """sure: whoever calls has just seen the cursor in the right box."""
+        sure or self.aimed()
         self.stir()
         hwnd, raw = self.at["window_id"], text.encode("utf-16-le")
         for i in range(0, len(raw), 2):
@@ -1396,7 +1723,7 @@ class Page(Window):
     def key(self, name):
         name = name.casefold().replace(" ", "").replace("arrow", "")
         if len(name) == 1 and name.isalnum():
-            return self.chord(name) if self.writes_in() is False else self.chars(name)       # "l" on YouTube, "j" in Gmail: a page's own shortcut wants the key itself, and a letter alone is none
+            return self.chord(name) if self.writes_in() is False else self.chars(name, True)       # "l" on YouTube, "j" in Gmail: a page's own shortcut wants the key itself, and a letter alone is none
         self.stir()
         code = KEYS.get(name)
         if code is None:
@@ -1447,6 +1774,15 @@ class Page(Window):
             return self.pick(r, value)
         self.tap(*self.reach(r))
         time.sleep(.06)
+        if self.fox:                            # letters go to where its cursor is, and that it tells only while it is in front. So the box itself is given the text, and read again
+            for text in dict.fromkeys((value, " ".join(value.split("\n")))):       # the second: a box of one line keeps no new line
+                try:
+                    return self.put(r, text)
+                except Stop:
+                    if text == value and "\n" not in value and not r["el"].CurrentHasKeyboardFocus:
+                        raise
+            if not r["el"].CurrentHasKeyboardFocus:
+                raise Stop(f"{r['label']!r} did not take the text")
         text = lambda: " ".join(self.value_of(r).split())
         want, first, now = " ".join(flat.split()), text(), None
         if self.elsewhere(r):                   # the page moved the cursor on by itself: what is typed now would end up in another box
@@ -1501,9 +1837,11 @@ class Page(Window):
         a = client()
         try:
             at = self.cursor() or self.doc and self.doc.FindFirst(4, a.CreatePropertyCondition(FOCUS, True))
+            if not at and self.fox and (bar := gecko.bar(a, a.ElementFromHandle(self.at["window_id"]))) and bar.CurrentHasKeyboardFocus:
+                return True                     # he dictates into the address field
             return bool(at) and (isinstance(at, dict) or at.CurrentControlType == 50004 or bool(at.GetCurrentPropertyValue(CANTYPE)) and at.CurrentControlType != 50030)
         except comtypes.COMError:
-            return True                         # not known, so it is not held back
+            return not self.fox                 # not known, so it is not held back; in Firefox it is
 
     def landed(self, box, had, text):
         """Did anything of what was typed arrive where the cursor was? A box may well write it in its own way, and one that stays empty may have drawn it somewhere else."""
@@ -1522,7 +1860,7 @@ class Page(Window):
         end = time.perf_counter() + .6
         while time.perf_counter() < end:
             time.sleep(.03)
-            if self.value_of(r).casefold() == value.casefold():
+            if self.value_of(r).casefold() == clean(value).casefold():
                 return
         raise Stop(f"{r['label']!r} did not keep the text")
 
@@ -1541,7 +1879,7 @@ class Page(Window):
             time.sleep(.02)
         if not r["el"].CurrentHasKeyboardFocus:
             raise Stop(f"{r['label']!r} cannot be reached")
-        self.chars(value)
+        self.chars(value, True)
         end = time.perf_counter() + .8
         while self.value_of(r).casefold() != value.casefold():
             if time.perf_counter() > end:
@@ -1560,6 +1898,8 @@ class Page(Window):
             kids.GetElement(hit).GetCurrentPattern(10010).QueryInterface(U.IUIAutomationSelectionItemPattern).Select()
         except (comtypes.COMError, ValueError, AttributeError):
             raise Stop(f"{value!r} could not be chosen")
+        if self.fox and not gecko.chosen(self, r, names[hit]):
+            raise Stop(f"{r['label']!r} says {self.value_of(r)[:60]!r}, not {names[hit]!r}")
 
     def travel(self, way):
         """Back, forward or reload, the way a keyboard's own buttons ask for it. Works in the background."""
@@ -1582,24 +1922,48 @@ class Page(Window):
         if way != "reload":
             raise Stop(f"there is no page to go {way} to")
 
+    @staticmethod
+    def has_cursor(el, wait=.5):
+        end = time.perf_counter() + wait
+        while not el.CurrentHasKeyboardFocus:
+            if time.perf_counter() > end:
+                return False
+            time.sleep(.02)
+        return True
+
+    def which(self):
+        """The page itself, not its address: loaded again it is another one."""
+        try:
+            return self.doc and tuple(self.doc.GetRuntimeId())
+        except comtypes.COMError:
+            return None
+
+    def another(self, old):
+        """Is it another page than that one? No as long as one of them cannot be told."""
+        return bool(old) and self.which() not in (old, None)
+
     def visit(self, url):
         """Go to an address in the tab that is showing."""
-        a = client()
-        bars = [e for e in (lambda f: [f.GetElement(i) for i in range(f.Length)])(a.ElementFromHandle(self.at["window_id"]).FindAll(4, a.edit)) if "Omnibox" in (e.CurrentClassName or "")]
+        a, root = client(), client().ElementFromHandle(self.at["window_id"])
+        bars = list(filter(None, [gecko.bar(a, root)])) if self.fox else [e for e in (lambda f: [f.GetElement(i) for i in range(f.Length)])(root.FindAll(4, a.edit)) if "Omnibox" in (e.CurrentClassName or "")]
         if not bars:
-            raise Stop("this window has no address bar")
-        b, was = bars[0].CurrentBoundingRectangle, (self.url, self.title)
+            raise NoBar("this window has no address bar")
+        if self.fox and u.GetForegroundWindow() != self.at["window_id"]:
+            raise NoBar("Firefox takes an address only while it is in front")          # behind other windows it does not say whether the letters would go there or to the page
+        b, was, old = bars[0].CurrentBoundingRectangle, (self.url, self.title), self.which()
         self.tap((b.left + b.right) // 2, (b.top + b.bottom) // 2)
         time.sleep(.08)
+        if self.fox and not self.has_cursor(bars[0]):
+            raise NoBar("the address bar did not take the cursor")
         self.chord("ctrl+a")
-        self.chars(url)
+        self.chars(url, True)
         time.sleep(.05)
         end, there = time.perf_counter() + 1, lambda: url.split("//")[-1] in (bars[0].GetCurrentPropertyValue(VALUE) or "")
         while not there() and time.perf_counter() < end:        # a busy PC needs a moment longer
             time.sleep(.02)
         if not there():
             self.key("escape")
-            raise Stop("the address bar did not take the address")
+            raise NoBar("the address bar did not take the address")
         self.key("delete")                      # drop what the browser would like to add to it
         self.key("enter")
         began = time.perf_counter()
@@ -1611,9 +1975,9 @@ class Page(Window):
                 continue
             if self.asks:
                 raise Stop(f"the page asks something first: {self.asks[:160]!r}")
-            if (self.url, self.title) != was and self.url.startswith("http"):
+            if self.url.startswith("http") and ((self.url, self.title) != was or self.another(old)):       # asked for the address that is showing already, or one that leads back to it, only the page itself is another one
                 return
-            if self.url.startswith("chrome-error"):
+            if self.url.startswith(ERRORS):
                 raise Stop("the page did not load")
         raise Stop("the page is taking too long to load")
 
@@ -1642,12 +2006,13 @@ class Page(Window):
         return tuple(r["value"] for r in self.body if r["role"] == "Hyperlink" and r["value"])[:60]
 
     def arrived(self, before, wait=4):
-        """A site can change its address at once and go on showing the old page for a second. Wait until what is on it has changed and stays."""
-        end, last = time.perf_counter() + wait, None
+        """A site can change its address at once and go on showing the old page for a second. Wait until what is on it has changed and stays, or it is another page
+        altogether: that one can have the same links as the last. before: the links and which page it was."""
+        end, last, (links, old) = time.perf_counter() + wait, None, before
         while time.perf_counter() < end:
             self.steady()
             now = self.links()
-            if now and now != before and now == last:
+            if now and now == last and (now != links or self.another(old)):
                 return True
             last = now
             time.sleep(.04)
@@ -1682,10 +2047,10 @@ class Page(Window):
             time.sleep(.07)
             while self.writes_in() is False and time.perf_counter() < end:
                 time.sleep(.02)
-            if self.writes_in() is False:          # never typed at the page itself: there every letter is a shortcut
+            if self.writes_in() is False or self.fox and not self.has_cursor(r["el"]):          # never typed at the page itself: there every letter is a shortcut
                 continue
             self.chord("ctrl+a")
-            self.chars(text)
+            self.chars(text, True)
             end = time.perf_counter() + .8
             while not there():
                 if time.perf_counter() > end:
@@ -1741,9 +2106,11 @@ class Page(Window):
         """Every part of the window that scrolls by itself, the biggest first. turned: also long lists that only the wheel can move. In many apps
         nobody is told that something scrolls: it does so in a nameless box around the list, or by the app's own hand, as in VS Code."""
         a, root = client(), self.doc or client().ElementFromHandle(self.at["window_id"])
-        all_ = lambda rule, most: (lambda f: [f.GetElement(i) for i in range(min(f.Length, most))])(root.FindAll(4, rule))
+        all_ = lambda rule, most, view=None: (lambda f: [f.GetElement(i) for i in range(min(f.Length, most))])(root.FindAllBuildCache(4, rule, view) if view else root.FindAll(4, rule))
         size = lambda e: (lambda b: max(0, b[2] - b[0]) * max(0, b[3] - b[1]))(self.inside(e))
         found = ([self.doc] if self.doc and self.doc.GetCurrentPropertyValue(SCROLLS) else []) + all_(a.scrolls, 40)
+        if turned or not found or 2 * max(map(size, found)) < size(self.doc or root):       # the nameless ones, which the usual view leaves out: in many chats the talk itself
+            found += [e for e in all_(a.scrolls, 60, a.raw) if self.scroller(e) and not any(a.CompareElements(e, x) for x in found)]
         if turned:
             found = [e for e in found if self.scroller(e)]
             taken = [self.inside(e) for e in found]
@@ -1763,9 +2130,9 @@ class Page(Window):
         return p if p and p.CurrentVerticallyScrollable and p.CurrentVerticalViewSize < 95 else None
 
     def find(self, what, check=lambda: None, wait=15, exact=False, test=None):
-        """Bring into view what is further up or down in a list. Apps with long lists keep only the rows that can be seen, so it is looked for screen by
-        screen: small lists first, because they hold the names, and the big one last. Gives the row, or nothing, and then every list is where it was.
-        test: which of the names that have it in them can be meant."""
+        """Bring into view what is further up or down in a list. Apps with long lists keep only the rows near those that can be seen, so it goes through them:
+        small lists first, because they hold the names, and the big one last. Gives the row, or nothing, and then every list is where it was.
+        If the time was not enough, self.far says how far it got; the next search goes on from there. test: which of the names that have it in them can be meant."""
         want = " ".join(words.clean(what))
 
         def best(rows):
@@ -1774,7 +2141,7 @@ class Page(Window):
             hit = next((r for r in rows if r["role"] != "Text" and want in (reflex.label(r), reflex.lead(r))), None)
             said = [r for r in rows if f" {want} " in f" {' '.join(words.clean(r['label']))} "]
             return hit or None if exact else hit or next((r for r in said if r["role"] == "Text"), None), None if exact else next(iter(said), None)
-        self.passed = []                        # buttons that came by meanwhile: the one that was meant may be called something else
+        self.passed, self.far = [], ""          # passed: buttons that came by meanwhile: the one that was meant may be called something else
         if not want:
             return None
         hit, close = best(self.read().body)
@@ -1789,30 +2156,56 @@ class Page(Window):
         if self.told_of(want, what, len(parts) < 2 or bool(test), test) and (hit := best(self.steady().body)[0]):
             return hit
         big = parts.pop(0) if parts else None
-        parts = sorted(parts[::-1], key=lambda p: not self.scroller(p)) + [big] * bool(big)     # those that scroll when asked are the fastest
-        if exact and len(parts) > 1:
-            parts.pop()                         # the talk itself, not a list of names
+        parts = parts[::-1] + ([big] if big and not (exact and parts) else [])     # for a name not the talk itself
+        parts.sort(key=lambda p: (p is big and " " not in what.strip(), not self.scroller(p)))       # those that scroll when asked are the fastest. One word is rather a name than something that was said
+        gone, once = [], len(parts)
         for n, part in enumerate(parts):
-            until = time.perf_counter() + (end - time.perf_counter()) / (1 if n == len(parts) - 1 else 2)        # one endless list may not use up all the time
+            if self.far and time.perf_counter() > end:
+                self.far += "Other parts of the window are not looked through yet. "
+                break
+            until = time.perf_counter() + (end - time.perf_counter()) / (1 if n == len(parts) - 1 else 1.25 if part is big else 2)        # one endless list may not use up all the time
+            lift = None
             try:
-                lift, like = Lift(self, part), None
-                for way in (1, -1):
-                    for rows in lift.screens(way, lambda: check() or time.perf_counter() > until, not exact):
+                lift, like, talk = Lift(self, part, check), None, not exact and part is big and self.talk(part)
+                for rows in lift.all(talk, until, wait if part is big and not exact else 0, part is big and not exact):
+                    self.passed += [r["label"] for r in rows if r["role"] == "Button" and r["label"] and r["label"] not in here and r["label"] not in self.passed]
+                    for _ in range(5):
                         hit, near = best(rows)
-                        self.passed += [r["label"] for r in rows if r["role"] == "Button" and r["label"] and r["label"] not in here and r["label"] not in self.passed]
-                        if hit:
-                            return self.stands(lift, hit, way, best)
+                        if talk:
+                            hit = hit or near       # nothing in a talk is called that
                         like = like or near and near["label"]
-                    lift.back()
-                if like and not close:                  # nothing is called exactly that, but this comes close
+                        if not hit:
+                            break
+                        if there := self.stands(lift, hit, best):
+                            return there
+                        lift.recalled |= "seen" in hit          # it is gone by now, but there may be another one
+                        rows = [r for r in rows if r is not hit]
+                if like and not close:          # nothing is called exactly that, but this comes close
                     close = like
+                self.far = lift.far if lift.far and (part is big or not self.far) else self.far
+                lift.back()
+                gone.append(lift)
+                if n == len(parts) - 1:         # what was only remembered is looked through once more before it is called missing
+                    parts += [x.forget() if x.recalled else x.part for x in gone if x.recalled and n < once or not exact and x.part is not big and x.longer()]
+                    gone = []
             except (comtypes.COMError, ValueError):
                 if not u.IsWindow(w.HWND(self.at["window_id"])):
                     raise Stop("the window is gone")
-                continue                                # that part went away meanwhile
+                self.far = self.far or "One of its lists could not be read to its end. "          # that part went away meanwhile
+                with contextlib.suppress(comtypes.COMError, ValueError):
+                    lift and lift.leave()
+            except BaseException:                       # he said stop
+                with contextlib.suppress(comtypes.COMError, ValueError):
+                    lift and lift.leave()
+                raise
         if isinstance(close, str):                      # further away: its full name finds it again
             return self.find(close, check, max(3, end - time.perf_counter()), test=test) if close != what else None
         return close
+
+    def talk(self, part):
+        """Is this a talk, the newest at its end? Then the box to write in is right under it, or it says that it is one."""
+        x0, _, x1, y1 = self.inside(part)
+        return part.CurrentAriaRole == "log" or any(r["role"] == "Edit" and y1 - 8 <= r["at"][1] <= y1 + 160 and min(x1, r["at"][2]) - max(x0, r["at"][0]) > (x1 - x0) / 2 for r in self.body)
 
     def told_of(self, want, what, said, test=None):
         """Many pages tell of things that cannot be seen right now, and show them when asked. That is much faster than looking screen by screen.
@@ -1837,19 +2230,21 @@ class Page(Window):
         except (comtypes.COMError, ValueError):
             return False
 
-    def stands(self, lift, r, way, best):
+    def stands(self, lift, r, best):
         """The row was seen while its list was moving. Once that stands still, the row has to be in view."""
-        for _ in range(6):
+        mid, high = (r["at"][1] + r["at"][3]) / 2 + (0 if r.get("seen") else lift.shift), lift.box[3] - lift.box[1]
+        for _ in range(4):
+            if not .2 * high < mid - lift.top < .8 * high:
+                lift.go(mid - high / 2)
             lift.rest()
-            now = next((x for x in lift.rows if x["label"] == r["label"]), None)
-            if now:
-                mid = (now["at"][1] + now["at"][3]) / 2
-                if not lift.box[1] < mid < lift.box[3]:         # half cut off at the edge
-                    lift.moved(lambda: lift.wheel((lift.box[1] + lift.box[3]) / 2 - mid))
-                    continue
-                hit, near = best([x for x in self.steady().body if x["at"][1] < mid < x["at"][3] and lift.box[0] <= x["at"][0] < lift.box[2]])
+            now = min((x for x in lift.rows if x["label"] == r["label"]), key=lambda x: abs((x["at"][1] + x["at"][3]) / 2 + lift.shift - mid), default=None)
+            if not now:
+                return None                     # no longer there
+            y = (now["at"][1] + now["at"][3]) / 2
+            if lift.box[1] < y < lift.box[3]:
+                hit, near = best([x for x in self.steady().body if x["at"][1] < y < x["at"][3] and lift.box[0] <= x["at"][0] < lift.box[2]])
                 return hit or near
-            lift.turn(-way)
+            mid = y + lift.shift
         return None
 
     def wheel(self, where, row=None):
@@ -1857,6 +2252,9 @@ class Page(Window):
         if where not in ("down", "up", "top", "bottom"):
             raise Stop("scroll up, down, top or bottom")
         self.stir()
+        if self.fox and self.doc:
+            gecko.turn(client(), self, where, row)          # whether it moved is seen by whoever asked
+            return
         mid = row and ((row["at"][0] + row["at"][2]) // 2, (row["at"][1] + row["at"][3]) // 2)
         try:
             spots = [self.doc] if self.doc and self.doc.GetCurrentPropertyValue(SCROLLS) and not row else self.parts()
@@ -1882,25 +2280,58 @@ class Page(Window):
             u.PostMessageW(self.at["window_id"], 0x20A, (120 if turns > 0 else -120) << 16 & 0xFFFFFFFF, (y & 0xFFFF) << 16 | x & 0xFFFF)
             time.sleep(.01)
 
-    def settle(self, wait=None):
-        """After a click the next page may still be on its way. Wait until two looks in a row agree."""
-        began, last, same, known = time.perf_counter(), None, 0, Known.of(self.at["window_id"])
-        while time.perf_counter() < began + (wait or self.settle_for) or time.perf_counter() < began + 10 and self.coming():
-            time.sleep(.12)
-            if same == 0 and last and len(self.body) > 1 and known.last and known.last[1] == changes.mark(self.at["window_id"]):
-                same = 1                        # nothing was announced, so of the two more looks only the last one is a real one
-                continue
+    def gist(self):
+        """How the page is now, for outdated()."""
+        last = Known.of(self.at["window_id"]).last
+        return last and last[1], (self.url, self.asks), wordings(self.body), Counter(r["label"] for r in self.body)
+
+    def outdated(self, was, idle, done, check):
+        """Did it turn into another page than it was when the brain was asked? A slow site may do so when the answer is under way already. was: its gist then; done: when something was done here last.
+        idle: that had shown nothing at all by then, so the page gets a second in all to do something. Most brains take that long anyway.
+        A clock that goes on or a message that fades away is no other page. What is new after a while, or where new things come all the time, need not have to do with what was done."""
+        mark, was, known = was[0], was[1:], Known.of(self.at["window_id"])
+        while True:
+            check()
+            now = changes.mark(self.at["window_id"])
+            if now != mark or now is None:
+                calm = time.perf_counter() - known.lively > LIVELY
+                soon = calm and time.perf_counter() - done < 3
+                where, rows, words = (self.settle(most=1) if calm else self.read()).gist()[1:]      # it had its time to load before the brain was asked, and one that never rests need not be waited for
+                came, gone, more = (rows - was[1]).total(), (was[1] - rows).total(), 0 if soon else len(self.body) // 4
+                if where != was[0] or came > more or gone > more + 4 or (words - was[2]).total() > more + 3:
+                    return True
+                mark = now
+            if not idle or time.perf_counter() > done + 1:
+                return False
+            time.sleep(.015)
+
+    def settle(self, wait=None, most=10):
+        """After something was done the page changes a moment later, or the next one is on its way. Wait until it stands still, and have it read by then.
+        It announces every change itself, so it need not be looked at again and again. What a press changes at once is announced up to 0.2 s later.
+        A page that never rests, or one that is painted, counts as standing still when three looks agree."""
+        hwnd, known, began = self.at["window_id"], Known.of(self.at["window_id"]), time.perf_counter()
+        looked, last, same = began, None, 0
+        new = wait or self.left and self.left[0] != self.url or began - known.lively < LIVELY       # a page that has only just come up fills itself in pieces
+        while (now := time.perf_counter()) < began + min(wait or self.settle_for, most) or now < began + most and self.coming():
+            since, calm, painted = now - known.stirred, changes.quiet(hwnd), self.canvas or self.blind       # calm: so long nothing was announced
             try:
-                self.read()
+                if now - looked > .12 if painted else (calm > .03 and (calm < since or since > .2) or now - began > .25 and now - looked > .12) and not self.still(4):
+                    self.read()
+                    looked, state = time.perf_counter(), (self.url, self.title, len(self.body))
+                    same, last = same + 1 if state == last else 0, state
+                    if same >= 2 and looked - began > .3 and (len(self.body) > 1 or self.canvas) and not self.coming():
+                        if not painted and not self.fox:            # that one is always looked at again, so three looks say nothing about it
+                            known.lively = looked
+                        break
+                    continue
+                if not painted and since > .25 and calm > (.35 if new or self.loading() else .12) and self.still(4) and len(self.body) > 1 and not self.coming():
+                    break
             except Private:
                 break
             except Stop:
-                continue
-            now = (self.url, self.title, len(self.body))
-            same = same + 1 if now == last and (len(self.body) > 1 or self.canvas) and not self.coming() else 0
-            if same >= 2:
-                break
-            last = now
+                if not u.IsWindow(w.HWND(hwnd)):
+                    break
+            time.sleep(.015)
         return self
 
 

@@ -19,7 +19,7 @@ from habits import Habits
 from pilot import TerpPilot, Window
 from system import System
 from workers import Workers
-strokes.picture = lambda hwnd: (np.zeros((8, 8, 3), np.uint8), 0, 0)
+strokes.picture = lambda hwnd: (np.zeros((8, 8, 3), np.uint8), (0, 0))
 native.kind = lambda window_id: window_id if isinstance(window_id, str) else ""      # the made-up windows carry their class as their id
 SHOW = "show" in sys.argv
 FAR = "C:" + "/ProgramData"

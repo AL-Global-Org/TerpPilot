@@ -78,6 +78,16 @@ update.cmd does, it brings that copy up to date. Your settings, sign-ins and his
     if ($running) { return Stop-Here 'TerpPilot is running, or another app such as Claude or Codex is using it. Right-click its icon next to the clock and choose Quit, or close that app, then run this again.' }
     try { [Net.WebRequest]::DefaultWebProxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials } catch {}        # a company's proxy often wants the Windows sign-in
 
+    $update = Join-Path $to '.update'               # it was updating itself, and that was cut off: first all files go back to where they were
+    if (Test-Path -LiteralPath (Join-Path $update 'plan.json')) {
+        $python = Join-Path $to '.venv\Scripts\python.exe'
+        if ((Test-Path -LiteralPath $python) -and (Test-Path -LiteralPath (Join-Path $update 'swap.py'))) {
+            $ErrorActionPreference = 'Continue'; $null = & $python -I (Join-Path $update 'swap.py') settle 2>&1; $ErrorActionPreference = 'Stop'
+        } else { $global:LASTEXITCODE = 0 }
+        if ($LASTEXITCODE -ne 0) { return Stop-Here 'TerpPilot is updating itself this minute, or another program holds one of its files. Wait a minute, or restart the PC, then run this again.' }
+    }
+    if (Test-Path -LiteralPath $update) { Remove-Item -LiteralPath $update -Recurse -Force -ErrorAction SilentlyContinue }
+
     $had = if (-not $new) { Get-Version $to }
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('terppilot-' + [Guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory $temp

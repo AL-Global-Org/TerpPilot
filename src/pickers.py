@@ -141,6 +141,9 @@ def commands(menu, path=()):
 
 class Pickers:
     DO = {"pick"}
+    SHORT = '''pick: "save it as", "attach my", "upload": opens the file window itself, so no menu or find first. {"do":"pick","act":"file","kind":"picture","words":"passport","with":5} his file; "with" opens the window: id, menu path or keys. {"do":"pick","act":"save","name":"budget","in":"desktop","with":["File","Save As..."]} {"do":"pick","act":"download","then":"open"}
+More: a folder, several or found files, move a download.'''
+    WHEN = re.compile(r"(?i)\b(?:(?:attach|upload|add)\b.*\b(?:last|these|those|both|all|two|three|four)|download\w*\b.*\b(?:move|put)\b.*)\b")          # his words that need all of PROMPT at once
     PROMPT = '''
     Never click or type in a file window (Open, Save as, upload), use pick. "with" opens it: a control's id, a menu path, or keys ("f12" in Office).
     {"do":"pick","act":"file","kind":"screenshot","with":5}     his file. kind, words, in, when as for sys find; "count":3 for the last three; or "n":2 or [1,2] of the found files

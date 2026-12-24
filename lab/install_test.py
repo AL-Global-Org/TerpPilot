@@ -12,6 +12,7 @@ import http.server
 import importlib.util
 import io
 import json
+import msvcrt
 import os
 import re
 import shutil
@@ -52,7 +53,7 @@ def tree(name, venv=None, needs="# nothing to install in a test\n"):
         if (PUBLIC / f).is_file():
             shutil.copyfile(PUBLIC / f, to / f)
     shutil.copytree(PUBLIC / "src", to / "src", ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
-    for f in ("parts.py", "accounts.py") if FLAT else ():
+    for f in ("parts.py", "accounts.py", "swap.py") if FLAT else ():
         (to / "src" / f).write_text((FLAT / f).read_text("utf-8").replace('or HERE / "data" / "setup.toml"', 'or HERE.parent / "data" / "setup.toml"'), "utf-8")
     script = (to / "src/install.ps1").read_text("utf-8")            # it would find the programs of this PC again
     (to / "src/install.ps1").write_text(re.sub(r"(?s)function Update-Path \{.*?\n\}", "function Update-Path {}", script, count=1), "utf-8")
@@ -398,7 +399,18 @@ def getting():
     (to / "data/setup.toml").write_text('[brain]\nuse = "claude"\n', "utf-8")
     commit("three", "1.3.0", "Wings.")
     publish("1.3.0")
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(to / ".venv")], check=True, **HIDDEN)
+    for f, now in ("src/mine.txt", "half new"), (".update/old/src/mine.txt", "whole old"), (".update/plan.json", json.dumps(dict(state="switching", files=["src/mine.txt"], gone=[], fresh=[], to="1.3.0"))):
+        (to / f).parent.mkdir(parents=True, exist_ok=True)
+        (to / f).write_text(now, "utf-8")
+    shutil.copyfile(FLAT / "swap.py" if FLAT else PUBLIC / "src/swap.py", to / ".update/swap.py")
+    lock = open(to / ".update/lock", "a+b")
+    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
     said, code, called = get(me, to / "get.ps1")
+    check("it is updating itself this minute: hands off", code == 1 and "updating itself this minute" in said and text(to / "src/mine.txt") == "half new" and "zip" not in called, said)
+    lock.close()
+    said, code, called = get(me, to / "get.ps1")
+    check("  that one was cut off: its files go back first", text(to / "src/mine.txt") == "whole old" and not (to / ".update").exists(), said)
     check("an update: new files, same settings", text(to / "README.md") == "three" and (to / "data/setup.toml").is_file(), said)
     check("  it keeps the settings and does not say yes for anybody", "-Keep" in called and "-Yes" not in called, called)
     check("  it says from what to what, and what to try, only of what is new", "This is TerpPilot 1.3.0. Before, it was 1.2.0." in said and 'Wings. Try this: "1.3.0, hello."' in said and "The start." not in said, said)
@@ -417,7 +429,6 @@ def getting():
     said, code, called = get(me, to / "get.ps1")
     check("a copy from before there were numbers", "one without a number" in said and text(to / "VERSION") == "1.3.0\n" and "Wings" in said, said)
     with open(to / "CHANGELOG.md", "rb"), open(to / "README.md", "rb") as held:
-        import msvcrt
         msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
         said, code, called = get(me, to / "get.ps1", TERPPILOT_VERSION="1.2.0")
     check("a file that another program holds: says so, and the copy does not call itself the other version", code == 1 and "could not be written" in said and text(to / "VERSION") == "1.3.0\n" and "powershell" not in called, said + called)

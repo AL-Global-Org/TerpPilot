@@ -1,6 +1,38 @@
 # What is new
 
-Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
+Every release, the newest first. To get it, say "update yourself", or close TerpPilot and run `update.cmd` (up to 0.4.1 only that): your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
+
+## 0.5.0
+
+It puts captions on whatever plays, backs up your folders while it is closed, updates itself when you say so, and turns round when you change your mind.
+
+### New
+
+- **Captions on anything that plays.** Small white lines at the bottom of the screen, made on your PC, also translated into English. They stay until you stop them or it goes quiet. "Hear what the PC plays" has to be on in Settings. Try this: "Put captions on this video."
+- **Backups on a schedule.** Also while TerpPilot is closed. It never deletes a file in the backup, and it tells you when one failed. Try this: "Back up my documents to the external drive every Sunday at 8 pm."
+- **Update by voice.** After your yes it gets the release, checks its checksum, tries it beside the old one and switches. If the new one does not start, the old one comes back by itself. Try this: "Update yourself."
+- **Change your mind in the middle.** The old steps are dropped, and it goes on with what you meant. Try this: "No, the other one."
+- **Cover the words and test me.** On a web page the key words go under small covers. Each one goes when you say it, and what you missed comes back later. Try this: "Cover the important words and test me."
+- **What you missed, once.** Your PC slept, TerpPilot was closed or a question stood open: it asks about everything that was due in one question, instead of doing it late in silence or forgetting it. Try this: "What's waiting?"
+
+### Fixed
+
+- Jobs that need several looks at a web page go on sooner. It notices when a page has stopped changing instead of waiting a fixed time, and when the page changes while it is thinking, it looks again instead of pressing on the old one.
+- On a busy PC the second half of a sentence could be put aside and never come back.
+- Undoing a delete works while another program is using the Recycle Bin.
+- "Hello? Are you still on it?" while it works is answered at once with how far it is. It was taken for a new request before, and waited in line.
+- Asked for something that was so already, like a window that is on that monitor, it now tells you. Before, nothing moved and nothing was said.
+- "Pause the music", "next song" and "louder" work at once while something else is being done, instead of after it.
+- "Doom scroll for me" and "scroll through my feed" begin at once, without asking a model.
+
+### Known gaps
+
+- Captions were tried with computer-made speech. English came out right, Spanish into English about four words in five, and when you do not name the language it often guesses wrong: so name it, as in "translate this Spanish stream into English". It only translates into English.
+- Updating itself was tried with a stand-in for GitHub. This is the first version that can do it, so the next release will be its first real one.
+- Backups were tried on folders of one drive, not on a real external one. Windows runs them only while you are signed in. One earlier version of each file is kept.
+- "Test me" leaves out words that stand in more than 8 places on the page, and on long pages the first question can take several seconds.
+- A change of mind is noticed between steps, not in the middle of a long one such as a drawing.
+- Missed plans were tried with a made-up clock, not with a PC that really slept.
 
 ## 0.4.8
 
@@ -100,7 +132,7 @@ Two things that went wrong in real use: a search that looked for the wrong words
 
 ### Fixed
 
-- **"Search rainy piano in the search bar and pick a song" searches for rainy piano.** The second "search", in "search bar", was taken for a new start, so it searched for "bar and pick a song". "Pick", "choose" and "select" now begin a second step like "play" and "open", and an "um" is no longer searched for. What you type in quotation marks is searched for word for word.
+- **"Search rainy piano in the search bar and select a song" searches for rainy piano.** The second "search", in "search bar", was taken for a new start, so it searched for "bar and select a song". "Pick", "choose" and "select" now begin a second step like "play" and "open", and an "um" is no longer searched for. What you type in quotation marks is searched for word for word.
 - **"Pause the video" works when Windows' media controls do not answer.** They stop on some PCs, and then nothing could be paused. Now the button of the video in front is pressed, and seen to have worked. With another window in front, it looks for the video that plays. "Play" works the same way, and going to the next video on YouTube does too.
 - **"Play" goes on with what "pause" stopped.** When the music was paused while a video stood still in front, the music goes on, and "next song" is the music's.
 

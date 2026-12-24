@@ -14,6 +14,7 @@ import page as pages
 import pc
 import privacy
 import reflex
+import sent
 import undo
 import words
 from pilot import Halt, No, Stop
@@ -27,7 +28,6 @@ PLACES = {"spotify": Place("Spotify", re.compile(r"(?i)(?:^|\W )spotify(?: [-\u2
           "youtube music": Place("YouTube Music", re.compile(r"\bYouTube Music$"), "https://music.youtube.com/search?q=", ""),
           "youtube": Place("YouTube", re.compile(r"(?:^| - )YouTube$"), "https://www.youtube.com/results?search_query=", "")}
 APP = "spotify.exe"
-PRIVATE = re.compile(r"(?i)\((?:incognito|inkognito|inc\u00f3gnito|in incognito|an\u00f3nima|an\u00f4nima|navigation priv\u00e9e|private)\)|InPrivate")      # no new tab in there by itself
 AT = r"(?: (?:on|in|from|with|using|over|en|auf|sur|em|no|su) (?:the |my )?(?P<{}>youtube music|you ?tube|spotify)(?: app)?)".format
 ASK = re.compile(rf"(?:play|put on){AT('first')} (?P<that>.+)|(?:play|put on|throw on|start playing|listen to|blast)(?: me| us)? (?P<what>.+?){AT('last')}?|(?:put|throw) (?P<it>some .+?) on{AT('end')}?")
 SOME = re.compile(r"^(?:some|something|a little|a bit of|a little bit of)(?: (?:good|nice|more|random))?(?: (?=\w)|$)")
@@ -416,8 +416,8 @@ class Spot:
     def fresh(self, address):
         """A new tab in a browser that is open. Without one the browser is started, and that comes to the front."""
         for x in self.desk.windows():
-            if x["app_name"].casefold() not in reflex.BROWSERS or privacy.names.shut(x["window_id"]) or PRIVATE.search(x["title"]):
-                continue
+            if x["app_name"].casefold() not in reflex.BROWSERS or privacy.names.shut(x["window_id"]) or sent.BOOK.shut(x["window_id"]):
+                continue                        # no new tab in a private one by itself
             page, had = self.at(x)
             if not had:
                 continue                        # a page as an app, or full screen
@@ -447,7 +447,7 @@ class Spot:
                 page.visit(address)
                 return page
             except Stop:                        # without the internet, or on a site that hangs, once more does not help
-                if n == 2 or self.quit() or time.perf_counter() - t > 5 or page.url.startswith("chrome-error") or n and not self.raised(page):
+                if n == 2 or self.quit() or time.perf_counter() - t > 5 or page.url.startswith(pages.ERRORS) or n and not self.raised(page):
                     raise
 
     def raised(self, page):

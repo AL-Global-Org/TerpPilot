@@ -1,0 +1,194 @@
+"""Does it do what was asked for, all of it and no more, and does it say what was really done? See truth.py.
+
+    python lab/asked_test.py        the real planner and window on a pretend program, with a scripted model. No window
+"""
+import json, sys
+from pathlib import Path
+from types import SimpleNamespace as Fake
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
+import knobs, pilot, native, tongue, truth
+good = []
+
+
+def check(name, ok, seen=""): good.append(bool(ok)); print("PASS" if ok else "FAIL", name, "" if ok else f"| {str(seen)[:900]}", flush=True)
+
+
+# ---- his words and the names in a window
+def win(*rows, options=None):
+    return Fake(rows={i: dict(dict(enabled=True), role=r, label=n, **({"selected": v} if type(v) is bool else {"value": v})) for i, (r, n, v) in enumerate(rows)}, options=options or {}, at=dict(window_id=1))
+def extra(goal, i, w, value=None):
+    return truth.extra(goal, dict(do="click", id=i) if value is None else dict(do="set", id=i, value=value), w.rows[i], w)
+guests = win(("RadioButton", "Monday", False), ("RadioButton", "Friday", False), ("Edit", "Seats", "1"), ("CheckBox", "Parking space", False), ("CheckBox", "Lunch", True), ("ComboBox", "Room", "Oak"), options={5: ["Oak", "Elm", "Birch"]})
+says = "Tom's coming on Monday now, and he needs a parking space."
+check("another day than the one he said", '"Monday", not "Friday"' in extra(says, 1, guests) and not extra(says, 0, guests), extra(says, 1, guests))
+check("a number and a box he did not speak of", extra(says, 2, guests, "2") and extra(says, 4, guests) and not extra(says, 3, guests), (extra(says, 2, guests, "2"), extra(says, 4, guests)))
+check("a number he did say, as a word, or as part of a name", not extra("Four of them on Monday", 2, guests, "4") and not extra("Two more seats please", 2, guests, "3"))
+check("another choice of a list than the one he said", extra("Put them into the birch room", 5, guests, "Elm") and not extra("Put them into the birch room", 5, guests, "Birch"))
+check("nothing is said when he names nothing that is there", not extra("Get it ready for Tom", 1, guests) and not extra("Get it ready for Tom", 4, guests))
+check("nothing is said when he means several at once", not extra("Everything but the parking space", 4, guests) and not extra("Untick all of the boxes and tick parking", 4, guests))
+check("what he wants left alone is, and what he wants changed beside it is not", truth.extra("Turn off the spell check but leave the grammar check on", dict(do="menu", path=["Tools", "Check grammar"]), {}, guests)
+      and not truth.extra("Turn off the spell check but leave the grammar check on", dict(do="menu", path=["Tools", "Check spelling"]), {}, guests))
+table = win(("CheckBox", "Paid Row 1", False), ("CheckBox", "Paid Row 2", False), ("CheckBox", "Bridge", False))
+check("the cells of a table are not judged by their names", not extra("Mark the bridge as paid", 0, table))
+
+chores = win(("CheckBox", "Take out the bins", False), ("CheckBox", "Clean the windows", True), ("CheckBox", "Clean the oven", False), ("CheckBox", "Select mail from the oven", False))
+left = lambda goal, now=chores, before=chores, touched=(): [n for n, _ in truth.missing(goal, now, before, touched)]
+both = "The bins are out. The windows aren't clean after all, so untick those."
+check("one of two that was forgotten", left(both, touched={"Clean the windows"}) == ["Take out the bins"], left(both, touched={"Clean the windows"}))
+check("none is when both were done", left(both, touched={"Clean the windows", "Take out the bins"}) == [])
+check("a box that is as he wants it already is not", left("Untick the oven and tick the windows") == [], left("Untick the oven and tick the windows"))
+emptied = win(("CheckBox", "Breakfast", False)); full = win(("CheckBox", "Breakfast", True))
+check("nor one that a saved form has put back", left("With breakfast, and save it", emptied, full) == [])
+check("'without breakfast and garage' wants both off", [truth.wants("A room without breakfast and garage", n) for n in ("Breakfast", "Garage")] == [False, False] and [truth.wants("Turn off spelling and turn on grammar", n) for n in ("Spelling", "Grammar")] == [False, True]
+      and [truth.wants("Show the grid and hide the rulers.", n) for n in ("Grid", "Rulers")] == [True, False])
+check("a name with a no in it is wanted on when he says that name", truth.wants("Disable animations", "Disable animations") and truth.wants("Turn on do not disturb", "Do not disturb") and not truth.wants("Disable animations", "Animations") and not truth.wants("Turn off do not disturb", "Do not disturb"))
+video = win(("Button", "Like this video", False), ("Button", "Like", False), ("Button", "Hall heating", False), ("Button", "Subtitles", True))
+check("a button that stays down needs all of its name", left("I'd like to turn on the subtitles for this video", video, video, {"Subtitles"}) == [] and left("Turn on the heating in the hall and the subtitles", video, video, {"Subtitles"}) == ["Hall heating"], left("I'd like to turn on the subtitles for this video", video, video, {"Subtitles"}))
+check("what he took back is not missed", left("Tick take out the bins. No, the windows.", touched={"Clean the windows"}) == [])
+check("numbers in words", truth.counted("Set it to twenty five, that one, and 7.5") == ["7.5", "25"], truth.counted("Set it to twenty five, that one, and 7.5"))
+days = win(("RadioButton", "Monday", False), ("RadioButton", "Friday", True))
+check("'from Monday to Friday' does not want Monday", left("Move it from Monday to Friday", days, win(("RadioButton", "Monday", False), ("RadioButton", "Friday", False)), {"Friday"}) == [])
+slides = lambda *names: win(*(("ListItem", n, n == "Budget") for n in names))
+check("where it stands in its list is counted", truth.place("Move the budget to the top", slides("Intro", "Budget", "Team"), slides("Intro", "Team", "Budget")) == ("Budget", 2, 3, False)
+      and truth.place("Budget has to come last", slides("Intro", "Team", "Budget"), slides("Budget", "Intro", "Team"))[3] and not truth.place("Open the first one, the budget", slides("Intro", "Budget"), slides("Intro", "Budget")) and not truth.place("Go to the end of the budget", slides("Budget", "Intro"), slides("Budget", "Intro")))
+check("a password is never repeated to him", "hunter2" not in truth.done(dict(do="set", value="hunter2"), dict(label="Password", role="Edit", is_password=True)))
+
+
+# ---- the real planner
+class Form:
+    """A program with choices, boxes and a list, as its driver tells it. ctrl+s does nothing here, and Save says so."""
+    def __init__(s): s.v = dict(day="", seats="1", bins=False, windows=True, note="old", said="Ready"); s.list = ["Intro", "Team", "Budget"]
+    def rows(s):
+        v = s.v; tick = lambda name, on, role="CheckBox": dict(role=role, label=name, selected=on)
+        return [*(tick(d, v["day"] == d, "RadioButton") for d in ("Monday", "Friday")), dict(role="Edit", label="Seats", value=v["seats"]), tick("Take out the bins", v["bins"]), tick("Clean the windows", v["windows"]),
+                dict(role="Edit", label="Note", value=v["note"]), dict(role="Button", label="Save"), dict(role="Button", label="Up"), *(dict(role="ListItem", label=n, selected=n == "Budget") for n in s.list), dict(role="Text", label=v["said"])]
+    def call(s, what, **k):
+        ok = dict(ok=True, ms=1, text="", data={}, image=None); i = int(k["element_token"].split(":")[1]) if k.get("element_token") else None; v = s.v
+        if what == "get_window_state":
+            rows = [dict(r, element_index=n, enabled=True) for n, r in enumerate(s.rows())]
+            return dict(ok, data=dict(snapshot_id="s", tree_markdown="", elements=rows, window_title="Desk", app_name="desk.exe"))
+        if what == "click":
+            if i in (0, 1): v["day"] = ("Monday", "Friday")[i]
+            elif i in (3, 4): v[("bins", "windows")[i - 3]] ^= True
+            elif i == 6: v["said"] = "Saved: " + v["note"]
+            elif i == 7 and (at := s.list.index("Budget")): s.list.insert(at - 1, s.list.pop(at))
+        elif what == "set_value": v[{2: "seats", 5: "note"}[i]] = k["value"]
+        return ok
+
+
+class Model:
+    """Says what it is given to say, and keeps what it was told."""
+    long, name, short, slow, dropped = 10 ** 9, "m", False, True, False
+    def __init__(s, careful, *said): s.careful, s.said, s.asked = careful, list(said), []
+    def ask(s, text, on_text=None, picture=None): s.asked.append(text); on_text((s.said.pop(0) if s.said else '{"do":"fail","say":"no more"}') + "\n"); return {}
+    def drop(s): return True
+    def gone(s): return False
+
+
+pilot.native.options = lambda hwnd, rows: {}
+knobs.put = lambda window, row, value: False                # there is no real window to look into
+native.u = type("U", (), dict(IsWindow=lambda s, h: 1, __getattr__=lambda s, n, u=native.u: getattr(u, n)))()       # but it is still open
+def job(goal, *said, careful=True, yes=False):
+    f, m = Form(), Model(careful, *said); return f, pilot.TerpPilot(f, m, lambda *a: yes).run(goal, pilot.Window(f, 1, 1), 9), m
+click, done = lambda i: json.dumps(dict(do="click", id=i)) + "\n", lambda say="Done.", **x: json.dumps(dict(do="done", expect=[x] if x else [], say=say))
+put = lambda i, v: json.dumps(dict(do="set", id=i, value=v)) + "\n"
+
+f, r, m = job("Tom's coming on Monday now.", click(1) + done(id=1, selected=True), click(0) + done(id=0, selected=True))
+check("the wrong day is not pressed, and the model puts it right by itself", f.v["day"] == "Monday" and r["status"] == "done" and len(m.asked) == 2 and '"Monday", not "Friday"' in m.asked[1], (f.v, r, m.asked[1][:300]))
+f, r, m = job("Tom's coming on Monday now.", *[click(1) + done("Monday it is.", id=1, selected=True)] * 2, done("Monday it is.", id=1, selected=True))
+check("one that insists may have it, but he hears what it is", f.v["day"] == "Friday" and r["say"] == "I chose Friday. I did nothing with Monday, which is off.", (f.v, r))
+f, r, m = job("Tom's coming on Monday now.", click(1) + done(id=1, selected=True), click(0) + done(id=0, selected=True), careful=False); check("a large model is not held up before a press, only before it says done", f.v["day"] == "Monday" and r["status"] == "done" and len(m.asked) == 2 and "speaks of" in m.asked[1], (r, m.asked[1][:300]))
+
+for careful in (True, False):
+    f, r, m = job(both, click(4) + done("Both are right now.", id=4, selected=False), click(3) + done("Both are right now.", id=3, selected=True), careful=careful)
+    check(f"what was forgotten is done after all, careful {careful}", f.v["bins"] and not f.v["windows"] and r["status"] == "done" and len(m.asked) == 2, (f.v, r))
+f, r, m = job(both, click(4) + done("Both are right now.", id=4, selected=False), done("Both are right now.", id=4, selected=False))
+check("he hears what was done and what was not, when the model leaves it", r["status"] == "unproven" and r["say"] == "I turned Clean the windows off. I did nothing with Take out the bins, which is off.", r)
+f, r, m = job("Four seats on Friday.", click(1) + done("Four on Friday.", id=1, selected=True), put(2, "4") + done("Four on Friday.", id=2, value="4"))
+check("a number he said and nobody used is asked about", f.v["seats"] == "4" and r["status"] == "done" and "The user said 4 too" in m.asked[1], (f.v, r))
+f, r, m = job("Four seats on Friday.", *[click(1) + done("Four on Friday.", id=1, selected=True), done("Four on Friday.", id=1, selected=True)]); check("once only, and then the model's word counts", r["status"] == "done" and len(m.asked) == 2, r)
+f, r, m = job(both, click(4) + click(3) + done("Both are right now.", id=3, selected=True)); check("nobody is asked twice when it is all there", len(m.asked) == 1 and r["status"] == "done", (len(m.asked), r))
+
+pilot.TerpPilot.shortcut = lambda *a: dict(ok=True, ms=1, text="")
+keys = '{"do":"key","keys":"ctrl+s"}\n'
+f, r, m = job("Write new into the note and save it.", put(5, "new") + keys + done("It is saved.", id=5, value="new"), click(6) + done("It is saved.", shows="Saved: new"))
+check("a shortcut that did nothing is not called saved: the button is pressed", f.v["said"] == "Saved: new" and r["status"] == "done" and "nobody knows whether this program saves" in m.asked[1], (f.v, r))
+f, r, m = job("Write new into the note and save it.", put(5, "new") + keys + done("It is saved.", id=5, value="new"), done("It is saved.", id=5, value="new"))
+check("and he does not hear that it is saved", r["status"] == "unproven" and r["say"] == "I set Note to new. I pressed ctrl+s, but nothing in the window changed, so I cannot tell whether it worked.", r)
+
+f, r, m = job("Move the budget to the top.", *[click(7) + done("It is first now.", id=8, shows="Budget")] * 2)
+check("moved once is not first yet", f.list[0] == "Budget" and r["status"] == "done" and "number 2 of 3" in m.asked[1], (f.list, r, m.asked[2:]))
+
+real, knobs.menu = knobs.menu, lambda window, path, *a: [["File", "Export as", "PNG"]] if path[-1] == "Export as" else []
+menu = lambda *path: json.dumps(dict(do="menu", path=path)) + "\n"
+two = "Turn on the status bar and export it as a PNG."
+f, r, m = job(two, menu("View", "Status bar") + menu("File", "Export as") + done("Exported.", shows="Ready"), done("Exported.", shows="Ready"))
+check("a menu that was only opened is told as that, with what was done", r["say"] == "I chose View > Status bar. I only opened File > Export as, and chose nothing in it." and r["status"] == "unproven", r)
+f, r, m = job(two, menu("View", "Status bar") + done("Both done.", shows="Ready"), done("Both done.", shows="Ready"))
+check("one of two things is told as that", r["say"] == "I chose View > Status bar. That is all I did." and 'That says nothing about "export it as a PNG"' in m.asked[1], r)
+f, r, m = job("Add the budget to it and send it.", menu("Mail", "Send now") + done("Sent.", shows="Ready"), done("Sent.", shows="Ready"), yes=True)
+check("what went out is not questioned like that", len(r["steps"]) == 1 and len(m.asked) == 2 and "says nothing about" not in m.asked[1], (r, m.asked[1:]))
+f, r, m = job("Open the File menu.", menu("File", "Export as") + done("It is open.", shows="Ready"), done("It is open.", shows="Ready")); check("unless opening it was all he wanted", "only opened" not in r["say"], r)
+
+f, r, m = job("Tick take out the bins and send it.", menu("Mail", "Send now") + done("Sent.", shows="Ready"), click(3) + menu("Mail", "Send now") + done("Sent.", shows="Ready"), yes=True)
+check("after something went out he hears what is missing, and nothing goes out twice", len(m.asked) == 1 and r["status"] == "unproven" and r["say"] == "I chose Mail > Send now. I did nothing with Take out the bins, which is off.", (r, m.asked[1:]))
+for goal in ("Go to the view menu and show the status bar.", "Find the status bar and turn it on.", "Turn on the status bar."):
+    f, r, m = job(goal, menu("View", "Status bar") + done("It is on.", shows="Ready"), done("It is on.", shows="Ready")); check(f"nothing is missing: {goal}", "all that was done" not in m.asked[-1], m.asked[-1][:200])
+f, r, m = job("Pick the budget.", menu("File", "Export as") + click(10) + done("There it is.", id=10, selected=True), done("There it is.", id=10, selected=True)); check("a menu that was only looked into before is no longer the last thing", "only opened" not in r["say"] and all("only opened" not in a for a in m.asked), (r, m.asked[1:]))
+
+class Refuses(Form):
+    def call(s, what, **k):
+        r = super().call(what, **k)
+        if what == "click" and k["element_token"].endswith(":6"): s.v["said"] = "Not saved: a name is missing"
+        return r
+Plain, Form = Form, Refuses
+f, r, m = job("Tick take out the bins and save it.", *[click(6) + done("Saved.", id=6, shows="Save"), done("Saved.", id=6, shows="Save")]); Form = Plain
+check("what the window says against it comes first", "Not saved: a name is missing" in m.asked[1] and "Take out the bins" in m.asked[1] and r["status"] == "unproven" and "the window says: Not saved" in r["say"], (r, m.asked[1][:500]))
+
+class Switches:
+    """A menu that the program draws itself: its ticks can only be read while it is open. broken: choosing does nothing."""
+    def __init__(s, broken=False): s.on, s.broken, s.chosen = {"Check spelling": True, "Check grammar": True}, broken, 0
+    def __call__(s, window, path, *a):
+        window.ticks, window.had = {n for n, on in s.on.items() if on}, None
+        if len(path) == 1: return [["Tools", n] for n in s.on]
+        window.had = s.on[path[1]]; s.chosen += 1; s.on[path[1]] ^= not s.broken; return []
+one = "Turn off the spelling check but leave the grammar check on."; spell = menu("Tools", "Check spelling")
+knobs.menu = m1 = Switches(); f, r, m = job(one, spell + done("Spelling is off.", shows="Off")); check("the tick that is gone is proof enough", r["status"] == "done" and len(m.asked) == 1 and m1.on == {"Check spelling": False, "Check grammar": True}, (r, m1.on))
+knobs.menu = m1 = Switches(); f, r, m = job(one, spell + spell + done("Spelling is off.", shows="Off")); check("a switch is not turned back by choosing it twice", m1.chosen == 1 and r["status"] == "done", (m1.chosen, r))
+knobs.menu = m1 = Switches(broken=True); f, r, m = job(one, spell + done("Spelling is off.", shows="Off"), *[done("Spelling is off.", shows="Off")] * 3); check("a tick that did not change proves nothing", r["status"] != "done" and "Spelling is off" not in r["say"], r)
+knobs.menu = m1 = Switches(); f, r, m = job(one, menu("Tools", "Check grammar") + done(shows="Off"), spell + done("Spelling is off.", shows="Off"))
+check("what he wants left on is not touched", m1.on == {"Check spelling": False, "Check grammar": True} and r["status"] == "done" and "left as it is" in m.asked[1], (m1.on, r))
+knobs.menu = m1 = Switches(); f, r, m = job("Turn on the grammar check.", menu("Tools", "Check grammar") + done("Grammar is on.", shows="On"), *[done("Grammar is on.", shows="On")] * 3)
+check("a switch that is off now is not called on", r["status"] != "done" and r["say"] == "I chose Tools > Check grammar, and in the menu its tick is gone now.", (r, m.asked[1:]))
+
+class Renamed(Switches):
+    """Once it is chosen, it has another name."""
+    def __call__(s, window, path, *a):
+        out = super().__call__(window, path, *a); return [["Tools", "Check nothing"]] if len(path) == 1 and s.chosen else out
+knobs.menu = m1 = Renamed(); f, r, m = job(one, spell + done("Spelling is off.", shows="Off"), *[done("Spelling is off.", shows="Off")] * 3); check("an entry that is gone from the menu proves nothing", r["status"] != "done", r)
+
+twice = "Turn off the spelling check and turn on the grammar check."
+class Off(Switches):
+    def __init__(s): super().__init__(); s.on["Check grammar"] = False
+gram = menu("Tools", "Check grammar")
+knobs.menu = m1 = Off(); f, r, m = job(twice, spell + gram + done("Both are right.", shows="Off"), spell + done("Both are right.", shows="Off")); check("two switches are both read back", r["status"] == "done" and len(m.asked) == 1 and m1.chosen == 2, (r, m1.on))
+knobs.menu = m1 = Off(); f, r, m = job(twice, spell + gram + spell + done("Both are right.", shows="Off")); check("the first of two is not turned back after the second", m1.on == {"Check spelling": False, "Check grammar": True} and r["status"] == "done", (m1.on, r))
+knobs.menu = m1 = Switches(); f, r, m = job("Turn on the grammar check.", gram + '{"do":"look"}', gram + done("Grammar is on.", shows="On"), *[done("Grammar is on.", shows="On")] * 3)
+check("one that was on already and went off can be put right", m1.on["Check grammar"] and m1.chosen == 2, (m1.on, r))
+
+class Guesses(Switches):
+    """It guesses the names of three menus, one after the other."""
+    def __call__(s, window, path, *a):
+        window.ticks, window.had = set(), None
+        there = dict(View=["Turn"], Turn=["Left", "Upside down"], File=["Save a copy as"])[path[-2]]
+        if path[-1] not in there: raise ValueError(f"{path[-1].casefold()!r} is not in this menu. There is: {', '.join(there)}")
+        s.chosen += 1; return []
+knobs.menu = m1 = Guesses(); say = done("Turned and saved.", shows="Ready")
+f, r, m = job("Turn it upside down.", menu("View", "Rotate"), menu("View", "Turn", "180"), menu("File", "Save as"), menu("View", "Turn", "Upside down") + say, say); check("three menus that it had to find out about do not end the job", m1.chosen == 1, r)
+knobs.menu = m1 = Guesses(); f, r, m = job("Turn it upside down.", *[menu("View", "Rotate")] * 8); check("the same guess again and again does", r["status"] == "unverified" and len(m.asked) == 4, (len(m.asked), r))
+knobs.menu = lambda window, path, *a: [["File", "Export as", "PNG"]] if path[-1] == "Export as" else []
+tongue.use("de")
+f, r, m = job("Exportiere es als PNG.", menu("File", "Export as") + done("Exportiert."), done("Exportiert.")); check("in another language as well", r["say"].startswith("Ich habe nur") and "File > Export as" in r["say"], r)
+knobs.menu = real
+
+print(f"{sum(good)} of {len(good)}"); sys.exit(sum(good) != len(good))

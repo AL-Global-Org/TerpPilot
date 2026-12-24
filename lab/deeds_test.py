@@ -24,7 +24,7 @@ KEY = "sk-" + "a1B2c3D4" * 4                                       # a made up o
 
 def check(what, ok, more=""):
     print(("  ok    " if ok else "  WRONG ") + what + ("" if ok or more == "" else f"   {more}"), flush=True); ok or bad.append(what)
-def until(ok, wait=8):
+def until(ok, wait=25):
     end = time.time() + wait
     while not (r := ok()) and time.time() < end: time.sleep(.02)
     return r

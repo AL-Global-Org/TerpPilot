@@ -40,6 +40,8 @@ WRITTEN = {        # as the listener writes it down -> as it should stand in the
     "Did Tom come? No, Anna did.": "Did Tom come? No, Anna did.",
     "It is broken, I mean it.": "It is broken, I mean it.",
     "We can actually make it work by Friday.": "We can actually make it work by Friday.",
+    "We said Tuesday but I can actually make it Wednesday.": "We said Tuesday but I can actually make it Wednesday.",
+    "I asked for two and you said no make it one.": "I asked for two and you said no make it one.",
     "This is a test. No, make that a priority.": "This is a test. No, make that a priority.",
     "I love it. Actually, it's Friday already.": "I love it. Actually, it's Friday already.",
     "Please make that happen today.": "Please make that happen today.",

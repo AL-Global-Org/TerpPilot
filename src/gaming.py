@@ -20,13 +20,14 @@ from native import u
 from pc import Trouble, keep
 
 wants = dict(games=True, brief=True, duck=True, quiet=True)         # the switches in the settings
+live = dict(hand=True)                      # one more: while he streams, a yes to what cannot be taken back is given by hand, see app.py
 GAME = ("it is a game, and in a game nothing is ever pressed, typed or read. What it shows can only be looked at: think, needs picture. Every other window works as usual")
 NO = "That's a game, and I never press or type in one. If it isn't, say: this is not a game."
 TONE = (" It is a game and they are playing. Until you are told that they stopped: one short sentence at a time, fifteen words at most, and only when they talk to you or you are given something to say. "
         "A question that needs their yes is still asked in full.")
 SHOPS = re.compile(r"\\(?:steamapps\\common|epic games|riot games|xboxgames|gog games|gog galaxy\\games|ubisoft game launcher\\games|ea games|origin games|roblox\\versions)\\", re.I)
 # On one of these lists or in one of these folders, and still no game. Roblox Studio is in both
-TOOLS = re.compile(r"(?:chrome|msedge|brave|firefox|vivaldi|opera\w*|arc|explorer|applicationframehost|code|cursor|discord|spotify|vlc|mpv|powerpnt|obs(?:32|64)|streamlabs.*|steam|steamwebhelper|epic(?:games|web).*|"
+TOOLS = re.compile(r"(?:chrome|chromium|msedge|brave|firefox|zen|librewolf|waterfox|floorp|vivaldi|opera\w*|arc|explorer|applicationframehost|code|cursor|discord|spotify|vlc|mpv|powerpnt|obs(?:32|64)|streamlabs.*|steam|steamwebhelper|epic(?:games|web).*|"
                    r"riotclient.*|ealauncher|eadesktop|upc|ubisoftconnect|galaxyclient|battle\.net|robloxstudio.*|blender.*|unity|unityhub|unrealeditor|ue4editor|godot.*|gamemaker.*|rpgm[vz]|aseprite|krita|sharex|soundpad|losslessscaling|wallpaper.*|vrmonitor|vrserver)", re.I)
 MANY = {"java", "javaw", "python", "pythonw", "electron", "nw"}         # one name, many programs: these go by their whole path
 INSIDE = {"click", "tab", "scroll", "roll", "pace", "item", "erase", "list", "full", "unfull"}       # short commands that press something in the window in front
@@ -339,6 +340,8 @@ class Gaming:
     def stream(self):
         live = self.obs.live()
         began, self.on_air = live and not self.on_air, live
+        air = getattr(self.host, "addons", {}).get("veil")
+        hid = air.streams(live) if air else ""          # said together: a second line in the bar would take the place of this one
         if began and (viewers := getattr(self.host, "onair", None)):
             viewers.began()                     # which title they see
         if began and wants["quiet"]:
@@ -351,17 +354,19 @@ class Gaming:
                     q.put(q.ON)
                 if self.old.get("quiet"):
                     hush = " Windows' pop-ups are off until you stop."
-                if hush or seen:
-                    self.host.push(t="note", text=f"You are live.{hush}{seen}")
+                if hush or seen or hid:
+                    self.host.push(t="note", text=f"You are live.{hush}{seen}{hid}")
             except Exception as e:
                 self.host.log("note", text=f"do not disturb: {e!r}"[:200])
-                self.host.push(t="note", text=f"You are live, and I could not turn Windows' pop-ups off.{seen}")
+                self.host.push(t="note", text=f"You are live, and I could not turn Windows' pop-ups off.{seen}{hid}")
         elif self.old.get("quiet") and not (live and wants["quiet"]):
             q = self.quiet()
             if q.get() == q.ON:                 # he may have switched it himself since
                 q.put(self.old["quiet"])
                 self.host.push(t="note", text="Windows' pop-ups are back on")
             self.note("quiet", None)
+        if hid and not wants["quiet"]:
+            self.host.push(t="note", text=f"You are live.{hid}")
 
     # ---- what he says
     def quick(self, text, window):

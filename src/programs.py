@@ -368,7 +368,7 @@ PICK = re.compile(rf"(?:(?:install|update|uninstall|remove|take|i (?:mean|want))
 
 class Programs:
     DO, PAGE, WHOLE = {"program"}, ("work",), True          # WHOLE: his words as he wrote them, because "Notepad++" is not Notepad
-    PROMPT = '''{"do":"program","act":"install","name":"VLC"}  or remove, update (name "all"), updates (lists them). It asks itself'''
+    PROMPT = '''{"do":"program","act":"install","name":"VLC"}  or act remove, update (name "all"), updates (lists them). It asks itself'''
 
     def __init__(self, host):
         self.host, self.home, self.jobs, self.lock, self.busy_, self.closed = host, Path(host.data), [], threading.Lock(), False, False

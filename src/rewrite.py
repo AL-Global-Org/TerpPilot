@@ -25,7 +25,7 @@ import words
 MOST = 12_000               # letters. More takes a model too long to write again
 
 # ---- is it an order? ------------------------------------------------------------
-FRONT = re.compile(r"^(?:(?:please|can you|could you|would you|will you|i want you to|i'd like you to|i want|i need|let's|go ahead and|okay|ok|now|hey|terp|terp ?pilot|terp|so|and|just|no|actually|wait) )+")
+FRONT = re.compile(r"^(?:(?:please|can you|could you|would you|will you|i want you to|i'd like you to|i want|i need|let's|go ahead and|okay|ok|now|hey|terp ?pilot|terp|so|and|just|no|actually|wait|uh|um) )+")
 END = re.compile(r"(?: (?:please|now|for me|thanks|thank you|instead))+$")
 IT = (r"(?:(?:all of |the rest of )?(?:this|that|it|these|those|them|everything)|(?:the|this|that|these|those|my)(?: (?:marked|selected|highlighted|whole|entire))?"
       r" (?:text|part|bit|sentences?|paragraphs?|lines?|words?|phrase|message|e?-?mail|notes?|list|title|answer|reply|post|tweet|comment|draft|section|passage|wording|selection))")

@@ -1,0 +1,214 @@
+"""Brings the copy of some folders up to date. Windows' scheduler starts it, so TerpPilot need not run and nothing else of it is loaded.
+
+    pythonw copies.py data/backups/3.json
+
+Nothing is ever deleted there. A file that has changed is copied beside the old one first, and then the old one goes to "Earlier versions", which keeps the last one of each.
+What came of it stands in 3.result.json beside the plan. backup.py makes the plans and tells him.
+"""
+import ctypes as c
+import json
+import os
+import platform
+import shutil
+import stat
+import sys
+import time
+import zlib
+from ctypes import wintypes as w
+from pathlib import Path
+
+k = c.WinDLL("kernel32", use_last_error=True)
+k.CopyFileExW.argtypes = [w.LPCWSTR, w.LPCWSTR, c.c_void_p, c.c_void_p, c.c_void_p, w.DWORD]
+LINKS = 0xA0000003, 0xA000000C                  # a folder that is really somewhere else
+EARLIER = "Earlier versions"
+SKIP = {"desktop.ini", "thumbs.db"}
+FULL, NOT_READY = {39, 112}, {21, 53, 55, 59, 64, 67, 433, 1117, 1167, 1231}        # what Windows says when the disk is full, and when the drive or the network is gone
+
+
+class Away(Exception):
+    """Why nothing (more) can be copied, for him."""
+
+
+def long(path):
+    """A full path as Windows takes it at any length, and with names it would change, such as one that ends in a dot."""
+    return path if path.startswith("\\\\?\\") else "\\\\?\\UNC" + path[1:] if path.startswith("\\\\") else "\\\\?\\" + path
+
+
+def volume(path):
+    """(number, name) of the drive this is on: the number stays with a drive, its letter does not. None if there is no such drive now."""
+    k.SetErrorMode(1)                           # no "insert a disk" window
+    name, number = c.create_unicode_buffer(261), w.DWORD()
+    root = os.path.splitdrive(os.path.abspath(path))[0] + "\\"
+    return (number.value, name.value) if k.GetVolumeInformationW(root, name, 261, c.byref(number), None, None, None, 0) else None
+
+
+def find(plan):
+    """The folder or drive he named, and the one for the copies in it, as they are now. Never onto another drive that happens to have the same letter."""
+    root, want = plan["root"], plan.get("drive")
+    if want and want[0] and (volume(root) or [None])[0] != want[0]:
+        here = [f"{x}:" for i, x in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ") if i > 1 and k.GetLogicalDrives() >> i & 1]
+        now = next((d for d in here if (volume(d + "\\") or [None])[0] == want[0]), None) if root[1:2] == ":" else None
+        if not now:
+            raise Away(f"{plan['where']} was not connected")
+        root = now + root[2:]
+    if not os.path.isdir(long(root)):
+        raise Away(f"{plan['where']} was not there")
+    return root, os.path.join(root, plan["below"]) if plan["below"] else root
+
+
+def part(plan):
+    """What a file is called there until it is whole. Every plan has a name of its own: two can be due at the same hour, for the same drive."""
+    return f"unfinished {zlib.crc32(json.dumps([platform.node(), plan['id'], plan['from']]).encode()):08x}.terppilot"
+
+
+def walk(top, not_in, left):
+    """Every file below, as (path from the top, what Windows says about it). Links are not followed: some lead in circles."""
+    todo = [""]
+    while todo:
+        rel = todo.pop()
+        try:
+            with os.scandir(long(os.path.join(top, rel))) as here:
+                for e in here:
+                    s, name = e.stat(follow_symlinks=False), os.path.join(rel, e.name)
+                    if s.st_reparse_tag in LINKS:
+                        continue
+                    if stat.S_ISDIR(s.st_mode):
+                        if os.path.normcase(os.path.join(top, name)) != not_in:
+                            todo.append(name)
+                    elif e.name.casefold() not in SKIP and not e.name.startswith("~$"):         # Word's own mark beside an open document
+                        yield name, s
+        except OSError as e:
+            left.append((os.path.join(top, rel), why(e)))
+
+
+def why(e):
+    return {2: "it was gone by then", 3: "it was gone by then", 5: "Windows does not allow it", 32: "another program has it open", 33: "another program has it open", 223: "it is too big for that drive", 6002: "it is encrypted"}.get(getattr(e, "winerror", 0), e.strerror or str(e))
+
+
+def like(a, b):
+    """Is b the copy of a? An older kind of drive keeps the time in steps of two seconds, and is an hour off when the clocks change."""
+    apart = abs(a.st_mtime - b.st_mtime)
+    return a.st_size == b.st_size and (apart <= 2 or abs(apart - 3600) <= 2 and b.st_mtime % 2 == 0)
+
+
+def look(path):
+    try:
+        return os.stat(long(path), follow_symlinks=False)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def swap(old, new):
+    """Moves it, also over one that is marked as read-only."""
+    if os.path.lexists(new):
+        os.chmod(new, stat.S_IWRITE)
+    os.replace(old, new)
+
+
+def copy(src, dst, base, name, part):
+    """One file: whole or not at all. What stood there before goes to the earlier versions."""
+    part, old = long(os.path.join(base, part)), long(os.path.join(base, EARLIER, name))
+    for _ in range(2):
+        before = os.stat(long(src))
+        if os.path.lexists(part):
+            os.chmod(part, stat.S_IWRITE)
+        if not k.CopyFileExW(long(src), part, None, None, None, 0):
+            raise c.WinError(c.get_last_error())
+        after = os.stat(long(src))
+        if (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns) and like(after, os.stat(part)):
+            break
+    else:
+        raise OSError(0, "it was being written to")
+    os.makedirs(long(os.path.dirname(dst)), exist_ok=True)
+    if os.path.lexists(long(dst)):
+        os.makedirs(os.path.dirname(old), exist_ok=True)
+        swap(long(dst), old)
+    os.replace(part, long(dst))
+
+
+def run(plan, tell=lambda **more: None):
+    """Gives what came of it. Raises Away when nothing could be copied, or no more."""
+    (root, base), r, left, todo, need = find(plan), dict(new=0, changed=0, same=0, newer=0, cloud=0, bytes=0), [], [], 0
+    for top, name in plan["from"]:
+        if not os.path.isdir(long(top)):
+            left.append((top, "the folder was not there"))
+            continue
+        for rel, s in walk(top, os.path.normcase(base), left):
+            dst = os.path.join(base, name, rel)
+            try:
+                there = look(dst)
+            except OSError as e:
+                left.append((os.path.join(top, rel), why(e)))
+                continue
+            if there and like(s, there):
+                r["same"] += 1
+            elif there and there.st_mtime > s.st_mtime + 2:         # he worked on the copy: that one stays
+                r["newer"] += 1
+            elif s.st_file_attributes & 0x401000:                   # only in the cloud: copying would download it
+                r["cloud"] += 1
+            else:
+                todo.append((os.path.join(top, rel), dst, os.path.join(name, rel), s.st_size, bool(there)))
+                need += s.st_size
+    if len([x for x in left if x[1] == "the folder was not there"]) == len(plan["from"]):
+        raise Away("the folder to back up was not there")
+    free = shutil.disk_usage(long(root)).free
+    if need and need > free - (64 << 20):
+        raise Away(f"there was not enough room: it takes {need / 2**30:.1f} GB and {free / 2**30:.1f} are free")
+    if todo:
+        os.makedirs(long(base), exist_ok=True)
+    said = time.time()
+    for src, dst, name, size, had in todo:
+        try:
+            copy(src, dst, base, name, part(plan))
+            r["changed" if had else "new"] += 1
+            r["bytes"] += size
+        except OSError as e:
+            code = getattr(e, "winerror", 0) or 0
+            done = f" after {r['new'] + r['changed']:,} of {len(todo):,} files"
+            if code in FULL and size >= 0xFFFFFFFF and shutil.disk_usage(long(root)).free > size:
+                code, e = 0, OSError(0, "it is too big for that drive")         # an older kind of drive takes no file over 4 GB
+            if code in FULL:
+                raise Away("the drive was full" + done)
+            if code in NOT_READY or not os.path.isdir(long(base)):
+                raise Away(f"{plan['where']} went away" + done)
+            left.append((src, why(e)))
+        if time.time() - said > 5:
+            said = time.time()
+            tell(done=r["new"] + r["changed"], of=len(todo))
+    return dict(r, left=left[:50], missing=len(left))
+
+
+def write(path, d):
+    """The old file or the new one, never half of one."""
+    new = path.with_suffix(".new")
+    new.write_text(json.dumps(d, ensure_ascii=False), "utf-8")
+    for again in range(10):
+        try:
+            return os.replace(new, path)
+        except PermissionError:                 # somebody is reading it
+            if again == 9:
+                raise
+            time.sleep(.1)
+
+
+def main(file):
+    plan, out = json.loads(Path(file).read_text("utf-8")), Path(file).with_suffix(".result.json")
+    now = dict(began=time.time(), pid=os.getpid())
+    write(out, now)
+    try:
+        now.update(run(plan, lambda **more: write(out, dict(now, **more))))
+    except Away as e:
+        now["trouble"] = str(e)
+    except Exception as e:
+        now["trouble"] = f"something went wrong ({e})"[:200]
+    now.pop("pid")
+    write(out, dict(now, ended=time.time()))
+    if ("trouble" in now or now["missing"]) and plan.get("bell"):       # in a minute, unless TerpPilot runs and tells him itself: then it takes this off Windows' list
+        import bell
+        text = now.get("trouble") or f"{now['missing']:,} files could not be copied"
+        bell.Bell(Path(file).parent.parent, "backup").keep({f"{plan['id']}-{int(now['began'])}"[-16:]: (time.time() + 60, f"The backup of {plan['what']} did not work", text[:1].upper() + text[1:] + ".", False)})
+    return 2 if "trouble" in now else 1 if now["missing"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]) if len(sys.argv) == 2 else __doc__)

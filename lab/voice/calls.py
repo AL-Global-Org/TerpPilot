@@ -45,6 +45,11 @@ class Call:
         self.early, k = [], len(self.log); t = self.until(lambda m: m["t"] == "clip end", 25); self.early = self.log[k:-1]; return t
 
     def result(self, wait=30): return self.until(lambda m: m["t"] == "result", wait)
+    def done(self, there, wait=60):
+        """When the result came with which it is there. One request can be taken for two, and on a full PC the second result comes long after the first: so it is asked for what is there, not for the time."""
+        end, b = time.time() + wait, None
+        while not (ok := there()) and time.time() < end: b = self.result(.25) or b
+        return b or ok and self.result(10) or None
     def last(self, kind): return next((m for t, m in reversed(self.log) if m["t"] == kind), {})
     def silence(self, wait=20): return self.until(lambda m: m["t"] == "said" and m["final"], wait)
     def first_sound(self, after): return next((round(1000 * (t - after)) for t, m in self.log if m["t"] == "sound on" and t > after), None)
@@ -74,12 +79,12 @@ def edit(c):
 def breath(c):
     """He stops for a moment in the middle. One request or two: nothing of it may get lost, however early it began to think."""
     a = c.play("breath"); there = lambda: mat(c.orders())[2:4] == (5, "Urgent")
-    b = c.result(); b = b if there() else c.result(12); return there(), dict(done_ms=round(1000 * (b - a)) if b else None, jobs_seen=sum(m["t"] == "job" for _, m in c.log))
+    b = c.done(there); return there(), dict(done_ms=round(1000 * (b - a)) if b else None, jobs_seen=sum(m["t"] == "job" for _, m in c.log))
 
 def mind(c):
     """And here he changes his mind in the middle."""
     a = c.play("mind"); there = lambda: any(o[1] == "Monitor arm" and o[2] == 4 for o in c.orders())
-    b = c.result(); b = b if there() else c.result(12); return there(), dict(done_ms=round(1000 * (b - a)) if b else None, jobs_seen=sum(m["t"] == "job" for _, m in c.log))
+    b = c.done(there); return there(), dict(done_ms=round(1000 * (b - a)) if b else None, jobs_seen=sum(m["t"] == "job" for _, m in c.log))
 
 def add(c):
     a = c.play("add"); b = c.result(); c.silence()
@@ -104,7 +109,7 @@ def stop(c):
 def both(c):
     """Two things in one breath. The first was once taken for chatter, and only the second was done."""
     a = c.play("both"); there = lambda: any(o[1] == "Monitor arm" and o[2] == 3 for o in c.orders()) and mat(c.orders())[3] == "Urgent"
-    b = c.result(); b = b if there() else c.result(12); return there(), dict(done_ms=round(1000 * (b - a)) if b else None)
+    b = c.done(there); return there(), dict(done_ms=round(1000 * (b - a)) if b else None)
 
 def sketch(c):
     """It has to look and think first, and then draw. The one that thinks cannot draw, and used to say so."""
@@ -251,7 +256,7 @@ def back(c):
     opened = lambda m: m["t"] == "open"
     c.s.push(t="again"); one = c.until(opened, 20); time.sleep(1.2)
     c.s.push(t="toggle"); c.s.push(t="toggle"); two = c.until(opened, 20); time.sleep(2)
-    a = c.play("read"); b = c.result(); c.silence()
+    a = c.play("read"); b = c.result(); c.spoken(a, "Theo") is None and c.until(lambda m: m["t"] == "said" and "Theo" in m["text"], 20)      # small talk before it is not the answer
     return bool(one and two) and c.spoken(a, "Theo") is not None, dict(answer_heard_ms=c.spoken(a, "Theo"), done_ms=round(1000 * (b - a)) if a and b else None)
 
 def quiet(c):
@@ -262,8 +267,8 @@ def quiet(c):
     return [(x, int(y)) for x, y in did] == [("volume", 30)], dict(done_ms=round(1000 * (b - a)) if b else None, did=did)
 
 def note(c):
-    c.play("note"); c.result(); c.silence(); f = c.s.session.data / "feedback.md"
-    return f.exists() and "price" in f.read_text("utf-8"), dict(wrote=f.read_text("utf-8")[-700:] if f.exists() else None)
+    f = c.s.session.data / "feedback.md"; there = lambda: f.exists() and "price" in f.read_text("utf-8")
+    c.play("note"); c.done(there); return there(), dict(wrote=f.read_text("utf-8")[-700:] if f.exists() else None)
 
 def same_words(told, said):
     """How much of what it was given it said as it stood."""
@@ -424,7 +429,7 @@ def main():
         record("calls", rows, test="lab/voice/calls.py", model=use["brain"].get("model") or use["brain"]["use"], voice=use["voice"]["use"], tasks=len(names))       # a call that never came counts as well
         for p in (window, ink): subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
         server.session.close(); time.sleep(1); shutil.rmtree(profile, ignore_errors=True)
-        import os; os._exit(0)
+        import os; sys.stdout.flush(); os._exit(good < len(names))             # into a file nothing would be written otherwise, and a wrong call was no failure
 
 
 if __name__ == "__main__":

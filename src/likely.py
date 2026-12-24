@@ -119,6 +119,15 @@ class Judge:
             at += len(mine)
         return float(np.log(got).sum()), each
 
+    def times(self, said, seconds):
+        """From when to when each word of a sentence was said, in the sound that was heard last, which is so many seconds long."""
+        ids = [self.tokens.encode(" " + w) for w in said]
+        first = {}
+        for token, at in self.net.align(self.last.sound, self.tokens.sot_sequence, [sum(ids, [])], [min(3000, int(100 * seconds))])[0].alignments:
+            first.setdefault(token, .02 * at)
+        ends = np.cumsum([0] + [len(x) for x in ids])
+        return [(w, first[a], first.get(b, seconds)) for w, a, b in zip(said, ends[:-1], ends[1:])]
+
     def pieces(self, name):
         return len(self.tokens.encode(" " + name))
 

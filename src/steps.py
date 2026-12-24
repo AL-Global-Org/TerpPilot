@@ -182,6 +182,7 @@ class Flow:
 
     def __init__(self, text):
         self.text, self.over, self.bad, self.news = text, False, "", threading.Condition()
+        self.may = None                         # looks at all of it up to the last whole word, before that goes in. It raises when it must not
 
     def more(self, text):
         with self.news:
@@ -195,12 +196,17 @@ class Flow:
 
     def pieces(self, check=lambda: None):
         """What is new, again and again, until it is over. check raises when nobody wants it any more."""
-        at = 0
+        at = seen = 0
         while True:
             with self.news:
-                if len(self.text) == at and not self.over:
+                if len(self.text) == seen and not self.over:
                     self.news.wait(.05)
-                piece, over = self.text[at:], self.over
+                text, over = self.text, self.over
+            seen, piece = len(text), text[at:]
+            if self.may and piece:
+                piece = piece if over else re.sub(r"[\w.%+@-]+\Z", "", piece, flags=re.A)          # languages without spaces need not wait
+                if piece:
+                    self.may(text[:at + len(piece)])
             check()
             if piece:
                 at += len(piece)

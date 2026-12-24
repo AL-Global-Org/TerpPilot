@@ -32,6 +32,9 @@ import win32job
 import pc
 import plain
 import accounts
+import agentlog
+import disguise
+import sent
 import parts
 import deeds
 import envelope
@@ -345,6 +348,7 @@ def broken(path):
 
 
 AGAIN = "Say try again, and it goes on from there."
+LOST = "It was asked for at a private window, so what it was to do is not kept. Say the whole job again."
 WHY = ((r"/login|logged in|oauth|authentication_error|invalid api key", "Claude is signed out on this PC. Sign in to Claude Code, then say try again."),
        (r"hit your|usage limit|limit reached|credit balance", "Your Claude plan is used up for now{}. Say try again then, and it goes on from there."),
        (r"prompt is too long|context (?:length|window|limit)", "The job was too big for one agent. Give it to a team, or ask for a smaller part."),
@@ -408,8 +412,12 @@ class Claude:
         self.send(type="control_request", request_id=what, request=dict(subtype=what, **more))
 
     def tell(self, text):
+        if self.worker:
+            self.worker.log.tell(text)
         n = str(uuid.uuid4())
         self.unread.add(n)
+        if self.worker:
+            sent.BOOK.agent(self.worker, "told", text)
         self.send(type="user", uuid=n, message=dict(role="user", content=[dict(type="text", text=text)]))
 
     def read(self):
@@ -476,6 +484,12 @@ class Claude:
         self.box.leave()
 
 
+def came(content):
+    """What a tool gave back, as text."""
+    rows = content if isinstance(content, list) else [dict(type="text", text=content)]
+    return "\n".join(str(x.get("text") or "") if x.get("type") == "text" else f"(a {x.get('type') or 'part'}, {len(json.dumps(x)):,} characters)" for x in rows if isinstance(x, dict))
+
+
 # ---- one job ------------------------------------------------------------------
 NO = "He said no, or did not answer. Do not try another way. Go on without it, and say at the end what was left out."
 BUSY = ("working", "needs_you")
@@ -488,7 +502,7 @@ TOUCHY = re.compile(r"\b(?:up ?load|send|publish|post|e-?mail|deletes?|erase|rem
 # And whatever reaches for his own things: "check this page" is no word about his documents.
 REACH = re.compile(r"\b(?:his|her|their|the user's|my|all|every|any) (?:\w+ ){0,2}?(?:files?|folders?|documents?|pictures|photos|e?mails?|messages|chats?|contacts?|calendar|address|accounts?|history|notes|keys)\b|"
                    r"\b(?:files|folders|everything) (?:in|on|from|under)\b|\b(?:in|on|from|to|under|up|of|through) (?:the |his |my )?(?:documents|downloads|desktop)\b|\b(?:onedrive|dropbox|appdata|registry|(?:shared|usb|network) drive)\b|\bwhere (?:he|she|the user) lives\b", re.I)
-MINE = re.compile(r"(?i)\b(?:files?|folders?|documents?|downloads|desktop|pictures|photos|e?mails?|messages|chats?|contacts?|notes)\b")
+THEIRS = re.compile(r"(?i)\b(?:files?|folders?|documents?|downloads|desktop|pictures|photos|e?mails?|messages|chats?|contacts?|notes)\b")
 WANTS = re.compile(r"\b(?:agents?|background|team|swarm|research|look into|find out|work on|meanwhile|while i|make|write|build|create|sort|compare|check|summari[sz]e|again|continue|shorter|longer)\b", re.I)
 
 
@@ -499,18 +513,23 @@ class Worker:
         self.id, self.state, self.step, self.result, self.details, self.files = uuid.uuid4().hex[:8], "queued", "Waiting for a free place", "", "", []
         self.named, self.begun, self.ended, self.first, self.resting, self.nudged, self.killed = folder, None, None, None, False, False, False
         self.looks, self.runs = looks, []               # looks: it only checks another agent's work. Its runs are what is believed about the tests
-        self.claude, self.kids, self.jobs, self.kept, self.yes, self.changed = None, [], set(), {}, set(), []
+        self.claude, self.kids, self.jobs, self.kept, self.yes, self.changed, self.clocks = None, [], set(), {}, set(), [], []
+        self.log, self.shut = agentlog.Turn(said, ask), False           # what it is told and what comes of it, for the page Agents. shut: a private window was in view, in a job of it before this one
         self.order = boss.order if boss else getattr(undo.past(team.host), "job", None)
         self.hosts = set(re.findall(r"[\w-]+(?:\.[\w-]+)+", ask.lower()))
         self.over, self.lock, self.sent, self.later = threading.Event(), threading.RLock(), 0.0, None
         self.seen, self.looked, self.checked = links(f"{ask} {said}"), {}, False       # web addresses that really turned up, the tool calls that count for that, and whether its result was sent back once
         self.tries, self.half, self.did, self.had, self.saving = 0, False, [], [], threading.Lock()      # for going on after it was cut off
+        self.private = bool(boss and boss.private) or sent.BOOK.here()          # he asked for it at a private window of a browser: it stands in no file and on no page
         self.steps, self.tokens, self.most, self.turn = 0, 0, dict(minutes=60, steps=300), None          # what it used, what it may use, and the answer that is being counted
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "job"
         base = boss.own / "parts" / slug if boss else WORK / f"{datetime.date.today()}-{slug}"
         self.own, n = base, 2
         while self.own.exists():
             self.own, n = Path(f"{base}-{n}"), n + 1
+
+    model = property(lambda self: DEFAULT if self.light else THINKER)
+    known = property(lambda self: "A private one" if self.private else self.name)       # what a file may call it
 
     # -- what he sees --
     def card(self):
@@ -549,8 +568,10 @@ class Worker:
             with self.saving:                           # looked up in here too, or an older state could be written over a newer one
                 d = {n: getattr(self, n) for n in "id name ask said light lead looks state result details begun ended tries".split()}
                 d.update(guide=self.guide[1], folder=str(self.named or ""), own=str(self.own), files=[str(f) for f in self.files], changed=[str(f) for f in self.changed], kept=[[str(a), str(b or "")] for a, b in list(self.kept.items())],
-                         had=self.had + [x.report() for x in self.kids if x.state == "done"], did=self.did + [x for kid in self.kids for x in kid.did], by=self.team.me, home=self.team.home,
+                         had=self.had + [x.report() for x in self.kids if x.state == "done"], did=self.did + [x for kid in self.kids for x in kid.did], by=self.team.me, home=self.team.home, shut=self.shut or self.log.shut,
                          open=[[str(x.own), claude.box.text] for x in [self, *self.kids] if (claude := x.claude) and claude.box])
+                if self.private:
+                    d.update(name=self.known, private=True, ask="", said="", result="", details="", had=[], did=[])
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.with_suffix(".new").write_text(json.dumps(d), "utf-8")
                 os.replace(file.with_suffix(".new"), file)
@@ -567,6 +588,8 @@ class Worker:
         x = cls(team, d["name"], d["ask"], light=d["light"], folder=folder, lead=d["lead"], said=d["said"], guide=({}, d.get("guide") or ""), looks=d.get("looks"))
         for n in "id state result details begun ended tries had did".split():
             setattr(x, n, d[n])
+        x.private = bool(d.get("private"))
+        x.shut = bool(d.get("shut"))
         x.own, x.files, x.changed = Path(d["own"]), [Path(f) for f in d["files"]], [Path(f) for f in d["changed"]]
         x.kept = {Path(a): Path(b) if b else None for a, b in d["kept"]}
         x.seen.update(links(" ".join(d["had"])))
@@ -604,6 +627,7 @@ class Worker:
             self.step = dict(done="Done", failed="Did not work out", stopped="Stopped")[state]
         if state != "done":
             self.kill()
+        self.log.end("\n".join([x for x in (result, self.details) if x and state == "done"] + [str(f) for f in self.files]), "" if state == "done" else result, self.tokens)
         self.save()
         for kid in sorted(self.kids, key=lambda x: x.state != "queued"):
             kid.stop()
@@ -617,7 +641,7 @@ class Worker:
     def begin(self):
         try:
             self.own.mkdir(parents=True, exist_ok=True)
-            if self.named and not self.said_folder() and not self.ask_him(f"Let {self.name} {'read this folder and test a copy of it' if self.looks else 'work in this folder'}", str(self.named)):
+            if self.named and not self.said_folder() and not self.ask_him(*self.enters()):
                 return self.close_with("stopped", "You said no to the folder.")
             claude = self.team.take(3 if self.lead else 1)          # a team needs several soon
             with self.lock:
@@ -650,7 +674,7 @@ class Worker:
                     order += "Parts that are finished; hand out only what is missing, if anything:\n" + "\n\n".join(self.had) + "\n"
             claude.tell(order + time.strftime("Today is %A, %B %d, %Y."))
         except Exception as e:
-            self.team.log(f"{self.name}: {e!r}")
+            self.team.log(f"{self.known}: {type(e).__name__ if self.private else repr(e)}")
             self.fail(big(str(e)) + "." if type(e) in (RuntimeError, pc.Trouble) and str(e) else sorry(e))
 
     def taught(self):
@@ -671,7 +695,7 @@ class Worker:
                 return False
             self.claude = claude.worker = None
             self.tries, self.half, self.state, self.nudged, self.resting, self.step = 1, True, "working", False, False, "Picking up where it left off"
-        self.team.log(f"{self.name}: Claude Code ended, once more")
+        self.team.log(f"{self.known}: Claude Code ended, once more")
         for job in list(self.jobs):
             end(job)
         for kid in self.kids:
@@ -681,6 +705,10 @@ class Worker:
         self.card()
         threading.Thread(target=self.begin, daemon=True).start()
         return True
+
+    def enters(self):
+        """The question before it may use a folder of his."""
+        return f"Let {self.name} {'read this folder and test a copy of it' if self.looks else 'work in this folder'}", str(self.named)
 
     def said_folder(self):
         """Did he name that folder himself? Else he is asked: the words may have come from a page."""
@@ -703,21 +731,27 @@ class Worker:
             for b in e["message"]["content"]:
                 if b["type"] == "tool_use":
                     a = b["input"]
+                    self.log.tool(b["id"], b["name"], a)
                     if b["name"] in ("WebSearch", "WebFetch") or b["name"] in ("Read", "Grep") and not inside(a.get("file_path") or a.get("path") or self.own, self.own):
                         self.looked[b["id"]] = str(a.get("url") or "")
                     self.note(self.words(b["name"], b["input"]) or self.step)
                     self.stepped(b["name"])
+                    sent.BOOK.agent(self, "asked", f"{b['name'].removeprefix('mcp__pc__')}: {json.dumps(a, ensure_ascii=False)}", b["id"])
                 elif b["type"] == "text" and b["text"].strip() and self.state in BUSY:
                     self.result = b["text"].strip()[:600]
+                    sent.BOOK.agent(self, "wrote", b["text"].strip())
         elif kind == "user":
             content = e.get("message", {}).get("content", "")
             self.hosts.update(re.findall(r"https?://([\w.-]+)", json.dumps(content)[:400_000].lower()))
             for b in content if isinstance(content, list) else ():
+                if b.get("type") == "tool_result":
+                    sent.BOOK.agent(self, "back", came(b.get("content")), b.get("tool_use_id"))
+                self.log.got(b.get("tool_use_id"), b.get("is_error"))
                 if b.get("tool_use_id") in self.looked and not b.get("is_error"):
                     self.seen.update(links(self.looked[b["tool_use_id"]] + " " + json.dumps(b.get("content"), ensure_ascii=False)[:400_000]))
         elif kind == "result" and self.state in BUSY and not self.claude.unread:
             if e.get("is_error"):
-                self.team.log(f"{self.name}: {e.get('result')}")
+                self.team.log(f"{self.known}: {'it failed' if self.private else e.get('result')}")
                 self.fail(sorry(e.get("result")))
             elif not self.nudged:
                 self.nudged = True
@@ -791,6 +825,8 @@ class Worker:
             self.save()
 
     def tell(self, text):
+        if not self.ask:
+            raise pc.Trouble(LOST)
         for kid in self.kids:
             if kid.state in BUSY:
                 kid.tell(text)
@@ -809,10 +845,14 @@ class Worker:
                     self.ask = f"You did this job for him before: {self.ask}\nIts result: {self.result} {self.details}\nIts files: {', '.join(map(str, self.files)) or 'none'}\nNow he says: {text}"
                 self.state, self.ended, self.begun, self.step, self.nudged = "working", None, time.time(), "Starting again", False
                 self.first, self.killed, self.steps, self.tokens = None, False, 0, 0
+                self.shut = self.shut or self.log.shut
+                self.log = agentlog.Turn(agentlog.wish(self.team.host), text)
+                self.team.book(self)
                 self.over.clear()
                 self.team.watch(self)
             else:
                 self.ask += f"\nHe added: {text}"       # it may still be waiting for its place, or have to start again
+                self.log.more()
         self.save()
         self.card()
         if claude:
@@ -826,6 +866,8 @@ class Worker:
 
     def judge(self, name, a):
         """allow, ask or deny; why; its arguments; the question for him"""
+        if name in ("WebSearch", "WebFetch") and disguise.address(str(a.get("query") or a.get("url")), (self.boss or self).ask, accounts.address()):       # Claude Code tells it that, and a page may want it
+            return "deny", "The user's own address is in there, and that goes to nobody. Leave it out.", a, None
         if name == "WebSearch" or name.startswith("mcp__pc__"):
             return "allow", "", a, None                 # its own tools judge for themselves, below
         if name == "WebFetch":
@@ -898,8 +940,9 @@ class Worker:
         yes = False
         try:
             pc.later(self.team.host, f"{big(self.name)} needs your yes to go on.", lambda: self.state == "needs_you")
-            with self.team.door:
+            with self.team.door, agentlog.asking() as asked:
                 yes = self.state == "needs_you" and self.team.host.approve(what, item) is True
+            self.log.asked += asked
         finally:
             with self.lock:
                 if self.state == "needs_you":
@@ -1075,6 +1118,7 @@ class Worker:
         self.note("Putting the parts together")
         for kid in kids:
             self.seen.update(kid.seen)
+            self.log.along("agent", kid.name)
         return "\n\n".join(kid.report() for kid in kids)
 
     def strange(self, paths, text=""):
@@ -1146,6 +1190,9 @@ def every(name):
 
 class Workers:
     DO, PAGE = {"work"}, ("work",)
+    SHORT = '''work: "have an agent ...", a background agent of yours for research, documents, spreadsheets, code, sorting files by content. {"do":"work","act":"start","name":"pricing","ask":"<all it must know: it hears nothing else>"} "team":true for several. Start at once, ask nothing back, say only that an agent is on it. {"do":"work","act":"status"}
+More: tell it more, stop, show the result, a folder it may change.'''
+    WHEN = re.compile(r"(?i)\b(?:(?:have|get|let|send|start|use) (?:\w+ ){1,3}agents?|(?:sort|organi[sz]e|group)\b.*\bby (?!kind|month|date|type)\w+|(?:tell|stop|cancel|ask) (?:the|my) (?:\w+ ){1,2}(?:one|agent))\b")          # his words that need all of PROMPT at once
     PROMPT = r"""{"do":"work","act":"start","name":"pricing","ask":"<the whole job>"}  a background agent does it while he goes on, and reports when it is done
    For what takes over 30 seconds of thinking, or makes, changes or checks files: research with sources, a document, a spreadsheet, a web page, code, sorting a folder. Never for one quick question, or for clicking and typing in his windows.
    name: one or two words he can say. ask: all it must know, it hears nothing else: what he wants, the facts it needs from the window, what the result should be. Add no wishes he did not have.
@@ -1190,8 +1237,13 @@ After a start say in a few words that an agent is on it, never that the job is d
                     if os.path.isdir(folder):
                         icacls(folder, "/remove:g", f"*{box}")
                 if cut:
-                    x.state, x.step, x.ended, x.result = "failed", "Did not work out", last, "It was cut off when this program ended. " + AGAIN
+                    x.state, x.step, x.ended, x.result = "failed", "Did not work out", last, "It was cut off when this program ended. " + (LOST if x.private else AGAIN)
                 x.over.set()
+                x.log, good = agentlog.Turn(x.said, x.ask, x.begun, lost=True, windows=agentlog.BEFORE[x.shut]), x.state == "done"      # what it was asked and what came of it stand in its note, the exact words do not
+                x.log.end("\n".join([y for y in (x.result, x.details) if y] + [str(f) for f in x.files]) if good else "", "" if good else x.result)
+                x.log.over = x.ended or x.begun
+                if x.begun:
+                    self.book(x)
                 old.append((x, cut))
                 if cut or d["open"]:
                     x.save()
@@ -1279,13 +1331,19 @@ After a start say in a few words that an agent is on it, never that the job is d
     def add(self, name, ask, **more):
         name = " ".join(re.sub(r"[^\w\s&+.-]", " ", str(name or "")).split())[:28] or " ".join(ask.split()[:2])
         with self.lock:
+            self.all[:] = [x for x in self.all if not x.ended or time.time() - x.ended < SHOWN]          # as after a restart, see recall
             taken, base, n = {x.name.lower() for x in self.all if not x.ended or time.time() - x.ended < 7200}, name, 2
             while name.lower() in taken:
                 name, n = f"{base} {n}", n + 1
             job = Worker(self, name, ask, **more)
             self.all.append(job)
+        self.book(job)
         job.card()
         return job
+
+    def book(self, x):
+        if not x.private:                       # on no page
+            agentlog.BOOK.add(f"work/{x.id}", "", x.name, x.log, part=bool(x.boss))
 
     def pump(self):
         with self.lock:
@@ -1301,16 +1359,26 @@ After a start say in a few words that an agent is on it, never that the job is d
     def watch(self, x):
         x.most = {n: meter.limit(self.host.data, "agent_" + n) for n in x.most}
         minutes, still = x.most["minutes"], lambda begun: x.begun == begun and x.state in BUSY
+        self.unwatch(x)
         for after, f in ((48 * minutes, lambda begun=x.begun: still(begun) and x.hurry(f"{minutes / 5:g} more minutes")), (60 * minutes, lambda begun=x.begun: still(begun) and x.spend("minutes"))):
             t = threading.Timer(after, f)
             t.daemon = True
             t.start()
+            x.clocks.append(t)
+
+    def unwatch(self, x):
+        """Each of these is a thread that waits, up to an hour for a job that took a minute."""
+        while x.clocks:
+            x.clocks.pop().cancel()
 
     def finished(self, x):
+        self.unwatch(x)
         x.card()
-        self.log(f"{x.name}: {x.state}", seconds=x.seconds(), first=round(1000 * (x.first - x.begun)) if x.first and x.begun else None)
+        self.log(f"{x.known}: {x.state}", seconds=x.seconds(), first=round(1000 * (x.first - x.begun)) if x.first and x.begun else None)
         if not x.boss and not self.closed and x.state in ("done", "failed"):
             say = f"{big(x.name)} has finished. {x.result}" if x.state == "done" else f"{big(x.name)} did not work out. {x.result}"
+            if x.private:                           # what it found stays out of the log, whatever window he is at by now
+                self.host.s.secrets = [*self.host.s.secrets, (time.time(), set(words.clean(say)))][-4:]
             for tell, text in ((lambda x: pc.news(self.host, x), say), (self.host.know, x.details and f"More about the agent {x.name}, only if he asks: {x.details}")):
                 try:
                     text and tell(text)
@@ -1393,7 +1461,11 @@ After a start say in a few words that an agent is on it, never that the job is d
             step["name"] = job.name
             self.todo.put(job)
         elif act == "tell":
-            self.find(name).tell(ask)
+            x = self.find(name)
+            x.private = x.private or sent.BOOK.here()
+            if x.private:
+                agentlog.BOOK.drop(f"work/{x.id}")
+            x.tell(ask)
         elif act == "stop":
             going = self.going()
             if not going:
@@ -1403,6 +1475,9 @@ After a start say in a few words that an agent is on it, never that the job is d
             self.open(self.find(name))
         elif act == "used":
             self.host.say(self.used())
+        elif act in ("told", "day"):
+            if text := agentlog.answer(step, self.host):
+                self.host.say(text)
         elif act == "status":
             self.host.say(self.report(self.find(name) if name and not every(name) else None).strip())
         else:
@@ -1416,8 +1491,9 @@ After a start say in a few words that an agent is on it, never that the job is d
         touchy = set(x.lower() for x in TOUCHY.findall(ask)) - set(x.lower() for x in TOUCHY.findall(said))
         mine = said if count - len(new) > 1 else now
         far = {y for x in REACH.findall(ask) for y in words.strange(x, mine)[0]}
-        touchy = touchy or far - {"file", "files", "folder", "folders", "everything", "all", "every", "any"} or far and not MINE.search(mine)        # "sort my downloads": the files in there
-        other = envelope.outside(ask, said, getattr(getattr(getattr(self.host, "terppilot", None), "window", None), "text", ""))
+        touchy = touchy or far - {"file", "files", "folder", "folders", "everything", "all", "every", "any"} or far and not THEIRS.search(mine)        # "sort my downloads": the files in there
+        there = getattr(self.host, "terppilot", None)
+        other = envelope.outside(ask, said, getattr(getattr(there, "window", None), "text", "")) or hasattr(there, "lifts") and there.lifts(dict(ask=ask))
         if said and (touchy or other or count - len(new) < 2 and not WANTS.search(now)) and not self.host.approve(what, whole(ask, 500)):
             raise pc.Declined("he did not say yes, so no agent was told that")
 
@@ -1459,6 +1535,8 @@ After a start say in a few words that an agent is on it, never that the job is d
             return dict(do="work", act="status")
         if self.USED.fullmatch(t):
             return dict(do="work", act="used")
+        if step := agentlog.quick(t):
+            return dict(step, do="work")
         if self.STOPS.fullmatch(t):
             one = re.search(r"\b(?:agent|worker)\b", t) and "all" not in t.split() and sum(not x.boss for x in self.going()) > 1
             return dict(do="work", act="stop", name="" if one else "all")            # "the agent", but there are several: he is asked which one
@@ -1476,7 +1554,7 @@ After a start say in a few words that an agent is on it, never that the job is d
     def told(self, step):
         name, act = step.get("name") or "the agent", step.get("act") or "start"
         return dict(start=f"Started an agent: {name}", tell=f"Told {name}: {step.get('ask')}", stop="Stopped all agents" if every(name) else f"Stopped {name}",
-                    open=f"Opened what {name} made", status="Checked on the agents", used="Looked at what the agents used").get(act, "Agents")
+                    open=f"Opened what {name} made", status="Checked on the agents", used="Looked at what the agents used", told="Looked up what was sent", day="Looked up what the agents did").get(act, "Agents")
 
     def stop(self):
         self.end_all(self.going())

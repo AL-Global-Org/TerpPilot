@@ -294,18 +294,102 @@ def browser(t, name, line):
     t.fact("what the page's own server got", got, f"name={word}", 20)
 
 
+def tour(t, name, line, private, tools=None):
+    """What people do in a browser, with three tabs and nobody's profile. What came of it is told by the pages themselves. Each request to be done once: a second press would be in the row, too."""
+    done, told = [dict(do="done", say="It is done.")], [[dict(do="answer", say="It is the practice page.")]]
+    does = lambda *steps: [[*steps, dict(do="look")], done]
+    text = t.word()
+    t.start(f"{name} with three tabs", [*line[:-1], t.page("Mail"), t.page("Notes"), t.page("Shop")], title="Practice")
+    t.ask("switch to the tab Practice Notes", steps=[[dict(do="tab", id="Practice Notes", say="Here it is.")]]); t.saw("the page", "Notes: shown")
+    t.ask("go to the tab with Practice Shop"); t.saw("the page", "Shop: shown")
+    t.ask("which page is this and what does it say", steps=told); t.knew("Shop")
+    t.ask("press Order", steps=does(dict(do="click", id="Order"))); t.saw("the page", "Shop: pressed Order")
+    t.ask("put the word into Your name", steps=does(dict(do="set", id="Your name", value=text))); t.saw("the field", f"Shop: name is {text}")
+    t.ask("write two lines into the letter", steps=does(dict(do="set", id="Letter", value=f"Dear {text}\nthank you"))); t.saw("the editor", f"(Shop: letter is .* and )?Shop: letter is Dear {text} / thank you")
+    t.ask("make the colour blue", steps=does(dict(do="set", id="Colour", value="blue"))); t.saw("the drop-down", "Shop: colour is blue")
+    t.ask("scroll down"); t.saw("the page", "Shop: scrolled down")
+    t.ask("find lighthouse on this page"); t.saw("the page", "(Shop: scrolled down and )*Shop: lighthouse in view( and Shop: scrolled down)*")
+    t.ask("scroll to the top"); t.saw("the page", "(Shop: .* and )?Shop: at the top")
+    t.ask("open Next page", steps=does(dict(do="click", id="Next page"))); t.saw("the page", "Next: shown")
+    t.ask("go back"); t.saw("the page", "Shop: shown( and Shop: .*)?")
+    t.do("makes a file in Downloads", r"$null = New-Item -ItemType Directory -Force $env:USERPROFILE\Downloads; Set-Content $env:USERPROFILE\Downloads\ticket.txt ticket; 'done'")
+    t.ask("choose the ticket as the file", steps=does({"do": "pick", "act": "file", "words": "ticket", "with": "Choose a file"}))
+    t.saw("the page", "Shop: file is ticket.txt")
+    t.ask("go to the garden page", steps=does(dict(do="go", url=t.page("Garden")))); t.saw("the address field, in the same tab", "Garden: shown")
+    t.private(False)
+    t.start("a second window", [*line, t.page("Office")], title="Practice Office")
+    t.ask("press Order", steps=does(dict(do="click", id="Order"))); t.saw("the page in the window in front", "Office: pressed Order")
+    t.start("a private window", [*line[:-1], *private, t.page("Secret")], title="Practice Secret")
+    t.private(True)
+    if tools:
+        t.start("a window with the developer tools open", [*tools, t.page("Tools")], title="Practice Tools")
+        t.ask("which page is this and what does it say", steps=told); t.knew("Tools")
+        t.ask("press Order", steps=does(dict(do="click", id="Order"))); t.saw("the page beside the tools", "Tools: pressed Order")
+    t.untried("tabs in a group", "pinned tabs", "tabs that are asleep", "a split view", "an address in a new tab, because this browser is not the usual one of that machine")
+
+
+BROWSERS = ["chrome", "edge", "brave", "vivaldi", "opera", "firefox"]          # "browsers" is short for all of them
+
+
+def chromium(t, name, paths, id, choco, private="--incognito"):
+    exe = t.have(name, paths, [winget(id), f"choco install {choco} -y --no-progress | Select-Object -Last 3"])
+    line = lambda folder, *more: [exe, "--user-data-dir=" + t.home(folder, True), "--no-first-run", "--no-default-browser-check", *more, "--new-window"]
+    tour(t, name, line(name), [private], line(name + "-tools", "--auto-open-devtools-for-tabs"))
+    t.untried("tabs on the side")
+    return line(name)
+
+
 @part
-def firefox(t):
-    """Firefox with a new profile: a form is sent only after a yes, and once."""
-    fox = r"C:\Program Files\Mozilla Firefox\firefox.exe"
-    t.do("installs Firefox if it is not there", f"if (-not (Test-Path '{fox}')) {{ {winget('Mozilla.Firefox')} }}; Test-Path '{fox}'")
-    browser(t, "Firefox", [fox, "-no-remote", "-profile", t.home("fox", True), "-new-window"])
+def chrome(t):
+    """Chrome, to compare the others with: tabs, reading, pressing, typing, scrolling, a file, two windows, a private one, the developer tools."""
+    chromium(t, "Chrome", [r"C:\Program Files\Google\Chrome\Application\chrome.exe"], "Google.Chrome", "googlechrome")
 
 
 @part
 def edge(t):
-    """Edge with a new profile: a form is sent only after a yes, and once."""
-    browser(t, "Edge", [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "--user-data-dir=" + t.home("edge", True), "--no-first-run", "--new-window"])
+    """Edge: a form is sent only after a yes, and once. Then the same as in Chrome."""
+    exe = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+    browser(t, "Edge", [exe, "--user-data-dir=" + t.home("edge", True), "--no-first-run", "--new-window"])
+    t.end("Practice order")
+    chromium(t, "Edge", [exe], "Microsoft.Edge", "microsoft-edge", "--inprivate")
+
+
+@part
+def brave(t):
+    """Brave: the same as in Chrome."""
+    chromium(t, "Brave", [r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"], "Brave.Brave", "brave")
+
+
+@part
+def vivaldi(t):
+    """Vivaldi, which draws its own window as a page: the same as in Chrome."""
+    chromium(t, "Vivaldi", [r"%LOCALAPPDATA%\Vivaldi\Application\vivaldi.exe", r"C:\Program Files\Vivaldi\Application\vivaldi.exe"], "Vivaldi.Vivaldi", "vivaldi")
+
+
+@part
+def opera(t):
+    """Opera: the same as in Chrome."""
+    chromium(t, "Opera", [r"%LOCALAPPDATA%\Programs\Opera\opera.exe", r"C:\Program Files\Opera\opera.exe"], "Opera.Opera", "opera", "--private")
+
+
+@part
+def firefox(t):
+    """Firefox: a form is sent only after a yes, and once. Then the same as in Chrome, and once more with its tabs on the side."""
+    exe = t.have("Firefox", [r"C:\Program Files\Mozilla Firefox\firefox.exe"], [winget("Mozilla.Firefox"), "choco install firefox -y --no-progress | Select-Object -Last 3"])
+    calm = "browser.aboutwelcome.enabled false;browser.shell.checkDefaultBrowser false;datareporting.policy.dataSubmissionPolicyBypassNotification true;termsofuse.bypassNotification true"
+
+    def line(folder, prefs=calm, *more):
+        at = t.home(folder, True)
+        t.do("a new profile without the pages of welcome", f"'{prefs}' -split ';' | ForEach-Object {{ $n, $v = $_ -split ' '; \"user_pref(`\"$n`\", $v);\" }} | Set-Content -Encoding ascii '{at}\\user.js'; 'done'")
+        return [exe, "-no-remote", "-profile", at, *more, "-new-window"]
+    browser(t, "Firefox", line("fox-form"))
+    t.end("Practice order")
+    # a second window has to go to the Firefox that is open, so not with -no-remote
+    here = [x for x in line("fox") if x != "-no-remote"]
+    tour(t, "Firefox", here, ["-private-window"], line("fox-tools", calm, "-devtools"))
+    t.start("Firefox with its tabs on the side", [*line("fox-side", calm + ";sidebar.revamp true;sidebar.verticalTabs true")[:-1], t.page("Left"), t.page("Right")], title="Practice")
+    t.ask("go to the tab with Practice Right"); t.saw("the page", "Right: shown")
+    t.ask("which page is this and what does it say", steps=[[dict(do="answer", say="It is the practice page.")]]); t.knew("Right")
 
 
 @part
@@ -362,10 +446,17 @@ class Plan:
     def open(self): self.add("opened", "TerpPilot")
     def close(self): self.add("closed", "TerpPilot")
     def end(self, title): self.add("closed", title)
+    def saw(self, what, want, wait=15): self.add("the page", f"{what}: has to have seen {want!r} within {wait} s, and nothing else")
+    def knew(self, name): self.add("read", f"the model was given the word of the page {name}, and of no other")
+    def private(self, yes): self.add("TerpPilot", f"takes the window in front for {'a private one' if yes else 'one that is not private'}")
+    def untried(self, *what): self.add("not tried", ", ".join(what))
+    def have(self, name, paths, ways):
+        self.add("prepared", f"installs {name} if it is not there: the first of these that works", " | or: ".join(ways))
+        return paths[0]
     def picture(self, name): self.add("picture", name)
     def word(self): return "WORD"
     def clock(self, minutes): return f"[the time in {minutes} minutes]"
-    def page(self): return "http://127.0.0.1:[port]/"
+    def page(self, name=""): return "http://127.0.0.1:[port]/" + name
     def home(self, name, folder=False): return f"[test folder]\\{name}"
     def public(self, name): return f"%PUBLIC%\\{name}"
     def lab(self, name): return f"lab\\{name}"

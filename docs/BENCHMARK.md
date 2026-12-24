@@ -118,6 +118,42 @@ It shows you the words to pass on, and you press a key when the assistant is fin
 - Send the record along with the numbers. Without it nobody can [check](#check-a-record) them.
 - Put its version into the name you give it. The test cannot see it.
 
+## Thirty targets
+
+A second, much smaller test: how fast can an assistant press something that has only just come up? Thirty targets come one after another at random places, in a web page or in a normal window. The page and the window count and judge by themselves, by their own clocks.
+
+| Kind | What comes | What you say to the assistant |
+|---|---|---|
+| `plain` | One target. It stays until it is pressed, and the next one comes at once | "Hit the target every time it shows up" |
+| `moving` | The same, but it glides, 180 pixels a second | "Hit the target every time it shows up" |
+| `decoy` | A green and a red one without a name, side by side. Only in the web page | "Press the green ones, not the red ones" |
+| `odd` | An odd and an even number | "Press the odd numbers" |
+| `short` | It shows for 0.4 seconds, and the next one comes 0.3 to 0.7 seconds later | "Hit the target every time it shows up" |
+
+It counts: hit, missed, the wrong one pressed, pressed beside it, the time from the first target to the last press, and the middle time from a target's coming to the press that hit it. A wrong press is worse than a slow one, so look at those first. A target nobody presses is gone after five seconds and counts as missed.
+
+**With TerpPilot**, on an invisible desktop and without a model:
+
+```powershell
+.venv\Scripts\python lab\aim.py
+```
+
+**With any other assistant.** This opens the page in your browser and shows the one sentence to say. Say it, wait until the assistant is ready, and press Start on the page. The record is kept at the end.
+
+```powershell
+python lab\aim.py hand "Its name"
+```
+
+Or open `lab/practice/aim/aim.html?kind=decoy` yourself, or start the window with `pwsh -STA -File lab\practice\aim\aim.ps1 -Kind odd`. Neither needs anything else.
+
+There is no record of this test in `results/` yet.
+
+What to know about these numbers:
+
+- They depend on the PC and on what else it is doing. Compare two assistants only on one PC, one right after the other, and more than once. Nobody has done that with TerpPilot and another program yet.
+- `python lab\aim.py check FILE` works the sums out again from the thirty single targets in the record. The record also says how many presses a script inside the page made. A person's press or a program's real click is not one of those.
+- It is practice, not a game. TerpPilot does not play where other people play too, and does not touch programs that are games.
+
 ## A second set, kept out of tuning
 
 The 48 jobs are public, and TerpPilot was repaired because of what they showed. So a better score on them may only mean that it has learned these jobs. That is why there are 12 more, in the same windows:

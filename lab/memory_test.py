@@ -58,7 +58,7 @@ def notes():
               "Remember that she likes tulips", "forget about Spotify", "forget that play my dog video", "forget it", "delete everything", "erase everything", "What do you know about whales?", "tell me about me", "clear all"):
         s = r.host.quick(t, None); check(f"left to the brain: {t}", s is None, s)
     check("a fact may go on, so it waits for a longer pause", not r.host.shaped("Remember that my dog is called Rex") and r.host.shaped("What do you know about me?"))
-    s, _ = r.says("Remember that my dog is called Rex"); check("written down, and shown as he said it", n.all() == ["My dog is called Rex"] and m.told(s) == "Noted: My dog is called Rex", (n.all(), s))
+    s, _ = r.says("Remember that my dog is called Rex"); check("written down, and shown as he said it", n.all() == ["My dog is called Rex"] and m.told(s) == "Noted: My dog is called Rex" == m.told(dict(s, note=s["note"] + ".")), (n.all(), s))
     s, _ = r.says("Remember that my dog is called Max"); check("a new name takes the place of the old one, and says so", n.all() == ["My dog is called Max"] and "it was: My dog is called Rex" in m.told(s), (n.all(), m.told(s)))
     r.back(); check("undo brings the old one back", n.all() == ["My dog is called Rex"], n.all())
     r.says("Remember that my sister is Anna"); r.says("Remember that my sister is a doctor"); check("two facts about one person both stay", len(n.all()) == 3, n.all())

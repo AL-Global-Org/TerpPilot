@@ -4,7 +4,7 @@
     python lab/obs_test.py short        "clip that" up to the finished vertical video, with ffmpeg and a made-up recording
     python lab/obs_test.py page         the box in the settings, on the hidden desktop: TERPPILOT_LAB=obs python lab/aside.py lab/obs_test.py page
 """
-import asyncio, base64, hashlib, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
+import asyncio, base64, hashlib, itertools, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 os.environ["APPDATA"] = tempfile.mkdtemp(prefix="obs-appdata-")         # nothing is looked up in the settings of a real OBS
@@ -16,7 +16,7 @@ else:
     import soak_test as soak                # the app with every other program around it as a stand-in
     from soak_test import app, ask, check, failed, how, later, parts, until
 from aiohttp import WSMsgType, web
-import media, obs, reflex
+import media, obs, pace, reflex
 PASSWORD, SALT, CHALLENGE = "supersecretpassword", "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY="
 KNOWN = "1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4="               # worked out with Node's crypto, not with the code under test
 MADE = Path(tempfile.mkdtemp(prefix="obs-clips-"))
@@ -232,9 +232,9 @@ def way():
     n = o.joined; o.hang_up(); r = said("mute the music on stream"); check("OBS was started again in between: the next request connects anew", o.inputs["Music"][1] and o.joined == n + 1, (r, o.joined - n))
     o.got.clear(); o.break_on = "SetInputMute"; r = said("unmute the music in obs"); check("the line breaks in the middle: one order, and it does not say done", orders() == ["SetInputMute"] and r[0] == "fail" and "stopped answering" in r[1], (r, orders())); o.break_on = ""
     s.log("said", text=f"the word is {PASSWORD}, really"); logs = "".join(p.read_text("utf-8") for p in soak.OUT.rglob("*") if p.is_file() and p.name != "obs.key"); check("the password is in no log and went to no model", PASSWORD not in logs and "Go live in OBS" in logs)
-    s.host.approve, ms = lambda *x: True, []
-    for n in range(20): t = time.perf_counter(); a.serve(dict(do="obs", act="scene", to=["Gaming", "Be Right Back"][n % 2])); ms.append(1000 * (time.perf_counter() - t))
-    ms.sort(); check("20 orders in a row, each read back, none over 100 ms", ms[-1] < 100, f"middle {ms[10]:.0f} ms, slowest {ms[-1]:.0f} ms")
+    s.host.approve, turn = lambda *x: True, itertools.cycle(["Gaming", "Be Right Back"])
+    def order(): t = time.perf_counter(); a.serve(dict(do="obs", act="scene", to=next(turn))); return 1000 * (time.perf_counter() - t)
+    good, ms = pace.within(100, order); ms.sort(); check("20 orders in a row, each read back, none over 100 ms", good, f"middle {ms[10]:.0f} ms, slowest {ms[-1]:.0f} ms")
     s.host.clicked(dict(t="obs", do="forget")); m = [m for m in soak.seen if m["t"] == "obs"][-1]; check("forget it: gone, and the old line is not used on", not (s.data / "obs.key").exists() and not m["has"] and not m["ok"], m); return s
 
 

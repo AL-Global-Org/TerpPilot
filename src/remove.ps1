@@ -5,7 +5,7 @@ Only what TerpPilot itself brought into its folder is deleted, by name. Anything
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
 $Venv = Join-Path $Root '.venv'
-$Ours = '.venv', 'src', 'docs', 'kit', 'lab', 'licences', 'results', 'seen', '.github', '.git', '.gitignore', '.gitattributes', 'README.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'NOTICE', 'AGENTS.md', 'CLAUDE.md',
+$Ours = '.venv', '.update', 'src', 'docs', 'kit', 'lab', 'licences', 'results', 'seen', '.github', '.git', '.gitignore', '.gitattributes', 'README.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'NOTICE', 'AGENTS.md', 'CLAUDE.md',
     'CONTRIBUTING.md', 'SECURITY.md', 'requirements.txt', 'setup.example.toml', 'get.ps1', 'install.cmd', 'start.cmd', 'update.cmd', 'remove.cmd'         # .venv first: if something is still running, it shows there
 $Yours = 'data', 'addons'
 
@@ -57,6 +57,14 @@ $driver = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver'           # only
 $cua = (Test-Path -LiteralPath $driver) -and (Ask-Yes 'Delete Cua Driver, which did the clicking? Another program may be using it')
 
 Say 'Removing'
+try {                           # backups and the like in Windows' scheduler: only those that start this copy
+    $clock = New-Object -ComObject Schedule.Service; $clock.Connect(); $tasks = $clock.GetFolder('\TerpPilot')
+    foreach ($t in @($tasks.GetTasks(1))) {
+        $a = $t.Definition.Actions.Item(1)
+        if ("$($a.Path) $($a.Arguments)".IndexOf("$Root\", [StringComparison]::OrdinalIgnoreCase) -ge 0) { $tasks.DeleteTask($t.Name, 0); Note "Off Windows' schedule: $($t.Name)" }
+    }
+    if (-not $tasks.GetTasks(1).Count) { $clock.GetFolder('\').DeleteFolder('TerpPilot', 0) }
+} catch {}                      # there is none
 foreach ($n in $Ours) {
     if ((Test-In $n) -and -not (Remove-All (Join-Path $Root $n))) { Stop-Here "$n could not be deleted, because something still uses it. Close other programs or restart Windows, then run this again." }
 }

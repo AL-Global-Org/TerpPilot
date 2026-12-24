@@ -308,6 +308,14 @@ def chief():
     assert a.wrote(dict(app="claude", id="c1", title="Pricing page")) == "Ten dollars."
     a.close()
 
+    # the sentence of the front page: it goes to Codex as he said it, and the answer comes back
+    a, h, apps = desk("Ask Codex what broke the build.")
+    a.serve(ask("ask", "Codex", "What broke the build?"))
+    assert apps["codex"].sent[-1][1] == "What broke the build?" and not h.asked, (apps["codex"].sent, h.asked)
+    apps["codex"].words("x1", "Tuesday's commit did.")
+    assert told(h, "Tuesday") and until(lambda: not a.open), h.spoken
+    a.close()
+
     # asked twice before the first answer: each answer is told, once
     a, h, apps = desk("ask Codex if the tests pass and ask Codex who broke them")
     x = apps["codex"]
@@ -578,6 +586,16 @@ def on_it():
     y.words("x1", "Two failed."); y.put("x1", "user", "fix them"); y.words("x1", "On it.")
     assert until(lambda: not a.open and not b.open, 12) and h.spoken == [first] and h.pushed[-1]["do"] == "dropped" and i.spoken == [first, "Billing says: Two failed."], (h.spoken, i.spoken)
     a.close(); b.close()
+
+    # he asks something the moment it starts, when it has not looked yet who is there: what was open before is still waited for, and the new one is told once
+    a, h, x = fresh(); a.close(); slow = threading.Event(); look = Agents.look; Agents.look = lambda *k, **m: (slow.wait(20), look(*k, **m))[1]
+    b, i, apps = desk("ask Claude what we should charge", file=a.file, apps=a.hub.apps); b.follow(dict(app="claude", id="c1", title="Pricing page", status="idle"), apps["claude"].send(dict(id="c1"), "What should we charge?"), True, "landed")
+    assert len(json.loads(b.file.read_text("utf-8"))["open"]) == 2, "the one from before is off the disk"
+    slow.set(); Agents.look = look; assert until(lambda: len(b.open) == 2), b.open; time.sleep(.3)
+    assert sorted(k[0] for k in b.open) == ["claude", "codex"], b.open
+    apps["claude"].words("c1", "Let me check."); x.words("x1", "All 212 passed.")
+    assert until(lambda: len(i.spoken) == 2, 12), i.spoken
+    time.sleep(1.5); assert sorted(i.spoken) == ["Billing says: All 212 passed.", "Pricing page in Claude is on it. You hear the result when it comes."], i.spoken; b.close()
 
     # nobody in a call: only on the bar. Two compared: the comparison waits for the real answer. Nothing comes: said, once
     a, h, x = fresh(); h.live = False; x.words("x1", "On it.")

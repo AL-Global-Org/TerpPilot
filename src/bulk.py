@@ -16,13 +16,18 @@ import comtypes
 import effects
 import pilot
 import page
+import tongue
 import undo
 from pc import Trouble
 
 PRESS = {"Button", "CheckBox", "RadioButton", "MenuItem", "Hyperlink", "SplitButton", "ListItem", "DataItem", "TreeItem", "TabItem", "Image"}
 NAMED = {"CheckBox", "RadioButton", "ListItem", "DataItem", "TreeItem"}         # these are called what the item is called, not what a press does
 FIELDS = {"Edit", "ComboBox", "Spinner", "Slider", "CheckBox"}
-BAD = re.compile(r"\b(?:error|wrong|failed|try again|too (?:many|fast|often)|limit|invalid|required|must|cannot|can't|could not|couldn't|not (?:allowed|complete|valid|found))\b", re.I)
+WRONG = re.compile(r"\b(?:error|wrong|failed|try again|too (?:many|fast|often)|limit|invalid|required|must|cannot|can't|could not|couldn't|not (?:allowed|complete|valid|found))\b", re.I)
+BAD = tongue.Risky(WRONG, "wrong")        # these words tell that a step went wrong, in every language: a page can be in another one than its user
+bad = lambda text: bool(BAD.search(text))
+SHEET = re.compile(r"(?i)(?:google )?sheet(?:[: ]+((?!.*\.(?:csv|tsv|txt|xlsx?|ods)$).*))?")         # "sheet music.csv" is a file
+LISTS = re.compile(r"\b(?:(?:spread)?sheets?|lists?|tables?|rows?|every(?:body|one)|each|tabellen?|listen?|zeilen?|alle[ns]?|jede[nmrs]?|hojas?|listas?|tablas?|filas?|tod[oa]s|cada|feuilles?|tableaux?|lignes?|tous|toutes|chaque|planilhas?|tabelas?|linhas?|fogli[oa]?|tabell[ae]|rig(?:a|he)|tutt[ie]|ogni)\b", re.I)
 AGO = re.compile(r"\b(?:just now|\d+ ?(?:s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)(?: ago)?)\b", re.I)
 COUNT = re.compile(r"[\d.,]+ ?[KMB]?%?(?: \w+)?", re.I)
 GONE = "not there any more, or it says something else now"
@@ -37,6 +42,9 @@ flat = lambda text: " ".join(str(text or "").split()).casefold()
 
 class Bulk:
     DO = {"each"}
+    SHORT = '''each: "all of these", "every ...", "the first three": one step, never single clicks. {"do":"each","id":12,"only":"about cats"} this button on every item that fits, also further down; "most":3. {"do":"each","rows":"clipboard","then":[14]} a form filled once per row, 14 saves it. No say.
+More: certain ids, a second button after each, columns by hand.'''
+    WHEN = re.compile(r"(?i)\b(?:(?:delete|remove|archive|mark|like|unlike|follow|unfollow|unsubscribe|(?:un)?tick|check|uncheck|accept|decline|mute|add|star|report)\b.*\b(?:all|every\w*|each|these|those|(?:first|last|next) (?:\d+|two|three|four|five|six|ten|dozen)))\b")          # his words that need all of PROMPT at once
     PROMPT = '''
     {"do":"each","id":12,"only":"about cats"}   one press on every item of a list. id: one example of the button or box; all like it are found, also further down the page. only: which items, in his words; without it all. What is ticked or liked already is left out. Certain ones: "id":[12,19,31]. "most":5 for a number of them. "then":["Block"]: buttons that come up after each press
     {"do":"each","rows":"clipboard","then":[14]}   a form filled and saved once per row. rows: clipboard, marked, a file's name, or [["Name"],["Ada"]]. then: the button that saves. Columns find their fields by name; if told that they do not, add "fill":{"8":"Name"}
@@ -57,7 +65,10 @@ class Bulk:
         return None
 
     def around(self):
-        return ""
+        """Told only when his words are about a list and a Google sheet is open."""
+        g = self.host.addons.get("gdocs") if LISTS.search(self.host.said or "") else None
+        names = [title for *_, title in g.opened()] if g else []
+        return f'Open Google sheets: {json.dumps(names[:6], ensure_ascii=False)}. To fill a form in for every row of one: each with "rows":{json.dumps("sheet " + names[0], ensure_ascii=False)}. It is read by itself, also in another tab.' if names else ""
 
     def told(self, step):
         return f"{len(self.done)} of {self.total} done"
@@ -245,7 +256,7 @@ class Bulk:
 
     @staticmethod
     def called(item, most=44):
-        text = " ".join(" ".join(item["parts"][:1] if "cells" in item else item["parts"]).split())
+        text = re.sub(r" +([,;:.])(?=\s|$)", r"\1", " ".join(" ".join(item["parts"][:1] if "cells" in item else item["parts"]).split()))
         return text if len(text) <= most else text[:most].rsplit(" ", 1)[0] + "\u2026"
 
     def pick(self, step, one, most):
@@ -326,7 +337,7 @@ class Bulk:
         """Before every single press. What the yes did not cover is asked by itself."""
         covered = id(item) in self.yes[0] and flat(row["label"]) in self.yes[1]
         if more or not covered and self.asks(row):
-            self.ask(f'Press "{pilot.whole(row["label"], 200)}"', [self.line(item)] + ([f"It asks: {pilot.whole(more, 400)}"] if more else []))
+            self.ask(f'Press "{pilot.whole(row["label"], 200)}"', [self.line(item)] + ([tongue.say(f"It asks: {pilot.whole(more, 400)}")] if more else []))
 
     # ---- pressing ---------------------------------------------------------
     def press(self, step):
@@ -594,9 +605,9 @@ class Bulk:
                         self.did.append(dict(item, place=self.where))
                     return None
             else:
-                bad = next((r["label"] for r in new if r["role"] == "Text" and BAD.search(r["label"])), None)
-                if bad and t - start > .3:
-                    return bad[:100]
+                why = next((r["label"] for r in new if r["role"] == "Text" and bad(r["label"])), None)
+                if why and t - start > .3:
+                    return why[:100]
                 if t > end:
                     return None if any(r["role"] == "Text" and re.search(r"[a-z]", r["label"], re.I) for r in new) else "nothing changed on the page"
             time.sleep(.03)
@@ -703,6 +714,12 @@ class Bulk:
             return [[str(x if x is not None else "").strip() for x in r] for r in rows]
         name = str(source).strip()
         self.host.private()                 # what is in the rows is his business, not the log's
+        g = getattr(self.host, "gdocs", None)
+        if g and (m := SHEET.fullmatch(name)):
+            rows, title = g.rows(m[1] or "")
+            self.source = f"{title} (Google)"
+            wide = [c for c, x in enumerate(rows[0][1]) if x] if rows else []         # a column without a heading belongs to no field
+            return [r for r in ([texts[c] for c in wide] for _, texts in rows) if any(r)]
         if name in ("clipboard", "marked"):
             if system is None:
                 raise Trouble(f"the {name} text cannot be read here")
@@ -768,13 +785,13 @@ class Bulk:
         return out, rows[1:]
 
     def fill(self, step):
-        L = self.terppilot
+        L, then = self.terppilot, step.get("then") or []
+        then = then if isinstance(then, list) else [then]
+        then = [str((self.window.rows.get(int(t)) or {}).get("label") or t) if str(t).isdigit() else str(t) for t in then]        # first, because the window may show another tab while the rows are read
         rows = self.table(step["rows"])
         if not rows:
             raise Trouble("there are no rows in it")
-        fields, then = self.fields(), step.get("then") or []
-        then = then if isinstance(then, list) else [then]
-        then = [str((self.window.rows.get(int(t)) or {}).get("label") or t) if str(t).isdigit() else str(t) for t in then]
+        fields = self.fields()
         if not then:
             raise Trouble("say with then which button saves the form")
         where, rows = self.match(step, rows, fields)
@@ -888,10 +905,10 @@ class Bulk:
         start, full = time.perf_counter(), [(row, value) for row, value in here if value and row["role"] == "Edit"]
         while True:
             said = [r["label"] for i, r in self.seen().items() if i not in before and r["role"] in ("Text", "ListItem", "DataItem") and r["label"]]
-            bad, t = next((x for x in said if BAD.search(x)), None), time.perf_counter() - start
-            if bad and t > .25:
-                return bad[:100]
-            if not bad:
+            why, t = next((x for x in said if bad(x)), None), time.perf_counter() - start
+            if why and t > .25:
+                return why[:100]
+            if not why:
                 rows = self.whole()
                 if any(not (r := self.now(row, rows)) or not self.holds(r, value) for row, value in full) or any(flat(item["parts"][0]) in flat(x) for x in said):
                     return None

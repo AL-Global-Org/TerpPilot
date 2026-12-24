@@ -12,7 +12,7 @@
 
 # With a Claude key:
 #   use = "api"
-#   key = "ANTHROPIC_API_KEY"
+#   key = "ANTHROPIC_API_KEY"  # and maker = "anthropic", which is what it takes without an address
 # With OpenAI, OpenRouter or anything else that speaks the same protocol:
 #   use = "api"
 #   maker = "openai"
@@ -26,7 +26,7 @@
 #   context = 32768             # set the same in Ollama or LM Studio, or the model never sees half its rules
 #   sees = false                # true if the model can look at pictures
 #   effort = "none"             # plan without thinking first. Better with Qwen 3.8 27B, much worse with small models: docs/LOCAL.md
-#   rules = "short"           # or "full". Without it, models under 20 billion parameters get the short ones
+#   rules = "short"             # or "full". Without it, or with "auto", models under 20 billion parameters get the short ones
 #   extra = { temperature = 0.3 }        # anything more your server wants to be sent. This one is already there
 
 
@@ -44,7 +44,7 @@
 # A more natural voice for "local", from this PC all the same. It talks as soon as its package is installed and its files lie in data/voices:
 #   Kokoro: python src/configure.py --speaker kokoro     (or by hand: pip install kokoro-onnx, then kokoro-v1.0.onnx and voices-v1.0.bin from github.com/thewh1teagle/kokoro-onnx)
 #   Piper:  python src/configure.py --speaker piper      (or by hand: pip install piper-tts, then NAME.onnx and NAME.onnx.json from huggingface.co/rhasspy/piper-voices)
-# engine = "windows"            # stay with Windows' voice all the same. Or "kokoro", "piper"
+# engine = "windows"            # stay with Windows' voice all the same. Or "kokoro", "piper", or "auto" for the best one that is there
 # Or any voice on a speech server of your own, on this PC or another one: KoboldCpp, Kokoro-FastAPI, Speaches. The settings page finds and tries them. docs/LOCAL.md
 # engine = "server"             # while it does not work, Windows' voice talks
 # address = "http://127.0.0.1:5001/v1"          # whatever answers like OpenAI's /audio/speech
@@ -65,6 +65,7 @@
 
 [addons]                        # all of them, unless you say otherwise
 # leave_out = ["media", "agents"]
+# use = ["draw", "system"]      # only these, and nothing else but the one for your privacy
 # extra = ["dice"]              # add-ons that others wrote, from addons/ or data/addons/. Read them first: kit/GUIDE.md
 
 

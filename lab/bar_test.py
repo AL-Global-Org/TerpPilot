@@ -158,6 +158,7 @@ def main():
             push(t="held", yes=False); push(t="hold", item="", **m); time.sleep(.4); got = js("[$('line').innerText,$('sub').textContent,$('item').textContent]")
             check(f"the card for {name}: what happens, to whom, where, with what", line[1] == got[1] and box == got[2] and line[0].rstrip("?") in got[0], got); shot("yes-" + name.split()[1])
         push(t="press"); time.sleep(.3); got = js("$('sub').textContent"); check("somebody in a video can be heard: it asks for a press", "heard, so press \"" in got and js("!$('ask').hidden"), got); shot("yes-press")
+        push(t="press", how="live"); time.sleep(.3); got = js("$('sub').textContent"); check("he streams: it says that this is why", "You are live, so press \"" in got, got)
         push(t="held", yes=False); push(t="hold", what="Post", item="Hi"); time.sleep(.3); got = js("$('sub').textContent"); check("and the next question does not, unless told so", "so press" not in got, got)
         push(t="held", yes=False); push(t="result", status="stopped", text="Left it.", ms=900)
         # one thing for a whole list: how far it is, and a yes with every item on it

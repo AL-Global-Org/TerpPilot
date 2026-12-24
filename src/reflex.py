@@ -18,10 +18,10 @@ import words
 #       list (a name further up or down in a list of this app), close (a window), close tab (a tab), erase, item (a link among results), roll (which way, how fast: scrolls by itself until he says stop), pace (faster or slower)
 Reflex = namedtuple("Reflex", "kind value name")
 
-START = re.compile(r"^(?:(?:hey|hi|okay|ok|alright|all right|cool|perfect|nice|great|now|and|then|so|yo|please|terp ?pilot|terp|terp|terppilot|just|also|here|man|bro|dude|actually|uh|um|uhm|er|hmm|oh|well|"
+START = re.compile(r"^(?:(?:hey|hi|okay|ok|alright|all right|cool|perfect|nice|great|now|and|then|so|yo|please|terp ?pilot|terp|just|also|here|man|bro|dude|actually|uh|um|uhm|er|hmm|oh|well|"
                    r"thanks|thank you|gotcha|got it|sorry|my bad|like(?= (?:can|could|just|uh|um|go|open|close|click|play|search|scroll|refresh|reload|pause|start|keep|turn|show)\b)|"
-                   r"no|yeah|yep|yes|can you|could you|would you|will you|i want you to|i need you to|i want to|let's|lets|go ahead and|try to|try and) )+")
-END = re.compile(r"(?: (?:it's a (?:web ?)?site|the (?:web ?)?site|please|too|as well|for me|now|right now|real quick|quickly|thanks|thank you|bro|man|dude|terp ?pilot|terp|terp|terppilot|on (?:the|this|that) (?:page|screen|site|website)|"
+                   r"no(?! cookies?\b)|yeah|yep|yes|can you|could you|would you|will you|i want you to|i need you to|i want to|let's|lets|go ahead and|try to|try and) )+")
+END = re.compile(r"(?: (?:it's a (?:web ?)?site|the (?:web ?)?site|please|too|as well|for me|now|right now|real quick|quickly|thanks|thank you|bro|man|dude|terp ?pilot|terp|on (?:the|this|that) (?:page|screen|site|website)|"
                  r"if you (?:can|could|don't mind|would)|if possible|(?:thank you|thanks) (?:so much|a lot)|(?:can|could|will|would) you|real fast|mate|buddy|"
                  r"(?:in|on) (?:the|my|that) (?:\w+ )?tab|(?:it's|its|that's|thats) (?:already )?open|there(?:'s| is) already (?:a|one) (?:tab )?open|there(?:'s| is) already a tab(?: open)?|(?:in|on|from|using|with) (?:google )?chrome|(?:in|on|from|using) (?:the|my) browser|on here|right there|over there|there|up there))+$")
 NUMBERS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
@@ -69,6 +69,11 @@ ALL_SOUND = re.compile(r"\b(?:pc|computer|system|windows|laptop|master)\b")     
 # "Can you continue scrolling, like continuously, until I say stop?"
 ROLL = re.compile(r"^(?=(?:scroll|keep|continue|start|begin|auto ?scroll|slowly|automatically|continuously|go)\b)(?=.*\b(?:auto ?)?scroll(?:ing)?\b)"
                   r"(?=.*(?:\b(?:keep|continue|start|begin|auto|autoscroll|automatically|continuous|continuously|constantly|slowly|smoothly|non ?stop|forever)\b|\buntil (?:i|you hear)\b|\b(?:by itself|on (?:its|your) own)\b)).+$")
+# "Doom scroll for me", "scroll through my feed": the same. "Doom scroll Twitter" names a site as well.
+FEED = re.compile(r"(?:(?:start|begin|go|keep|continue|do|some|a bit of|let's|lets|on) )*(?:doom ?scroll(?:ing)?|scroll(?:ing)? (?:all the way )?(?:through|along)(?= (?:my|the|this|that|it|here)\b))"
+                  r"(?: (?:slowly|fast|quickly|down|up))?(?: (?:(?:through|down|on|in|along) )?(?:(?:my|the|this|that) )?(?P<where>[a-z0-9 .]+?))??"
+                  r"(?: (?:for me|for (?:a|me a) (?:bit|while|little|little bit|minute)|a bit|a while|until (?:i|you hear)\b.*|by itself|on your own|slowly|please))*")
+HERE = {"feed", "page", "timeline", "home feed", "homepage", "home page", "here", "it", "this", "that", "site", "website", "tab", "list", "whole page", "whole thing", "comments", "replies", "results"}
 PACE = re.compile(r"(?:(?:go|scroll|make it(?: go)?|keep going) )?(?:a (?:little|bit|little bit) |much |way |even )?(faster|slower|quicker)(?: (?:a (?:little|bit)|a little bit))?|(speed|slow)(?: (?:it|this|that))? (?:up|down)(?: (?:a (?:little|bit)|a little bit))?|slow it down")
 AIM = re.compile(r"(?:(click|press|tap|hit|push)(?: on)?|(?:go|take me|bring me|get me|get)(?: back)?(?: over)? (?:to|on)|(?:go)|open(?: up)?|show(?: me)?|switch(?: back| over)? to|check|pull up|bring up|select) "
                  r"(?:(?:the|my|that|this|a) )?(.+)")
@@ -103,7 +108,8 @@ KINDWORD = re.compile(r" (button|link|icon|page|section|option|menu|feed|timelin
 SAME = [{"home", "homepage", "home page"}, {"messages", "dms", "direct messages", "my dms", "chat", "inbox"}, {"notifications", "notifs", "alerts"},
         {"settings", "preferences"}, {"profile", "account", "my profile"}, {"explore", "search and explore"}, {"subs", "subscriptions"}, {"lists", "list"}]
 SMALL = {"the", "a", "an", "my", "of", "for", "and", "on", "in", "to", "with", "from", "about", "that"}
-BROWSERS = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe", "arc.exe"}
+FOXES = {"firefox.exe", "zen.exe", "librewolf.exe", "waterfox.exe", "floorp.exe"}           # see gecko.py
+BROWSERS = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe", "arc.exe"} | FOXES
 NOISE = {"unread", "new", "items", "item"}
 COUNT = re.compile(r"\d+[kmb]?")
 PRESSABLE = {"Button", "Hyperlink", "TabItem", "MenuItem", "RadioButton", "SplitButton", "ListItem"}
@@ -125,7 +131,7 @@ PLACES = {"excalidraw": "excalidraw.com", "tldraw": "www.tldraw.com", "figma": "
 HOMES |= {name: "https://" + place for name, place in PLACES.items() if name not in HOMES}
 SITES |= {name: rf"(?i)\b{re.escape(name)}\b" for name in PLACES if name not in SITES}
 NAMED |= {x for name in [*HOMES, *SITES, *(x for group in SAME for x in group)] for x in name.split()}
-SPELLED = re.compile(r"(?i)^\W*(?:(?:hey|terp|can you|could you|please|just|now|ok|okay)[ ,]+)*(?:open|go to|take me to|bring up|pull up)(?: up)? ((?:[a-z0-9-]+(?:\.| dot ))+(?:com|org|net|io|ai|gg|dev|app|fun|tv|xyz|co|so|us|uk|edu|gov))(?: (?:for me|please))*\W*$")
+SPELLED = re.compile(r"(?i)^\W*(?:(?:hey|terp ?pilot|terp|can you|could you|please|just|now|ok|okay)[ ,]+)*(?:open|go to|take me to|bring up|pull up)(?: up)? ((?:[a-z0-9-]+(?:\.| dot ))+(?:com|org|net|io|ai|gg|dev|app|fun|tv|xyz|co|so|us|uk|edu|gov))(?: (?:for me|please))*\W*$")
 
 
 def spelled(text):
@@ -196,9 +202,19 @@ def lasting(seconds):
     return " ".join(out)
 
 
+def smooth(text):
+    """"open, uh, YouTube" without the "uh". In German and Portuguese "um" is a word, and "uh oh" and "I say um too often" stay."""
+    return re.sub(r"(?i)(?<=\w)(?<!\bsay)(?<!\bsays)(?<!\bsaying),? (?:uh|um|uhm|erm),?(?= (?!huh|oh\b|60)\w)", "", text) if tongue.code == "en" else text
+
+
+def thanked(text):
+    """Without the "please" or "thanks" at its end, for what keeps his words as they are. "She always says please" and "the magic word is please" keep it."""
+    return re.sub(r"(?i)(?<!\bsay)(?<!\bsays)(?<!\bsaid)(?<!\bsaying)(?<!\bis)(?<!\bwrite)(?<!\bto)(?<!\bwith)(?<!\band)(?<!\bor)(?<!\ba)(?:,? (?:please|thanks|thank you))+[\s.!]*$", "", text)
+
+
 def plain(text):
     """The command without the politeness around it, and without a false start."""
-    text = re.sub(r"\bvolume (?:but|too|two) (?=\w)", "volume to ", " ".join(words.clean(words.pluses(text))))        # how "volume to 30" is often misheard
+    text = re.sub(r"\bvolume (?:but|too|two) (?=\w)", "volume to ", " ".join(words.clean(words.pluses(smooth(text)))))        # how "volume to 30" is often misheard
     text = START.sub("", ASKED.sub("", text) + " ").strip()
     while AGAIN.match(text):
         text = text[AGAIN.match(text).end():]
@@ -272,7 +288,7 @@ THEN = re.compile(r"[\s,.;]*\b(?:and then|and|then)\b,?\s+(?=(?:(?:can|could) yo
                   r"(tell|open|go|click|play|search|scroll|refresh|reload|pause|read|write|close|show|find|type|press|turn|what|give|like|check|look|summarize|explain|mute|skip|(?:pick|choose|select)(?= (?:a|an|the|one|any|some|something|whatever|me|out)\b)|"
                   r"(?:hit|press) (?:play|pause|enter)\b|unmute|unpause|resume|rewind|fast forward|drag|move|switch|let me know|see|describe|full ?screen|maximize|minimize|put|make|set|start|post|send|reply|delete|buy|follow)\b)", re.I)
 # A note runs to the end of what he says, and "call mom and tell Sam about Friday" can be one thing for a list. Neither is taken apart into requests.
-WHOLE = re.compile(r"^\W*(?:(?:hey|ok|okay|terp|can you|could you|please|also|and|now|so|um|uh|just)\W+)*(?:(?:(?:take|make|leave)(?: me)? (?:a|another)(?: quick| new)? note\b(?!(?: down)?(?: that)? (?:my|our|i|we)\b)|jot (?:this |that )?down\b|write (?:this|that) down\b|note to (?:self|myself)\b)\W*\w|"
+WHOLE = re.compile(r"^\W*(?:(?:hey|ok|okay|terp ?pilot|terp|can you|could you|please|also|and|now|so|um|uh|just)\W+)*(?:(?:(?:take|make|leave)(?: me)? (?:a|another)(?: quick| new)? note\b(?!(?: down)?(?: that)? (?:my|our|i|we)\b)|jot (?:this |that )?down\b|write (?:this|that) down\b|note to (?:self|myself)\b)\W*\w|"
                    r"(?:add|put(?! on\b))\b(?:(?!\b(?:check)?lists?\b).)*(?<!\bgo )(?<!\bswitch )(?<!\bgo back )(?<!\bswitch back )(?<!\bgo over )(?<!\bswitch over )(?<!\bjump )(?<!\breturn )(?<!\bscroll )\b(?:to|on) (?:my|our|the)(?: [\w'-]+){0,3} (?:check)?list\W*$)", re.I | re.S)
 AFTER_SEARCH = {"tell", "open", "click", "play", "read", "scroll", "what", "summarize", "explain", "give", "pick", "choose", "select"}
 
@@ -360,6 +376,32 @@ def on_page(want, rows, going=False):
     exact = links if going and links else exact
     places = {(r.get("value") or r["id"]) if r["role"] == "Hyperlink" else r["id"] for r in exact}
     return exact[0] if exact and len(places) == 1 else None
+
+
+FILL = re.compile(r"(?:set|change) (?:the |my )?(.+?) to (.+)")
+SIGNED = re.compile(r"(?:^|\s)[^\w\s]*[-+.,\u2010-\u2015\u2212][^\w\s]*\d")          # "-5" and ".5": what is left of them without their signs is another number
+TICK = re.compile(r"(?:(?:check|tick)|(uncheck|untick)) (?:the |my )?(.+?) (?:check ?)?box")
+
+
+def field(said, rows, options):
+    """"Set the quantity to five", "set the priority to high", "check the gift wrap box": gives the control and what it has to say then, if only one has exactly that name and
+    only one thing can be meant. Words he wants written are not that: how they are spelled cannot be heard."""
+    m, tick = FILL.fullmatch(said), TICK.fullmatch(said)
+    want = m and m[1] or tick and tick[2]
+    named = [r for r in rows if r["role"] != "Text" and " ".join(words.clean(r.get("label") or "")) == want] if want else []
+    if len(named) != 1 or named[0].get("enabled") is False or named[0].get("is_password") or named[0].get("seen"):
+        return None
+    r = named[0]
+    if tick:
+        return (r, not tick[1]) if r["role"] == "CheckBox" and r.get("selected") is not None else None
+    if r["id"] in options:
+        fits = [x for x in options[r["id"]] if " ".join(words.clean(x)) == m[2]]
+        return (r, fits[0]) if len(fits) == 1 and not SIGNED.search(fits[0]) and not re.search(r"\w[+#]", fits[0]) else None        # "C" is not C++
+    n = m[2] if m[2].isdigit() else number(m[2]) if m[2].split()[0] in {*NUMBERS, *TENS} else None
+    had = str(r.get("value") or "").strip()
+    if n is None or r["role"] not in ("Edit", "Spinner") or not re.fullmatch(r"\d+", had) or not m[2].isdigit() and re.fullmatch(r"(?:19|20)\d\d", had):
+        return None                         # a number has to stand in it now, and "twenty six" where 2024 stands is most likely 2026
+    return r, str(n)
 
 
 def called(want, rows):
@@ -471,7 +513,7 @@ def shaped(text):
         return False
     if moves(said):
         return True
-    if rolls(said) or PACE.fullmatch(said) or said and said.split()[-1] in ("that", "this") and any(rule.fullmatch(said) for rule, *_ in FIXED):
+    if rolls(said) or (feed := FEED.fullmatch(said)) and (not feed["where"] or feed["where"] in HERE) or PACE.fullmatch(said) or said and said.split()[-1] in ("that", "this") and any(rule.fullmatch(said) for rule, *_ in FIXED):
         return True                                 # "clear that" is finished, "open that" is not
     if any(rule.fullmatch(said) for rule in (OPEN_ON, MOVE, OVER)) and len(said.split()) < 10 and not JOINED.search(said):
         return True
@@ -486,6 +528,14 @@ def shaped(text):
 def rolls(said):
     """Does he want the page to keep moving by itself? Not when he only talks about it, or wants something else done meanwhile."""
     return bool(ROLL.match(said)) and len(said.split()) <= 18 and said.split()[-1] not in UNFINISHED and not re.search(r"\b(?:and|then|but|find|see|look|tell|don't)\b", said)
+
+
+def in_front(where, tabs, recent):
+    """Is what he wants to scroll what he looks at? A site that lies elsewhere has to be opened first, and then it is no quick thing."""
+    if not where or where in HERE:
+        return True
+    there = tab_for(where, tabs, recent) if where in SITES else None
+    return bool(there and there["selected"])
 
 
 def home_of(said):
@@ -567,7 +617,7 @@ def find(text, page, look=None, desktop=None):
     if said.startswith("look up ") and (r := hunt(text, page, look, tabs, recent, desktop)):
         return r                                    # on YouTube and Wikipedia. Elsewhere it goes on
     moving = web and bool(getattr(desktop, "rolling", lambda: False)())
-    if web and rolls(said):
+    if web and (rolls(said) or (feed := FEED.fullmatch(said)) and in_front(feed["where"], tabs, recent)):
         way = "up" if re.search(r"\bup\b", said) else "down"
         return Reflex("roll", (way, "slower" if "slow" in said else "faster" if re.search(r"\b(?:fast|quick)", said) else None), "until you say stop")
     if step := when.asked(said):                # "wake me at half past six", "remind me every day at nine to ..."
@@ -611,6 +661,8 @@ def find(text, page, look=None, desktop=None):
     n = number(next(g for g in level.groups() if g)) if level else None
     if n is not None:
         return Reflex("pc", dict(dict(act="volume", to=n), **(dict(of="pc") if ALL_SOUND.search(said) else {})), f"volume {n}")
+    if page is not None and (FILL.fullmatch(said) and not SIGNED.search(text) or TICK.fullmatch(said)) and (hit := field(said, look(), getattr(page, "options", None) or {})):
+        return Reflex("field", hit, f"{hit[0]['label']} is {dict([(True, 'on'), (False, 'off')]).get(hit[1], hit[1])}")
     m = OPEN_ON.fullmatch(said)
     if m:
         return Reflex("app on", (m[1], monitors.word(m[2])), f"{m[1]} on the {monitors.word(m[2])} screen") if desktop and (m[1] not in HOMES or m[1] in PLACES) and desktop.has(m[1]) else None

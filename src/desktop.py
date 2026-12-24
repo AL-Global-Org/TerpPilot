@@ -17,6 +17,8 @@ import native
 import page
 import privacy
 import reflex
+import sent
+import went
 import words
 from fresh import changes, owner
 from pilot import TABLE, Private, Stop, Window
@@ -40,6 +42,10 @@ def looked(window):
         return window
 
 
+def site(host):
+    return ".".join((host or "").casefold().removeprefix("www.").split(".")[-2:]).replace("twitter.com", "x.com")
+
+
 class Desktop:
     behind = None                   # the window that kept the keyboard when Windows refused to bring another one to the front
 
@@ -47,13 +53,17 @@ class Desktop:
         self.hands, self.memory, self.eyes, self.mine = hands, memory, eyes, mine
         self.only = only            # tests: the only processes that may be seen or touched
         self.front, self.numbers, self.apps, self.counting = None, {}, None, threading.Lock()
-        self.last = None, 0.0               # what current() found last, and when
+        self.listed = [], [], 0.0           # the last list of windows: what Windows said then, what the driver said, and when
         self.rolling = lambda: False    # is a page scrolling by itself right now
         self.seen = {}              # when each title was last in front, to know which of two Twitch tabs he means
         self.watching, self.opener = True, native.launch
         self.eager, self.warmed = False, None       # during a call: get each page read as soon as it is in front
         self.talking, self.idle = lambda: False, lambda: True       # is he saying something right now; is nothing being done or thought about for him
         self.spoke, self.ahead, self.next = 0.0, threading.Lock(), 0.0      # when he last did; one reader ahead at a time, and not before then
+        self.went, self.gone, self.looks = went.Went(), None, threading.Lock()      # did he go there himself; and the last window he went to, for the dictation
+        self.up, self.since, self.ours = None, 0.0, False       # what is in front right now, since when, and did a step for him bring it up
+        self.taken, self.prior, self.sent = None, None, (None, 0.0)     # what look() made of self.front; the window he worked in before that one; and the last one that was brought up for him, and when
+        self.begun, self.said = 0.0, -9.0       # when he began to say something, and when he was last heard
         self.more = None            # anything else worth knowing, added by the call
         threading.Thread(target=self.watch, daemon=True).start()
 
@@ -62,23 +72,47 @@ class Desktop:
 
     def watch(self):
         """Remember the last window the user worked in, so clicking on TerpPilot itself does not change the target."""
+        tidy = 0
         while self.watching:
             try:
                 self.watch_once()
+                if time.monotonic() > tidy:
+                    tidy = time.monotonic() + 60
+                    page.Kept.forget()
             except Exception as e:              # the driver is just being started again, or a window went away in the middle: look again
                 self.trouble = repr(e)[:200]
                 time.sleep(1)
             time.sleep(.2)
 
     def look(self):
-        hwnd = native.u.GetForegroundWindow()
-        if self.behind and hwnd and (hwnd != self.behind or not native.above(self.front, hwnd)):
-            self.behind = None                  # he has gone to another window since, or clicked that one
-        if hwnd and hwnd not in (self.front, self.behind):
-            pid = native.w.DWORD()
-            native.u.GetWindowThreadProcessId(hwnd, native.c.byref(pid))
-            if self.allowed(pid.value):
-                self.front = hwnd
+        """Gives the window in front right now, whoever brought it there. The one he works in is self.front: a window that only just came up by itself is not that yet."""
+        with self.looks:                        # the dictation looks as well, and more often
+            hwnd, by_hand = self.went.look()
+            if not hwnd or not self.allowed(owner(hwnd)):
+                return None
+            if hwnd != self.up:
+                sent.BOOK.meet(hwnd)            # is it a private one? Known before anything is asked there
+            if self.behind and (hwnd != self.behind or by_hand or not native.above(self.front, hwnd)):
+                self.behind = None              # he has gone to another window since, or clicked that one
+            now = time.monotonic()
+            if self.talking():
+                self.begun, self.said = self.begun if now - self.said < .5 else now, now
+            if hwnd != self.up:
+                self.up, self.since, self.ours = hwnd, now, bool(self.front) and not self.idle() and owner(hwnd) == owner(self.front)
+            if self.front != self.taken:
+                self.sent = self.front, now
+            if by_hand:
+                self.gone = hwnd
+            if hwnd not in (self.front, self.behind) and (by_hand or self.meant(hwnd, now)):
+                self.prior, self.front = None if hwnd == self.prior else self.front, hwnd
+            self.taken = self.front
+            return hwnd
+
+    def meant(self, hwnd, now):
+        """May what he says now be about this window, although he did not go there with his own hand? He has to have had the time to see it, and may not have begun to speak before it came."""
+        if self.ours or hwnd == self.prior or hwnd == self.sent[0] and now - self.sent[1] < 5 or not self.front or not native.u.IsWindowVisible(self.front) or native.u.IsIconic(self.front):
+            return True                         # it was opened for him, he is back, or the one he was in is gone
+        return self.begun > self.since + .5 if now - self.said < 2 else now - self.since > went.LATE
 
     def watch_once(self):
         self.look()
@@ -89,11 +123,13 @@ class Desktop:
         if self.eager and self.front:
             self.warm(self.front)
             self.prepare(self.front)
+            if self.talking():
+                self.windows()                  # so that the list is there when he is done
 
     def notice(self, hwnd):
         name = native.c.create_unicode_buffer(300)
         native.u.GetWindowTextW(native.w.HWND(hwnd), name, 300)
-        title = reflex.bare(page.tab_name(re.sub(r" - (?:Google Chrome|Microsoft\W+Edge|Brave)$", "", name.value)))
+        title = reflex.bare(page.tab_name(words.site(name.value)))
         self.seen.pop(title, None)
         self.seen[title] = time.time()
         while len(self.seen) > 200:
@@ -156,11 +192,16 @@ class Desktop:
         return out + list(self.seen)[-30:] + [a["name"] for a in (self.apps or {}).values()]
 
     def windows(self):
-        r = self.hands.call("list_windows")
-        if not r["ok"]:
-            raise Stop("cannot list the windows: " + r["text"][:200])
-        found = [x for x in r["data"]["windows"]
-                 if x.get("title") and x["title"] != "Program Manager" and x["app_name"].casefold() not in HIDDEN
+        """Windows itself says within a few milliseconds which windows there are, in which order, where and with which titles. The driver's list takes 40 to 180, so it is only asked for again when that changed."""
+        now, (names, listed, when) = [(*x, *native.shape(x[0])) for x in native.titles()], self.listed
+        if now != names or time.perf_counter() - when > 2 or not {x["window_id"] for x in listed} <= {x[0] for x in now}:
+            when, r = time.perf_counter(), self.hands.call("list_windows")
+            if not r["ok"]:
+                raise Stop("cannot list the windows: " + r["text"][:200])
+            listed = [x for x in r["data"]["windows"] if x.get("title")]
+            self.listed = now, listed, when
+        found = [x for x in listed
+                 if x["title"] != "Program Manager" and x["app_name"].casefold() not in HIDDEN
                  and (x["is_on_screen"] or x["minimized"]) and x["bounds"]["width"] > 60 and self.allowed(x["pid"])]
         found.sort(key=lambda x: (x["window_id"] != self.front, x["minimized"], -(x["z_index"] or 0)))
         with self.counting:             # a layout opens several apps at once, and no two windows may get the same number
@@ -184,12 +225,8 @@ class Desktop:
         return self.at(x)
 
     def current(self):
-        x, when = self.last                 # his ears ask, and right after that whoever does the work. The list takes 40 to 180 ms, and the window he is in stands first in it anyway
-        there = native.w.HWND(x and x["window_id"])
-        if not (x and x["window_id"] == self.front and time.perf_counter() - when < 1 and native.u.IsWindowVisible(there) and not native.u.IsIconic(there)):
-            when, found = time.perf_counter(), self.windows()
-            x = found[0] if found and not found[0]["minimized"] else None
-            self.last = x, when
+        found = self.windows()
+        x = found[0] if found and not found[0]["minimized"] else None
         return self.at(x) if x else None
 
     def known(self, hwnd):
@@ -242,23 +279,29 @@ class Desktop:
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password or re.search(r"[\s\"<>|^`]", parts.geturl()):
             raise Stop("that is not a web address I can open")
         browsers = lambda: [x for x in self.windows() if x["app_name"].casefold() in BROWSERS]
-        site = lambda host: ".".join((host or "").casefold().removeprefix("www.").split(".")[-2:]).replace("twitter.com", "x.com")
         if current is not None and hasattr(current, "visit") and current.app.casefold() in BROWSERS:
             looked(current)
             if site(urlsplit(current.url).hostname) == site(parts.hostname):        # already on this site: stay in the same tab
-                current.visit(parts.geturl())
-                return current.settle(1.2) if stay else current
-        before = {(x["window_id"], t["id"]) for x in browsers() for t in page.tabs(x["window_id"])}
+                with contextlib.suppress(page.NoBar):       # then in a new tab
+                    current.visit(parts.geturl())
+                    return current.settle(1.2) if stay else current
+        open_ = [(x, page.tabs(x["window_id"])) for x in browsers()]
+        before, tells = {(x["window_id"], t["id"]) for x, ts in open_ for t in ts}, {x["app_name"] for x, ts in open_ if ts}
+        shows = lambda x: (x["title"], page.address(x["window_id"]) if page.modern(x["window_id"]) else None)
+        mute = {x["window_id"]: shows(x) for x, ts in open_ if not ts}       # some do not tell their tabs: Vivaldi draws them itself, an older Firefox. Where the others of a program do, it is a site opened as an app
         self.opener(parts.geturl())
         end = time.perf_counter() + 12
         while time.perf_counter() < end:
             time.sleep(.05)
             for x in browsers():
-                new = [t for t in page.tabs(x["window_id"]) if (x["window_id"], t["id"]) not in before]
-                if not new:
+                known = page.tabs(x["window_id"])
+                new = [t for t in known if (x["window_id"], t["id"]) not in before]
+                if not new and (known or x["app_name"] in tells or not self.came(parts, *shows(x), mute.get(x["window_id"]))):
                     continue
                 made = self.front_of(x)
-                if not any(t["selected"] for t in new):     # a browser that just started may bring old tabs back, too
+                if not hasattr(made, "visit"):  # its page cannot be read from here, only its window
+                    return looked(made)
+                if new and not any(t["selected"] for t in new):     # a browser that just started may bring old tabs back, too
                     made.click(new[-1])
                 while time.perf_counter() < end:        # the address appears once the site has answered
                     try:
@@ -269,11 +312,18 @@ class Desktop:
                         pass
                     if made.url.startswith("http") and (len(made.body) > 1 or not stay):
                         return made.settle(1.2) if stay else made
-                    if made.url.startswith("chrome-error"):
+                    if made.url.startswith(page.ERRORS):
                         raise Stop(f"{parts.hostname} did not load")
                     time.sleep(.08)
                 raise Stop(f"{parts.hostname} is taking too long to load")
         raise Stop("the browser did not open a new tab")
+
+    @staticmethod
+    def came(parts, title, url, was):
+        """Did the page he wanted come up in a browser that does not tell its tabs? By its address. One that tells no address either (None): by a title of a page that was not there before."""
+        if url is not None:
+            return (title, url) != was and site(urlsplit(url).hostname) == site(parts.hostname)
+        return title != (was or [""])[0] and words.site(title) != title
 
     def folder(self, name):
         before = {x["window_id"] for x in self.windows()}

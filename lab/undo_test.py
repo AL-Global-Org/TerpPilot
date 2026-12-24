@@ -97,6 +97,18 @@ def his_move():
 check("he put it back himself: nothing happens, and nothing is claimed", his_move)
 S.terppilot.past = undo.Past()
 check("delete a file, undo that: out of the Recycle Bin again", lambda: files("delete that", sysdo(act="file", n=1, how="delete")) and "Downloads/photo.png" not in names() and go("undo that") and names() == start and (D / "Downloads/photo.png").read_text() == "Downloads/photo.png")
+def taken():                    # while the bin is looked through, somebody takes something else out of it
+    files("delete that", sysdo(act="file", n=1, how="delete")); real, once = Path.read_bytes, [1]; other = ROOT / "other.txt"; other.write_text("x"); system.recycle(str(other)); note = system.binned(str(other))
+    def read(p):
+        if p == note and once: once.clear(); raise FileNotFoundError(p)
+        return real(p)
+    Path.read_bytes = read
+    try: r = go("undo that"); return names() == start and not once or print("     ", r["say"])
+    finally: Path.read_bytes = real; note.with_name("$R" + note.name[2:]).unlink(); note.unlink()
+check("also when something else is taken out of the bin at that moment", taken)
+def many():
+    lot = [ROOT / "lot" / f"{i}.txt" for i in range(130)]; lot[0].parent.mkdir(exist_ok=True); [p.write_text(p.name) for p in lot]; system.recycle(*map(str, lot)); undo.recycled(S.host, lot); r = go("undo that"); here = sum(p.exists() for p in lot); return here == 130 or print("     ", here, r["say"][:200])
+check("130 files that an agent deleted come back, all of them", many)
 def copied():
     files("copy that to my documents", sysdo(act="file", n=1, how="copy", to="documents")); asked.clear(); answer[0] = False; go("undo that"); kept = (D / "Documents/photo.png").exists() and len(asked) == 1
     answer[0] = True; os.path.exists(D / "Documents/photo.png") and os.remove(D / "Documents/photo.png"); return kept
@@ -107,7 +119,7 @@ check("volume, undo that", lambda: go("volume to 60") and his[0] == 60 and go("u
 def his_volume(): go("volume to 60"); his[0] = 35; r = go("undo that"); ok = his[0] == 35 and "volume" in r["say"]; his[0] = 20; return ok
 check("he turned it himself since: it stays, and he hears why", his_volume)
 S.terppilot.past = undo.Past()
-look = {}; system.LOOKS = r"Software\TerpPilotUndoTest"
+look = {}; system.LOOKS = "Software\\TerpPilotUndoTest-" + os.environ.get("TERPPILOT_LAB", "")          # one for each lane that tests
 import winreg; winreg.CloseKey(winreg.CreateKey(winreg.HKEY_CURRENT_USER, system.LOOKS)); tell = system.u.SendMessageTimeoutW; system.u.SendMessageTimeoutW = lambda *a: 0
 def dark(): 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, system.LOOKS) as k: return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
@@ -247,8 +259,8 @@ try:
         ok = js("S.sent.length") == 1 and js("city.value") == "Porto" and "Send" in r["say"] and "cannot be taken back" in r["say"]; r = go("undo the last two things"); return ok and js("city.value") == "Lisbon" and "Send" in r["say"]
     fresh(); check("page: what was sent stays sent, and is not passed over in silence", sent)
     fresh(); check("page: a link, undo that", lambda: go("click page two") and js("location.hash") == "#two" and go("undo that") and system.until(lambda: js("location.hash") == "", 2))
-    quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), dict(log_message=lambda *a: None)); threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 47791), functools.partial(quiet, directory=LAB)).serve_forever, daemon=True).start()
-    def tabs(): S.go("open the other one", [dict(do="go", url="http://127.0.0.1:47791/quick.html", say="Here it is.")]); there = len(lc.pages()) == 2; r = go("undo that"); return there and "Undo lab" in d.current().read().title or print("   ", there, d.current().read().title)
+    quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), dict(log_message=lambda *a: None)); site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(quiet, directory=LAB)); threading.Thread(target=site.serve_forever, daemon=True).start()
+    def tabs(): S.go("open the other one", [dict(do="go", url=f"http://127.0.0.1:{site.server_port}/quick.html", say="Here it is.")]); there = len(lc.pages()) == 2; r = go("undo that"); return there and "Undo lab" in d.current().read().title or print("   ", there, d.current().read().title)
     fresh(); check("page: it went to another tab, undo that goes back", tabs)
     fresh(); js("city.value='Lisbon'"); check("by the brain: undo with a number, and the answer is what really happened", lambda: S.steps(dict(do="set", id=slot("City"), value="Porto")) and "City" in S.go("hmm I would rather have the old one again", [dict(do="undo", n=1), dict(do="done", say="All sorted.")])["say"] and js("city.value") == "Lisbon")
     T.close()

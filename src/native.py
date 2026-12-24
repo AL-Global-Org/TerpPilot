@@ -3,6 +3,8 @@ import base64
 import contextlib
 import ctypes as c
 import io
+import os
+import sys
 import threading
 import time
 from ctypes import wintypes as w
@@ -191,6 +193,8 @@ class keep_focus:
 def launch(command):
     """Start an installed app from its Start menu entry, the way a click on it would."""
     shell = c.windll.shell32
+    if command.lower().startswith(("https://", "http://")) and (os.environ.get("TERPPILOT_LAB") or os.path.basename(os.path.dirname(os.path.abspath(sys.argv[0]))) == "lab"):
+        raise OSError(f"a test wanted to open {command[:80]} in the browser of whoever uses this PC. Give its Desktop an opener of its own")
     if command.lower().startswith(("shell:", "https://", "http://")):
         exe, rest = command, None
     else:
@@ -225,6 +229,14 @@ def titles():
         return True
     u.EnumWindows(PROC(visit), 0)
     return out
+
+
+def shape(window_id):
+    """Where a window is, and whether it is small or kept out of sight, as those on another desktop and those that are only just coming up are."""
+    r, hidden = w.RECT(), w.DWORD()
+    u.GetWindowRect(w.HWND(window_id), c.byref(r))
+    c.windll.dwmapi.DwmGetWindowAttribute(w.HWND(window_id), 14, c.byref(hidden), 4)
+    return r.left, r.top, r.right, r.bottom, bool(u.IsIconic(w.HWND(window_id))), hidden.value
 
 
 def under_mouse(window_id):
@@ -355,7 +367,7 @@ def says(hwnd):
     return not fills and bool(kind(hwnd) == "#32770" or message(hwnd)[0])
 
 
-def press(hwnd, row):
+def press(hwnd, row, wait=True):
     """Press a normal button by telling it so. Asked through accessibility instead, a button that opens a message box answers only once that is closed, and
     until then (4 seconds) nothing in the program can be read. Says whether this was such a button and it took the message."""
     f = row.get("frame")
@@ -371,7 +383,7 @@ def press(hwnd, row):
     # An old style button: what it would tell its window itself, which also works while that is not the active one.
     if not (u.PostMessageW(u.GetParent(h), 0x111, u.GetDlgCtrlID(h) & 0xFFFF, h) if k == "BUTTON" else u.PostMessageW(h, 0xF5, 0, 0)):
         return False
-    for _ in range(3):                          # until the program has dealt with it, or waits in a message box. Such a question overtakes a press that still lies in the queue, so not just once
+    for _ in range(3 * wait):                   # until the program has dealt with it, or waits in a message box. Such a question overtakes a press that still lies in the queue, so not just once
         time.sleep(.01)
         u.SendMessageTimeoutW(hwnd, 0, 0, 0, 2, 2000, c.byref(c.c_size_t()))
     return True

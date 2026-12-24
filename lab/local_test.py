@@ -95,6 +95,13 @@ f = Form(); f.v["note"] = new; r, m = job("Make Lena's note right.", f, '{"do":"
 check("one that is only a part of it is still left alone, and the model hears why", f.v["note"] == new and "is only a part of what" in m.asked[1], (f.v["note"], m.asked[1][:400]))
 
 f = Form(); f.v["note"] = "Old"; r, m = job("Four seats.", f, '{"do":"set","id":7,"value":null}\n', '{"do":"set","id":5,"value":"4"}\n{"do":"done","expect":[{"id":5,"value":"4"}],"say":"Done."}'); check("a step without a text writes nothing, least of all None", f.v["seats"] == "4" and f.v["note"] == "Old" and "needs a value" in m.asked[1] and r["status"] == "done", (f.v, r))
+f = Form(); f.v["note"] = new; short = new.replace("- rain jacket\n", ""); r, m = job("Take the rain jacket off Lena's list.", f, '{"do":"set","id":7,"value":' + pilot.json.dumps(short) + '}\n{"do":"done","expect":[{"id":7,"value":' + pilot.json.dumps(short) + '}],"say":"Done."}')
+check("the same text without the line he wants out is no slip", f.v["note"] == short and r["status"] == "done", (f.v["note"], r))
+f = Form(); f.v["note"] = new; less = short.replace("- lunch box\n", ""); r, m = job("Take the rain jacket off Lena's list.", f, '{"do":"set","id":7,"value":' + pilot.json.dumps(less) + '}\n{"do":"done","expect":[{"id":7,"value":"x"}],"say":"Done."}')
+check("but not when another line is gone with it", f.v["note"] == new and "is only a part of what" in m.asked[1], (f.v["note"], m.asked[1:]))
+check("rows of a list that are only called that are still asked about", picks("Open the book row", 0, "Book Row 1", "Book Row 2").startswith("ask: "), picks("Open the book row", 0, "Book Row 1", "Book Row 2"))
+grid = "Hours Row 1", "Hours Row 2", "Hours Row 3", "Paid Row 1", "Paid Row 2", "Paid Row 3"
+check("a cell of a table is not one of several that fit", picks("How many hours did Jon do on the bridge? Put them on two", 1, *grid) == "done", picks("How many hours did Jon do on the bridge? Put them on two", 1, *grid))
 class Endless:
     text = "Things for the trip"
     def whole(s, check=lambda: None): check(); raise AssertionError("nobody asked whether he said stop")

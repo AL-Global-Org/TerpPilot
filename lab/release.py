@@ -16,7 +16,7 @@ REPO = "https://github.com/OnlyTerp/TerpPilot"
 NUMBER = r"\d+\.\d+\.\d+"
 HYPE = r"(?i)\b(leverag\w*|seamless\w*|blazing\w*|revolution\w*|supercharg\w*|game.chang\w*|cutting.edge|effortless\w*|unleash\w*|robust\w*|world.class)\b"
 MEASURED = r"\b\d+ of \d+\b|\b\d+(?:\.\d+)? ?(?:%|percent|ms|milliseconds?|x\b|times (?:faster|quicker))"
-WHOLE = {"VERSION", "CHANGELOG.md", "README.md", "LICENSE", "get.ps1", "install.cmd", "start.cmd", "update.cmd", "requirements.txt", "src/app.py", "src/install.ps1", "src/doctor.py"}
+WHOLE = {"VERSION", "CHANGELOG.md", "README.md", "LICENSE", "get.ps1", "install.cmd", "start.cmd", "update.cmd", "requirements.txt", "src/app.py", "src/install.ps1", "src/doctor.py", "src/start.py", "src/swap.py", "src/shell/package.json"}
 
 
 def notes_of(text):
@@ -68,7 +68,7 @@ def make(top, out):
     (out / name).write_bytes(data)
     (out / "SHA256SUMS.txt").write_bytes(f"{hashlib.sha256(data).hexdigest()} *{name}\n".encode())
     notes = re.sub(r"\]\((?!https?:|#)([^)]+)\)", rf"]({REPO}/blob/v{version}/\1)", notes)          # on the release page they start somewhere else
-    (out / "notes.md").write_bytes((f"**Update:** close TerpPilot and run `update.cmd`. Your settings and history stay. **New here?** The line on the [front page]({REPO}#readme) sets it up, "
+    (out / "notes.md").write_bytes((f"**Update:** say \"update yourself\", or close TerpPilot and run `update.cmd`. Your settings and history stay. **New here?** The line on the [front page]({REPO}#readme) sets it up, "
                                     f"or take `{name}` below, extract it and run `install.cmd`.\n\n{notes}\n").encode("utf-8"))
     return version, out / name
 

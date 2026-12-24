@@ -21,6 +21,7 @@ import gaming
 import native
 import page
 import reflex
+import sent
 from guide import Sight
 from habits import cap, foreign, key, one, short
 from pilot import CAPTION, FIRST, RISKY_LINK, SEARCHY, SHELL_APP, SHELL_WINDOW, STRONG, risky, wording
@@ -323,7 +324,7 @@ class Watch:
         u.GetWindowTextW(w.HWND(hwnd), title, 300)
         if not app or not self.host.desktop.allowed(self.apps[hwnd][1]) or app.casefold() in desktop.HIDDEN or kind in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"):
             return "nothing"                    # TerpPilot's own, the taskbar, the start menu
-        return "a password manager" if PRIVATE.search(f"{app} {title.value}") else "a terminal" if SHELL_APP.search(app) or SHELL_WINDOW.search(kind) else None
+        return "a password manager" if PRIVATE.search(f"{app} {title.value}") else "a private window" if sent.BOOK.shut(hwnd) else "a terminal" if SHELL_APP.search(app) or SHELL_WINDOW.search(kind) else None
 
     # ---- what he did -------------------------------------------------------
     def make(self):
@@ -580,6 +581,7 @@ class Watch:
 
 class Teach:
     DO = {"teach"}
+    SHORT = '''teach: {"do":"teach","act":"watch"} "watch me do this", "let me show you how": he does it, you learn it.'''
     PROMPT = '''{"do":"teach","act":"watch","name":"send the weekly report to Sam"}   "watch me do this", "let me show you how": he does it once and it becomes a routine. name: only if he said one. Then done, no expect'''
 
     def __init__(self, host):
@@ -647,7 +649,7 @@ class Teach:
 
     def noted(self, request, result):
         """What he asked for in words while he showed the rest by hand is a step as well."""
-        if self.watch and not self.watch.rows and (result or {}).get("status") == "done" and not any(s.get("do") in ("teach", "lesson") for s in result.get("steps") or []):
+        if self.watch and not self.watch.rows and (result or {}).get("status") == "done" and not any(s.get("do") in ("teach", "lesson") for s in result.get("steps") or []) and not sent.BOOK.here():
             self.watch.steps.append(dict(do="ask", text=one(request, 300), name="", role="", when=time.time(), asks=False, hwnd=None))
             self.watch.show(cap(request))
 

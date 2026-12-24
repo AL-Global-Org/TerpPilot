@@ -34,6 +34,7 @@ YOURS = [(re.compile(rule), said) for rule, said in {
     r"\bwhile (?:the user|he) was asked\b": "while I was asking you", r"\b(?:the user's|his)\b": "your", r"\b(?:the user|he)('s| is)\b": "you are", r"\b(?:the user|he) was\b": "you were", r"\b(?:the user|he) has\b": "you have",
     r"\b(?:the user|he) does\b": "you do", r"\b(?:the user|he) (say|want|need|show|name|see|mean|ask|like|keep|know|use|open)s\b": r"you \1",
     r"\b(?:the user|he|him)\b": "you", r"\bhimself\b": "yourself"}.items()]
+ENGLISH = re.compile(r"(?i)\b(?:the|that|there|is|it|not|could|cannot|you|your)\b")
 QUOTED = re.compile(r"\"[^\"]*\"|(?<!\w)'[^']*'(?!\w)")
 
 
@@ -55,7 +56,10 @@ def why(e):
     names = []                                  # what stands in quotes is from the screen: no order, and not about him
     text = QUOTED.sub(lambda m: names.append(m[0]) or f"\0{len(names) - 1}\0", " ".join(str(e).split()))
     text = next((hit.expand(said) for rule, said in KNOWN if (hit := rule.search(text))), None) or yours(ORDERS.sub(lambda m: m[0] if not m.start() and m[0][0].isupper() else "", text, count=1).rstrip(" ."))       # "Click into the box first": that one is for him
-    return tongue.say(short(re.sub("\0(\\d+)\0", lambda m: names[int(m[1])], text)) or "the program did not take it")
+    text = short(re.sub("\0(\\d+)\0", lambda m: names[int(m[1])], text)) or "the program did not take it"
+    said = tongue.say(text)
+    # one that is not in languages.toml: he is told that it is English, instead of hearing half a sentence of it in his own
+    return tongue.say(f"the message is in English: {text}") if said == text and tongue.code != "en" and ENGLISH.search(text) else said
 
 
 def late(e):
@@ -78,7 +82,7 @@ def failed(e):
     no = NO.match(" ".join(str(e).split()))
     if late(e):
         return UNKNOWN
-    return f"Okay, {why(no[1] or 'I left it as it was')}." if no else f"That did not work: {why(e)}."
+    return (f"Okay, {why(no[1])}." if no[1] else "Okay, I left it as it was.") if no else f"That did not work: {why(e)}."
 
 
 UNKNOWN = "The program did not answer in time, so I cannot tell whether that went through. If you do not see it done, ask me once more."
@@ -90,8 +94,8 @@ def declined(what, before=0, filled=(), other=0):
     short = lambda text: json.dumps(" ".join(str(text).split())[:60], ensure_ascii=False)
     said = [name or "a password" if text is None else f"{name}: {short(text)}" if name else short(text) for name, text in filled if text != ""][:5]
     if before and said:
-        return f"I did not do it: {str(what).split(': ')[0]}. " + ("What I had done before that stays, and so does" if other else "Nothing was sent, but it still has") + f" what I filled in: {', '.join(said)}."
-    return f"I did not do it: {str(what).split(': ')[0]}. " + ("What I had done before that stays." if before else "Nothing was sent or changed.")
+        return f"I did not do it: {tongue.card(str(what).split(': ')[0])}. " + ("What I had done before that stays, and so does" if other else "Nothing was sent, but it still has") + f" what I filled in: {', '.join(said)}."
+    return f"I did not do it: {tongue.card(str(what).split(': ')[0])}. " + ("What I had done before that stays." if before else "Nothing was sent or changed.")
 
 
 def stuck(step, name, e, ran):

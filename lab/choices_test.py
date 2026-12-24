@@ -168,7 +168,7 @@ def rules():
     made, new = [], lambda: (made.append(Mind(parts.now()["brain"]["model"])), time.sleep(.4), made[-1])[-1]
     s = type("S", (), dict(terppilot=type("L", (), dict(busy=threading.Lock(), brain=Mind("old"), sent=0))(), host=type("H", (), dict(addons={}))(), goals=0, thinker=Mind("old"), searcher=None, log=lambda *_, **k: None, new_brain=lambda _: new(), new_thinker=lambda _: new(), search_brain=lambda _: new()))()
     for do, now in ((app.Session.refresh, lambda: s.terppilot.brain.name), (app.Session.renew, lambda: s.thinker.name), (app.Session.warm_search, lambda: s.searcher and s.searcher.name)):
-        parts.NOW = parts.read(said=dict(brain=dict(use="claude"))); made.clear(); t = threading.Thread(target=do, args=(s,)); t.start(); time.sleep(.15); parts.NOW = parts.read(said=dict(brain=dict(use="local", model="mine"))); time.sleep(1.1); t.join()
+        parts.NOW = parts.read(said=dict(brain=dict(use="claude"))); made.clear(); t = threading.Thread(target=do, args=(s,)); t.start(); until(lambda: made); parts.NOW = parts.read(said=dict(brain=dict(use="local", model="mine"))); until(lambda: made[0].shut and now() in ("mine", None)); time.sleep(.2); t.join()
         check(f"{do.__name__}: the model he left does not come back", now() in ("mine", None) and made[0].shut, (now(), [(m.name, m.shut) for m in made]))
     parts.NOW = None; choices.WAITS["local"] = 1; B.plan.update(say=["a "] * 400, slow=.05); start = time.time(); page.asked(dict(do="try", what="brain", id="at " + b, model="only-one"))
     check("one that hangs is given up, and nothing goes on", "too long" in w.last["last"]["wrong"] and time.time() - start < 8 and w.last["doing"] is None, (w.last["last"], time.time() - start))

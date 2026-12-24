@@ -20,11 +20,13 @@ import numpy as np
 import envelope
 import gaming
 import native
+import veil
 import page
 import pc
 import privacy
 import reflex
 import scene
+import sent
 import undo
 import words
 from draw import Draw, Glue, corners, exact, frame
@@ -127,6 +129,7 @@ class Pins:
     def __init__(self, host):
         self.host, self.path, self.lock = host, host.data / "memory" / "pins.json", threading.RLock()
         self.pins, self.off, self.wants, self.n = [], False, {}, 0
+        self.anyway = False                     # he wants them although others can see his screen, until that is over
         self.notes, self.mute, self.armed, self.hooks = [], {}, 0, []
         self.hwnd, self.due, self.again, self.eye, self.last, self.calm, self.checked, self.moved = None, 0.0, 0.0, None, None, 0, 0.0, -9.0
         self.purse, self.took, self.last_look = PURSE, 9.0, 0.0
@@ -154,7 +157,7 @@ class Pins:
         said = reflex.plain(text)
         if self.pins and (m := HIDE.fullmatch(said)):
             return Sure(do="pin", act="hide one" if m["one"] else "hide") if not m["one"] or self.showing() else None
-        for act, there, rule in (("show", self.off and self.pins, SHOW), ("list", self.pins or "sticky" in said, LIST)):
+        for act, there, rule in (("show", self.hid() and self.pins, SHOW), ("list", self.pins or "sticky" in said, LIST)):
             if there and rule.fullmatch(said) and ("sticky" in said or not self.quick_notes()):
                 return Sure(do="pin", act=act)
         if m := DROP.fullmatch(said):
@@ -164,7 +167,7 @@ class Pins:
         m = next((m for m in (r.fullmatch(raw) for r in PIN) if m), None)
         if not m:
             return None
-        goal = reflex.parts(reflex.gist(getattr(self.host.terppilot, "goal", "") or ""))
+        goal = reflex.parts(reflex.gist(reflex.smooth(getattr(self.host.terppilot, "goal", "") or "")))
         if len(reflex.parts(raw)) > 1 or len(goal) > 1 and text in goal:       # "... and open the invoice": the brain sees all of it
             return None
         note, spot = one(m["note"]).strip(" \"'.,!"), m.groupdict()
@@ -212,6 +215,7 @@ class Pins:
     # ---- orders ------------------------------------------------------------
     def serve(self, step, window=None):
         if isinstance(step, Sure):              # only his own words show and hide them. A page may want to see what he hid
+            self.anyway = step["act"] == "show" or self.anyway and step["act"] != "hide"
             return self.tell() if step["act"] == "list" else self.away() if step["act"] == "hide one" else self.switch(step["act"] == "hide", True)
         step.pop("act", None)                   # a planner's word for it says nothing
         note = one(step.get("note")).strip(" \"'")
@@ -237,8 +241,8 @@ class Pins:
             x["id"] = 1 + max((y["id"] for y in self.pins), default=0)
             self.keep(self.pins + [x], self.off and bool(self.pins))         # hidden ones stay hidden: somebody may be looking at his screen
         undo.note(self.host, "note", f"The note on {short(x['on'], 60)} is off again.", lambda: self.keep([y for y in self.pins if y["id"] != x["id"]]))
-        if self.off:
-            return 'I kept it. Your sticky notes are hidden, "show my sticky notes" brings them back.'
+        if self.hid():
+            return 'I kept it. Your sticky notes are hidden, "show my sticky notes" brings them back.' if self.off else f"I kept it. It stays hidden while {veil.why(self.host)}."
         self.at_once()
         if x["id"] in [y["id"] for y in self.showing()]:
             return None                         # he sees it
@@ -259,6 +263,8 @@ class Pins:
         hwnd = window.at["window_id"]
         if shut := gaming.closed(hwnd):
             raise Trouble(shut)
+        if sent.BOOK.shut(hwnd):
+            raise Trouble("this is a private window, and a note would write down what is in it")
         if kind == "page":
             eye, program = Eye(hwnd).read(), privacy.program(owner(hwnd))
             if what in ("app", "program"):
@@ -301,6 +307,16 @@ class Pins:
             self.keep([x for x in self.pins if x not in hit])
         undo.note(self.host, "note", f"the note on {short(hit[0]['on'], 60)}", lambda: self.keep(self.pins + [x for x in hit if x not in self.pins]))
 
+    def hid(self):
+        """He put them away, or others can see his screen now."""
+        return self.off or bool(veil.why(self.host)) and not self.anyway
+
+    def watched(self, why):
+        """Others began to see his screen, or that is over."""
+        self.anyway = False
+        self.begin()                            # its thread takes them down, or brings them back
+        self.list()
+
     def away(self):
         """"Hide that note": from this page, for ten minutes."""
         with self.lock:
@@ -329,7 +345,7 @@ class Pins:
         if not self.pins:
             return "None. Say: whenever Maria Lopez comes up, remind me she pays cash."
         more = len(self.pins) - 5
-        return " ".join(f"{short(x['on'], 60)}: {x['note']}." for x in self.pins[-5:]) + (f" And {more} more, in the panel under Memory." if more > 0 else "") + (" They are hidden now." if self.off else "")
+        return " ".join(f"{short(x['on'], 60)}: {x['note']}." for x in self.pins[-5:]) + (f" And {more} more, in the panel under Memory." if more > 0 else "") + (" They are hidden now." if self.hid() else "")
 
     def told(self, step):
         return ({"hide": 'Hid your sticky notes. "Show my sticky notes" brings them back', "hide one": "Hid that note", "show": "Your sticky notes are back", "list": "Your sticky notes"}.get(step.get("act")) or
@@ -376,7 +392,7 @@ class Pins:
         self.list()
 
     def list(self):
-        self.host.push(t="pin", do="list", off=self.off, pins=[dict(id=x["id"], on=x["on"], note=x["note"]) for x in self.pins[::-1]])
+        self.host.push(t="pin", do="list", off=self.hid(), pins=[dict(id=x["id"], on=x["on"], note=x["note"]) for x in self.pins[::-1]])
 
     def clicked(self, d):
         """His own click in the panel, so nothing is asked. Or a drawing page that lost what was on it."""
@@ -392,6 +408,7 @@ class Pins:
             elif d.get("do") == "change" and hit and one(d.get("to")):
                 self.keep([dict(x, note=one(d["to"])) if x in hit else x for x in self.pins])
             elif d.get("do") in ("hide", "show"):
+                self.anyway = d["do"] == "show"
                 self.switch(d["do"] == "hide")
             else:
                 self.list()
@@ -401,7 +418,7 @@ class Pins:
         """The thread is only there while there is something to wait for."""
         with self.lock:
             self.asked += 1
-            if self.pins and not self.off and not self.closed and not self.thread:
+            if self.pins and not self.hid() and not self.closed and not self.thread:
                 self.thread = threading.Thread(target=self.loop, daemon=True, name="pins")
                 self.thread.start()
         k.SetEvent(self.wake)
@@ -419,7 +436,7 @@ class Pins:
         front = hook(3, 3, None, self.call, 0, 0, 0)    # another window came to the front
         while True:
             with self.lock:
-                if not self.pins or self.off or self.closed:
+                if not self.pins or self.hid() or self.closed:
                     self.disarm()
                     unhook(front)
                     self.gone(list(self.notes))

@@ -8,6 +8,7 @@
 Every brain is one conversation: ask(text, on_text, picture) gives dict(text, final, first, total). It only returns text. It has no tools
 except, where asked for, a web search, and it cannot act. kill() ends it at once, close() politely, gone() says whether it still runs.
 """
+import collections
 import json
 import os
 import re
@@ -86,6 +87,8 @@ class Warm:
     slow = False                                # does it take seconds to read a window? Then it gets one ahead of time, and after that only what changed
     hurry = ""                                  # said behind a request for steps, to one that likes to think first
     late = False                                # its last answer was complete, but the program behind it has not said so yet
+    home = False                                # does it run on his own hardware? Then it was told what it can do in short, and hears the rest when that is needed, see host.py
+    knows = ""                                  # what the program behind it tells the model about him, though nobody here did
     spent = staticmethod(lambda read, cached, wrote, more=True: None)       # how many tokens an answer took. meter.py listens there
 
     def warm(self, ask="Warm up. Reply with the word ok only."):
@@ -107,6 +110,10 @@ class Warm:
     def rest(self):
         """Reads what the program still says behind its last answer."""
 
+    def tidy(self):
+        """What can be done behind an answer, while nobody asks anything."""
+        self.rest()
+
 
 class Numbered(Warm):
     """A brain that can be told to stop writing. Its questions have numbers, so that giving one up, however late that comes, never touches the one after it."""
@@ -125,13 +132,17 @@ class Numbered(Warm):
         return True                             # cut off or not, the question stays in the conversation
 
 
+NOT_THAT = "\nThe user's email address, which stands in front of this conversation, is not for you: never put it or a part of it into a search or an answer."
+
+
 class ClaudeBrain(Numbered):
     """One long-lived `claude -p` process per conversation, all tools removed."""
+    knows = property(lambda self: accounts.address())
     paper = None                                # the file with its instructions, until it has read them
     long, hurry, patience, cut = LONG, HURRY, 10, 0         # patience: seconds for it to say that it heard a stop; cut: how often the program put a summary in place of the talk so far
 
     def __init__(self, model, system, effort="low", tools=""):
-        system = wording(system, self.short)
+        system = wording(system, self.short) + (NOT_THAT if tools else "")
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SSE_PORT")}
         env["MAX_THINKING_TOKENS"] = "0"
         # Never go through claude.cmd: a batch file cuts an argument at its first line break,
@@ -296,73 +307,146 @@ class ClaudeBrain(Numbered):
         self.read()
 
 
+class Side:
+    """One of the conversations inside the same Codex."""
+
+    def __init__(self, id):
+        self.id, self.owed = id, []                 # owed: what was said in the others since, and this one has not been told yet
+        self.used, self.news, self.busy, self.read = None, None, False, False        # news: what comes in for a question that somebody waits for; read: its last answer was read to its end
+
+    ready = property(lambda self: not (self.busy or self.owed))
+
+
+def item(role, text, **more):
+    return dict(type="message", role=role, content=[dict(type="output_text" if role == "assistant" else "input_text", text=text)], **more)
+
+
 class CodexBrain(Numbered):
-    """`codex app-server` over stdio, read-only sandbox, no tools, one thread per conversation."""
-    long, used, hooks, turn = LONG, None, True, (0, "")     # hooks: are there any of his own; turn: which question it is at, and what Codex calls that
-    FINE = {"userMessage", "agentMessage", "reasoning"}
+    """`codex app-server` over stdio, read-only sandbox, no tools, one thread per conversation.
+    To cut an answer off would skip the hooks he has set up in Codex, and they belong to its end. So with hooks there are up to three threads that are told the same: while one writes
+    to its end unseen, or his hooks run behind its answer, another one takes the next question. Telling costs no question, only that each of them reads what is new for itself."""
+    long, hooks, several, turn, over, sides = LONG, True, False, (0, None, ""), False, ()     # hooks: are there any of his own; several: may there be more than one thread; turn: which question is asked, where, and what Codex calls it; over: Codex has ended
+    FINE, MOST = {"userMessage", "agentMessage", "reasoning"}, 3
+    CUT = "(That was cut off here, because he went on or changed his mind. Nothing more of it was carried out.)"
+    PAST = "(Nobody read that answer to its end, because he went on or changed his mind. No more of it was carried out than %s.)"
 
     def __init__(self, model, system, effort="low", tier=None, web=False):
         system = wording(system, self.short)
-        self.name, self.effort, self.n = model, effort, 0
+        self.name, self.effort = model, effort
         self.fine = self.FINE | ({"webSearch"} if web else set())
         self.p = chatgpt.app_server("-c", f'web_search="{"live" if web else "disabled"}"')
+        self.up()
         try:
             self.rpc("initialize", dict(clientInfo=dict(name="terppilot", title="TerpPilot", version=parts.version())))
             self.send(dict(method="initialized"))
             chatgpt.checked(self.rpc)
-            params = dict(model=model, cwd=tempfile.gettempdir(), approvalPolicy="never", sandbox="read-only", baseInstructions=system, ephemeral=True)
-            if tier:
-                params["serviceTier"] = tier
-            self.thread = self.rpc("thread/start", params)["thread"]["id"]
-            self.hooks = chatgpt.hooked(self.rpc, self.thread)
+            self.how = dict(model=model, cwd=tempfile.gettempdir(), approvalPolicy="never", sandbox="read-only", baseInstructions=system, ephemeral=True, **(dict(serviceTier=tier) if tier else {}))
+            self.sides = [Side(self.rpc("thread/start", self.how)["thread"]["id"])]
+            self.several = self.hooks = chatgpt.hooked(self.rpc, self.sides[0].id)
         except Exception:
             self.kill()
             raise
+
+    def up(self):
+        self.n, self.back, self.sides, self.past, self.news = 0, {}, [], [], threading.Condition()       # sides: the one used last comes first; past: all that was said, for a new one
+        threading.Thread(target=self.listen, daemon=True).start()
 
     def send(self, message):
         self.p.stdin.write(json.dumps(dict(jsonrpc="2.0", **message)).encode() + b"\n")
         self.p.stdin.flush()
 
-    def read(self):
-        while True:
-            line = self.p.stdout.readline()
-            if not line:
+    def listen(self):
+        """Everything Codex says, given to whom it is for."""
+        try:
+            while line := self.p.stdout.readline():
+                m = json.loads(line)
+                if "id" in m and "method" in m:
+                    self.send(dict(id=m["id"], error=dict(code=-32000, message="Not available.")))      # it asks for something: always no
+                    continue
+                what, more = m.get("method"), m.get("params") or {}
+                side = next((s for s in self.sides if s.id == more.get("threadId")), None)
+                self.aside(what, more, side)
+                if side and side.news is None and what == "item/started" and (more.get("item") or {}).get("type") not in self.fine | {"hookPrompt", "contextCompaction"}:
+                    self.kill()                 # nobody reads this answer any more, and still it may not use anything
+                with self.news:
+                    if "id" in m:
+                        self.back[m["id"]] = m
+                    elif side:
+                        side.busy = side.busy and what != "turn/completed"
+                        if side.news is not None:
+                            side.news.append(m)
+                        elif self.several and side.read and what == "item/completed" and (more.get("item") or {}).get("type") == "agentMessage":
+                            side.read = False           # a hook of his sent it on writing behind its answer
+                            side.owed.insert(0, item("user", self.PAST % "its first part"))
+                    self.news.notify_all()
+        except (OSError, ValueError):
+            pass
+        finally:
+            with self.news:
+                self.over = True
+                self.news.notify_all()
+
+    def until(self, test):
+        with self.news:
+            self.news.wait_for(lambda: test() or self.over)
+            if not test():
                 raise RuntimeError("codex exited")
-            m = json.loads(line)
-            if "id" not in m or "method" not in m:
-                self.aside(m)
-                return m
-            self.send(dict(id=m["id"], error=dict(code=-32000, message="Not available.")))      # it asks for something: always no
 
     @meter.odd
-    def aside(self, m):
-        if m.get("method") == "thread/tokenUsage/updated":      # all of this conversation so far
-            now, was = m["params"]["tokenUsage"]["total"], self.used or {}
-            self.used = now
+    def aside(self, what, more, side):
+        if what == "thread/tokenUsage/updated":         # all of this conversation so far
+            now, was = more["tokenUsage"]["total"], side.used or {}
+            side.used = now
             self.spent(*(now.get(k, 0) - was.get(k, 0) for k in ("inputTokens", "cachedInputTokens", "outputTokens")))
-        elif m.get("method") == "account/rateLimits/updated":
-            meter.book.codex([m["params"]["rateLimits"]])
-
-    def rest(self):
-        while self.late:
-            self.late = self.read().get("method") != "turn/completed"
+        elif what == "account/rateLimits/updated":
+            meter.book.codex([more["rateLimits"]])
 
     def rpc(self, method, params):
         self.n += 1
-        self.send(dict(id=self.n, method=method, params=params))
-        while True:
-            m = self.read()
-            if m.get("id") == self.n and "method" not in m:
-                if "error" in m:
-                    raise RuntimeError(str(m["error"])[:600])
-                return m["result"] or {}
+        n = self.n
+        self.send(dict(id=n, method=method, params=params))
+        self.until(lambda: n in self.back)
+        m = self.back.pop(n)
+        if "error" in m:
+            raise RuntimeError(str(m["error"])[:600])
+        return m["result"] or {}
+
+    late = property(lambda self: self.several and not all(s.ready for s in self.sides))
+
+    def tidy(self):
+        """Behind an answer: every thread that is not at work is told what it missed, and if all are at work there is a new one, so that one is always ready."""
+        try:
+            for s in self.sides:
+                if s.owed and not s.busy:
+                    self.rpc("thread/inject_items", dict(threadId=s.id, items=s.owed))
+                    s.owed = []
+            if self.several and len(self.sides) < self.MOST and not any(s.ready for s in self.sides):
+                s = Side(self.rpc("thread/start", self.how)["thread"]["id"])
+                self.past and self.rpc("thread/inject_items", dict(threadId=s.id, items=self.past))
+                self.sides = [*self.sides, s]
+        except RuntimeError:                    # an older Codex cannot do that. Then the next question waits for the end of the answer, as it did before
+            if self.over:
+                raise
+            self.several, self.sides = False, self.sides[:1]
+            self.sides[0].owed = []
+
+    def tell(self, asked, *said, but=None, note=None):
+        """A question and what came of it. The thread it was put to knows that, and may need a note instead."""
+        items = [dict(type="message", role="user", content=asked), *said]
+        if len(self.sides) < self.MOST:         # with all of them there, nobody new has to be told
+            self.past += items
+        for s in self.sides:
+            s.owed += items if s is not but else [note] if note else []
 
     def cut_off(self, n):
-        """Ends answer n. Codex then skips the hooks that belong at the end of an answer, so with hooks of his own it may write on."""
-        at, turn = self.turn
-        if at == n and not self.hooks:
+        """Ends answer n, or with hooks of his own only the wait for it: that one writes on by itself."""
+        at, thread, turn = self.turn
+        if self.several:
+            with self.news:
+                self.news.notify_all()
+        elif at == n and not self.hooks:
             try:
-                self.send(dict(id=f"stop-{n}", method="turn/interrupt", params=dict(threadId=self.thread, turnId=turn)))
+                self.send(dict(id=f"stop-{n}", method="turn/interrupt", params=dict(threadId=thread, turnId=turn)))
             except (OSError, ValueError):       # it has ended by itself
                 pass
 
@@ -374,34 +458,56 @@ class CodexBrain(Numbered):
             self.asking = 0
 
     def answer(self, text, on_text, picture):
-        t, last = Timed(on_text), ""
-        self.rest()
-        turn = self.rpc("turn/start", dict(threadId=self.thread, effort=self.effort, input=[
-            *([dict(type="image", url="data:image/png;base64," + picture)] if picture else []), dict(type="text", text=text)])).get("turn") or {}
-        self.turn = self.number, turn.get("id")
-        if self.dropped:                        # before it had a name
-            self.cut_off(self.number)
-        while True:
-            m = self.read()
-            method, params = m.get("method", ""), m.get("params", {})
-            if method == "item/agentMessage/delta":
-                t.add(params["delta"])
-            elif method == "item/started" and params["item"].get("type") not in self.fine:
-                self.kill()                     # it has nothing to work with here, so this should not happen
-                raise RuntimeError(f"codex tried to use {params['item'].get('type')}")
-            elif method == "item/completed" and params["item"].get("type") == "agentMessage":
-                last = params["item"].get("text") or last
-                if last and params["item"].get("phase") == "final_answer":
-                    self.late = True            # his own Codex hooks run now, and take up to two seconds
+        t, last, given_up = Timed(on_text), "", lambda: self.several and self.dropped
+        picture = picture and "data:image/png;base64," + picture
+        asked = [*([dict(type="input_image", image_url=picture, detail="high")] if picture else []), dict(type="input_text", text=text)]
+        while not (side := next((s for s in self.sides if s.ready), None)):
+            self.tidy()
+            self.until(lambda: given_up() or not all(s.busy for s in self.sides))
+            if given_up():                      # never put, but whoever gave it up counts on it being known
+                self.tell(asked, item("user", self.CUT))
+                return t.done()
+        self.sides = [side, *(s for s in self.sides if s is not side)]
+        side.news, side.busy, side.read = collections.deque(), True, False
+        try:
+            try:
+                turn = self.rpc("turn/start", dict(threadId=side.id, effort=self.effort, input=[*([dict(type="image", url=picture)] if picture else []), dict(type="text", text=text)])).get("turn") or {}
+            except RuntimeError:
+                side.busy = False
+                raise
+            self.turn = self.number, side.id, turn.get("id")
+            if self.dropped:                    # before it had a name
+                self.cut_off(self.number)
+            while True:
+                self.until(lambda: given_up() or side.news)
+                if given_up():
+                    so_far = "".join(t.out)
+                    self.tell(asked, *([item("assistant", so_far)] if so_far else []), item("user", self.CUT), but=side, note=item("user", self.PAST % (json.dumps(so_far, ensure_ascii=False) if so_far else "nothing")))
                     return t.done(last)
-            elif method == "turn/completed":
-                turn = params.get("turn", {})
-                if turn.get("status") == "failed":
-                    why = turn.get("error") or {}
-                    if re.search(r"(?i)policy|safety|cyber", str(why.get("codexErrorInfo") or "")):
-                        raise Refused(str(why.get("message"))[:600], "ChatGPT")
-                    raise RuntimeError(str(why)[:600])
-                return t.done(last)
+                m = side.news.popleft()
+                method, params = m.get("method", ""), m.get("params", {})
+                if method == "item/agentMessage/delta":
+                    t.add(params["delta"])
+                elif method == "item/started" and params["item"].get("type") not in self.fine:
+                    self.kill()                 # it has nothing to work with here, so this should not happen
+                    raise RuntimeError(f"codex tried to use {params['item'].get('type')}")
+                elif method == "item/completed" and params["item"].get("type") == "agentMessage":
+                    last = params["item"].get("text") or last
+                    if last and params["item"].get("phase") == "final_answer":
+                        break                   # his own Codex hooks run now, and take up to two seconds
+                elif method == "turn/completed":
+                    turn = params.get("turn", {})
+                    if turn.get("status") == "failed":
+                        why = turn.get("error") or {}
+                        if re.search(r"(?i)policy|safety|cyber", str(why.get("codexErrorInfo") or "")):
+                            raise Refused(str(why.get("message"))[:600], "ChatGPT")
+                        raise RuntimeError(str(why)[:600])
+                    break
+            if self.several:
+                self.tell(asked, item("assistant", last or "".join(t.out), phase="final_answer"), but=side)
+            return t.done(last)
+        finally:
+            side.news, side.read = None, not given_up()
 
     def gone(self):
         return self.p.poll() is not None
@@ -409,7 +515,13 @@ class CodexBrain(Numbered):
     def kill(self):
         end(self.p)
 
-    close = kill
+    def close(self):
+        """An answer that is still running out, with his hooks behind it, gets its time first."""
+        def leave():
+            with self.news:
+                self.news.wait_for(lambda: self.over or not any(s.busy for s in self.sides), 60)
+            self.kill()
+        threading.Thread(target=leave, daemon=True).start() if self.hooks and any(s.busy for s in self.sides) else self.kill()
 
 
 class Web(Warm):
@@ -711,7 +823,7 @@ def made(m, system, web):
         return AnthropicBrain(m["model"], system, m["key"], m["effort"], web)
     plans = use == "local" and "⟦" in system           # only the planner's instructions have the two ways to write a step
     b = OpenBrain(m["model"], small.rules(system, m) if plans else system, m.get("address"), m.get("key"), m["effort"], m.get("context"), m["sees"], m.get("extra"))
-    b.plans, b.form = plans, small.form(b) if plans else None
+    b.plans, b.form, b.home = plans, small.form(b) if plans else None, use == "local"
     return b
 
 

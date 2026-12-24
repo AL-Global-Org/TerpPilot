@@ -30,6 +30,7 @@ import nearby
 import parts
 import pc
 import scribe
+import silent
 import speech
 from host import ADDONS
 from voice import VOICES
@@ -56,6 +57,7 @@ PARTS = dict(tunes=("Music", "Finds music and plays it, without leaving what you
              fixit=("Fixing the PC", "Finds why the printer, Wi-Fi, sound or updates fail or the PC is slow, and repairs it after your yes"), space=("Disk and start", "What fills the disk, copies of files, what starts with Windows"), system=("Windows and files", "Arranging windows, finding files, clipboard, screenshots"), habits=("Routines", "Several steps with one word, watching for things, timers"),
              guide=("Show me how", "Points at each step and waits for you"), lesson=("Lessons", "What you showed it as a file for somebody else, and lessons others made"), follow=("Follow a video with you", "A YouTube lesson stops after each step until you did it"), media=("Video and files", "Cuts, subtitles, conversions"), obs=("OBS", "Scenes, sources, your microphone, clips and the stream"),
              listen=("Reading out loud", "Reads pages to you. Hears what the PC plays as well, once you switch that on below"), hello=("What you can say", "Tells you what fits where you are, and gives a tip now and then"),
+             captions=("Live captions", "The words of a video, stream or call at the bottom of the screen, also in English. Needs the switch Hear what the PC plays"),
              privacy=("Forgetting", "Forgets when you ask, and deletes old call logs. Apps you keep private stay private either way"),
              hearsay=("Listening for a name", "Tells you when this PC plays your name or a word you wait for, and plays the last seconds again, slower. Only after you ask, and the bar shows it"),
              styles=("Dictation fits the program", "Chats, mails, searches and code each in their way, and saved texts"),
@@ -69,17 +71,20 @@ PARTS = dict(tunes=("Music", "Finds music and plays it, without leaving what you
              lists=("Lists and notes", "Shopping, to-do and quick notes, in plain text files"),
              weather=("Weather", "The forecast for your town or any other. Only the town goes out. Weather data by Open-Meteo.com"),
              reader=("Reading pages", "Answers about what a page says, also the part you do not see"), redpen=("Check before sending", "Marks wrong dates, sums, names and typos in what you wrote"), papers=("Your documents", "Answers from your PDFs, letters and sheets, with the page. Keeps their text on this PC"), agenda=("Your calendar", "What is on, when you are free, and a summary of your day. Only reads"), memory=("Memory", "What you told it to remember, and the quick ways it learned"),
+             quiz=("Test me", "Covers the key words of a page and asks for them. What you missed comes back after a day"),
              pins=("Sticky notes", "A small note beside a name, an error or a page whenever it comes up"),
              tweaks=("Windows without the nagging", "Ads and tips off, file endings shown, the old right-click menu. Asks first, and puts each back"),
              programs=("Installing programs", "Installs, updates and removes programs by name. Always asks first"),
              skills=("Your skills", "Works by the skills of Claude Code and Codex on this PC, when you name one"),
              java=("Java programs", "Switches Java's own bridge on when you ask for something in a Java program. Asks first"),
              gaming=("Games and streams", "Quieter games while it talks, and no pop-ups while you are live"),
+             veil=("Private while others watch", "Hides sticky notes, lists and your day while you are live or share your screen, and asks before it reads them out"),
              gamefeed=("Your numbers in a game", "Health, money and score from Counter-Strike 2 and Dota 2 themselves"),
              handover=("Your part", "Waits while you sign in or type a code, then goes on by itself"))
 PARTS["mailweb"] = "Web mail and calendar", "Finds, answers and clears mail in Gmail or Outlook in the browser, and adds to your calendar. Asks before anything is deleted or ended"
 PARTS["meter"] = "Usage", "Answers how much you used, and sets limits when you say so"      # not in the list above: every lane writes there
-PARTS["react"] = "The right moment", "Presses something on a web page the moment it appears, and plays 2048"
+PARTS["pointat"] = "What you point at", "\"Copy this\", \"delete these three\", \"put this there\": it knows where your mouse was at each word. Kept for half a minute, only during a call"
+PARTS["react"] = "The right moment", "Presses something the moment it appears, one target after another if you like, and plays 2048"
 
 
 PARTS["digits"] = ("Numbers on buttons", "Say show numbers, then click 14. Grid does it where there are no buttons")
@@ -88,6 +93,9 @@ PARTS["digits"] = ("Numbers on buttons", "Say show numbers, then click 14. Grid 
 def part(name):
     """What the settings call an add-on. A new one without a line above is not a reason for an empty page."""
     return PARTS.get(name, (name.capitalize(), ""))
+
+
+PARTS["backup"] = "Backups", "Copies your folders to another drive on a schedule, also while it is closed. Never deletes a copy"
 
 
 class No(RuntimeError):
@@ -633,6 +641,8 @@ class Choices:
 
     def sample(self, name):
         """How one of Windows' voices sounds. The page plays it."""
+        if silent.on:
+            return
         self.server.push(t="sample", wav=base64.b64encode(speech.Engine(name).wav(SOUNDS)).decode())
 
     # ---- changing ---------------------------------------------------------

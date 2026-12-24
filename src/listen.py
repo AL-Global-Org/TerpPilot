@@ -1,8 +1,8 @@
 """Hears what this PC plays, knows the video that is showing, and reads pages out loud.
 
-What plays (a video, a stream, the others in a call) is kept for three minutes, in memory only and only while a call with TerpPilot is open,
+What plays (a video, a stream, the others in a call) is kept for three minutes, in memory only and only while a call with TerpPilot is open, while live captions are on,
 or while he has it listen for something (hearsay.py). The last minute of it is kept in full quality as well, so that it can be played again.
-It is turned into words when he asks, never before, and never written down. The microphone is not part of it, and neither is TerpPilot's own
+It is turned into words when he asks, for an answer or for captions, never before, and never written down. The microphone is not part of it, and neither is TerpPilot's own
 voice: Windows leaves out everything that comes from the program `skip` and what it started.
 """
 import ctypes as c
@@ -22,6 +22,7 @@ import numpy as np
 import page                                 # first: it decides how COM runs in this program
 import comtypes
 import parts
+import silent
 import words
 from comtypes import COMMETHOD, GUID, HRESULT, COMObject, IUnknown
 from native import u
@@ -434,6 +435,9 @@ class Book:
 # ---- the add-on -----------------------------------------------------------
 class Listen:
     DO = {"listen"}
+    SHORT = '''listen: {"do":"listen","act":"just","seconds":45} what was just said in a video, stream or call. {"do":"listen","act":"video","ask":"the short version"} about the YouTube video showing. Both then look. {"do":"listen","act":"read"} reads the page aloud, "act":"stop" ends that, both without say.
+More: jump in the video, read on or from a part.'''
+    WHEN = re.compile(r"(?i)\b(?:skip|jump|rewind|fast forward|go back (?:\w+ ){1,3}(?:seconds?|minutes?)|go to (?:minute )?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)|read\b.*\bfrom|(?:go on|carry on|continue|keep on|keep) (?:with|reading))\b")          # his words that need all of PROMPT at once
     PROMPT = '''
         {"do":"listen","act":"just","seconds":45}  the words just said in a video, stream or call, up to 180 seconds back: "what did he say?", "what was that number?"
     {"do":"listen","act":"video","ask":"the short version"}  any question about the YouTube video that is showing, from its transcript.
@@ -453,6 +457,7 @@ class Listen:
         self.book, self.reading, self.turn = None, False, 0
         self.voice, self.heard_at, self.loud = "", 0.0, 0.0     # of the part being read: the words so far, when the last one came, when the sound began
         self.request, self.upto = set(), 0.0            # the words that started the reading, and up to when his words are dealt with
+        self.also = False                       # live captions are on: they need the sound without a call too
         self.shut = threading.Event()
         threading.Thread(target=self.keep, daemon=True).start()
 
@@ -472,7 +477,7 @@ class Listen:
     def wanted(self):
         if not self.shut.is_set() and self.sought():
             return True
-        if not self.host.live or self.shut.is_set():
+        if not (self.host.live or self.also) or self.shut.is_set():
             return False
         if time.monotonic() - self.checked > 3:
             self.checked = time.monotonic()
@@ -548,7 +553,7 @@ class Listen:
                 pass
         if not got:
             raise Trouble("hearing what the PC plays is switched off; it can be switched on in the settings" if off or not self.allowed else
-                          "I only keep what the PC plays while a call is open" if not self.host.live else
+                          "I only keep what the PC plays while a call is open or captions are on" if not self.host.live else
                           "I could not listen in to the PC's sound" if self.failed else
                           f"I heard no words from the PC in the last {round(back)} seconds")
         if step.get("last"):                    # "what did he just say": the last few sentences as they were
@@ -784,7 +789,7 @@ class Listen:
         best = next((x for x in map(article, main(window.doc)) if size(x) > .35 * size(best)), best)        # what the page itself calls the article, if it holds enough of it
         if size(best) < 200:
             raise Trouble("there is no article on this page to read out")
-        title = re.sub(r"\s+[-|–—]\s+[^-|–—]{2,40}$", "", re.sub(r" - (?:Google Chrome|Microsoft\W+Edge|Brave)$", "", window.title))
+        title = re.sub(r"\s+[-|–—]\s+[^-|–—]{2,40}$", "", words.site(window.title))
         return Book(title, window.url, best if best[0][0] and best[0][1].casefold() in title.casefold() else [(True, title)] + best)
 
     def find(self, book, wanted):
@@ -806,6 +811,8 @@ class Listen:
         return book.starts[int(m[0])]
 
     def read(self, step, window):
+        if silent.on:
+            raise Trouble("Silent is on, so I do not read aloud. Ask me what is on the page, and I write it")
         if not self.host.live:
             raise Trouble("I read out loud with my voice, so start a call first")
         self.host.private()                     # the page may be a letter to him
@@ -941,7 +948,7 @@ class Listen:
             return go("just", seconds=20, last=True) if self.ring.loud and time.monotonic() - self.ring.loud < 25 else None
         if self.reading and re.fullmatch(r"(?:stop|pause|quit)(?: the)? reading(?: (?:it|that|this|to me|out loud|aloud))?", text):
             return go("stop")
-        if self.book and not self.reading and re.fullmatch(r"(?:keep|continue|resume|go on|carry on|start)(?: with)?(?: the)? reading(?: (?:it|that|this|to me|on|again|from(?: there)?|where you (?:left off|stopped)))*|read on", text):
+        if self.book and not self.reading and re.fullmatch(r"(?:keep|continue|resume|go on|carry on|start)(?: with)?(?: the)? reading(?: (?:it|that|this|to me|on|again|from(?: there)?|where you (?:left off|stopped)))*|read on|(?:go on|carry on|continue|pick up)(?: from)? where (?:you|we) (?:left off|stopped)", text):
             return go("read", **{"from": "on"})
         if self.reading and re.fullmatch(r"skip(?: ahead)?(?: (?:this|that|to the next))?(?: (?:part|section|paragraph|one))?|next (?:part|section|paragraph)", text):
             return go("read", to="next")

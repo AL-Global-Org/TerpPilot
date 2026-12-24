@@ -52,7 +52,9 @@ def like_his():
 def alone(minutes=15):
     """A window station without a name is the same one for every test of this sign-in, clipboard and all. So those tests take turns. Given back when this process ends."""
     k.CreateMutexW.restype, k.CreateMutexW.argtypes = w.HANDLE, [c.c_void_p, w.BOOL, w.LPCWSTR]
-    k.WaitForSingleObject(w.HANDLE(k.CreateMutexW(None, False, "TerpPilotClipboardTest")), 60000 * minutes)
+    if k.WaitForSingleObject(w.HANDLE(k.CreateMutexW(None, False, "TerpPilotClipboardTest")), round(60000 * minutes)) == 258:
+        print(f"other tests had the spare clipboard for {minutes:g} minutes, so this one was not tried. Run it again", flush=True)      # beside them, each would spoil the other
+        sys.exit(75)                            # neither good nor bad: lab/check.py and kit/kit.py know it
 
 
 def main():

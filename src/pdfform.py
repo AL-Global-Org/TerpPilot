@@ -34,7 +34,7 @@ HERE = re.compile(r"(?i)\b(?:this|here|screen|window|page|tab|from|e-?mail|mail|
 COPY = re.compile(r" \(filled\)(?: \(\d+\))?$")
 ASK = '''Fill in a form for the user. First the form as it is printed, each blank as its number in brackets, then what each blank is, then WHAT IS KNOWN.
 Answer with one JSON list and nothing else, with one entry for every blank that WHAT IS KNOWN has something for: [{"n":4,"value":"Lisbon","from":"I live in Lisbon"}]
-"value": what goes there, in the form it asks for (a date in its pattern, a name with capitals). For a tick: true. For one of several: one of the given values, exactly. No longer than it allows. "" empties a blank he wants empty.
+"value": what goes there, in the form it asks for (a date in its pattern, a name with capitals, ALL CAPITALS where the form asks for block letters). For a tick: true. For one of several: one of the given values, exactly. No longer than it allows. "" empties a blank he wants empty.
 "from": the few words it comes from, copied letter for letter out of WHAT IS KNOWN.
 What is not known stays out of the list: never guess, never complete, never write that something is unknown. What the user says now counts more than what was said or noted before. A blank that has something in it already stays as it is, unless he says otherwise now.
 Mind whose blank it is: his own details never go where somebody else's belong (landlord, employer, doctor, spouse, office use).

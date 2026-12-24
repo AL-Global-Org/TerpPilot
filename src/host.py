@@ -19,7 +19,7 @@ import words
 from brain import make
 
 ADDONS = dict(rest="Rest", teach="Teach", pins="Pins", handover="Handover", lists="Lists", draw="Draw", strokes="Strokes", agents="Agents", workers="Workers", meetings="Meetings", styles="Styles", fixit="Fixit", space="Space", chores="Chores", system="System", habits="Habits", follow="Follow", guide="Guide", media="Media", obs="Obs", listen="Listen", pickers="Pickers", office="Office", bulk="Bulk", count="Count", across="Across", gdocs="Gdocs", surf="Surf", servers="Servers", reader="Reader", redpen="Redpen", papers="Papers", weather="Weather", hello="Hello", narrate="Narrate", privacy="Privacy", memory="Memory", agenda="Agenda", tweaks="Tweaks", programs="Programs", skills="Skills", gaming="Gaming")
-ADDONS = dict(lesson="Lessons") | ADDONS        # before teach: "make a lesson out of that" is not a name for the routine
+ADDONS = dict(skills="Skills", lesson="Lessons") | ADDONS        # before teach: "make a lesson out of that" is not a name for the routine, nor is "save that as a skill"
 # Where two add-ons could both do it. Every line is here because the planner got it wrong without it.
 FITS = [
     ("draw", '"Explain this", "show me what", "what is wrong here": draw, not answer, whenever something is on the screen to point at. draw says it out loud as well.'),
@@ -28,18 +28,24 @@ FITS = [
     ("strokes", 'A thing to draw "in Paint", or while Paint is the current window: sketch with picture. draw only goes over the screen, and Paint does not have it.'),
     ("workers", "Sorting files by anything but kind or month (project, client, what is in them): a background agent, at once, without asking how. Nothing is deleted that way."),
     ("system", '"This part", "this sentence", "this word" in something he wrote is the marked text: read it with sys first, then paste the new wording over it. Never rewrite the whole box.'),
-    ("", "Closing the other tabs: right-click the tab that is showing, look, then Close other tabs."),
+    ("surf", "Closing the other tabs: right-click the tab that is showing, look, then Close other tabs."),
     ("agents", "A yes, a permission or a password is never passed on to another AI. Say that he gives it himself, in that app."),
     ("draw", "Marks already stay on their words while the page scrolls or moves. If he asks for that, say so."),
     ("system", 'A file step\'s "to" can be just a folder\'s name. Never look for that folder with find: that replaces the files found before.'),
     ("agents", "A job for an AI app about what is on the screen: his words, then the facts it needs from the window (folder, file, the error word for word). It cannot see his screen."),
 ]
+# A model at home reads its instructions itself after every start, for many seconds, so it carries every ability in a short form (SHORT). The full instructions (PROMPT) come with a request when his words or the window call for them, when a step failed, or when it asks.
+# In the cloud they are kept ready, and there the short form was slower: 59 ms in the middle of 100 sentences with Claude, asked in turns, and right just as often.
+MORE = """More you can do. For what stands behind "More:" write only {"do":"more","of":"media"}: you get its exact steps. Never guess them; ask before you say it cannot be done. After these steps end with done and no expect, or with look where it says so."""
+ADDONS = {"captions": "Captions", **ADDONS}      # before media: "put captions on this video" is about what plays, if something does
 ADDONS["meter"] = "Meter"          # not in the list above: every lane writes there
-KEEPS = {"workers", "agents", "programs", "meetings"}      # "stop" ends what is going on in front of him, not what works on in the background, or the call he is in
+ADDONS = dict(pointat="Pointat", **ADDONS)      # first: "delete this" with his mouse on something is about that
+KEEPS = {"workers", "agents", "programs", "captions", "meetings"}      # "stop" ends what is going on in front of him, not what works on in the background, or the call he is in
 ADDONS["mailweb"] = "Mailweb"
 ADDONS["tunes"] = "Tunes"                       # late, so that the parts above have had their look at his words first
 ADDONS["react"] = "React"
 
+ADDONS["renew"] = "Renew"           # its own new versions
 ADDONS["java"] = "Java"
 ADDONS["pdfform"] = "Pdfform"
 ADDONS["inbox"] = "Inbox"           # after the others: what they understand comes first
@@ -47,12 +53,16 @@ ADDONS["hearsay"] = "Hearsay"
 
 
 ADDONS["gamefeed"] = "Gamefeed"
+ADDONS["veil"] = "Veil"
 
 
 def craft():
     """How great diagrams are made, and what this app is, for when he wants one about it."""
     here = Path(__file__).parent / "craft"
     return (here / "guide.md").read_text("utf-8") + "\n" + (here / "self.md").read_text("utf-8")
+
+
+ADDONS = dict(backup="Backup") | ADDONS         # before the routines: "what's scheduled" names the backups too
 
 
 ADDONS["onair"] = "Onair"
@@ -74,6 +84,18 @@ def screens():
     u.EnumDisplayMonitors(None, None, c.WINFUNCTYPE(c.c_int, c.c_void_p, c.c_void_p, c.POINTER(w.RECT), w.LPARAM)(one), 0)
     out.sort(key=lambda s: (not s["main"], s["x"], s["y"]))
     return [dict(s, id=i) for i, s in enumerate(out)]
+
+ADDONS = dict(quiz="Quiz", **ADDONS)         # asked first: while a test is on, "again" and "next" are about it
+
+
+def at_home(setup=None):
+    return (setup or parts.now())["brain"]["use"] == "local"
+
+
+def instructions(addons, setup=None):
+    """All that the planner is told before the first request, the same for every brain. addons: {name: add-on, or its class}."""
+    home = at_home(setup)
+    return pilot.SYSTEM + pilot.DESK + Host.prompt(None, addons, home) + parts.about(setup, short=home)
 
 
 class Mind:
@@ -153,6 +175,7 @@ class Host:
     goal = property(lambda self: getattr(self.s.terppilot, "goal", ""))
     live = property(lambda self: self.s.state == "live")
     waiting = property(lambda self: bool(self.s.pending))       # is a question of ours still open
+    up = property(lambda self: bool(self.s.worker))             # is there somebody who does what he says yes to
     timers = property(lambda self: self.s.timers)
     wanted = property(lambda self: self.s.wanted)
     engaged = property(lambda self: bool(self.s.active or self.s.pending or self.s.dictation.on or self.live and (self.s.ears.talking or self.s.speaking or self.s.playing)))      # nothing that can wait comes in between
@@ -248,7 +271,7 @@ class Host:
                 continue
             self.failed.pop(name, None)
             try:
-                addons[name] = extras.load(self, name, pilot.ACTIONS | pilot.MOVES | pilot.HOST | {"look", "done", "ask", "fail"} |
+                addons[name] = extras.load(self, name, pilot.ACTIONS | pilot.MOVES | pilot.HOST | {"look", "done", "ask", "fail", "more"} |
                                            {d for a in addons.values() for d in a.DO}, addons)
                 if name not in (extras.switched(self.data) or {}):      # he wrote its name into the file himself
                     extras.switch(self.data, name, addons[name].prints)
@@ -263,15 +286,40 @@ class Host:
     def owner(self, do):
         return next((a for a in self.addons.values() if do in a.DO), None)
 
-    def prompt(self, addons=None):
+    def prompt(self, addons=None, home=False):
+        """What every request carries of the abilities. home: for a model at home, in short. One without a short form, such as somebody else's, is told in full."""
         addons = self.addons if addons is None else addons
-        parts = [inspect.cleandoc(a.PROMPT) for a in addons.values() if a.PROMPT]
-        fits = ["- " + line for need, line in FITS if all(n in addons for n in need.split())]
-        return "".join("\n\n" + p for p in parts + (["Which step fits:\n" + "\n".join(fits)] if fits else []))
+        told = [a for a in addons.values() if a.PROMPT]
+        if not home:
+            fits = ["- " + line for need, line in FITS if need in addons]
+            return "".join("\n\n" + p for p in [inspect.cleandoc(a.PROMPT) for a in told] + (["Which step fits:\n" + "\n".join(fits)] if fits else []))
+        short = [a.SHORT for a in told if getattr(a, "SHORT", "")]
+        return "".join("\n\n" + x for x in (["\n".join([MORE, *short])] if short else []) + [inspect.cleandoc(a.PROMPT) for a in told if not getattr(a, "SHORT", "")])
+
+    def manual(self, name, guest=False):
+        """The full instructions of one ability, by its own name or that of its step: (its name, the text). Nothing if there is none. guest: only what other programs may use."""
+        name = str(name).strip().casefold()
+        if name == "about" and not guest:
+            return name, parts.about()
+        name, a = next(((n, a) for n, a in self.addons.items() if name == n or name in a.DO), (name, None))
+        if not getattr(a, "SHORT", "") or guest and not getattr(a, "OPEN", None):
+            return None
+        return name, "\n".join([f"How {name} works:", inspect.cleandoc(a.PROMPT), *("- " + line for need, line in FITS if need == name)])
+
+    def ahead(self, goal, window):
+        """The abilities whose full instructions this request needs at once, by the window or by his words, the closest fit first. At most two: a model at home reads each for a second."""
+        fits, url = [], getattr(window, "url", "") or ""
+        goal = goal if len(goal) < 600 else goal[:300] + "\n" + goal[-300:]           # what he wants stands at one end of a long dictation, and searching all of it took seconds
+        for n, a in self.addons.items():
+            here, said = getattr(a, "WHERE", None) and a.WHERE.search(url), getattr(a, "WHEN", None) and a.WHEN.search(goal)
+            fit = 1000 if here else max(len(said[0]) if said else 0, tongue.brings(n, goal))
+            if fit:
+                fits.append((-fit, n))
+        return [n for _, n in sorted(fits)[:2]]
 
     def quick(self, text, window):
         """The step an add-on is certain about, without a model."""
-        self.asked, said, text = text, text, reflex.plain(text)
+        self.asked = said = reflex.smooth(text); text = reflex.plain(text)
         for name, a in self.addons.items():
             try:
                 step = a.quick(said if getattr(a, "WHOLE", False) else text, window)
@@ -292,6 +340,11 @@ class Host:
             except Exception as e:          # one that trips over his words keeps no request from him
                 self.log("note", text=f"{name}.doing: {e!r}"[:200])
         return False
+
+    def awaits(self, text):
+        """Is this said to a test that is going on, or to "The picture or the heading?"? "It's oxygen" is an answer then, and no remark about what was just done."""
+        step = self.quick(reflex.gist(text), self.desktop.current())
+        return bool(step) and (step["do"] == "quiz" and "act" in step or step["do"] == "pointed")
 
     def shaped(self, text):
         """The same question from the listening side, which asks it many times a second."""
@@ -343,7 +396,7 @@ class Host:
 
     def busy(self):
         """Is an add-on doing something in front of him that "stop" should end?"""
-        return any(getattr(a, "busy", lambda: False)() for name, a in self.addons.items() if name not in KEEPS)
+        return any(a.busy() for name, a in self.addons.items() if name not in KEEPS and callable(getattr(a, "busy", None)))       # one may keep a value of its own under that name
 
     def stop(self, only=None, spare=()):
         """only: just this one, if it is one that "stop" ends. spare: these go on."""

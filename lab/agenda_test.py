@@ -259,6 +259,7 @@ def brief():
     h.addons["weather"].sky = lambda town: time.sleep(9); t = time.time(); got = ask(a, "brief me"); check("the weather hangs: the rest comes within 2.5 seconds", time.time() - t < 2.5 and got == rest, (time.time() - t, got))
     h.addons["weather"].kept = lambda: 1 / 0; Service.how = "hangs"; a.feeds[0].at -= 1000; t = time.time(); got = ask(a, "brief me")
     check("the calendar hangs: what it knew is said, and from when", time.time() - t < 2.5 and "how it was" in got and "3 things" in got, (time.time() - t, got))
+    slow, a.fresh = a.fresh, lambda wait=0: (slow(wait), time.sleep(9)); got = ask(a, "brief me"); del a.fresh; check("also when the PC is so full that it is not done looking", "how it was" in got and "3 things" in got, got)
     b = Agenda(host(h.data)); b.now = a.now; t = time.time(); got = ask(b, "brief me"); check("nothing of it is here yet: said, and nobody hears that the day is empty", time.time() - t < 2.5 and "cannot be read" in got and "Nothing" not in got, (time.time() - t, got))
     c = mine(events=[ev(f"A meeting {i} with a really rather long name that goes on and on and on for ever", f"20261223T{9 + i:02}0000") for i in range(12)])
     c.host.timers.list = [dict(at=at(10 + i), what=f"to do thing number {i} which also has a long name of its own that goes on") for i in range(6)]; c.host.addons = h.addons; got = ask(c, "brief me")
@@ -295,7 +296,7 @@ def session():
 
 def speed():
     events = [ev(f"Entry {i}", f"2026{i % 12 + 1:02}{i % 28 + 1:02}T{i % 14 + 7:02}0000", f"2026{i % 12 + 1:02}{i % 28 + 1:02}T{i % 14 + 7:02}4500", "RRULE:FREQ=WEEKLY" if i % 10 == 0 else "DESCRIPTION:" + "word " * 30) for i in range(1000)]; raw, ts, qs = cal(*events), [], []
-    for _ in range(7): t = time.perf_counter(); c = ics.Calendar(raw, HOME); c.between(HOME.stamp(NOW), HOME.stamp(NOW + timedelta(7))); ts.append(time.perf_counter() - t)
+    for _ in range(7): t = time.thread_time(); c = ics.Calendar(raw, HOME); c.between(HOME.stamp(NOW), HOME.stamp(NOW + timedelta(7))); ts.append(time.thread_time() - t)          # it only computes: the time it really had, not what other programs took
     check(f"1,000 entries, 100 of them every week: read, and a week looked up, in {sorted(ts)[3] * 1000:.0f} ms (middle of 7)", sorted(ts)[3] < .3, ts)
     a = mine(events=events); said = [reflex.plain(x) for x in ("add an order for ada two brass gears high priority", "scroll down", "when is the download finished", "open the settings and turn on dark mode", "what does this error mean")]
     for _ in range(40):

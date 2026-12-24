@@ -105,6 +105,13 @@ class Kept:
     def of(cls, window_id):
         return cls.windows.get(window_id) or cls.windows.setdefault(window_id, cls())
 
+    @staticmethod
+    def forget():
+        """The windows that are closed. Their last text would stay for as long as the app runs, and over days they add up."""
+        for known in (*(x.windows for x in (Kept, *Kept.__subclasses__())), changes.count, changes.last):
+            for hwnd in [x for x in list(known) if x and not u.IsWindow(w.HWND(x))]:
+                known.pop(hwnd, None)
+
 
 class Fresh:
     """What a page and any other window have in common here. The class that uses it says in "kept" what one reading consists of."""

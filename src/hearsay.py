@@ -16,6 +16,7 @@ import likely
 import listen
 import pc
 import reflex
+import silent
 import tongue
 import words
 from pc import Declined, Trouble
@@ -405,6 +406,8 @@ class Hearsay:
     # ---- playing it again ------------------------------------------------------
     def again(self, step):
         """again: how many seconds, 0 for what was played again just now."""
+        if silent.on:
+            raise Trouble("Silent is on, so I play nothing. Ask what was said, and I write it")
         speed, grow, long = amount(step.get("speed")), amount(step.get("grow")), min(LONGEST, max(0.0, amount(step["again"])))
         if not (self.clip is not None and not long):
             part = self.part()

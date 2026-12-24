@@ -371,6 +371,10 @@ class Agenda:
         jobs = [threading.Thread(target=f.read, daemon=True) for f in self.feeds if time.time() - f.at > NEW]
         end = time.time() + (wait or (SHORT if any(f.cal for f in self.feeds) else LONG))
         self.together(jobs, end, not wait)
+        return self.missing()
+
+    def missing(self):
+        """What he has to know about the calendars as they are here now: one that could not be read, and one that is from earlier."""
         out = [f"Your calendar at {f.home} cannot be read, so it is missing here: {f.wrong or 'it takes too long to answer'}." for f in self.feeds if not f.cal]
         if late := [f.at for f in self.feeds if f.cal and time.time() - f.at > OLD]:
             t, now = self.here.wall(min(late)), self.here.wall(time.time())
@@ -490,8 +494,9 @@ class Agenda:
         jobs = [threading.Thread(target=ask, args=x, daemon=True) for x in (("weather", self.weather), ("note", lambda: self.fresh(TOGETHER - .3))) if x[0] == "weather" or self.feeds]
         end = time.time() + TOGETHER
         self.together(jobs, end)
+        note = self.missing()                   # looked at here: on a full PC the thread is not done in time, and he took an old calendar for today's
         for most in (6, 4, 2, 1):               # as much as fits: nobody listens to a long one
-            out = [got.get("weather"), got.get("note"), self.day(now, most), self.reminders(now, most), self.answers()]
+            out = [got.get("weather"), note, self.day(now, most), self.reminders(now, most), self.answers()]
             if sum(len((x or "").split()) for x in out) <= LINES:
                 break
         if not self.feeds and not self.hinted:

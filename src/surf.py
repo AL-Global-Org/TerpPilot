@@ -104,6 +104,8 @@ def seen(page, row):
 
 class Surf:
     DO, WHOLE = {"web"}, True               # quick() gets his words as they came, because "on this page" matters here
+    SHORT = '''web: {"do":"web","act":"no cookies"} or "close popup". {"do":"web","act":"zoom","to":"in"} or out. {"do":"web","act":"tab","text":"invoice"} the tab with this on its page.'''
+    WHEN = re.compile(r"(?i)\b(?:clos|shut|get rid|kill)\w*\b.*\btabs\b")          # his words that need all of PROMPT at once: closing the others is told there
     PROMPT = """
     {"do":"web","act":"tab","text":"invoice"}     the open tab with this on its page, when no tab's name says so.
     {"do":"web","act":"no cookies"}     turns down a cookie notice. Also "close popup", and zoom with "to":"in", "out" or 150."""
@@ -117,9 +119,9 @@ class Surf:
     def quick(self, said, window):
         if not (window is not None and hasattr(window, "tap") and str(window.app).casefold() in reflex.BROWSERS) or len(said) > 90 or reflex.JOINED.search(said.casefold()):
             return None
-        whole, text = reflex.START.sub("", " ".join(words.clean(said)) + " ").strip(), reflex.plain(said)
+        whole, text = reflex.START.sub("", " ".join(words.clean(reflex.thanked(said))) + " ").strip(), reflex.plain(said)
         go = lambda act, **more: dict(do="web", act=act, **more)
-        if COOKIES.fullmatch(text) or whole == "cookies" and words.clean(said)[0] == "no":
+        if COOKIES.fullmatch(text):
             return go("no cookies")
         if POPUP.fullmatch(text):
             return go("close popup")
@@ -367,7 +369,9 @@ class Surf:
                 time.sleep(.05)
             self.where = f"{self.level(page) or 100} percent"
             return ok
-        at = lambda: ZOOMS.index(min(ZOOMS, key=lambda z: abs(z - (self.level(page) or 100))))
+        def at():
+            now = self.level(page) or 100       # asked once: it searches the whole window
+            return ZOOMS.index(min(ZOOMS, key=lambda z: abs(z - now)))
         was, before = at(), self.level(page) or 100
         want = was + (1 if size == "in" else -1) if size in ("in", "out") else ZOOMS.index(min(ZOOMS, key=lambda z: abs(z - (100 if size == "normal" else size))))
         if not 0 <= want < len(ZOOMS):

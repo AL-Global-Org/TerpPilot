@@ -172,7 +172,7 @@ class Sure(dict):
 
 class Lists:
     DO, PAGE, WHOLE = {"list"}, {"lists"}, True         # WHOLE: his words as they were written down, because of the commas and the capitals
-    PROMPT = '''{"do":"list","act":"add|remove|read|clear|copy|open","list":"shopping","items":["2 eggs"]}  his lists and "notes"'''
+    PROMPT = '''{"do":"list","act":"add","list":"shopping","items":["2 eggs"]}  or remove, read, clear, copy, open: his lists and "notes"'''
 
     def __init__(self, host):
         self.host, self.lock, self.home = host, threading.RLock(), host.data / "lists"
@@ -297,7 +297,7 @@ class Lists:
         if not step or step.get("list") and self.elsewhere(step["list"], window, not near and bool(BARE.search(text))):
             return None
         if step["act"] in ("read", "has", "lists"):
-            rest = reflex.parts(reflex.gist(str(getattr(self.host.terppilot, "goal", "") or "")))
+            rest = reflex.parts(reflex.gist(reflex.smooth(str(getattr(self.host.terppilot, "goal", "") or ""))))
             if said in rest[:-1]:
                 return None                     # "what's on my list, and open YouTube": an answer ends the request here, so the brain does both
         return Sure(step, do="list", aloud=True)
@@ -405,9 +405,10 @@ class Lists:
         about = HIS.search(said)                # "this list of posts" is not one of his: it takes "my", or that he just spoke of one
         about = about and (self.recent() or about[0].casefold() not in ("list", "lists", "checklist") or re.search(r"(?i)\b(?:my|our)\b", said))
         named = lambda x: (got := words.strange(amount(x)[3], said))[1] > len(got[0])          # "milk" is enough for "2 bottles of oat milk"
-        if sure or about and (how.search(said) and all(map(named, items)) if both else how.search(said) or not any(words.strange(x, said)[0] for x in items)):
+        veiled = getattr(getattr(self.host, "terppilot", None), "lifts", lambda step: "")(dict(items=items))          # one word of a private window is enough
+        if not veiled and (sure or about and (how.search(said) and all(map(named, items)) if both else how.search(said) or not any(words.strange(x, said)[0] for x in items))):
             return
-        if not self.host.approve(what, ", ".join(items)):
+        if not self.host.approve(what + " from a private window" * bool(veiled), ", ".join(items)):
             raise Declined("he said no, so nothing was changed")
 
     def add(self, step, name, items, sure):

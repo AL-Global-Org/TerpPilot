@@ -3,7 +3,7 @@
     python lab/bell_test.py
 """
 from here import LAB, ROOT, SCRATCH
-import ctypes, json, os, subprocess, sys, time
+import ctypes, json, os, subprocess, sys, threading, time
 os.environ.setdefault("TERPPILOT_LAB", "bell")          # this is a lab, however it was started
 sys.path[:0] = [ROOT]; sys.stdout.reconfigure(encoding="utf-8")
 from pathlib import Path
@@ -42,7 +42,9 @@ try:
     t = pc.Timers(file, ring, b); t.add(1.5, "tea"); t.add(900, "oven"); ok("a timer is on Windows' list as well", until(lambda: len(b.list()) == 2), b.list())
     ok("it rings on time, once", until(lambda: rang, 4) and rang[0][0] == "tea" and rang[0][1] < .2, rang); ok("and is off Windows' list before that would ring", until(lambda: len(b.list()) == 1, 1), b.list())
     t.add(1, "eggs"); t.add(1.02, "rice"); ok("two at nearly the same time", until(lambda: len(rang) == 3), rang); ok("said in plain words", t.said().startswith("Oven rings in 15 minutes, at "), t.said())
-    t.cancel("oven"); ok("cancelled: gone from both", until(lambda: not b.list()) and json.loads(file.read_text("utf-8")) == [])
+    t.cancel("oven"); ok("cancelled: gone from both", until(lambda: not b.list() and json.loads(file.read_text("utf-8")) == [], 15), (b.list(), file.read_text("utf-8")))
+    t.add(800, "cake"); until(lambda: len(b.list()) == 1); visit, no = b.visit, [1, 1]; b.visit = lambda do, otherwise: otherwise if threading.current_thread().name == "timers" and no and no.pop() else visit(do, otherwise)
+    t.cancel("cake"); ok("Windows is too busy to take it off: asked again", until(lambda: not b.list(), 8) and not no, b.list()); b.visit = visit
     t.add(600, "bread"); until(lambda: len(b.list()) == 1); name = next(iter(b.list())); t.close()
     ok("closed: Windows keeps it", b.list() == {name})
     rang.clear(); t = pc.Timers(file, ring, b); time.sleep(.3); ok("the next start takes it up again, once", b.list() == {name} and not rang and t.describe()[0].startswith("bread")); t.close()

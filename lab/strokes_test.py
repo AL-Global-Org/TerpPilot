@@ -271,13 +271,13 @@ def rules():
         check(f"no arrow runs through a box: {name}", not through and len({i['points'][0] + i['points'][-1] for i in items if i['k'] == 'link'}) == sum(i['k'] == 'link' for i in items))
 
 
-def apart(*more, file=None, most=180):
+def apart(*more, file=None, most=180, turn=15):
     """Start the second half on a window station of its own, with a clipboard of its own."""
     import aside
     k, u, s, p = aside.k, aside.u, aside.Startup(), aside.Made()
     u.CreateWindowStationW.restype = u.GetProcessWindowStation.restype = u.CreateDesktopW.restype = w.HANDLE; u.SetProcessWindowStation.argtypes = [w.HANDLE]
     u.CreateWindowStationW.argtypes, u.CreateDesktopW.argtypes, u.GetUserObjectInformationW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p], [w.LPCWSTR, c.c_void_p, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p], [w.HANDLE, c.c_int, c.c_void_p, w.DWORD, c.c_void_p]
-    aside.alone(); old, new, name = u.GetProcessWindowStation(), u.CreateWindowStationW(None, 0, 0x2037F, None), c.create_unicode_buffer(200)
+    aside.alone(turn); old, new, name = u.GetProcessWindowStation(), u.CreateWindowStationW(None, 0, 0x2037F, None), c.create_unicode_buffer(200)
     u.GetUserObjectInformationW(new, 2, name, 400, None); u.SetProcessWindowStation(new); u.CreateDesktopW("Desk", None, None, 0, 0x10000000, None); u.SetProcessWindowStation(old)
     s.cb, s.desktop, log = c.sizeof(s), name.value + "\\Desk", OUT / "station.log"
     os.environ["TERPPILOT_LAB"] = os.environ.get("TERPPILOT_LAB", "") + "strokest"       # a browser and a port of its own also when two copies are tested at once

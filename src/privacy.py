@@ -27,14 +27,16 @@ KEEP = 30                       # days a log stays, unless settings.json says "k
 
 # Everything that is written into data/, what it is, and whether "delete everything you have on me" takes it.
 FILES = [("calls", "call logs", True), ("agents.jsonl", "what other programs did", True), ("agents.old.jsonl", "what other programs did before", True),
-         ("feedback.md", "complaints written down", True), ("memory.md", "things to remember", True), ("dictation.toml", "saved texts and how dictation writes", True), ("memory", "what I learned from how you ask, and your sticky notes", True), ("lists", "your lists and notes", True), ("agents_open.json", "agents that are not finished", True), ("timers.json", "timers", True), ("timers.unreadable.json", "a damaged copy of the timers", True),
+         ("feedback.md", "complaints written down", True), ("memory.md", "things to remember", True), ("dictation.toml", "saved texts and how dictation writes", True), ("memory", "what I learned from how you ask, and your sticky notes", True), ("lists", "your lists and notes", True), ("tests.json", "what you missed when I tested you", True), ("agents_open.json", "agents that are not finished", True), ("timers.json", "timers", True), ("timers.unreadable.json", "a damaged copy of the timers", True),
          ("papers.db", "a copy of the text of your documents, to find answers in", True), ("habits.json", "routines, watches and schedules", True), ("habits.unreadable.json", "a damaged copy of the routines", True),
          ("calendar.json", "calendars I can read", True), ("media.json", "names of the clips made", True), ("usage.json", "how much was used, in numbers", True), ("system.json", "window layouts and the last file changes", True), ("winget.txt", "what winget wrote about the last program", True), ("menus", "menus of apps", True), ("addons-data", "what added add-ons and connected servers keep, and which skills you agreed to", True),
          ("agents", "an empty folder where new Codex chats start", False), ("settings.json", "the switches in the settings", False), ("settings.unreadable.json", "a damaged copy of them", False), ("setup.toml", "which parts it runs on", False), ("setup.before.toml", "the same, before the settings page changed it", False), ("choices.json", "what each choice on the settings page was set to", False),
          ("private.txt", "apps and sites to leave alone", False), ("agents.key", "the key for other programs, while that switch is on", False), ("callers.json", "which programs you let in", True), ("addons-read.json", "how each added add-on was when you switched it on", False), ("claude.key", "the key with which Claude Code asks him something, while that switch is on", False), ("obs.key", "the password of OBS", True), ("stream.json", "where you stream", True), ("words.txt", "your own list of words", False), ("games.txt", "programs you called a game, or not one", False), ("gaming.json", "how loud a game was, and whether pop-ups were on, before I changed it", False), ("choices.json", "which model each source last used", False),
-         ("learned", "how many of the first tips are done", False), ("hints.json", "which tips he has had", False), ("shell.json", "where the bar sits", False), ("port", "where other programs reach me on this PC, when the usual port was taken", False), ("shell-*", "the bar's own browser profile", False),
-         ("window", "the same, without Electron", False), ("windows.json", "how your Windows settings were before I changed them", False), ("addons", "add-ons he put there", False)]
+         ("learned", "how many of the first tips are done", False), ("hints.json", "which tips he has had", False), ("shell.json", "where the bar sits", False), ("captions.json", "how large and how high captions stand", False), ("port", "where other programs reach me on this PC, when the usual port was taken", False), ("shell-*", "the bar's own browser profile", False),
+         ("window", "the same, without Electron", False), ("news.json", "which version of me is the newest, and when I looked", False), ("changed", "my own files that you had changed, from before an update", False), ("windows.json", "how your Windows settings were before I changed them", False), ("addons", "add-ons he put there", False)]
+FILES.append(("deaf.json", "which programs hear keys only in a way of their own", True))
 FILES.append(("games.key", "the key with which your games tell me your numbers", True))
+FILES.append(("backups", "the plans for your backups, which stop with them", True))
 FILES.append(("trouble.txt", "what went wrong in the window of the bar", True))
 
 # ---- secrets --------------------------------------------------------------
@@ -86,9 +88,8 @@ def secret(text):
 
 # ---- apps and sites that are left alone ------------------------------------
 MANAGERS = re.compile(r"1password|bitwarden|keepass|lastpass|dashlane|proton ?pass|nordpass|enpass|roboform|keeper ?password", re.I)
-VAULTS = re.compile(r"(?i)^(?:chrome|edge|brave)://(?:password-manager|settings/(?:passwords|payments))|//(?:[\w-]+\.)*(?:1password\.(?:com|ca|eu)|vault\.bitwarden\.(?:com|eu)|app\.dashlane\.com|pass\.proton\.me|passwords\.google\.com|lastpass\.com/vault)\b")
+VAULTS = re.compile(r"(?i)^(?:chrome|edge|brave|vivaldi|opera)://(?:password-manager|settings/(?:passwords|payments))|^about:logins\b|//(?:[\w-]+\.)*(?:1password\.(?:com|ca|eu)|vault\.bitwarden\.(?:com|eu)|app\.dashlane\.com|pass\.proton\.me|passwords\.google\.com|lastpass\.com/vault)\b")
 u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
-BROWSER = re.compile(r" [-\u2013\u2014] (?:Google Chrome|Microsoft\W+Edge|Brave|Vivaldi|Opera|Chromium)$")
 flat = lambda text: " ".join(re.sub(r"[^\w]+", " ", words.pluses(re.sub(r"(?i)\.exe$", "", str(text or "")))).casefold().split())
 
 
@@ -139,7 +140,7 @@ class Names:
             return "a password manager"
         if not names:
             return None
-        shown = BROWSER.sub("", str(title or ""))        # "Google" is a site here, and not every window of Google Chrome
+        shown = words.site(title)        # "Google" is a site here, and not every window of Google Chrome
         said, host = flat(shown), (urlsplit(url or "").hostname or "").casefold()
         ends = {flat(p) for p in re.split(r" [-|\u2013\u2014/] | \u2022 ", str(title or ""))} | ({flat(title).split()[-1]} if shown != str(title or "") else set())
         for name, plain, words_, home, joined in self.tests:
@@ -273,7 +274,6 @@ LAST = re.compile(r"forget (?:about )?(?:(?:everything|all|what|whatever|anythin
                   r"(?:(?:the )?(?:last|past) (?P<span>[\w. ]{2,40})|(?P<today>today)|this (?P<call>call|conversation|chat))")
 HAVE = re.compile(rf"what (?:do|did|have) you (?:have |got |keep |kept |store |stored |save |saved |written down ?)+{YOURS}")
 WHERE = re.compile(r"(?:what (?:leaves|goes out of|do you send (?:out|from|off)) (?:this|my|the) (?:pc|computer)|where does my (?:data|voice) go|what (?:data )?do you send (?:out|to \w+))")
-BROWSERS = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe", "arc.exe"}
 HIDE = re.compile(r"(?:(?:don't|do not|never) (?:ever )?look (?:at|into|in)|stay out of|keep out of) (?:my |the (?=[\w. ]+ (?:app|site|website|window|page)s?$))?(?P<name>(?!the |any )[\w.&+' -]{1,40}?)(?: (?:app|site|website|window|tab|page|account)s?)?(?: again| anymore| ever| please)?")
 THIS = re.compile(r"(?:(?:don't|do not|never) (?:ever )?look at this (?P<a>app|site|website|window|page|tab)|this (?P<b>app|site|website|window|page|tab) is private)")
 SHOW = re.compile(r"(?:you (?:can|may) look (?:at|into|in) (?:my |the )?(?P<a>[\w.&+' -]{1,40}?)(?: again| now)?|(?P<b>[\w.&+' -]{1,40}?) is(?:n't| not) private (?:anymore|any more|any longer))")
@@ -286,6 +286,8 @@ class Sure(dict):
 
 class Privacy:
     DO = {"privacy"}
+    SHORT = '''privacy: {"do":"privacy","act":"forget","for":"10 minutes"} {"do":"privacy","act":"hide","name":"Chase"} never look at it. "act":"have" for "what do you know about me", "act":"where" for "what leaves this PC".'''
+    WHEN = re.compile(r"(?i)\b(?:(?:delete|erase|clear|forget)\b.*\b(?:heard|said|talked|know about me)|wipe|forget everything|look at .* again)\b")          # his words that need all of PROMPT at once
     PROMPT = '''
     {"do":"privacy","act":"forget","for":"10 minutes"}  (or "today", "call") erases what was lately said and done; "wipe" everything kept about him. "hide" with "name":"Chase": never look at that app or site, "show" lifts it, "list". "have": what is kept, "where": what leaves this PC
     '''
@@ -362,7 +364,7 @@ class Privacy:
         if already:
             return already
         program = flat(window.app)
-        if program + ".exe" in BROWSERS:
+        if program + ".exe" in reflex.BROWSERS:
             host = urlsplit(window.read().url).hostname or ""
             if "." not in host:
                 raise Trouble("there is no site in this tab")
@@ -408,11 +410,14 @@ class Privacy:
         lost, _ = self.agents(0)                # the file goes below
         s.timers.put([])                        # Windows' own reminders for them go as well
         if habits:
+            habits.late.drop()
             with habits.lock:
-                habits.state.update(routines={}, watchers=[], schedules=[], missed=[])
+                habits.state.update(routines={}, watchers=[], schedules=[], missed=[], late=[])
                 habits.names, habits.live = {}, {}
             pc.k.SetEvent(habits.wake)          # and those for what was planned, at once
             habits.show()
+        if backup := self.host.addons.get("backup"):
+            backup.forget()                     # Windows' scheduler would go on with them
         if media:
             media.kept = dict(made=[], renames=[])
         if papers := self.host.addons.get("papers"):
@@ -485,8 +490,9 @@ class Privacy:
     def lately(self, since):
         """Everything from then on: on disk, in memory, and in the conversations with the models. Gives the files that another program would not let go of."""
         s, data, held = self.host.s, Path(self.host.data), []
-        import sent                             # here, because it needs this file
+        import agentlog, sent                   # here, because they need this file
         sent.BOOK.forget(since)
+        agentlog.BOOK.forget(since)
         if s.file:                              # Windows does not let go of a file that is open
             path = self.writing()
             s.file.close()
@@ -524,13 +530,13 @@ class Privacy:
                     held.append("system.json")
             elif name == "listen":
                 a.forget()
-            elif name in ("inbox", "hearsay"):
+            elif name in ("inbox", "hearsay", "captions"):
                 a.forget()
             elif name == "memory":
                 a.lately(since)
             elif name == "narrate":
                 a.forget(since)
-            elif name in ("lists", "pins"):
+            elif name in ("lists", "pins", "quiz"):
                 held += a.lately(since)
             elif name == "rest":
                 a.plan = a.kept = a.open = None

@@ -111,17 +111,24 @@ item = lambda text, phase: dict(method="item/completed", params=dict(item=dict(t
 word = lambda text: dict(method="item/agentMessage/delta", params=dict(delta=text)); over = dict(method="turn/completed", params=dict(turn=dict(status="completed")))
 
 
+hooks = threading.Event()
 def codex(*lines):
-    b = brain.CodexBrain.__new__(brain.CodexBrain); b.fine, b.n, b.thread, b.effort = b.FINE, 0, "t", "low"; b.p = Fake(stdin=io.BytesIO(), stdout=Out(*lines), kill=lambda: None); return b
+    """It answers a question only after that was put, and his hooks begin only when hooks is set."""
+    class Tells(Out):
+        def readline(self):
+            m = self.lines[0] if self.lines else {}
+            while "result" in m and b'"id": %d,' % m["id"] not in b.p.stdin.getvalue() or m.get("method") == "hook/started" and not hooks.is_set(): time.sleep(.005)
+            m.setdefault("params", {})["threadId"] = "t"; return Out.readline(self)
+    b = brain.CodexBrain.__new__(brain.CodexBrain); b.fine, b.effort = b.FINE, "low"; b.p = Fake(stdin=io.BytesIO(), stdout=Tells(*lines), kill=lambda: None); hooks.clear(); b.up(); b.sides = [brain.Side("t")]; return b
 
 
 b = codex(dict(id=1, result={}), word("Looking. "), item("Looking.", "commentary"), word("click 5"), item("click 5", "final_answer"), dict(method="hook/started"), dict(id=9, method="hook/ask"), dict(method="hook/completed"), over,
           dict(id=2, result={}), word("look"), item("look", None), over)
 r = b.ask("one"); check("ChatGPT: over with its last word, before his own Codex hooks have run", r["final"] == "click 5" and b.p.stdout.lines[0]["method"] == "hook/started", (r, b.p.stdout.lines[:1]))
-r = b.ask("two"); sent = [json.loads(x) for x in b.p.stdin.getvalue().splitlines()]
+hooks.set(); r = b.ask("two"); sent = [json.loads(x) for x in b.p.stdin.getvalue().splitlines()]
 check("the next turn begins when they are done", r["text"] == "look" and [m.get("method") for m in sent] == ["turn/start", None, "turn/start"], (r, sent))
 check("and whatever it asks for meanwhile gets a no", sent[1]["id"] == 9 and "error" in sent[1], sent)
-check("an older Codex that does not say which message is the last still works", not b.p.stdout.lines and not b.late, b.p.stdout.lines)
+time.sleep(.05); check("an older Codex that does not say which message is the last still works", not b.p.stdout.lines and not b.late, b.p.stdout.lines)
 
 
 # ---- no thinking first ----------------------------------------------------------

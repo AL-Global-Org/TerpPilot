@@ -17,6 +17,10 @@ If another program has one of these already, TerpPilot takes the next: Ctrl+Alt+
 
 You can also start without a key: switch on "Start with a phrase" in Settings and say **"Hey Terp, open YouTube"**. The microphone is then open all the time, except while the PC is locked, and the bar shows that. What is heard before the phrase stays in memory on your PC for a few seconds. Anybody near your PC can say it.
 
+### Without a microphone, without a sound
+
+Switch on **Silent** at the top of Settings, or tell it **"Be silent from now on"**. No part opens the microphone and none makes a sound, and the voice needs no sign-in. Press **Ctrl+Alt+K** and type; everything it says is on the bar, and its hints say "type". What rings shows there with a bright edge until you press **Ctrl+Alt+K**, then **Alt+O** (okay) or **Alt+S** (ten more minutes). So an alarm cannot wake you. It stays that way after a restart, until **"Talk to me again"**.
+
 ## At once, without an AI model
 
 These are matched against what is really on your screen, so they work the moment you stop talking.
@@ -26,7 +30,7 @@ These are matched against what is really on your screen, so they work the moment
 | Tabs and sites | "Go to the Twitter tab." "Open YouTube." "Next tab." "Close this tab." "Go back." "Refresh the page." |
 | Press something | Any button, link or tab by its name: "Click the For You tab." "Open my notifications." |
 | Search | "Search for lofi hip hop." "Google best pizza in Miami." "Play the second video." |
-| Scroll | "Scroll down." "Scroll to the top." "Keep scrolling until I say stop." Then "faster", "slower" or "that's good" |
+| Scroll | "Scroll down." "Scroll to the top." "Keep scrolling until I say stop." "Doom scroll for me." Then "faster", "slower" or "that's good" |
 | Apps and windows | "Open Discord." "Put Discord on the left screen." "Move this to my other monitor." "Full screen it." "Close the calculator." |
 | Sound | "Volume to thirty." "Turn it down a bit." "Pause." "Next song." |
 | Videos on YouTube | "Skip ahead 30 seconds." "Rewind." "Jump to 2:30." "Start it over." "Skip the ad." "Mute it." |
@@ -72,7 +76,7 @@ Sending, posting, buying and deleting wait for your yes. Say it, or click it. [W
 - "Compare these two tabs."
 - "Reply to this mail with the March figures from the ledger."
 
-**Spreadsheets and documents.** "Put a total under column C." "Sort by date." "Make this row bold." "Write a heading and two paragraphs about our move."
+**Spreadsheets and documents.** "Put a total under column C." "Sort by date." "Make this row bold." "Write a heading and two paragraphs about our move to Utrecht in May."
 
 **Files in other apps.** "Attach the newest screenshot." "Save this as budget on my desktop." "Open the download when it is there."
 
@@ -85,6 +89,7 @@ Sending, posting, buying and deleting wait for your yes. Say it, or click it. [W
 - "Sum this page up." "Explain the part I marked." "What changed since I last looked?"
 - "What is this error and how do I fix it?"
 - "Press Claim the moment it appears." "Play this 2048." It watches the page and presses by itself until you say stop, for ten minutes at most.
+- "Hit the target every time it shows up." "Press the green ones, not the red ones." "Press the odd numbers." One after another, without an AI model. In a normal window it works for what has a name there.
 
 ## It draws and shows
 
@@ -116,7 +121,7 @@ More: [Routines and reminders](ROUTINES.md).
 - "As soon as it says Uploaded, open Twitch." It watches the window and acts within a second.
 - "When I say stream mode, open OBS, open Discord and turn the volume to 30."
 - "When Sam writes, read it to me." "What are you watching?"
-- "Every weekday at nine, open my calendar." Only while TerpPilot is running.
+- "Every weekday at nine, open my calendar." Only while TerpPilot is running. "Every weekday at nine, open my calendar, even when you're closed" also works while it is closed: Windows starts it first, after your yes. "Back up my documents to the external drive every Sunday at 8 pm" needs no such words.
 - "Make a lesson out of that." After you showed it something: a small file for somebody else, whose TerpPilot then points at each step. What you typed is not in it.
 - "Watch me do this: send the weekly report to Sam." Do it once, say "done". Later: "Send the weekly report to Priya."
 - "Remember that my dog is called Biscuit." "What do you know about me?"

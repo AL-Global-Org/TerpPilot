@@ -192,7 +192,7 @@ class Kept:
         app, url = flat(getattr(window, "app", "")), str(getattr(window, "url", "") or "")
         site = (urlsplit(url).hostname or "").removeprefix("www.") if url.startswith("http") and app + ".exe" in reflex.BROWSERS else ""
         known = next((x for x in KNOWN if (any("." in a and (site == a or site.endswith("." + a)) for a in x[2]) if site else app in x[2])), None)
-        return app, site, known, flat(re.split(r" [-\u2013\u2014|] ", privacy.BROWSER.sub("", str(getattr(window, "title", "") or "")))[-1])
+        return app, site, known, flat(re.split(r" [-\u2013\u2014|] ", words.site(getattr(window, "title", "")))[-1])
 
     def style(self, window, label="", search=False):
         """label: what the box is called. search: it says of itself that it is one."""

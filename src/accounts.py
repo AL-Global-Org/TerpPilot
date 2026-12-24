@@ -2,17 +2,21 @@
 
 Here they are only asked whether somebody is signed in, and started when he clicks "Sign in". No password, code or key ever passes through here.
 """
+import json
 import os
 import shutil
 import subprocess
 import threading
+import time
 import winreg
 from pathlib import Path
 
 import parts
+import silent
 
 NAMES = dict(claude="Claude", chatgpt="ChatGPT")
 PROGRAMS = dict(claude="Claude Code", chatgpt="Codex")
+MAIL, ASKED, ASKING = [], [0.0], threading.Lock()     # the address of the Claude account, "" if there is none, and when that was asked. Empty until it is known
 
 
 def find(name):
@@ -43,21 +47,40 @@ def state(who):
     exe = program(who)
     if not exe:
         return "missing"
+    if who == "claude":
+        ASKED[0] = time.time()
     try:
         r = subprocess.run([exe, *(("auth", "status") if who == "claude" else ("login", "status"))], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", stdin=subprocess.DEVNULL, timeout=20, creationflags=0x08000000)
     except (OSError, subprocess.TimeoutExpired):
         return "unknown"
     if who == "claude":
+        try:
+            MAIL[:] = [str(json.loads(r.stdout).get("email") or "")]
+        except (ValueError, AttributeError):
+            MAIL[:] = MAIL or [""]
         return "in" if r.returncode == 0 else "out"
     said = (r.stdout + r.stderr).lower()
     return "in" if "chatgpt" in said else "out" if "not logged in" in said else "key" if "api key" in said else "unknown"
 
 
+def address():
+    """The mail address of the Claude account. Claude Code tells it to its model before every conversation, and nothing switches that off. It is only kept in memory, to notice it on its way out."""
+    with ASKING:
+        if not ASKED[0]:                    # only the very first time is waited for: a program that hangs would hold up every step
+            state("claude")
+            ASKED[0] = time.time()
+        old = time.time() - ASKED[0] > (600 if MAIL else 10)
+        if old:                             # he may have signed in as somebody else meanwhile, or it did not answer
+            ASKED[0] = time.time()
+            threading.Thread(target=state, args=("claude",), daemon=True).start()
+    return MAIL[0] if MAIL else ""
+
+
 def used(s=None):
     s = s or parts.now()
     out = [s[role]["use"] for role in ("brain", "thinker") if s[role]["use"] in NAMES]
-    return sorted(set(out + (["chatgpt"] if s["voice"]["use"] == "chatgpt" else [])))
+    return sorted(set(out + (["chatgpt"] if s["voice"]["use"] == "chatgpt" and not silent.on else [])))
 
 
 def wanting():

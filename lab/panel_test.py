@@ -1,7 +1,7 @@
 """What stands behind the panel's buttons, without a window: which old requests can be done again word for word, and a question that is put into the bar once more.
     python lab/panel_test.py"""
 from here import LAB, ROOT, SCRATCH
-import json, os, shutil, sys, threading, time, types
+import json, os, re, shutil, sys, threading, time, types
 from pathlib import Path
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
 import app, habits, media, pc, privacy, workers
@@ -93,5 +93,13 @@ def timers():
     got = habits.Habits.listed(h)["timers"][0]; check("and one that comes back says so", got["at"] == at and got["about"].startswith("Every day at "), got)
 
 
+def pages():
+    """Every button of the list on the left has its page, and every page its button. A merge lost one once, and nobody saw it."""
+    text = (Path(app.__file__).parent / "ui/panel.html").read_text("utf-8"); buttons = re.findall(r'<button data-page="(\w+)"', text); drawn = re.findall(r"(?m)^(\w+)\(\)\{", text[text.index("const V={"):]); known = re.findall(r"'(\w+)'", re.search(r"page=\[(.+?)\]\.includes", text)[1])
+    check("each button of the settings window has its page, and each page its button", len(buttons) > 5 and sorted(buttons) == sorted(drawn) == sorted(known), (buttons, drawn, known))
+    opened = {x: "panel.html" for x in re.findall(r"page==='(\w+)'|location\.hash='(\w+)'", text) for x in x if x} | {x: f.name for f in Path(app.__file__).parent.glob("*.py") for x in re.findall(r'(?:"open-panel", |act="show", )page="(\w+)"', f.read_text("utf-8"))}
+    check("and whatever opens a page or fills one finds it", len(opened) > 5 and not set(opened) - set(drawn), {k: v for k, v in opened.items() if k not in drawn})
+
+
 if __name__ == "__main__":
-    rows(); answers(); jobs(); timers(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))
+    pages(); rows(); answers(); jobs(); timers(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))

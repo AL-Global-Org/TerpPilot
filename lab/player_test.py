@@ -2,7 +2,7 @@
     python lab/player_test.py"""
 import sys, tempfile, time
 from pathlib import Path
-sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "src")]
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parents[1] / "src")]
 import pc
 failed, real, starts = [], pc.subprocess.Popen, []
 

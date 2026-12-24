@@ -12,22 +12,27 @@ import desktop, native
 
 
 def current():
-    """His ears ask for the window in front, and right after that whoever does the work."""
-    asked, there = [], {1, 2}
-    row = lambda n: dict(window_id=n, pid=5, title=f"Window {n}", app_name="order.exe", is_on_screen=True, minimized=False, bounds=dict(width=500), z_index=9 - n)
-    d = desktop.Desktop(Fake(call=lambda tool, **k: (asked.append(tool), dict(ok=True, data=dict(windows=[row(n) for n in sorted(there)])))[1])); small = set()
-    was, native.u = native.u, Fake(IsWindowVisible=lambda h: h.value in there, IsIconic=lambda h: h.value in small)
+    """His ears ask for the window in front, and right after that whoever does the work, twice."""
+    asked, there = [], {1: "One", 2: "Two"}
+    row = lambda n: dict(window_id=n, pid=5, title=there[n], app_name="order.exe", is_on_screen=n not in small | hidden, minimized=n in small, bounds=dict(width=500), z_index=9 - n)
+    d, small = desktop.Desktop(Fake(call=lambda tool, **k: (asked.append(tool), dict(ok=True, data=dict(windows=[row(n) for n in sorted(there)])))[1])), set(); hidden = set()
+    was, native.shape, titles, native.titles = native.shape, lambda h: (h in small, h in hidden), native.titles, lambda: [(n, 5, there[n]) for n in sorted(there)]
     kind, desktop.page.modern = desktop.page.modern, lambda h: False
     def at(): n, w = len(asked), d.current(); return w and w.at["window_id"], len(asked) - n
     try:
         d.front = 1; check("the list of windows is asked for once, not once per question", [at(), at()] == [(1, 1), (1, 0)])
-        d.front = 2; check("he is in another window: looked at anew", at() == (2, 1)); check("  and that is kept", at() == (2, 0))
-        small.add(2); check("he made it small: looked at anew", at()[1] == 1); small.clear(); at()
-        there.discard(2); check("it closed: the one behind it", at() == (1, 1)); check("  and while the one he is in is unknown, every time", at() == (1, 1))
-        d.front = 1; at(); d.last = d.last[0], d.last[1] - 1.1; check("after a second it is looked at anew", at() == (1, 1))
-        there.clear(); check("no window at all", [at(), at()] == [(None, 1), (None, 1)])
+        d.front = 2; check("he is in another window: that one, and the list is still right", at() == (2, 0))
+        there[3] = "Save changes?"; check("a dialog came up: the list is new", (len(d.windows()), at()) == (3, (2, 0)) and len(asked) == 2, asked)
+        there[2] = "Two *"; check("a title changed: the list is new", d.windows()[0]["title"] == "Two *")
+        small.add(2); check("he made it small: the list is new", at() == (None, 1)); small.clear(); at()
+        hidden.add(2); check("it is only just coming up", at() == (1, 1)); hidden.clear(); check("  and there it is", at() == (2, 1))
+        del there[2]; check("it closed: the one behind it", at() == (1, 1)); there[2] = "Two"; at()
+        native.titles = lambda: [(n, 5, there[n]) for n in sorted(there, reverse=True)]; check("another one is on top: the list is new", at()[1] == 1)
+        d.listed = *d.listed[:2], d.listed[2] - 2.1; check("after two seconds it is new in any case", at()[1] == 1)
+        native.titles = lambda: []; d.windows(); check("a window that Windows does not name is never taken from the old list", at()[1] == 1)
+        there.clear(); check("no window at all", at()[0] is None)
     finally:
-        native.u, desktop.page.modern = was, kind
+        native.shape, native.titles, desktop.page.modern = was, titles, kind
 
 
 def call():

@@ -188,8 +188,8 @@ def copy():
     """Makes a window station with a clipboard of its own, and starts the rest in there. As in system_test.py."""
     import aside, ctypes as c, msvcrt
     from ctypes import wintypes as w
-    k, u = c.WinDLL("kernel32"), c.WinDLL("user32"); u.CreateWindowStationW.restype = u.CreateDesktopW.restype = k.CreateMutexW.restype = w.HANDLE; u.CreateDesktopW.argtypes = [w.LPCWSTR, c.c_void_p, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p]
-    turn = k.CreateMutexW(None, False, "TerpPilotClipboardTest"); k.WaitForSingleObject(w.HANDLE(turn), 120000); st = u.CreateWindowStationW(None, 0, 0x37F, None); assert st and u.SetProcessWindowStation(w.HANDLE(st)) and station() != "WinSta0"
+    k, u = c.WinDLL("kernel32"), c.WinDLL("user32"); u.CreateWindowStationW.restype = u.CreateDesktopW.restype = w.HANDLE; u.CreateDesktopW.argtypes = [w.LPCWSTR, c.c_void_p, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p]
+    aside.alone(2.4); st = u.CreateWindowStationW(None, 0, 0x37F, None); assert st and u.SetProcessWindowStation(w.HANDLE(st)) and station() != "WinSta0"
     assert u.CreateDesktopW("d", None, None, 0, 0x10000000, None); s, p = aside.Startup(), aside.Made(); s.cb, s.desktop, s.flags = c.sizeof(s), station() + "\\d", 0x100
     hs = [msvcrt.get_osfhandle(f.fileno()) for f in (sys.stdin, sys.stdout, sys.stderr)]; [k.SetHandleInformation(w.HANDLE(x), 1, 1) for x in hs]; s.i, s.o, s.e = hs
     assert k.CreateProcessW(None, c.create_unicode_buffer(subprocess.list2cmdline([sys.executable, "-u", __file__, "inner"])), None, None, True, 0x08000000, None, None, c.byref(s), c.byref(p))

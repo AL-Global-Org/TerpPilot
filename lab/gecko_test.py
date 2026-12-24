@@ -1,0 +1,232 @@
+"""Browsers that are not Chrome or Edge: what they are called, what their windows are made of, and Firefox, which describes itself in its own way.
+
+    python lab/gecko_test.py                        names and window trees, without a window
+    python lab/aside.py lab/gecko_test.py window    a stand-in for Firefox (gecko_stand.cs): Windows' own accessibility, real window messages, the real planner
+The real browsers are tried by the part "browsers" of lab/real_test.py, on a machine of GitHub's.
+"""
+import json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+from types import SimpleNamespace as Fake
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]; sys.stdout.reconfigure(encoding="utf-8")
+import desktop, dictate, gaming, gecko, pilot, native, page, privacy, reflex, sent, system, tunes, words
+bad = []
+
+
+def check(name, ok, more=""):
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else f"   {more!r}"[:700]), flush=True); ok or bad.append(name)
+
+
+# ---- names -----------------------------------------------------------------------
+def names():
+    for tail in (" - Google Chrome", " - Google Chrome for Testing", " - Brave", " - Vivaldi", " - Opera", " - Chromium", " - Personal - Microsoft\u200b Edge", " and 3 more pages - Work - Microsoft\u200b Edge", " \u2014 Mozilla Firefox",
+                 " \u2014 Mozilla Firefox Private Browsing", " \u2014 Zen Browser", " \u2014 LibreWolf", " \u2014 Waterfox"):
+        check(f"the page's own name is left: {tail}", words.site("Chase - Accounts" + tail) == "Chase - Accounts", words.site("Chase - Accounts" + tail))
+    for title in ("How Firefox works", "Opera - Wikipedia", "Song - YouTube", "Brave New World", "Mozilla Firefox", "Notes - Notepad"): check(f"nothing is taken from {title!r}", words.site(title) == title, words.site(title))
+    check("the title of a page is not cut for the sake of Edge", words.site("Song - YouTube - Microsoft\u200b Edge") == "Song - YouTube")
+    for app in ("firefox.exe", "zen.exe", "librewolf.exe", "chromium.exe", "vivaldi.exe", "opera.exe"): check(f"{app} is a browser, and no game when a video fills the screen", app in reflex.BROWSERS and gaming.TOOLS.fullmatch(app[:-4]))
+    for url in ("about:logins", "about:logins?filter=x", "vivaldi://settings/passwords", "opera://settings/passwords", "chrome://password-manager/passwords"): check(f"saved passwords are left alone: {url}", privacy.Names().hides("", "", url) == "a password manager")
+    check("a page about logins is none of these", not privacy.Names().hides("", "about:logins explained", "https://example.com/about:logins"))
+    for title in ("News \u2014 Mozilla Firefox Private Browsing", "News \u2014 Zen Browser Private Browsing", "News - Google Chrome (Incognito)"): check(f"music opens no tab in {title!r}", tunes.PRIVATE.search(title))
+    check("but in a usual one it does", not tunes.PRIVATE.search("Private lessons \u2014 Mozilla Firefox") and not tunes.PRIVATE.search("News - Brave"))
+    for open_, want in ((["code", "brave", "chrome"], "brave"), (["firefox"], "firefox"), (["notepad"], "chrome")): check(f"\"my browser\" with {open_} open is {want}", system.meant("my browser", open_) == want)
+    S = system.System.__new__(system.System); ran, was = [], (system.tidy.openers, system.starts, system.os.startfile); system.tidy.openers = lambda p: [(n, lambda n=n: ran.append(n)) for n in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Firefox")]
+    system.starts = lambda p: False
+    try:
+        for exe, want in (("firefox.exe", "Firefox"), ("msedge.exe", "Microsoft Edge"), ("brave.exe", "Brave Browser"), ("notepad.exe", "Google Chrome")):
+            S.windows = lambda: [(1, 1, exe, "x")]; ran.clear()
+            try: S.open("C:/nothing/a.pdf", "my browser")
+            except Exception as e: ran.append(repr(e)) if not ran else None
+            check(f"a file \"in my browser\" with {exe} open goes to {want}", ran == [want], ran)
+    finally: system.tidy.openers, system.starts, system.os.startfile = was
+    check("and Chrome said by name is Chrome", system.meant("google chrome", ["brave", "chrome"]) == "chrome")
+
+
+# ---- did the address come up, in a browser that does not tell its tabs --------------
+def came():
+    from urllib.parse import urlsplit
+    came, want = desktop.Desktop.came, urlsplit("https://news.example.com/a")
+    check("Vivaldi: his site is there now", came(want, "News - Vivaldi", "https://www.example.com/", ("Mail - Vivaldi", "https://mail.test/")))
+    check("  another site came up, that is not it", not came(want, "Ads - Vivaldi", "https://ads.test/", ("Mail - Vivaldi", "https://mail.test/")))
+    check("  it showed that already, so nothing new came", not came(want, "News - Vivaldi", "https://news.example.com/a", ("News - Vivaldi", "https://news.example.com/a")))
+    check("  its page is not told yet", not came(want, "News - Vivaldi", "", ("Mail - Vivaldi", "https://mail.test/")))
+    check("an older Firefox: a page with another name came up", came(want, "News \u2014 Mozilla Firefox", None, ("Mail \u2014 Mozilla Firefox", None)) and came(want, "News \u2014 Mozilla Firefox", None, None))
+    check("  still the same one, or only an empty window", not came(want, "Mail \u2014 Mozilla Firefox", None, ("Mail \u2014 Mozilla Firefox", None)) and not came(want, "Mozilla Firefox", None, None))
+
+    class Desk(desktop.Desktop):
+        """Vivaldi as it shows itself: no tab is told, only the page. go() is the real one."""
+        def __init__(self): self.title, self.url, self.front, self.opened = "Mail - Vivaldi", "https://mail.test/", None, []; self.opener = self.open_
+        def open_(self, url): self.opened.append(url); self.title, self.url = "News - Vivaldi", url
+        def windows(self): return [dict(window_id=7, pid=7, app_name="vivaldi.exe", title=self.title, minimized=False)]
+        def front_of(self, x): d = self; m = Fake(url="", body=[1, 2], app="vivaldi.exe", visit=1); m.read = lambda: setattr(m, "url", d.url) or m; m.settle = lambda _: m; return m
+    was = page.tabs, page.address, page.modern; d = Desk(); page.tabs, page.address, page.modern = lambda _: [], lambda _: d.url, lambda _: True; t = time.perf_counter()
+    try: got = d.go("https://news.example.com/a")
+    except pilot.Stop as e: got = Fake(url=str(e))
+    finally: page.tabs, page.address, page.modern = was
+    class Two(Desk):
+        """Chrome with tabs, and a site opened as an app beside it, whose title changes in the meantime. The new tab counts, not the app."""
+        def windows(self): return [dict(window_id=8, pid=8, app_name="chrome.exe", title="Song two" if self.opened else "Song one", minimized=False), dict(window_id=7, pid=7, app_name="chrome.exe", title=self.title, minimized=False)]
+        def front_of(self, x): self.front = x["window_id"]; return Desk.front_of(self, x)
+    e, tab = Two(), lambda i: dict(id=i, label="t", selected=True); page.tabs, page.address, page.modern = lambda h: [tab(1)] + [tab(2)] * bool(e.opened) if h == 7 else [], lambda _: "https://music.example.com/", lambda _: True
+    try: e.go("https://news.example.com/a")
+    except pilot.Stop as x: e.front = str(x)
+    finally: page.tabs, page.address, page.modern = was
+    check("an app window whose song changes is not taken for the new tab", e.front == 7, e.front)
+    check("\"go to\" ends when the page is there, and it was opened once", got.url == "https://news.example.com/a" and len(d.opened) == 1 and time.perf_counter() - t < 3, (got.url, d.opened, time.perf_counter() - t))
+
+
+# ---- window trees that are not Chrome's ----------------------------------------------
+class Null:
+    """What Windows gives when there is no such part: an empty pointer, and that is not None."""
+    def __bool__(self): return False
+    def __getattr__(self, name): raise ValueError("NULL COM pointer access")
+
+
+class El:
+    """A part of a window, as page.py asks for it."""
+    def __init__(self, kind, name="", kids=(), url="", cls="", id="", off=False):
+        self.CurrentControlType, self.CurrentName, self.kids, self.url, self.CurrentClassName, self.id, self.off, self.up, self.CurrentHasKeyboardFocus = kind, name, list(kids), url, cls, id, off, None, False
+        for k in kids: k.up = self
+    def GetCurrentPropertyValue(self, p): return self.url
+    def every(self): return [x for k in self.kids for x in (k, *k.every())]
+    def FindAll(self, how, rule): hits = [x for x in (self.kids if how == 2 else self.every()) if rule(x)]; return Fake(Length=len(hits), GetElement=hits.__getitem__)
+    def FindFirst(self, how, rule): return next((x for x in self.every() if rule(x)), Null())
+
+
+def trees():
+    rule = lambda p, v: {page.KIND: lambda e: e.CurrentControlType == v, gecko.ID: lambda e: e.id == v, gecko.OFF: lambda e: e.off == v}[p]
+    a = Fake(CreatePropertyCondition=rule, CreateAndCondition=lambda x, y: lambda e: x(e) and y(e), document=rule(page.KIND, 50030), tab=rule(page.KIND, 50019), edit=rule(page.KIND, 50004), CompareElements=lambda x, y: x is y, wanted=None, ControlViewWalker=Fake(GetParentElement=lambda e: e.up))
+    doc = lambda name, url, *kids, **k: El(50030, name, kids, url, **k)
+
+    def ask(root, call, fox=False, kind="Chrome_WidgetWin_1"):
+        a.ElementFromHandle = lambda _: root; was = page.client, page.panes, native.kind, gecko.ours, page.rows_of, page.frame_of; page.Known.windows.pop(5, None)
+        page.client, page.panes, native.kind, gecko.ours, page.frame_of = lambda: a, lambda _: [], lambda _: kind, lambda _: fox, lambda _: (0, 0, 9, 9)
+        try: return call(root)
+        finally: page.client, page.panes, native.kind, gecko.ours, page.rows_of, page.frame_of = was
+
+    def tabs_of(root):
+        page.rows_of = lambda *_: []; El.FindAllBuildCache = lambda self, *_: None; page.tabs(5); return page.Known.of(5).strip
+    mail, news = doc("Mail", "https://mail.test/"), doc("News", "https://news.test/", El(50019, "Overview", cls="MuiTab-root Tab"), El(50019, "Prices", cls="MuiTab-root Tab"))
+    # Vivaldi: its own window is a page with the title of the window, and the page he sees stands in it
+    ui = doc("News - Vivaldi", page.VIVALDI + "window.html", El(50019, "News", cls="tab active"), news)
+    check("Vivaldi: the page is taken and not the window around it", ask(El(50032, "News - Vivaldi", [ui]), lambda r: page.showing(r, 5)) is news)
+    check("Vivaldi: tabs on the page he reads are not the browser's", ask(El(50032, "News - Vivaldi", [ui]), tabs_of) is None)
+    # a tab strip behind the page, as with tabs on the side, and a page with tabs of its own
+    side = El(50019, "News", cls="EdgeTab"); pane = El(50018, "", [side]); news2 = doc("News", "https://news.test/", El(50019, "Prices", cls="MuiTab-root Tab"))
+    check("tabs on the side: the browser's own are found behind the page", ask(El(50032, "News - Brave", [news2, pane]), tabs_of) is pane)
+    news3 = doc("News", "https://news.test/", El(50019, "Prices", cls="MuiTab-root Tab"))
+    check("an app window without tabs has none, whatever the page calls its own", ask(El(50032, "News", [news3]), tabs_of) is None)
+    # Firefox: pages behind are all there, first ones first
+    question = doc("", gecko.QUESTION + ".xhtml"); tabs = El(50018, id="tabbrowser-tabs", kids=[El(50026, id="pinned-tabs-container", kids=[El(50019, "Mail")]), El(50019, "News")]); other = doc("News", "https://news.test/2")
+    deck = lambda *panels: El(50032, "News \u2014 Mozilla Firefox", [tabs, El(50033, id="tabbrowser-tabpanels", kids=panels)])
+    both = deck(El(50033, kids=[mail], off=True), El(50033, kids=[doc("News", "https://news.test/", doc("Ad", "https://ad.test/")), question]))
+    got = ask(both, lambda r: page.showing(r, 5), True, gecko.KIND); check("Firefox: the page he sees, not the first one and not a frame in it", got.url == "https://news.test/", got.url)
+    over = ask(both, lambda r: gecko.pages(a, r), True)[1]; check("  and the question that lies over it", over == [question], over)
+    check("  its tabs, pinned ones too", ask(both, tabs_of, True, gecko.KIND) is tabs)
+    check("  a window of its bookmarks has none, and that is no fault", ask(El(50032, "Library", [El(50023, "History")]), tabs_of, True, gecko.KIND) is None)
+    split = deck(El(50033, kids=[mail]), El(50033, kids=[other])); check("  two side by side: the one that the title names", ask(split, lambda r: page.showing(r, 5), True, gecko.KIND) is other)
+    bare = El(50032, "News \u2014 Mozilla Firefox", [doc("Mail", "https://mail.test/", off=True), other]); check("  without the stack of pages: the one that is on the screen", ask(bare, lambda r: page.showing(r, 5), True, gecko.KIND) is other)
+    check("  nothing on the screen: no page, and not one from behind", ask(El(50032, "x", [doc("Mail", "https://mail.test/", off=True)]), lambda r: page.showing(r, 5), True, gecko.KIND) is None)
+
+
+# ---- the stand-in -------------------------------------------------------------------
+NET = Path(os.environ.get("SystemRoot", "C:/Windows"), "Microsoft.NET/Framework64/v4.0.30319")
+
+
+def window():
+    import byname_test
+    from hands import Hands
+    home = Path(tempfile.mkdtemp(prefix="gecko-")); exe = home / "firefox.exe"
+    made = subprocess.run([str(NET / "csc.exe"), "/nologo", "/target:winexe", f"/out:{exe}", f"/lib:{NET / 'WPF'}", "/r:UIAutomationProvider.dll", "/r:UIAutomationTypes.dll", "/r:WindowsBase.dll", str(Path(__file__).with_name("gecko_stand.cs"))], capture_output=True, text=True, creationflags=0x08000000)
+    if not exe.exists(): return check("the stand-in was built", False, made.stdout)
+    h, started = Hands("gecko"), []; h.call("set_agent_cursor_enabled", enabled=False)
+
+    def start(name, *more):
+        p = subprocess.Popen([str(exe), str(home / name), *more]); started.append(p); end = time.time() + 15
+        while time.time() < end:
+            try: return p, json.loads((home / name).read_text("utf-8"))["window"]
+            except (OSError, ValueError): time.sleep(.05)
+        raise SystemExit("the stand-in did not start")
+    p, hwnd = start("a.json")
+
+    def now(key=None):
+        for _ in range(40):
+            try: d = json.loads((home / "a.json").read_text("utf-8")); return d if key is None else d[key]
+            except (OSError, ValueError): time.sleep(.02)
+    try:
+        q, over = start("b.json", "private"); native.u.SetForegroundWindow(native.w.HWND(over)); time.sleep(.3)          # another window lies over it, as while he works
+        print("in front is", "the other window" if native.u.GetForegroundWindow() == over else "none of the two or the first", flush=True)
+        check("it is known as a Firefox that describes itself", gecko.ours(hwnd) and page.modern(hwnd)); D = desktop.Desktop(h, only={p.pid}); D.front = hwnd
+        W = D.current(); check("and worked like a page", isinstance(W, page.Page) and W.fox, type(W)); t = time.perf_counter(); W.read(); print(f"      read in {1000 * (time.perf_counter() - t):.0f} ms", flush=True)
+        check("which page this is", (W.url, W.title) == ("https://notes.example.com/", "Notes \u2014 Mozilla Firefox"), (W.url, W.title)); check("its text, and not that of a tab behind", "This is Notes" in W.text and "This is Mail" not in W.text and "This is Shop" not in W.text, W.text[:300])
+        check("its tabs, the pinned one too", [(t["label"], t["selected"]) for t in W.tabs] == [("Mail", False), ("Notes", True), ("Shop", False)], [(t["label"], t["selected"]) for t in W.tabs])
+        check("the numbers are all different", len(W.rows) == len({r["id"] for r in W.rows.values()}) > 10, len(W.rows))
+        row = lambda name: next(r for r in W.read().body if r["label"] == name and r["role"] != "Text")
+
+        def job(answer, yes=True, then='done'): return byname_test.job(D.current(), h, answer, yes, D, then)
+        id = lambda name: row(name)["id"]
+        r, asked, b, said = job(f'set {id("Your name")} "Ada Lovelace"\nset {id("Message")} "one\\ntwo"\nclick {id("Only Notes")}\ndone')
+        d = now(); check("the planner fills two boxes and presses, in the background", d["did"][-1] == "pressed Only Notes" and "Ada Lovelace" in str(d["did"]) and native.u.GetForegroundWindow() != hwnd, (r, said, d["did"])); check("  a message keeps its lines", "set Message=one\ntwo" in d["did"], d["did"])
+        check("  each once, and nothing was typed blindly", d["did"].count("pressed Only Notes") == 1 and not [x for x in d["did"] if x.startswith(("key", "wheel", "asked"))], d["did"])
+        r, asked, b, said = job(f'set {id("Colour")} "blue"\ndone'); check("a drop-down", now("did")[-1] == "chose blue", (r, said, now("did")))
+        W = D.current().read()
+        try: W.set(row("Shouts"), "quiet"); wrong = ""
+        except pilot.Stop as e: wrong = str(e)
+        check("a page that changes what is put in: it does not say done", "quiet" not in wrong and "Shouts" in wrong, wrong)
+        try: W.write("secret words", False); wrong = ""
+        except pilot.Stop as e: wrong = str(e)
+        check("letters without a box are not sent anywhere", wrong and "secret" not in json.dumps(now()), wrong)
+        W.add(row("Your name"), "and Charles"); check("something is added behind a text", W.value_of(row("Your name")) == "Ada Lovelace and Charles", W.value_of(row("Your name")))
+        n = len(now("did"))
+        try: W.write("\nx", True); wrong = ""
+        except pilot.Stop as e: wrong = str(e)
+        check("  and no new line in front of them either", wrong and now("did")[n:] == [], (wrong, now("did")[n:]))
+        try: W.chars("x"); wrong = ""
+        except pilot.Stop as e: wrong = str(e)
+        check("  by nobody who types without write() either", "nothing was typed" in wrong, wrong)
+        r, asked, b, said = job('key "space"\ndone', yes=False); check("the space bar is asked about while Firefox does not say what it would press", asked and "space" in asked[0] and "key 32" not in now("did"), (r, asked, now("did")[-2:]))
+        # scrolling: the wheel would go to where his pointer is
+        W.scroll("down"); one = now("rolled")[1]; check("scroll goes down most of a screen", 300 < one <= 640 and now("list") == 0, now()["rolled"])
+        W.scroll("up"); check("and up again", now("rolled")[1] < one / 3, now("rolled")); W.scroll("bottom"); far = now("rolled")[1]; check("to the end", far > 1500, far)
+        try: W.scroll("down"); wrong = ""
+        except pilot.Stop as e: wrong = str(e)
+        check("at the end it says so", "further" in wrong, wrong); W.scroll("top"); check("to the top, where its first line can be seen", now("rolled")[1] <= 10, now("rolled")); check("the pages behind and the wheel were left alone", now("rolled")[0] == now("rolled")[2] == 0 and "wheel" not in now("did"), now("rolled"))
+        W.scroll("down", next(r for r in W.read().body if r["label"] == "Row 2")); check("a list on the page scrolls by itself", now("rolled")[1] <= 10 and now("list") > 100, (now("rolled"), now("list"))); W.read(); check("  and shows what comes next", any(r["label"] == "Row 9" for r in W.body), [r["label"] for r in W.body if "Row" in r["label"]]); W.scroll("top", next(r for r in W.body if r["label"].startswith("Row")))
+        hit = W.find("Line 40 of Notes"); check("find brings a line into view", hit and hit["label"] == "Line 40 of Notes" and now("rolled")[1] > 800, (hit and hit["label"], now("rolled"))); W.scroll("top")
+        # a question of the page
+        n = len(now("did")); r, asked, b, said = job(f'click {id("Ask me")}\nlook', then='fail "stop"'); W = D.current().read(); check("a question over the page is read", "Really delete the whole folder?" in W.asks, W.asks)
+        r, asked, b, said = job(f'click {next(r["id"] for r in W.body if r["label"] == "OK")}\ndone', yes=False); check("its OK says what it is about, and a no leaves it", asked and "Really delete" in asked[0] and "answered OK" not in now("did"), (asked, now("did")[n:]))
+        r, asked, b, said = job(f'click {next(r["id"] for r in W.read().body if r["label"] == "OK")}\ndone'); check("a yes presses it once", now("did").count("answered OK") == 1 and not D.current().read().asks, (asked, now("did")[n:]))
+        # tabs
+        r, asked, b, said = job(f'tab {next(t["id"] for t in D.current().read().tabs if t["label"] == "Shop")}\ndone'); W = D.current().read(); check("another tab, and its page", now("tab") == 2 and "This is Shop" in W.text and W.url.endswith("/cart"), (r, said, now("tab"), W.url))
+        W.click(row("Order")); check("a button that all pages have is pressed on this one", now("did")[-1] == "pressed Order")
+        W.close_tab(); check("closing a tab closes it, and does not press the button for its sound", now("tabs") == 2 and "closed Shop" in now("did") and "muted Shop" not in now("did"), now("did")[-3:])
+        # addresses
+        opened = []; D.opener = lambda url: opened.append(url); at = D.current().read(); want = at.url + "week"
+        n = len(now("did"))         # behind another window it cannot see whether the letters would go into the address field
+        try: at.visit(want); wrong = ""
+        except page.NoBar as e: wrong = str(e)
+        check("behind another window no address is typed: that goes into a new tab", wrong and now("did")[n:] == [] and now("tabs") == 2, (wrong, now("did")[n:]))
+        real, page.u.GetForegroundWindow = page.u.GetForegroundWindow, lambda: hwnd; dictate.focused = lambda h: h; page.u.SendMessageW(native.w.HWND(hwnd), 0x8001, 1, 0)          # now it is in front, which cannot really be on a hidden desktop
+        try: got = D.go(want, False, at)
+        except pilot.Stop as e: got = Fake(url=str(e))
+        check("in front, an address on the same site goes into the same tab", now("did")[-1] == "went " + want and got.url == want and not opened and now("tabs") == 2, (got.url, opened, now("did")[-2:], now("boxes").get("Search or enter address")))
+        W = D.current().read(); b = gecko.bar(page.client(), page.client().ElementFromHandle(hwnd)).CurrentBoundingRectangle; W.tap((b.left + b.right) // 2, (b.top + b.bottom) // 2); time.sleep(.2)
+        check("he can dictate into the address field, and it is known where that goes", dictate.Box.bar(W) and W.typing(), (dictate.Box.bar(W), W.typing()))
+        try: D.go(at.url + "blank", False, D.current().read()); W = D.current().read()
+        except pilot.Stop as e: W = Fake(url=str(e), body=[])
+        check("an empty page stays the page, and the list beside it is not taken for it", W.url.endswith("blank") and not any("Visited" in r["label"] for r in W.body), (W.url, [r["label"] for r in W.body][:9]))
+        page.u.GetForegroundWindow = real; page.u.SendMessageW(native.w.HWND(hwnd), 0x8001, 0, 0)
+        privacy.names.list, was = ["example.com"], (privacy.names.list, privacy.names.tests); privacy.names.tests = [("example.com", *privacy.Names.test("example.com"))]
+        try: D.current().read(); wrong = ""
+        except pilot.Private as e: wrong = str(e)
+        finally: privacy.names.list, privacy.names.tests = was
+        check("a site he wants left alone is left alone in Firefox, though its title does not say its name", "private" in wrong, wrong)
+        check("a private window counts as one, and the other does not", sent.veiled(over) and not sent.veiled(hwnd), (sent.veiled(over), sent.veiled(hwnd)))
+    finally:
+        for x in started: x.kill(); x.wait()
+        h.close(); __import__("shutil").rmtree(home, ignore_errors=True)
+
+
+if "window" in sys.argv: window()
+else: names(); came(); trees()
+print(f"{len(bad)} wrong: {bad}" if bad else "gecko: all good"); sys.stdout.flush(); os._exit(bool(bad))

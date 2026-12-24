@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 import native
+import terminal
 import tk
 from native import u, w
 
@@ -78,6 +79,22 @@ def pieces(lines):
         out.append(now)
     around = lambda ws: (min(a[1] for a in ws), min(a[2] for a in ws), max(a[1] + a[3] for a in ws), max(a[2] + a[4] for a in ws))
     return [(" ".join(a[0] for a in ws), tuple(round(v) for v in around(ws))) for ws in out if ws]
+
+
+def level(lines, at=None):
+    """All words of one height as one line, from left to right: in a terminal a wide gap does not begin something new, and text recognition gives what is behind it later.
+    at: the cursor's place there. All lines are as high as it is."""
+    out = []
+    if at:
+        rows = {}
+        for word in (word for line in lines for word in line):
+            rows.setdefault((word[2] + word[4] / 2 - at[1]) // at[3], []).append(word)
+        return [sorted(rows[n], key=lambda t: t[1]) for n in sorted(rows)]
+    for word in sorted((word for line in lines for word in line), key=lambda t: t[2] + t[4] / 2):
+        if not out or word[2] + word[4] / 2 - out[-1][0][2] - out[-1][0][4] / 2 > .5 * max(word[4], out[-1][0][4]):
+            out.append([])
+        out[-1].append(word)
+    return [sorted(line, key=lambda t: t[1]) for line in out]
 
 
 inside = lambda a, b, slack=0: a[0] >= b[0] - slack and a[1] >= b[1] - slack and a[2] <= b[2] + slack and a[3] <= b[3] + slack
@@ -177,6 +194,7 @@ class Sight:
         self.image = self.read = self.given = None      # the last picture, the one that was read, and the one the brain got
         self.rows, self.words, self.lock, self.sent = {}, "", threading.RLock(), 1.0
         self.reads = 0                          # how many different pictures were read
+        self.cursor = None                      # where it stood in the picture of a Git Bash that was read
 
     @classmethod
     def of(cls, window):
@@ -197,22 +215,37 @@ class Sight:
         self.corner = x, y
         return np.ascontiguousarray(image)
 
+    def bash(self, window):
+        """The picture of a Git Bash, the place of its cursor, and the picture without it: it would be read as one more letter."""
+        for more in (2, 1, 0):
+            now, at = self.shot(window), terminal.caret(window.at["window_id"])
+            if not at or self.k != 1:
+                return now, at, now
+            x, y, wide, high = at
+            here = (slice(max(0, y), y + high), slice(max(0, x), x + wide + 1))
+            page = now.copy()
+            page[here] = np.median(now.reshape(-1, 3)[::97], axis=0)
+            if not more or not np.array_equal(page, now):
+                return now, at, page
+            time.sleep(.03)                     # no cursor there: the picture and its place are not from the same moment, or it is hidden
+
     def look(self, window, reader):
         """Read the window's picture, unless it is still the same one."""
         with self.lock:
             place = getattr(self, "corner", None)
-            now = self.shot(window)
-            if self.read is not None and place == self.corner and now.shape == self.read.shape and np.array_equal(now, self.read):
+            shell = native.kind(window.at["window_id"]) == terminal.MINTTY
+            now, cursor, page = self.bash(window) if shell else (now := self.shot(window), None, now)
+            if self.read is not None and self.cursor == cursor and place == self.corner and now.shape == self.read.shape and np.array_equal(now, self.read):
                 self.image = now
                 return self
             big = 2 if self.size < 1.3 and max(now.shape) < 1700 else 1            # small letters are read better in a larger picture
-            page = cv2.resize(now, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC) if big > 1 else now
+            page = cv2.resize(page, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC) if big > 1 else page
             try:
                 lines = [[(t, *(v / big for v in at)) for t, *at in line] for line in reader.words(cv2.imencode(".bmp", page)[1].tobytes())]
             except (ImportError, RuntimeError):         # no text recognition for his language: boxes, icons and the picture are left
                 lines = []
             old, had = self.rows, self.read
-            self.words = "\n".join(" ".join(t[0] for t in line) for line in lines)
+            self.words = "\n".join(" ".join(t[0] for t in line) for line in (level(lines, cursor) if shell else lines))
             self.rows, left, near = {}, dict(old), 14 * self.size * self.k
             for role, label, value, box in things(now, pieces(lines), self.size, [tuple(round((v - self.corner[i % 2]) / self.k) for i, v in enumerate(b)) for b in tk.boxes(window.at["window_id"])]):
                 at = self.outer(box)
@@ -228,7 +261,7 @@ class Sight:
                     same = had is not None and was["box"] == box and had.shape == now.shape and not self.part(differ(had, now), box).any()
                     row["look"] = was["look"] + (not same)
                 self.rows[n] = row
-            self.image, self.read, self.reads = now, now, self.reads + 1
+            self.image, self.read, self.cursor, self.reads = now, now, cursor, self.reads + 1
             return self
 
     def outer(self, b):
@@ -324,21 +357,22 @@ class Sight:
             moves |= differ(self.image, now)
         return row, (more, self.spread(moves))
 
-    def press(self, window, row, text=None):
-        """In the background, like every other press. text: write it there afterwards."""
+    def press(self, window, row, text=None, send=None):
+        """In the background, like every other press. text: write it there afterwards. send: by which way, see deaf.py."""
+        send = send or (lambda window, tool, **args: window.hands.call(tool, **args))
         start, r = time.perf_counter(), dict(ok=True, text="")
         x, y = middle(self.outer(row["box"]))
         if hasattr(window, "tap"):
             window.tap(round(x), round(y))
         else:
             corner = self.window_corner
-            r = window.hands.call("click", target=dict(kind="window", **window.at), x=round(x - corner[0]), y=round(y - corner[1]))
+            r = send(window, "click", target=dict(kind="window", **window.at), x=round(x - corner[0]), y=round(y - corner[1]))
         if r["ok"] and text is not None:
             time.sleep(.08)
             if hasattr(window, "tap"):
                 window.write(str(text), False)
             else:
-                r = window.hands.call("type_text", **window.at, text=str(text))
+                r = send(window, "type_text", **window.at, text=str(text))
         return dict(ok=r["ok"], text=r["text"], ms=round(1000 * (time.perf_counter() - start), 1))
 
     def spread(self, mask):

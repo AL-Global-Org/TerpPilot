@@ -26,6 +26,7 @@ import pc
 import privacy
 import reader
 import reflex
+import sent
 import system
 import undo
 import words
@@ -252,7 +253,7 @@ class Onair:
     def browsers(self):
         """His browser windows that are showing, the one used last first. Not the private ones: nobody is signed in there."""
         return [self.host.desktop.at(x) for x in self.host.desktop.windows() if x["app_name"].casefold() in reflex.BROWSERS and not x["minimized"]
-                and not reader.PRIVATE.search(x["title"]) and not privacy.names.shut(x["window_id"])]
+                and not reader.PRIVATE.search(x["title"]) and not sent.BOOK.shut(x["window_id"]) and not privacy.names.shut(x["window_id"])]
 
     def named(self, step):
         """The site he said, if he said one."""

@@ -22,6 +22,7 @@ import winreg
 from ctypes import wintypes as w
 from pathlib import Path
 
+import borrow
 import disguise
 import envelope
 import gaming
@@ -33,6 +34,7 @@ import pc
 import privacy
 import pulse
 import reflex
+import sent
 import terminal
 import tidy
 import undo
@@ -59,7 +61,7 @@ SPOTS = {"left": (0, 0, .5, 1), "right": (.5, 0, 1, 1), "top": (0, 0, 1, .5), "b
 SPOT = {"center": "centre", "middle": "centre", "upper left": "top left", "upper right": "top right", "lower left": "bottom left", "lower right": "bottom right", "center third": "middle third", "centre third": "middle third"}
 ROWS = {2: ("left", "right"), 3: ("left third", "middle third", "right third"), 4: ("top left", "top right", "bottom left", "bottom right")}
 ALIAS = {"vs code": "code", "visual studio code": "code", "edge": "msedge", "microsoft edge": "msedge", "file explorer": "explorer", "word": "winword", "powerpoint": "powerpnt", "obs": "obs64", "obs studio": "obs64",
-         "task manager": "taskmgr", "terminal": "windowsterminal", "google chrome": "chrome", "my browser": "chrome", "browser": "chrome"}
+         "task manager": "taskmgr", "terminal": "windowsterminal", "google chrome": "chrome"}
 NICE = {"msedge": "Edge", "code": "VS Code", "obs64": "OBS", "dwm": "the Windows desktop", "msmpeng": "Windows Defender", "system": "Windows itself", "explorer": "File Explorer", "winword": "Word", "svchost": "Windows services",
         "memory compression": "compressed memory", "memcompression": "compressed memory", "audiodg": "Windows sound", "chatgpt": "ChatGPT"}
 SPELT = {"vs code": "VS Code", "youtube": "YouTube", "obs": "OBS", "chatgpt": "ChatGPT", "github": "GitHub", "this": "this window"}
@@ -120,6 +122,13 @@ def starts(path):
 
 def simple(name):
     return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\.exe$", "", str(name).casefold())))
+
+
+def meant(name, open_):
+    """The program he means, among the names of those that are open, the front one first: "my browser" is whichever he uses."""
+    if name in ("browser", "my browser", "the browser"):
+        return next((x for x in open_ if x.replace(" ", "") + ".exe" in reflex.BROWSERS), "chrome")
+    return ALIAS.get(name, name)
 
 
 # ---- windows ------------------------------------------------------------------
@@ -257,6 +266,7 @@ class Clip:
     def follow(self):
         """Reading happens here and not in listen: that one owns the window, and Windows waits five seconds for it if it is busy."""
         while self.news.wait() and self.open_:
+            borrow.free.wait(60)                # what lies there while a drawing has it is not his
             self.news.clear()
             self.note()
 
@@ -278,7 +288,8 @@ class Clip:
             kind, text = self.look()
         except Trouble:
             return
-        self.remember(kind, text)
+        if not borrow.echo(text):
+            self.remember(kind, text)
 
     def remember(self, kind, text):
         with self.lock:
@@ -880,7 +891,7 @@ def binned(path, name=None, since=0, notes=None):
         if name:
             note = Path(bin_folder(os.path.splitdrive(path)[0]), name)
             return note if patient(lambda: came_from(note)) == path.casefold() else None
-        note = (bin_notes(os.path.splitdrive(path)[0]) if notes is None else notes).get(path.casefold())
+        note = (bin_notes(os.path.splitdrive(path)[0], 5000) if notes is None else notes).get(path.casefold())
         return note if note and note.stat().st_mtime >= since else None
     except OSError as e:
         if name and isinstance(e, PermissionError):
@@ -991,7 +1002,7 @@ BRIGHT = re.compile(r"(?:(?:set|turn|put) )?(?:the |my )?(?:screen |monitor )?br
 SETTING = re.compile(r"(?:(?:open|go to|show me|show|take me to|bring up|pull up) )?(?:up )?(?:the |my )?(windows )?(.+?) settings?(?: (?:page|menu))?")
 SEEK = re.compile(rf"(find|open|show me|pull up|bring up|where(?:'s| is)|play|look for)(?: me)? (?:the |that |my |a |an )*?(?:(last|latest|newest|most recent|recent) )?({THINGS})s?(?: (?:that )?(?:i|we)(?: (?:just|have|had))? (recorded|downloaded|made|took|saved|got|edited|worked on|exported|had))?"
                   rf"(?: (?:from|in|on) (?:the |my )?(downloads|documents|desktop|pictures|videos|recordings)(?: folder)?)?(?: (?:from |on )?({WHEN}))?")
-AGAIN = re.compile(r"(open|play|show|copy|unzip|unpack|extract) (?:it|that|that one|(?:the )?(first|second|third|fourth)(?: one)?|(?:that|this|the) (?P<kind>file|folder|picture|photo|image|screenshot|recording|video|document|pdf))|(show) (?:it|me|that|me where it is)(?: in (?:the|its) folder)")
+AGAIN = re.compile(r"(open|play|show|copy|unzip|unpack|extract) (?:it|that|that one|(?:the )?(first|second|third|fourth)(?: one)?|(?:that|this|the) (?P<kind>file|folder|picture|photo|image|screenshot|recording|video|document|pdf))|(show) (?:it|me|that|me where it is)(?: in (?:the|its) folder)|(show) me where (?:it|that) is")
 HOLDS = r"(?:setup|layout|windows|window layout|window setup|arrangement)"
 KEEP_AS = re.compile(rf"(?:save|remember|keep|store) (?:(?:this|my|the|these|current|how my) )*{HOLDS}(?: are)? (?:as|under|called|and call it) (?:my |the )?(.+?)(?: {HOLDS})?|(?:save this as|call this|make this) my (.+?) {HOLDS}")
 PUT_UP = re.compile(rf"(?:(?:open|load|use|put up|put|show me|show|start|set up|switch to|go to|bring up|restore|get) )?(?:up )?(?:the |my )?(.+?) {HOLDS}(?: (?:back|up))?")
@@ -1007,10 +1018,13 @@ CLEAR = {"copy": r"\b(?:cop(?:y|ies)|duplicate|back ?up|put|save|send|export|tra
 
 class System:
     DO = {"sys"}
+    SHORT = '''sys: {"do":"sys","act":"snap","app":"Discord","to":"left"} right, top, bottom, centre; no app: this window. {"do":"sys","act":"arrange","apps":["Chrome","Discord"]} side by side. {"do":"sys","act":"find","kind":"pdf","words":"lease","in":"downloads","when":"yesterday"} his files, every part optional, then look. {"do":"sys","act":"file","n":1,"how":"open"} a found one. {"do":"sys","act":"read"} the marked text ("this part"), then look; {"do":"sys","act":"paste","text":"..."} puts new words over it.
+More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move, rename, delete files, clipboard, thirds, window layouts, virtual desktops, hide windows, keep on top, record the screen, sound output, microphone, theme, brightness, display, what the PC is doing or what slows it, how far a download or render is, an error or crash just seen, settings pages.'''
+    WHEN = re.compile(r"(?i)\b(?:screenshot|lock|sleep|restart|reboot|shut ?down|force close|turn \w+ (?:up|down|to)|tidy|clean(?:ed)? up|mess|organi[sz]e|rename|names of|unzip|clipboard|things? i copied|(?:left|right|middle) third|two thirds|layout|my windows|virtual desktop|(?:other|next|new) desktop|on top|recording in obs|obs|(?:start|stop|end|finish|pause|resume) (?:the |this )?recording|(?:record|capture) (?:this|the|my)\b(?! (?:sound|audio))|headphones|speakers|microphone|mic|(?:dark|light) mode|windows (?:dark|light)|brightness|hertz|hz|resolution|(?:this|other|second|main) (?:monitor|screen)|(?:eating|using|slowing|hogging)\b.*\b(?:memory|cpu|gpu|pc|computer|disk)|(?:bluetooth|wi-?fi|windows|sound|display|network) settings|put (?:them|those|these|the|my)\b.*\bback|(?:move|copy|delete)\b.*\b(?:files?|folder|documents|downloads|pictures|desktop|first one|them)|(?:open|show)\b.*\b(?:one|file) (?:in|with)|streaming|(?:how far|how long|done|finished|progress)\b.*\b(?:download|render|build|export|copy\w*)|(?:download|render|build|export)\b.*\b(?:done|finished|yet|far)|(?:pc|computer)\b.*\b(?:doing|busy|hot|fan)|camera|webcam|error\b.*\bpopped up|crash\w*|froze\w*|hangs?|stuck|makes? (?:that|this) (?:noise|sound))\b")          # his words that need all of PROMPT at once
     PROMPT = '''
     {"do":"sys","act":"snap","app":"Discord","to":"left"}  put a window: left, right, top, bottom, top left ... bottom right, centre, left third, middle third, right third, left two thirds, right two thirds. "app": any app or site; none is the current window. "screen":"other" also moves it there
     {"do":"sys","act":"arrange","apps":["Chrome","Discord"]}  two to four, left to right. Both open what is not open
-    {"do":"sys","act":"desktop"}  hide all windows. "undo" puts them back. "top" with "to":"on" or "off": a window stays in front. "space" with "to":"next", "previous" or "new": virtual desktops
+    {"do":"sys","act":"desktop"}  hide all windows. "undo" puts them back. {"do":"sys","act":"top","to":"on"} or "off": a window stays in front. {"do":"sys","act":"space","to":"next"} previous or new: virtual desktops
     {"do":"sys","act":"copy"}  the selected text, "id":5 or "text":"...". "paste" goes where the cursor is; "n":2 is what was copied before. "clipboard": what is copied, "read": the selected text or "id"; "aloud":true speaks it
     {"do":"sys","act":"find","kind":"video","words":"...","in":"downloads","when":"last night"}  his files, newest first; every part optional. "words": from the name or text. "open":true opens the first
     {"do":"sys","act":"file","n":1,"how":"open"}  a found file, or [1,2], or "all": open ("with":"VLC"), show, copy, rename, move, unzip, delete; "to" is the new name or folder; many: "to":"Trip {n}". "swap":["old part","new part"] instead of "to" changes a part of the names
@@ -1019,7 +1033,9 @@ class System:
     {"do":"sys","act":"layout","name":"streaming","to":"use"}  window layouts: use, save, forget
     {"do":"sys","act":"shot","of":"window"}  or "screen", "area" (he draws it), or "id":5
     {"do":"sys","act":"record","to":"start"}  OBS: start, stop, pause, resume
-    {"do":"sys","act":"app","app":"Discord","to":30}  one app's sound; or louder, quieter, mute, unmute. "output" with "to":"headphones". "mic": mute, unmute, or which one. "theme": dark, light. "brightness". "display": "1920x1080", "144 hz", extend, duplicate, main only, second only
+    {"do":"sys","act":"app","app":"Discord","to":30}  one app's sound, which pc cannot do; or louder, quieter, mute, unmute
+    {"do":"sys","act":"output","to":"headphones"}  where the sound comes out. {"do":"sys","act":"mic","to":"mute"} or unmute, or which one
+    {"do":"sys","act":"theme","to":"dark"}  or light. {"do":"sys","act":"brightness","to":50}  {"do":"sys","act":"display","to":"144 hz"} or "1920x1080", extend, duplicate, main only, second only
     {"do":"sys","act":"pc","about":"cpu"}  or memory, gpu, network, battery, uptime, doing (all of it), download, job (render, build, copy), error (just seen, crash), stuck, sound, mic, camera
     {"do":"sys","act":"power","to":"lock"}  or sleep, screen off, restart, shut down, cancel. "force close" with "app" for a stuck app
     {"do":"sys","act":"settings","to":"bluetooth"}  a Windows settings page
@@ -1116,9 +1132,9 @@ class System:
 
     def match(self, name, but=()):
         """The open window he means by a name: its program first, then its title. That way "YouTube" finds the browser that shows it."""
-        want, best = simple(name), (0, None)
-        want = ALIAS.get(want, want)
-        for x in self.windows() if want else []:
+        best, every = (0, None), self.windows() if simple(name) else []
+        want = meant(simple(name), [simple(x[2]) for x in every])
+        for x in every:
             exe, title = simple(x[2]), simple(x[3])
             score = 3 if want == exe or want == title else 2 if title.endswith(" " + want) or want == exe.replace(" ", "") or want.replace(" ", "") == exe else 1 if len(want) > 2 and f" {want} " in f" {title} " else 0
             if score > best[0] and x[0] not in but:
@@ -1290,7 +1306,7 @@ class System:
             if not u.IsIconic(x[0]):
                 s, full = next(s for s in at if s[0] == pc.screen_of(x[0])), bool(u.IsZoomed(x[0]))
                 a, box = s[2], win32gui.GetWindowPlacement(x[0])[4] if full else rect(x[0], True)
-                rows.append(dict(app=self.app(x), title=x[3][:200], full=full, n=at.index(s), main=s[3], screen=[s[1].left, s[1].top, s[1].right, s[1].bottom],
+                rows.append(dict(app=self.app(x), title="" if sent.BOOK.shut(x[0]) else x[3][:200], full=full, n=at.index(s), main=s[3], screen=[s[1].left, s[1].top, s[1].right, s[1].bottom],
                                  box=[(box[0] - a.left) / (a.right - a.left), (box[1] - a.top) / (a.bottom - a.top), (box[2] - a.left) / (a.right - a.left), (box[3] - a.top) / (a.bottom - a.top)]))
         if not rows:
             raise Trouble("there are no open windows to remember")
@@ -1429,6 +1445,10 @@ class System:
         text = str(step["text"]) if step.get("text") else self.words(step["id"], window) if step.get("id") is not None else self.selected(window)
         if not text.strip():
             raise Trouble("nothing is selected, as far as this window says")
+        self.copied(text)
+
+    def copied(self, text):
+        """Copy this, so that what was copied before can come back."""
         was = self.clip.past[0] if self.clip.now[0] == "text" and self.clip.past else None
         self.clip.text(text)
 
@@ -1474,6 +1494,7 @@ class System:
         if web and row is None:
             raise Trouble("the cursor is in no box; click into one first")
         shell, left = runs(window, row), 0
+        mint = not web and native.kind(window.at["window_id"]) == terminal.MINTTY       # Git Bash, which is read from its picture
         if shell:                               # it is typed there and never pasted, so what runs is what he was shown and not what is on the clipboard by then
             if kind == "files":
                 kind, text = "text", " ".join(f'"{x}"' for x in text.splitlines())
@@ -1487,17 +1508,17 @@ class System:
         goes = dict(do="type", text=text if kind == "text" else "", id=row and row.get("id", step.get("id")))
         what = not shell and formula(L, dict(do="key", keys="ctrl+v") if n == 1 else goes, window)
         if what or L.risk(goes, window):        # a terminal runs what is typed into it, and elsewhere a new line can send it
-            sight = lambda: (window.at["window_id"], re.sub(r"\d+", "", str(window.title)), window.signature(goes) if web else term.sign() if (term := getattr(window, "term", None)) else window.text)       # a terminal may go on writing, but the line it goes to is the same
-            window.read()
+            sight = lambda: (window.at["window_id"], re.sub(r"\d+", "", str(window.title)), window.signature(goes) if web else terminal.asked(window) if mint else term.sign() if (term := getattr(window, "term", None)) else window.text)       # a terminal may go on writing, but the line it goes to is the same
+            (window.look if mint else window.read)()
             count, was = len(text.splitlines()), sight()
             what = what or (f"Paste the copied {f'text, {count} line' + 's' * (count != 1) + ',' if kind == 'text' else kind} into {row and row.get('label') or (nice(window.app) if window.app and not shell else 'the terminal')}" +
-                            " and press enter" * (shell and text.endswith("\n")) + terminal.waits(window) * shell + f", without the {left} invisible character{'s' * (left != 1)} in it" * bool(left))
+                            " and press enter" * (shell and text.endswith("\n")) + (terminal.waits(window) + terminal.comes(window) if shell else "") + f", without the {left} invisible character{'s' * (left != 1)} in it" * bool(left))
             if hasattr(self.host, "private"):
                 self.host.private()             # what is copied stands on the card, and must not get into the logs
             if not self.host.approve(what, text if kind == "text" else ""):
                 raise Declined("the user said no, so nothing was pasted")
             time.sleep(.12 * web)               # a browser tells us a moment late what just changed on its page
-            window.read()
+            (window.look if mint else window.read)()
             L.check()                           # "yes", and "stop" right after it
             if sight() != was or self.clip.look() != on:
                 raise Trouble("the window or the clipboard changed while he was asked, so nothing was pasted")
@@ -1509,29 +1530,33 @@ class System:
             had, flat = window.value_of(row), lambda x: "".join(str(x).split())
             if kind == "text":
                 undo.wrote(L, window, row, row["id"], undo.full(window, row), text, "type")
-            if kind == "text" and (shell or len(text) <= 1000):         # typed, so it needs no clipboard and stays in the background
-                window.write(text, window.lines(row))
-            else:
-                if n > 1:
-                    self.clip.text(text)
-                window.chord("ctrl+v")
-            if not until(lambda: (flat(text)[:4000] in flat(window.value_of(row))) if kind == "text" else window.value_of(row) != had, 1.5 + len(text) / 1000, .03):
+            typed = kind == "text" and (shell or len(text) <= 1000)      # it needs no clipboard then and stays in the background
+            with borrow.Clip() if n > 1 and not typed else contextlib.nullcontext() as clip:       # what he copied last is on it again afterwards
+                clip and clip.put(text)
+                window.write(text, window.lines(row)) if typed else window.chord("ctrl+v")
+                sees = lambda: (flat(text)[:4000] in flat(window.value_of(row))) if kind == "text" else window.value_of(row) != had
+                # Given back before a slow page has read it, his own copy would go in there, a password maybe. That the same words stood there before proves nothing
+                there = until(lambda: sees() and (not clip or window.value_of(row) != had), 1.5 + 3 * bool(clip) + len(text) / 1000, .03) or bool(clip) and sees()
+            if not there:
                 raise Trouble(unseen if shell else "I pasted, but the box does not show it" if kind == "text" else "I pasted it, but cannot see from here whether it arrived")
             return
         if kind == "text":
             undo.wrote(L, window, None, None, undo.boxes(window), text, "type")
-        if not shell and (n > 1 or kind != "text"):
-            if n > 1:
-                self.clip.text(text)
-            r = L.shortcut("ctrl+v", window, row and knobs.own(window, row, "edit"))
-        else:
-            if getattr(window, "term", None) and "\n" in text:
-                window.ran = window.term.before + text.split("\n")[0]
-            r = self.host.hands.call("type_text", **window.at, text=text)
-        if not r["ok"]:
-            raise Trouble(r["text"][:200])
-        if kind == "text" and not getattr(window, "term", None) and not until(lambda: " ".join(text.split())[:60] in " ".join(window.read().text.split()), 1.5, .05):
-            raise Trouble(unseen if shell else "I pasted, but the window does not show it")
+        paste = not shell and (n > 1 or kind != "text")              # a text with several lines that is typed would be sent line by line in a chat
+        start, shown = " ".join(text.split())[:60], lambda: " ".join(window.read().text.split()).count(start)
+        with borrow.Clip() if n > 1 and paste else contextlib.nullcontext() as clip:
+            was, had = shown() if clip else 0, getattr(window, "ocr", "")
+            clip and clip.put(text)
+            if paste:
+                r = L.shortcut("ctrl+v", window, row and knobs.own(window, row, "edit"))
+            else:
+                if (getattr(window, "term", None) or mint) and "\n" in text:
+                    window.ran = (window.term.before if window.term else "") + text.split("\n")[0]
+                r = L.send(window, "type_text", **window.at, text=text)
+            if not r["ok"]:
+                raise Trouble(r["text"][:200])
+            if mint and not until(lambda: terminal.seen(window, had, text), 2.5, .1) or kind == "text" and not mint and not getattr(window, "term", None) and not until(lambda: shown() > was, 1.5 + 3 * bool(clip), .05) and not (was and shown()):         # longer, for the same reason as above
+                raise Trouble(unseen if shell else "I pasted, but the window does not show it")
 
     # ---- files ----------------------------------------------------------------
     def do_find(self, step, window):
@@ -1565,7 +1590,8 @@ class System:
         start = lambda: os.startfile(path)
         if app:
             offered, want = tidy.openers(path), simple(app)
-            fits = [x for x in offered if x[0].casefold() == str(app).casefold()] or want and [x for x in offered if simple(x[0]) == want] or want and [x for x in offered if want in simple(x[0]) or ALIAS.get(want, want) in simple(x[0]).split()]
+            called = meant(want, [simple(x[2]) for x in self.windows()]); called = simple(NICE.get(called, called)) if want.endswith("browser") else called
+            fits = [x for x in offered if x[0].casefold() == str(app).casefold()] or want and [x for x in offered if simple(x[0]) == want] or want and [x for x in offered if want in simple(x[0]) or called in simple(x[0]).split()]
             if not fits:
                 raise Trouble(f"Windows does not offer {app} for this file; it offers {listed(dict.fromkeys(n for n, _ in offered))}")
             start = fits[0][1]
@@ -2069,9 +2095,8 @@ class System:
         undo.setting(self.host, "sound", "where the sound plays", next((id for id, _, on in every if on), None), lambda: next((id for id, _, on in self.sound.all(0) if on), None), self.sound.use, now=hits[0][0])
 
     def do_app(self, step, window):
-        want, to = simple(step.get("app") or ""), str(step.get("to")).casefold()
-        want = ALIAS.get(want, want)
-        every = [(simple(program(pid)), v) for pid, v in self.sound.apps()]
+        to, every = str(step.get("to")).casefold(), [(simple(program(pid)), v) for pid, v in self.sound.apps()]
+        want = meant(simple(step.get("app") or ""), [n for n, _ in every])
         mine = [v for n, v in every if n and want and (want == n or want in n.split() or want.replace(" ", "") == n)]
         if not mine:
             raise Trouble(f"{step.get('app')} is not making any sound; what is: {listed(sorted({nice(n) for n, _ in every if n}))}")
@@ -2427,7 +2452,7 @@ class System:
             step = dict(do="sys", act="find", kind=m[3], **({"in": where} if where and (where in self.files.places) else {}), **(dict(when=m[6]) if m[6] else {}))
             return dict(step, open=True) if m[1] in ("open", "play", "pull up", "bring up", "show me") and (m[2] or m[6]) else step
         if self.found and time.time() - self.fresh < 45 and (m := AGAIN.fullmatch(t)) and (n := self.which(m["kind"]) if m["kind"] else reflex.FIRSTS.get(m[2], 0)) is not None and n < len(self.found):
-            how = "show" if m[4] or t.startswith("show it in") else dict(play="open", show="open", unpack="unzip", extract="unzip").get(m[1], m[1])
+            how = "show" if m[4] or m[5] or t.startswith("show it in") else dict(play="open", show="open", unpack="unzip", extract="unzip").get(m[1], m[1])
             return dict(do="sys", act="file", n=n + 1, how=how)
         if re.fullmatch(r"(?:cancel|abort|stop) (?:the )?(?:shut ?down|restart|reboot)", t):
             return dict(do="sys", act="power", to="cancel")

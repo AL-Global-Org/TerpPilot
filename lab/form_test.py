@@ -77,7 +77,7 @@ class Brain:
     def gone(self): return False
 
 
-def closing(goal, gone, home, *answers):
+def closing(goal, gone, home, *answers, label="OK"):
     """The planner in window 2, which belongs to home. The first press closes the windows in gone."""
     up, clicks = {1, 2}, []; native.u = Fake(IsWindow=lambda h: h in up, IsWindowVisible=lambda h: h in up, IsWindowEnabled=lambda h: True)
     def window(n):
@@ -86,9 +86,9 @@ def closing(goal, gone, home, *answers):
             if n not in up: raise pilot.Stop("cannot read the window")
             return w
         w.read = read; return w
-    def act(step, w, meant=None, *more): w.read(); clicks.append(w.at["window_id"]); l.pressed = proof.Press(step, "OK", w, l.steps); l.steps.append(dict(step, ms=1)); up.difference_update(gone)
+    def act(step, w, meant=None, *more): w.read(); clicks.append(w.at["window_id"]); l.pressed = proof.Press(step, label, w, l.steps); l.steps.append(dict(step, ms=1)); up.difference_update(gone)
     main, box = window(1), window(2); l = pilot.TerpPilot(Fake(call=lambda *a, **k: dict(ok=True, data={}, image=None)), Brain(*answers), lambda *a: False); l.act = act
-    try: r = l.run(goal, box, 8, Fake(describe=lambda w: "", current=lambda: box, known=lambda h: main if h in up and h == 1 else None, has=lambda n: False, running=lambda n: None, elsewhere=lambda *a: None, seen={}))
+    try: r = l.run(goal, box, 8, Fake(describe=lambda w: "", current=lambda: box, known=lambda h: main if h in up and h == 1 else None, view=lambda n, *more: main, has=lambda n: False, running=lambda n: None, elsewhere=lambda *a: None, seen={}))
     finally: native.u = REAL
     return r["status"], clicks, l.brain.asked
 
@@ -98,6 +98,11 @@ r = closing("Save this", [2], 1, press + press, fail); check("a dialog closed: t
 r = closing("Save this", [1, 2], 1, press + saved, saved, saved); check("the program is gone: nobody says that it was saved", r[0] == "unverified" and r[1] == [2], r)
 r = closing("Close this window", [2], None, press + done); check("only a close is proven by that", r[0] == "done" and closing("Close this window", [], None, press + done, done)[0] == "unproven" and closing("Close this tab", [2], None, press + done, done)[0] == "unproven", r)
 
+lost = '{"do":"done","expect":[{"gone":"Do you want to save the changes?"}],"say":"Closed."}'; ask = lambda label, gone=[1, 2], how=press + lost, goal="Close this without saving": closing(goal, gone, 1, how, lost, lost, lost, label=label)
+r = ask("Don't save"); check("a question and the window it was about are gone: closed without saving, and it says so at once", r[0] == "done" and len(r[2]) == 1, r)
+r = ask("Nicht speichern", how=press + '{"do":"look"}'); check("the same when it looked first and no window is left", r[0] == "done" and len(r[2]) == 2, r)
+check("not if the text is still there, if it was saved, or if he wanted something else", "done" not in (ask("Don't save", [2])[0], ask("Save")[0], ask("OK")[0], ask("Don't save", goal="Print this without saving")[0]))
+r = closing("Close this window", [2], None, press + '{"do":"window","window":1}', lost, lost, lost); check("nor if it then went on in another window: that one may be what he meant", r[0] != "done", r)
 
 # ---- the real thing ------------------------------------------------------------------------
 LENA = 'click <Lena Fischer>\nset <Course> "Pottery"\nclick <Save sign-up>\ndone shows "Lena Fischer, Pottery" "Done."'

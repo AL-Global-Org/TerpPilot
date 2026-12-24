@@ -20,6 +20,7 @@ import numpy as np
 
 import page as pages                                                     # before comtypes: it sets how that starts
 import comtypes
+import borrow
 import carry
 import diagram
 import effects
@@ -33,6 +34,7 @@ import scene
 import system
 import undo
 import words
+from borrow import Clip
 from brain import Refused
 from pilot import HIS, RIGHT, RISKY_KEYS, RISKY_LINK, Stop, called, in_view, risky, runs, secret, whole
 from native import k, kind, popups, stretch, u, untouched, w
@@ -80,9 +82,7 @@ EVEN = lambda t: t
 g = c.WinDLL("gdi32")
 for f, args, back in ((u.GetWindowDC, [w.HWND], w.HDC), (u.ReleaseDC, [w.HWND, w.HDC], c.c_int), (u.PrintWindow, [w.HWND, w.HDC, w.UINT], w.BOOL), (g.CreateCompatibleDC, [w.HDC], w.HDC),
                       (g.CreateDIBSection, [w.HDC, c.c_void_p, w.UINT, c.POINTER(c.c_void_p), w.HANDLE, w.DWORD], w.HBITMAP), (g.SelectObject, [w.HDC, w.HGDIOBJ], w.HGDIOBJ),
-                      (g.DeleteObject, [w.HGDIOBJ], w.BOOL), (g.DeleteDC, [w.HDC], w.BOOL), (u.OpenClipboard, [w.HWND], w.BOOL), (u.GetClipboardData, [w.UINT], w.HANDLE),
-                      (u.SetClipboardData, [w.UINT, w.HANDLE], w.HANDLE), (u.GetClipboardFormatNameW, [w.UINT, w.LPWSTR, c.c_int], c.c_int), (k.GlobalAlloc, [w.UINT, c.c_size_t], w.HANDLE),
-                      (k.GlobalLock, [w.HANDLE], c.c_void_p), (k.GlobalUnlock, [w.HANDLE], w.BOOL), (k.GlobalSize, [w.HANDLE], c.c_size_t), (g.CopyEnhMetaFileW, [w.HANDLE, w.LPCWSTR], w.HANDLE),
+                      (g.DeleteObject, [w.HGDIOBJ], w.BOOL), (g.DeleteDC, [w.HDC], w.BOOL),
                       (k.GetCurrentThread, [], w.HANDLE), (k.SetThreadPriority, [w.HANDLE, c.c_int], w.BOOL)):
     f.argtypes, f.restype = args, back
 
@@ -170,9 +170,10 @@ class Pen:
             time.sleep(.01)
         self.show(round(x), round(y), False)
 
-    def stroke(self, points, ms=260, button="left", hold=(), ease=EASE, rest=.012, trip=None):
+    def stroke(self, points, ms=260, button="left", hold=(), ease=EASE, rest=.012, trip=None, aim=None):
         """Press, along the points, release. Whatever happens on the way, the button does not stay down.
-        When the app begins to carry something through Windows, `trip` takes over from there, and what became of it is given back."""
+        When the app begins to carry something through Windows, `trip` takes over from there, and what became of it is given back.
+        `aim` is asked at the end where to go on to, until it says that the app has got that far."""
         down, up, flag = BUTTONS[button]
         held, steps = sum(HOLD[h][1] for h in hold if h != "space"), max(3, round(ms / 8))
         space, hold = "space" in hold, tuple(h for h in hold if h != "space")
@@ -191,16 +192,43 @@ class Pen:
         self.send([(down, flag | held, self.spot(*at))], hold)
         try:
             time.sleep(rest)
-            due = time.perf_counter()
+            began = due = time.perf_counter()
             for n, at in enumerate(path):
                 self.going()
                 self.move(*at, flag, hold)
                 if trip and trip.on():
                     at, mine = path[-1], False
-                    return trip.carry(path[n:], hold)
+                    return trip.carry(path[n:], hold, aim=aim)
                 due += ms / 1000 / steps
                 time.sleep(max(0, due - time.perf_counter()))
-            time.sleep(rest)
+            while aim and (to := aim(at)):
+                self.going()
+                if trip and trip.lost():
+                    return None
+                if to != at:
+                    at = to
+                    self.move(*at, flag, hold)
+                if trip and trip.on():          # a page that was behind: it hears of the way only now
+                    mine, aim.slow = False, time.perf_counter() - began
+                    return trip.carry(path[-4:-1] + [at], hold, aim=aim, patience=max(.7, 2 * aim.slow))
+                time.sleep(.01)
+            time.sleep(0 if aim else rest)
+            due = time.perf_counter() + .15
+            while trip and not aim and time.perf_counter() < due:       # on a busy PC a page begins to carry only when the way is over
+                if trip.on():
+                    mine = False
+                    return trip.carry(path[-1:], hold)
+                time.sleep(.01)
+        except BaseException:
+            if aim and aim.back and mine:       # he said stop: it goes back to where it was, and so does a list that has scrolled, else another row lies there by now
+                try:
+                    aim.back()
+                    at = points[0]
+                    self.move(*at, flag, hold)
+                    time.sleep(.05)
+                except comtypes.COMError:       # the page is gone
+                    pass
+            raise
         finally:
             if mine:                            # else Windows has let go of it, and a second time would be a click
                 self.send([(up, held, self.spot(*at))], hold)
@@ -211,6 +239,96 @@ class Pen:
     def wheel(self, turns, x, y, hold=(), sideways=False):
         at = (round(y) & 0xFFFF) << 16 | round(x) & 0xFFFF
         self.send([(0x20E if sideways else 0x20A, (round(turns * 120) & 0xFFFF) << 16 | sum(HOLD[h][1] for h in hold), at)], hold)
+
+
+class Aim:
+    """The end of a drag. A page on a busy PC is behind, and many draw later what they were told and take what they drew last for the place it was let go at. So nothing is let go before
+    the page shows that it has got that far: something new is to be seen at the target, it follows a small movement there and back, and it has come to rest. A list that scrolls meanwhile is followed.
+    Called with where the hand is, gives where it goes next, or None: let go. place: where the target is by now. inner: a few points from there further into it.
+    lift: brings a target that is out of sight into view, once the thing is held, and says whether it is to be seen.
+    back: puts a list that has scrolled meanwhile back. False: given up, it may not be let go where it began, because that can count as a click."""
+
+    def __init__(self, hwnd, start, place, inner, lift=None):
+        self.hwnd, self.start, self.place, self.inner, self.raises, self.goal = hwnd, start, place, inner, lift, place()
+        self.begin()
+        self.source, self.back = self.look(start), lambda: None
+        self.before = None if lift else self.look(self.goal)
+
+    def begin(self):
+        self.slow, self.there, self.first, self.turn, self.last, self.seen, self.carried, self.gone, self.lift = 0.0, 0.0, 0.0, 0, None, False, False, 0.0, self.raises
+
+    def look(self, at):
+        """The window around this place."""
+        image, (left, top) = picture(self.hwnd)
+        big = stretch(self.hwnd)
+        x, y = round((at[0] - left) / big), round((at[1] - top) / big)
+        return image[max(0, y - 60):max(0, y + 60):2, max(0, x - 110):max(0, x + 110):2].astype(np.int16)
+
+    def still(self):
+        """Does it look at the start as it did before?"""
+        return not self.differ(self.look(self.start), self.source)
+
+    @staticmethod
+    def differ(a, b):
+        return a.shape != b.shape or np.count_nonzero(np.abs(a - b).max(2) > 24) > 6
+
+    def __call__(self, at, trip=None):
+        now = time.perf_counter()
+        self.there, self.first = self.there or now, self.first or now
+        if now - self.first > 6:                # it never comes to rest; where it lies then is read afterwards
+            return None
+        if self.lift:
+            if not trip and self.still():
+                if now - self.there > 1.5:
+                    raise Trouble("I dragged it, but nothing on the page moved")
+                return at
+            try:
+                there = self.lift()
+            except comtypes.COMError:           # it answers nobody just now
+                there = False
+            if not there:                       # before that, something else can lie where it would be let go, and nobody was asked about that
+                if now - self.there > 3:
+                    raise Trouble("I could not bring that place into view while I held it, so I put it back")
+                return at
+            self.lift, self.there = None, now
+        if trip and not self.carried:           # only now the page hears of any place at all
+            self.carried, self.seen, self.there, self.last = True, False, now, None
+        try:
+            to = self.place()
+        except comtypes.COMError:              # it answers nobody just now
+            to = self.goal
+        if math.dist(to, self.goal) > 2:
+            self.goal, self.turn, self.last, self.there = to, 0, None, now
+        want = (self.goal[0] + self.inner[0], self.goal[1] + self.inner[1]) if self.turn == 1 else self.goal
+        if (far := math.dist(at, want)) > (.8 if self.seen or trip else 4.5):
+            return want if far <= 40 else tuple(p + (q - p) * 40 / far for p, q in zip(at, want))
+        look = self.look(self.goal)
+        if self.last is None or self.differ(look, self.last):
+            self.last, self.since = look, now
+        calm, all_ = now - self.since, now - self.there
+        if trip:                                # who takes it says so by itself. But a list can be deaf while its things still slide
+            if not self.seen and self.since > self.there:
+                self.seen, self.slow = True, max(self.slow, all_)
+            return None if all_ > (.09 if self.seen else .2) and calm > .06 + min(.7, self.slow) or all_ > 1.5 + self.slow else at
+        if not self.seen:
+            self.seen = self.before is None or self.differ(look, self.before)
+            if self.seen:
+                self.slow = all_
+            elif not self.gone and not self.still():
+                self.gone = now
+            elif all_ > 1.5 or self.gone and now - self.gone > .35 + all_ / 2:  # it left its place, and nothing is to be seen there: it lies under something, or the page has a way of its own
+                return None if at == self.goal else self.goal
+            on = round(all_ / .05) % 2          # a page that was behind gets the whole way as one movement, and many need a second one to begin
+            return tuple(p + on * q / 2 for p, q in zip(self.goal, self.inner))
+        if self.turn == 0:                      # come to rest: a little further, to see whether it follows
+            if calm > .03 or all_ > 1 + self.slow:
+                self.turn, self.rest, self.asked = 1, look, now
+        elif self.turn == 1:
+            if self.differ(look, self.rest) or now - self.asked > .1 + 2 * self.slow:
+                self.turn, self.follows, self.rest, self.asked = 2, self.differ(look, self.rest), look, now
+        elif not self.follows and now - self.asked > .03 or self.follows and (self.differ(look, self.rest) and calm > .03) or now - self.asked > .3 + 2 * self.slow:
+            return None
+        return at
 
 
 class Real:
@@ -256,118 +374,6 @@ class Layer:
     side = staticmethod(lambda name: dict(left="right", right="left").get(name, name) if u.GetSystemMetrics(23) else name)        # with a mouse for the left hand Windows takes the other one
     button = staticmethod(lambda name, down: u.mouse_event(dict(left=(4, 2), right=(16, 8), middle=(64, 32))[Layer.side(name)][down], 0, 0, 0, 0))
     wait = staticmethod(time.sleep)
-
-
-class Clip:
-    """The clipboard, borrowed for a moment and given back as it was. If he copies something meanwhile, his new copy stays."""
-    LOST = {"FileContents", "Embed Source", "Embedded Object"}          # only its owner can hand these out, so they could not be given back
-    owing = None                                                        # the last one, while an answer to it is still to come
-    QUIET = {"ExcludeClipboardContentFromMonitorProcessing": b"\1", "CanIncludeInClipboardHistory": bytes(4), "CanUploadToCloudClipboard": bytes(4)}
-
-    def open(self):
-        for _ in range(100):
-            if u.OpenClipboard(None):
-                return
-            time.sleep(.005)
-        raise Trouble("another program is holding the clipboard")
-
-    def __enter__(self):
-        self.kept, number, name, last = [], 0, c.create_unicode_buffer(200), Clip.owing
-        self.owed, self.done, Clip.owing = 0, threading.Event(), None   # owed: how often an app was asked to copy and has not done it yet
-        if last:
-            last.done.set()
-            last.watcher.join(2)
-            self.owed = last.owed
-        self.open()
-        try:
-            while number := u.EnumClipboardFormats(number):
-                called = name.value if number >= 0xC000 and u.GetClipboardFormatNameW(number, name, 200) else ""
-                if called in self.LOST:
-                    raise Trouble("the clipboard holds something I could not give back")
-                if number in (2, 3, 9) or 0x80 <= number <= 0x8E or 0x200 <= number <= 0x3FF or called in ("DataObject", "Ole Private Data"):
-                    continue                    # Windows makes these again out of the others
-                h = u.GetClipboardData(number)
-                if h and number == 14:
-                    self.kept.append((14, g.CopyEnhMetaFileW(h, None)))
-                elif h:
-                    size, at = k.GlobalSize(h), k.GlobalLock(h)
-                    if at:
-                        self.kept.append((number, c.string_at(at, size)))
-                        k.GlobalUnlock(h)
-        finally:
-            u.CloseClipboard()
-        self.seen = u.GetClipboardSequenceNumber()
-        return self
-
-    def fill(self, things):
-        self.open()
-        try:
-            u.EmptyClipboard()
-            for number, data in things:
-                if number == 14:
-                    data = g.CopyEnhMetaFileW(data, None)
-                elif isinstance(data, bytes):
-                    h = k.GlobalAlloc(2, len(data) or 1)
-                    c.memmove(k.GlobalLock(h), data, len(data))
-                    k.GlobalUnlock(h)
-                    data = h
-                u.SetClipboardData(number, data)
-        finally:
-            u.CloseClipboard()
-        self.seen = u.GetClipboardSequenceNumber()
-
-    def put(self, text):
-        self.fill([(13, (text + "\0").encode("utf-16-le"))] + [(u.RegisterClipboardFormatW(n), v) for n, v in self.QUIET.items()])
-
-    def text(self):
-        self.open()
-        try:
-            h = u.GetClipboardData(13)
-            at = h and k.GlobalLock(h)
-            value = c.wstring_at(at) if at else ""
-            if at:
-                k.GlobalUnlock(h)
-            return value
-        finally:
-            u.CloseClipboard()
-
-    def copied(self, press, wait=.5):
-        """What the app copies when asked to, or None if it copied nothing."""
-        if self.owed:                                                   # an old answer must not pass for the new one
-            self.late(.1)
-        was, end = u.GetClipboardSequenceNumber(), time.perf_counter() + wait
-        self.owed += 1
-        press()
-        while u.GetClipboardSequenceNumber() == was:
-            if time.perf_counter() > end:
-                return None
-            time.sleep(.002)
-        self.owed -= 1
-        value = self.text()
-        if value.startswith('{"type":"excalidraw'):
-            self.seen = u.GetClipboardSequenceNumber()
-        return value
-
-    def late(self, wait):
-        """What was asked for and comes after all: off the clipboard again, and his own things back on it."""
-        end = time.perf_counter() + wait
-        while self.owed and time.perf_counter() < end:
-            stop = self.done.wait(.01)
-            if (now := u.GetClipboardSequenceNumber()) != self.seen:
-                if not self.text().startswith('{"type":"excalidraw'):
-                    self.owed = 0                                       # he copied something himself: that stays
-                    return
-                self.owed, self.seen = self.owed - 1, now
-                self.fill(self.kept)
-            if stop:
-                return
-
-    def __exit__(self, *_):
-        if u.GetClipboardSequenceNumber() == self.seen:
-            self.fill(self.kept)
-        if self.owed:                                                   # a PC that is very busy: it may still come, long after we are done here
-            Clip.owing, self.watcher = self, threading.Thread(target=self.late, args=(10,), daemon=True)
-            self.watcher.start()
 
 
 # ---- looking ----------------------------------------------------------------
@@ -976,11 +982,15 @@ class Strokes:
     DO = {"drag", "sketch"}
     UNSEEN = True                       # what serve gives back can say that nothing came of it, so the brain reads that first
     OPEN = {"drag"}                     # other programs may use this one as well
+    SHORT = '''drag: {"do":"drag","from":12,"to":15}, "edge":"before" or "after" puts it beside that. {"do":"drag","select":"exact words"} {"do":"drag","act":"right","at":5} also double, hover. {"do":"sketch","diagram":"..."} in Excalidraw, only there.
+More: drop files, hold a button or key down, middle click, pick several rows, lines, pan and zoom a canvas or map, change the sketch.'''
+    WHEN = re.compile(r"(?i)\b(?:drop\b.*\b(?:files?|pdf|pictures?|here|in there|onto|into)|(?:hold|keep)\b.*\b(?:down|pressed|until|seconds?|mouse|button|key)|press and hold|middle ?click|(?:pick|select|mark)\b.*\b(?:rows?|and the|through|except))\b")          # his words that need all of PROMPT at once
+    WHERE = CANVAS                      # and so does this window
     PROMPT = '''{"do":"drag","from":12,"to":15}  drag one thing onto another in this window. from, to and at: a control id, words on the page, or [x,y] in thousandths of the window. "edge":"before" or "after" drops it beside the target, to put a list in order. "by":[dx,dy] instead of "to" moves it that far. Only when needed: "hold":["shift"], "button":"middle"
 {"do":"drag","file":1,"to":"Drop files here"}  drop a file on this window, or "to" an open folder. file: a found number, a list, "all", "selected", or a name in an open folder window
 {"do":"drag","points":[[x,y],...]}  press, follow this line, release
 {"do":"drag","select":"exact words"}  mark this text on the page
-{"do":"drag","act":"double","at":5}  opens what File Explorer shows, folders too. Also right, middle, hover (shows what appears), hold: "seconds":2, or none until he says stop. "key":"space" instead of at: a key
+{"do":"drag","act":"double","at":5}  opens what File Explorer shows, folders too. Also right, middle, hover (shows what appears). {"do":"drag","act":"hold","at":5,"seconds":2} keeps it pressed, without seconds until he says stop. "key":"space" instead of at: a key
 {"do":"drag","act":"pick","rows":[3,5,9]}  picks just these. "hold":"shift": a range, "ctrl": adds or drops
 {"do":"drag","act":"pan","way":"right"}  look further right, left, up or down on a canvas or map; "blank" goes to an empty part of the board. {"do":"drag","act":"zoom","way":"in"} in, out or fit. {"do":"drag","act":"undo"} or redo on a canvas
 {"do":"sketch","diagram":"how DNS works, for a beginner"}  a finished diagram inside Excalidraw: anything with a topic. Say what it is about in his own words, with every fact, name and number he gave or that is on the screen and belongs in it: the designer sees neither the screen nor this talk. Never say how it should look unless he did
@@ -1025,13 +1035,15 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             c.windll.dwmapi.DwmGetWindowAttribute(w.HWND(window.at["window_id"]), 9, c.byref(r), 16)        # without its invisible border
             return (r.left + float(v[0]) * (r.right - r.left) / 1000, r.top + float(v[1]) * (r.bottom - r.top) / 1000), None
         rows = getattr(window, "body", None) or list(window.rows.values())
-        row = window.rows.get(v) if isinstance(v, int) else None
+        row = window.rows.get(v) or next((r for r in rows if r.get("id") == v), None) if isinstance(v, int) else None      # plain words on a page have a number too, but are no control
         if isinstance(v, str):
             words = lambda r: " ".join((r.get("label") or "").split()).casefold()
             want = " ".join(v.split()).casefold()
             hits = [r for r in rows if words(r) == want] or [r for r in rows if want in words(r)]
             if len(hits) > 1 and len({words(r) for r in hits}) == 1 and [r for r in hits if r["role"] != "Text"]:
                 hits = [r for r in hits if r["role"] != "Text"]
+            if not hits and row is None and hasattr(window, "tap") and (row := self.beyond(window, v, words)):
+                hits = [row]
             if len(hits) != 1:
                 raise Trouble(f"{v!r} is there more than once" if hits else f"I do not see {v!r} here")
             row = hits[0]
@@ -1040,7 +1052,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if row.get("el"):
             spot = window.point(row)
             if row.get("web") and tuple(row["at"]) != pages.box_of(row["el"]):        # that has moved the page: what he is asked goes by where things are now
-                row = window.steady().rows.get(row["id"])
+                row = next((r for r in [*window.steady().rows.values(), *window.body] if r["id"] == row["id"]), None)
                 if not row:
                     raise Trouble("the window changed while I was looking at it")
                 spot = window.point(row)
@@ -1049,6 +1061,25 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if not f:
             raise Trouble(f"I cannot tell where {row.get('label')!r} is")
         return (f["x"] + f["w"] / 2, f["y"] + f["h"] / 2), row
+
+    def beyond(self, window, name, words):
+        """The one thing of exactly this name that is on the page but out of sight. It is brought into view and read as everything else."""
+        if not window.doc:
+            return None
+        found = window.doc.FindAll(4, pages.client().CreatePropertyConditionEx(30005, name, 1))        # 1: large or small letters
+        found = [found.GetElement(i) for i in range(found.Length)]
+        found = [e for e in found if e.CurrentControlType != 50020] or found       # a button, and the text in it
+        if len(found) > 1:
+            raise Trouble(f"{name!r} is there more than once")
+        if found:
+            self.fetch(dict(el=found[0]))
+            for _ in range(10):                 # a page that is behind shows it later
+                time.sleep(.15)
+                if hits := [r for r in window.steady().body if words(r) == " ".join(name.split()).casefold()]:
+                    hits = [r for r in hits if r["role"] != "Text"] or hits
+                    if len(hits) > 1:
+                        raise Trouble(f"{name!r} is there more than once")
+                    return hits[0]
 
     def serve(self, step, window):
         mine = step["do"] == "drag" and step.get("act") == "undo" and step.get("mine")
@@ -1150,7 +1181,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
 
     # ---- dragging
     def drag(self, step, window, asked=False):
-        page = hasattr(window, "tap")
+        page, target, far = hasattr(window, "tap"), None, None
         if step.get("file") or kind(window.at["window_id"]) == "CabinetWClass":
             return self.files(step, window)
         if step.get("points"):
@@ -1162,17 +1193,23 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             if step.get("by"):
                 b = tuple(p + float(d) * s / 1000 for p, d, s in zip(a, step["by"], (lambda r: (r.right - r.left, r.bottom - r.top))(self.rect(window))))
             else:
+                spot = lambda: row["el"].CurrentIsOffscreen or pages.box_of(row["el"])
+                was = row and row.get("web") and spot()
                 b, target = self.find(window, step.get("to"))
-                if row and row.get("web") and (now := self.find(window, row["id"])[0]) != a:      # bringing the second into view can move the first
-                    a, (b, target) = now, self.find(window, step.get("to"))
-                    if self.find(window, row["id"])[0] != a:
-                        raise Trouble("these two are too far apart to be in sight together")
+                if was and spot() != was:       # bringing the second into view can move the first
+                    a, was = window.point(row), spot()
+                    b, target = self.find(window, step.get("to"))
+                    if spot() != was:
+                        a, b, target = far = self.apart(window, row, step["to"])
                 if step.get("edge") and target and target.get("at"):
                     x0, y0, x1, y1 = target["at"]
                     side = .12 if step["edge"] == "before" else .88
                     b = (b[0], y0 + side * (y1 - y0)) if abs(b[1] - a[1]) >= abs(b[0] - a[0]) else (x0 + side * (x1 - x0), b[1])
             points = [a, b]
-        if not asked:
+        if far:                                 # nobody could see both ends of it, so there it is never asked: apart() has turned down what would have to be
+            if step.get("real") or not page:
+                raise Trouble("these two are too far apart to be in sight together")
+        elif not asked:
             asked = self.asked(window, points[0], points[-1])
             if asked:
                 return self.drag(step, window, asked)       # things can have moved while he was asked
@@ -1197,21 +1234,163 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         hold = tuple(str(h).casefold() for h in ([step["hold"]] if isinstance(step.get("hold"), str) else step.get("hold") or []))
         if set(hold) - set(HOLD) - {"space"}:
             raise Trouble("only shift, ctrl, alt and space can be held")
-        far, button = sum(math.dist(p, q) for p, q in zip(points, points[1:])), step.get("button") or "left"
-        same, trip = self.unchanged(window), None
-        if len(points) == 2 and button == "left" and not CANVAS.search(window.url or ""):
-            trip = carry.Trip(window.at["window_id"], self.going, self.show, held=[HOLD[h][0] for h in hold if h != "space"])
+        long, button = sum(math.dist(p, q) for p, q in zip(points, points[1:])), step.get("button") or "left"
+        one = len(points) == 2 and button == "left" and not CANVAS.search(window.url or "")
+        if not one or not target or not target.get("web") or not row or not row.get("label"):
+            if far:                             # the place is not in sight, so this would let it go over something else
+                raise Trouble("these two are too far apart to be in sight together")
+            aim = Aim(window.at["window_id"], a, lambda: points[-1], tuple(4 * (p - q) / long for p, q in zip(*points)) if long > 4 else (0, 4)) if one else None
+            if aim and asked:
+                aim.back = False
+            same, got = self.unchanged(window), self.stroke(window, points, long, button, hold, aim, row)
+            if got is False or same():
+                raise Trouble(self.nothing(got))
+            return
+        rolled = self.rolled(window, target)
+        began, inner = rolled(), next((tuple(4 * (m - p) / d for m, p in zip(middle, points[1])) for middle in (((target["at"][0] + target["at"][2]) / 2, (target["at"][1] + target["at"][3]) / 2), a) if (d := math.dist(middle, points[1])) > 4), (0, 4))
+        place = lambda: tuple(p + s - n for p, s, n in zip(points[1], began, rolled()))
+        aim = Aim(window.at["window_id"], a, place, inner, (lambda: self.fetch(target) or not target["el"].CurrentIsOffscreen) if far else None)
+        aim.back = not asked and rolled.back
+        way = "across" if abs(b[0] - a[0]) > abs(b[1] - a[1]) else "down"
+        landed = self.landed(window, row, target, step.get("edge"), way, aim)
+        first = [a, tuple(p + 14 * (q - p) / long for p, q in zip(a, b))] if far else points
+        got = self.stroke(window, first, min(long, 500) if far else long, button, hold, aim, row)
+        if why := landed(got):
+            raise Trouble(why)
+
+    def stroke(self, window, points, long, button, hold, aim=None, row=None):
+        """The drag itself. What the page hands to Windows on the way is carried on from there. Broken off by the browser itself, it is picked up again, but only when all at the start
+        is as it was: else it would take another row, or move the same one twice. And never a second time on one yes, because a page can be so late that it moved after all."""
+        lies = lambda: (pages.box_of(row["el"]), row["el"].CurrentName) if row and row.get("web") else None
+        was = lies()
+        for again in (True, True, False):
+            aim and aim.begin()
+            got, lost = self.once(window, points, long, button, hold, aim)
+            if not lost or not again or not aim.back:
+                return got
+            aim.back()
+            end = time.perf_counter() + .6
+            time.sleep(.1)
+            while lies() != was or not aim.still():
+                if time.perf_counter() > end:
+                    return got
+                time.sleep(.03)
+            self.going()
+
+    def once(self, window, points, long, button, hold, aim):
+        """Gives what became of it, and whether the app broke it off itself before anything was let go."""
+        pen = self.pen(window)                  # first: it looks at the keys of the app, and that must not come in between
+        trip = carry.Trip(window.at["window_id"], self.going, self.show, held=[HOLD[h][0] for h in hold if h != "space"]) if aim else None
+        ms = max(140, min(320, long / 2.5)) if aim else max(200, min(500, long / 2)) if len(points) == 2 else max(200, min(2500, long))
         try:
             if trip:
                 trip.set()
-            got = self.pen(window).stroke(points, max(200, min(500, far / 2)) if len(points) == 2 else max(200, min(2500, far)), button, hold, EASE if len(points) == 2 else EVEN, .03, trip)
+            got = pen.stroke(points, ms, button, hold, EASE if len(points) == 2 else EVEN, .03, trip, aim)
         finally:
             if trip:
                 trip.end()
-        if trip and trip.began and not got:
-            raise Trouble("it can be picked up, but that place does not take it, so it is back where it was")
-        if same():
-            raise Trouble("I dropped it there, but nothing on the page changed" if got else "I dragged it, but nothing on the page moved. Some pages only listen to a real mouse; if he says use my mouse, add real")
+        return False if trip and trip.began and not got else got, bool(trip and not trip.began and trip.lost())       # False: picked up and not taken there, None: never picked up
+
+    @staticmethod
+    def nothing(got):
+        return "it can be picked up, but that place does not take it, so it is back where it was" if got is False else "I dropped it there, but nothing on the page changed" if got else "I dragged it, but nothing on the page moved. Some pages only listen to a real mouse; if he says use my mouse, add real"
+
+    def apart(self, window, row, to):
+        """Two things that are never in sight together: rows of one long list. The second is brought into view while the first is held. Gives where both are, as seen from the first.
+        Anything that would be asked about is turned down here, because he could not see what he says yes to."""
+        no = Trouble("these two are too far apart to be in sight together")
+        there, target = self.find(window, to)
+        window.steady()
+        rolled = self.rolled(window, target)
+        at, was = there, rolled()
+        box = target["at"]
+        ends = [at] + [(box[0] + s * (box[2] - box[0]), at[1]) for s in (.12, .88)] + [(at[0], box[1] + s * (box[3] - box[1])) for s in (.12, .88)]       # before and after it as well
+        if any(self.meant(window, p, p) or self.meant(window, (-9999, -9999), p) for p in ends):
+            raise no
+        spot = window.point(row)
+        window.steady()
+        by = [p - q for p, q in zip(was, rolled())]
+        if not any(by) or self.meant(window, spot, spot):
+            raise no
+        return spot, (at[0] + by[0], at[1] + by[1]), dict(target, at=(box[0] + by[0], box[1] + by[1], box[2] + by[0], box[3] + by[1]))
+
+    @staticmethod
+    def fetch(row):
+        """Bring this into view."""
+        if p := row["el"].GetCurrentPattern(10017):
+            p.QueryInterface(pages.U.IUIAutomationScrollItemPattern).ScrollIntoView()
+
+    def rolled(self, window, row):
+        """Asked later, says how far everything that scrolls around this is scrolled, in points of the screen, across and down. Its back() puts all that where it is now."""
+        a, parts, up = pages.client(), [], row["el"]
+        ask = a.CreateCacheRequest()
+        for p in (30003, 30057, 30058):         # its kind, and whether it scrolls across and down: in one question for each step up
+            ask.AddProperty(p)
+        for _ in range(60):
+            up = a.RawViewWalker.GetParentElementBuildCache(up, ask)
+            if not up or up.CachedControlType == 50032:         # the window itself
+                break
+            if up.GetCachedPropertyValue(30057) or up.GetCachedPropertyValue(30058):
+                parts.append((up, up.GetCurrentPattern(10004).QueryInterface(pages.U.IUIAutomationScrollPattern)))
+
+        def now():
+            x = y = 0
+            if parts:                           # asked to show what is already showing, a page tells at once what has changed, and not only a while later
+                self.fetch(dict(el=window.doc))
+            for el, p in parts:
+                r = el.CurrentBoundingRectangle
+                far = lambda size, at, seen: size * (100 / seen - 1) * at / 100 if at > 0 and seen > 0 else 0
+                x, y = x + far(r.right - r.left, p.CurrentHorizontalScrollPercent, p.CurrentHorizontalViewSize), y + far(r.bottom - r.top, p.CurrentVerticalScrollPercent, p.CurrentVerticalViewSize)
+            return x, y
+        stands = lambda p: (p.CurrentHorizontalScrollPercent, p.CurrentVerticalScrollPercent)
+        was = [stands(p) for _, p in parts]
+        now.back = lambda: [p.SetScrollPercent(*at) for (_, p), at in zip(parts, was) if stands(p) != at]
+        return now
+
+    def landed(self, window, row, target, edge, way, aim):
+        """Looks at the page now. Asked after the drag, it reads where the thing really is and gives nothing when that is where it was meant to go, else what to tell him.
+        It keeps looking for most of a second, because many pages show the new order only after a slide."""
+        name = lambda r: " ".join((r.get("label") or "").split())
+        same = lambda r, x: r["role"] == x["role"] and name(r) == name(x)
+        mid = lambda r, n: (r["at"][n] + r["at"][n + 2]) / 2
+        gap = lambda r, x, n: max(r["at"][n], x["at"][n]) - min(r["at"][n + 2], x["at"][n + 2])
+        over = lambda r, x, n: gap(r, x, n) < 0
+        by = lambda r, x: any(over(r, x, i) and not over(row, target, i) for i in (0, 1)) or all(gap(r, x, i) < (x["at"][i + 2] - x["at"][i]) / 2 for i in (0, 1))       # in the same column or line now, or beside it
+        n = 0 if way == "across" else 1
+        inner = lambda rows: sorted((name(r), str(r["value"])) for r in rows if r["at"] != row["at"] and all(over(r, target, i) for i in (0, 1)))
+        rows, rolled = window.steady().body, self.rolled(window, row)
+        many, was, before = {id(x): sum(same(r, x) for r in rows) for x in (row, target)}, inner(rows), rolled()
+        moved = lambda r: max(abs(r["at"][i] - row["at"][i] + rolled()[i % 2] - before[i % 2]) for i in range(4)) > 5       # by itself, and not with the list
+
+        def look(got, late):
+            """None: it is there. Else what is wrong."""
+            rows = window.steady().body
+            me, it = [next((r for r in rows if r["id"] == x["id"] and same(r, x)), None) or next((r for r in rows if same(r, x)), None) if many[id(x)] < 2 else None for x in (row, target)]
+            if edge and me and it:
+                line = sorted((r for r in rows if r["role"] == it["role"] and over(r, it, 1 - n)), key=lambda r: mid(r, n))
+                if len(line) > 1 and any(r is me for r in line):
+                    i, j = [next(i for i, r in enumerate(line) if r is x) for x in (me, it)]
+                    if i - j == (-1 if edge == "before" else 1):
+                        return None
+                    if moved(me):
+                        beside = " and ".join(f"{'after' if k < i else 'before'} {name(line[k])[:60]!r}" for k in (i - 1, i + 1) if 0 <= k < len(line) and abs(line[k]["at"][1 - n] - it["at"][1 - n]) < 3)
+                        return f"it did not land there: it is now {beside or 'somewhere else on the page'}"
+                    return self.nothing(got)
+            if edge and many[id(row)] == many[id(target)] == 1 and not (me and it):      # one of them is out of sight by now
+                self.fetch(target)
+                return "I let it go, but I do not see it beside that now"
+            if me and moved(me):
+                return None if not it or by(me, it) else "it did not land there: it is somewhere else on the page now"
+            there = late and (inner(rows) != was or not me and many[id(row)] == 1 or aim.before is not None and aim.differ(aim.look(aim.goal), aim.before))
+            return None if there else self.nothing(got)     # else: it has gone into it, or something new stands there
+
+        def landed(got):
+            began = time.perf_counter()
+            while why := look(got, time.perf_counter() - began > .3):         # what a page only shows during a drag is gone by then
+                if time.perf_counter() - began > (.3 if got is False else .9 + 2 * aim.slow):
+                    return why
+                time.sleep(.04)
+        return landed
 
     def unchanged(self, window, focus=False, own=None):
         """Looks at the window now. Asked later, it says whether it still looks the same after most of a second. focus: the cursor in another control counts too.
@@ -1291,7 +1470,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             raise Trouble("another page is showing now, so no file was dropped")
         trip = carry.Trip(window.at["window_id"], self.going, self.show, paths)
         trip.set()
-        if not trip.carry([(place[0], place[1] + n) for n in (12, 8, 4, 0)]):
+        if not trip.carry([(place[0], place[1] + n) for n in (12, 8, 4, 0)], patience=1.5):        # a page that is behind says it late
             raise Trouble("that place does not take files")
         if same():
             raise Trouble("I dropped the file there, but nothing on the page changed")
@@ -1379,16 +1558,21 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             was = q.CurrentValue
             if abs(was - goal) <= tick * .75:
                 return None
-            pen.stroke([a, b], max(160, min(350, math.dist(a, b))), rest=.02)
-            end = time.perf_counter() + .2          # it says so a moment later
-            while q.CurrentValue == was and time.perf_counter() < end:
+            aim = Aim(window.at["window_id"], a, lambda: b, (0, 4) if flat else (4, 0))
+            pen.stroke([a, b], max(160, min(350, math.dist(a, b))), rest=.02, aim=aim)
+            last, since = was, time.perf_counter()
+            end = since + .2 + 2 * aim.slow     # it says so a moment later, and a page that is behind says some values on the way first
+            while (now := time.perf_counter()) < end and abs(q.CurrentValue - goal) > tick * .75 and (last == was or now - since < .05 + aim.slow):
+                if q.CurrentValue != last:
+                    last, since = q.CurrentValue, now
                 time.sleep(.02)
-            time.sleep(.03)
             if q.CurrentValue == was:               # Chrome's own kind of slider moves but does not say so until it is also set
                 try:
                     q.SetValue(goal - tick if goal > low else goal + tick)
                     q.SetValue(goal)
                     time.sleep(.12)
+                    while abs(q.CurrentValue - goal) > tick * .75 and time.perf_counter() < end + .8:
+                        time.sleep(.02)
                 except comtypes.COMError:
                     pass
             now = q.CurrentValue
@@ -2104,7 +2288,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             raise Trouble("I can only draw inside Excalidraw so far; I can draw on the screen instead")
         x = Excalidraw(window, self.pen(window))
         x0, y0, x1, y1 = x.area
-        with Clip() as clip:
+        with Clip(window) as clip:
             before = x.copy(clip)
             if x.unit / x.css < .6 or x.unit / x.css > 1.3:         # far in or out, the words would come out huge or tiny
                 x.pen.key("0", ("ctrl",))
@@ -2220,7 +2404,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         x0, y0, x1, y1 = x.area = (b.left + 24 * x.css, *x.area[1:])            # the panel with the colours is only there while something is in hand
         x.pen.key("escape")
         x.pen.press(x1 - 4 * x.css, y1 - 4 * x.css)                             # the page only listens once its canvas was touched
-        with Clip() as clip:
+        with Clip(window) as clip:
             before = x.copy(clip)
         if change:                              # the old one stays in sight until the new one is ready
             self.wait(draft.over, draft)
@@ -2228,7 +2412,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 was = self.mine[-1]
                 self.unsketch(window)
                 undo.past(self.host) and undo.past(self.host).drop(was[4])
-                with Clip() as clip:
+                with Clip(window) as clip:
                     before = x.copy(clip)
         x.pen.key("escape")                     # after asking for everything, everything is marked
         x.rest()
@@ -2257,7 +2441,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 a, b, c_, d = around_all(es)
                 head, m = (es, (max(mid[0], side + (c_ - a) / 2 * x.unit), y0 + 34 * x.css + (d - b) / 2 * x.unit)), 16 * x.css
                 mine = self.begun(window, called(), (head[1][0] - (c_ - a) / 2 * x.unit - m, head[1][1] - (d - b) / 2 * x.unit - m, head[1][0] + (c_ - a) / 2 * x.unit + m, head[1][1] + (d - b) / 2 * x.unit + m))
-                with Clip() as clip:
+                with Clip(window) as clip:
                     x.paste([dict(e, customData=dict(piece=0, by=mine[3])) for e in es], head[1], clip, ready=True)
                     x.rest(2)
                     x.due = 0 if x.held(clip, .35) else x.due
@@ -2301,7 +2485,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         mine = mine or self.begun(window, called(), band(0))
         mine[2] = list(band(0))
         elements = [dict(e, customData=dict(by=mine[3])) for e in elements]
-        with Clip() as clip:
+        with Clip(window) as clip:
             try:
                 problem = self.pieces(x, clip, parts, elements, where, bool(head), old, mine[3])
                 if problem:                     # a slow moment swallowed something: all of ours away, and the whole thing in one go
@@ -2349,7 +2533,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         try:
             if clip:
                 return self.clean(x, clip, band, old, True, mark)
-            with Clip() as clip:
+            with Clip(x.page) as clip:
                 self.clean(x, clip, band, old, True, mark)
         finally:
             self.halt = halt
@@ -2501,7 +2685,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if "excalidraw" not in (window.url or window.steady().url):
             raise Trouble("the board I drew on is not in front")
         x = Excalidraw(window, self.pen(window))
-        with Clip() as clip:
+        with Clip(window) as clip:
             all_ = {e["id"]: e for e in x.copy(clip)}
             _, names, place, mark, _ = self.mine[n]
             ours = {i for i, e in all_.items() if i in names or marked(e, mark)}       # the mark also finds what came late
@@ -2598,6 +2782,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
     def close(self):
         self.closed = True                      # the whole program ends: no model has to be made ready again
         self.stop()
+        borrow.home()
 
 
 SHAPED = {"box", "note", "ellipse", "cloud", "diamond", "cylinder"}

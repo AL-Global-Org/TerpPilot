@@ -53,6 +53,7 @@ def lists():
     r = go("list"); check("the list runs everywhere and touches nothing", r.returncode == 0 and all(f"\n{n}: " in "\n" + r.stdout for n in real_parts.PARTS), (r.returncode, r.stdout[-300:], r.stderr))
     r = go("jobs"); check("without a name every part has its turn", json.loads(r.stdout) == list(real_parts.PARTS), r.stdout)
     r = go("jobs", "pdf, edge pdf"); check("names with commas or spaces, each once", json.loads(r.stdout) == ["pdf", "edge"], r.stdout)
+    r = go("jobs", "browsers"); check("all browsers under one name", json.loads(r.stdout) == real_parts.BROWSERS and set(real_parts.BROWSERS) < set(real_parts.PARTS), r.stdout)
     r = go("jobs", "pdf; calc"); check("a name that is none stops it", r.returncode == 1 and not r.stdout.strip(), (r.returncode, r.stdout))
     calls = {n for n in dir(real_parts.Plan) if not n.startswith("_")} - {"add"}
     check("a run knows every call that the list knows", all(callable(getattr(real_test.Run, n, None)) for n in calls), calls)
@@ -76,6 +77,16 @@ def tables():
         said = real_test.table(d); check("the table: a line for each answer, and which parts gave none", "| **not so** | install | install A\\|B | A: &lt;b>no&lt;/b> | 2.5 |" in said and "| not tested | install |" in said and "1 of 2" in said and "update" in said.splitlines()[-1], said)
 
 
+def rows():
+    """What did not come out as it should has to be a fault in the table, and not "not tested"."""
+    with tempfile.TemporaryDirectory() as d:
+        t = real_test.Run.__new__(real_test.Run); t.name, t.out, t.rows, t.asked, t.at, t.kept, t.picture = "printer", Path(d), [], "fix my printer", 0, {}, lambda name: None
+        t.asks = lambda command: "Stopped"; t.server = type("S", (), dict(saw=["Shop: pressed Order", "Shop: pressed Order"], word="kobu")); t.told, t.planner = "", lambda: "The word of this page is kobumail"
+        t.fact("a fact", "", "Running", 0); t.still("one that has to stay", "", "Running", 0); t.saw("a press that came twice", "Shop: pressed Order", 0); t.knew("Shop"); wrong = [r["ok"] for r in t.rows]
+        t.fact("a fact", "", "Stopped", 0); t.saw("both", "Shop: pressed Order and Shop: pressed Order", 0); t.knew("Mail"); t.untried("a group")
+        check("what is wrong is said to be wrong", wrong == [False] * 4, wrong); check("what is right is right, and what nobody tried is neither", [r["ok"] for r in t.rows[4:]] == [True] * 3 + [None], t.rows[4:])
+
+
 def script():
     """The stand-in for the model must press what is called so now, not what had that number before. What changed is told in the app's own words."""
     s = real_test.Script; row = lambda i, name, role="Button": json.dumps(dict(id=i, role=role, name=name))
@@ -90,6 +101,6 @@ def script():
 
 
 if __name__ == "__main__":
-    refuses(); lists(); tables(); script()
+    refuses(); lists(); tables(); rows(); script()
     if FLOW: flow()
     print(f"{good}/{good + bad}"); sys.exit(bool(bad))

@@ -4,13 +4,15 @@
 
 A new language in languages.toml is checked by itself. Add sentences of your own to SAID below. What it writes down behind WRONG is what to change.
 """
-import queue, sys, tempfile, threading, time
+import queue, re, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import app, dictate, ears, gaming, pilot, narrate, reflex, rest, speech, system, tongue, redpen, undo, words
+import app, bulk, dictate, ears, gaming, pilot, narrate, reflex, rest, speech, system, tongue, redpen, renew, undo, words
+import quiz
 
 import gamefeed
+import ownlanguage_test as own           # all the add-ons, for the commands that they do
 n, bad = 0, []
 def ok(what, true):
     global n
@@ -28,28 +30,47 @@ class Desktop:
     def has(self, name): return name == "discord"
     def running(self, name): return dict(id=77) if name == "discord" else None
     def elsewhere(self, *_): return None
+def asked(what, many):
+    """The question of the real session for a list, and whether a yes counts once the voice has said this."""
+    s = object.__new__(app.Session); s.__dict__.update(terppilot=Fake(window=None, card=None, halted=False), pending=None, mode="", alone=False, state="x", worker=None, showing=threading.Lock(), speakers=Fake(others=lambda: False), push=lambda **k: None, log=lambda *a, **k: None, behind=lambda *a: "", voice=Fake())
+    class Asked(Exception): pass
+    def stop(*a, **k): raise Asked
+    s.log = stop
+    try: s.ask_him(what, "", many=many)
+    except Asked: pass
+    p = s.pending; tongue.asked = False
+    return p["question"], lambda said: bool(words.puts(said, f"{p['what']} {p['item']}") or p["card"].get("many") and tongue.put(said, p["question"], f"{p['what']} {p['item']}"))
 def known(command):
     """Does the program do something for this English sentence, without a model?"""
+    if any(p.fullmatch(reflex.plain(command)) for p in (quiz.START, quiz.COVER, quiz.MISSED, *(r for _, r in quiz.IN))): return True
     said = reflex.plain(command)
     if any(p.fullmatch(said) for p in (gamefeed.HAVE, gamefeed.TELL, *gamefeed.ASKS.values())): return True
     return bool(reflex.find(command, Page(), desktop=Desktop()) or words.mode(command) or words.is_enough(command) or words.is_goodbye(command) or words.SCRATCH.match(said) or words.DONE.match(said)
-                or gaming.SAID.fullmatch(said) or undo.SAID.match(said) or narrate.AGAIN.fullmatch(said) or redpen.ASKS.fullmatch(said) or reflex.PICK.fullmatch(said) or rest.GO.fullmatch(said) or rest.START.fullmatch(said) or any(p.fullmatch(said) for p, _ in system.CERTAIN)) or command.startswith("click ")
+                or gaming.SAID.fullmatch(said) or undo.SAID.match(said) or narrate.AGAIN.fullmatch(said) or redpen.ASKS.fullmatch(said) or reflex.PICK.fullmatch(said) or rest.GO.fullmatch(said) or any(r.fullmatch(said) for r in (renew.LOOK, renew.NEWS, renew.UPDATE)) or rest.START.fullmatch(said) or any(p.fullmatch(said) for p, _ in system.CERTAIN)) or command.startswith("click ")
 
-FILL = dict(n="7", x="Discord", site="youtube", words="lofi beats")
+FILL = dict(n="7", x="Discord", site="youtube", words="lofi beats", when="tomorrow at 7:30", items="Zebra, Kiwi")
+THERE = {"es": ("mañana a las siete y media", "Zebra y Kiwi"), "de": ("morgen um halb acht", "Zebra und Kiwi"), "fr": ("demain à sept heures et demie", "Zebra et Kiwi"), "pt": ("amanhã às sete e meia", "Zebra e Kiwi"), "it": ("domani alle sette e mezza", "Zebra e Kiwi")}
+EVERY = own.everything()
+def does(command):
+    """The same with the add-ons, and with what may be going on: something rings, a request waits for him, OBS is open."""
+    tongue.use("en")
+    try: return known(command) or any(None not in own.asked(EVERY, command, going) for going in ("", "ringing", "waiting", "obs"))
+    finally: tongue.use(c)
 for w in tongue.WRONG: ok(w, False)
 if "es" not in tongue.ALL: sys.exit("\n".join(tongue.WRONG))
 whole = tongue.ALL["es"]
 for c, d in tongue.ALL.items():
-    for k in ("do", "says"): ok(f"{c}.{k}: missing {set(whole[k]) - set(d[k])}, unknown {set(d[k]) - set(whole[k])}", set(whole[k]) == set(d[k]))
+    for k in ("do", "says", "cards", "about", "gaps"): ok(f"{c}.{k}: missing {set(whole[k]) - set(d[k])}, unknown {set(d[k]) - set(whole[k])}", set(whole[k]) == set(d[k]))
     ok(f"{c}: numbers from 0 to 20 are needed", len(d["numbers"]["words"]) == 21)
-    for english, line in d["says"].items(): ok(f"{c}.says: {line!r} needs {english.count('{}')} times {{}}", line.count("{}") == english.count("{}"))
+    for english, line in [x for k in ("says", "cards", "about", "gaps") for x in d[k].items()]: ok(f"{c}: {line!r} needs {english.count('{}')} times {{}}", line.count("{}") == english.count("{}"))
     tongue.use(c)
     for english, patterns in d["do"].items():                               # every way of saying it, through to what is done
-        want = english.format(**FILL)
-        ok(f"{c}: nothing happens for {want!r}", known(want) or numbered(want))
+        fill = FILL | dict(x={"play {x}": "Jazz", "play {x} on spotify": "Jazz", "switch to the {x} scene": "Gaming"}.get(english, FILL["x"]))
+        want = english.format(**fill)
+        ok(f"{c}: nothing happens for {want!r}", does(want) or numbered(want))
         for p in patterns:
             for said in tongue.spread(p):
-                said = " ".join(said.split()).format(**FILL)
+                said = " ".join(said.split()).format(**(fill | dict(zip(("when", "items"), THERE[c]))))
                 ok(f"{c}: {said!r} gives {tongue.en(said)!r} instead of {want!r}", tongue.en(said) == want)
                 ok(f"{c}: {said!r} is a command and a stop", not tongue.stops(said))
                 ok(f"{c}: {said!r} is a command and a yes", tongue.verdict(said) is not True)
@@ -66,6 +87,14 @@ for c, d in tongue.ALL.items():
         ok(f"{c}: {q!r} does not count as asked", words.puts(q, f"{what} {item}"))
         ok(f"{c}: {q!r} counts as asked before it was all said", not words.puts(q[:q.rindex(".") + 1], f"{what} {item}"))
         ok(f"{c}: a question about something else counts", not words.puts(q, "Delete invoices 2019"))
+    # the same for a whole list, through the session itself: only the question as it was meant to be, first items and all
+    for what, many in (('Press "Follow" on each of these 5', [f"{i}. Person {i}" for i in range(1, 6)]), ('Press "Delete" on this one', ["1. Standing mat, 5 euro"]), ("Press each of these 4", [f"{i}. Item {i}" for i in range(1, 5)]), ('Press "Add", then "OK" for each of these 24 rows', ["From stock.xlsx:", "Name, Age:", "1. Ada, 36", "2. Bo, 41"]),
+                       ('Press "Save" for this row', ["1. Ada, 36"]), ('Press "Remove" for each of these 3', ["It asks: Sure?", "1. a", "2. b"]), ('Press "Remove" for this one', ["1. a"])):
+        q, hears = asked(what, many)
+        ok(f"{c}: {q!r} is still English", not re.search("hould I|then|It asks|From|more, all", q)); ok(f"{c}: {q!r} does not count as asked", hears(q)); ok(f"{c}: only the end of {q!r} counts as asked", not hears(q[q.rindex(". ") + 2:])); ok(f"{c}: {q!r} counts before it was all said", not hears(q[:q.rindex(". ") + 1]))
+        ok(f"{c}: a question about another list counts for {what!r}", not hears(asked('Press "Block" on each of these 9', [f"{i}. Somebody else {i}" for i in range(1, 10)])[0]))
+    for x in d.get("wrong", ()): tongue.use("en"); ok(f"{c}: {x!r} is not seen as gone wrong", bulk.bad(f"{x.capitalize()}: 14.")); tongue.use(c)
+    for x in ("Gespeichert", "Guardado", "Enregistré", "Salvo", "Salvato", "Ada, 36", "3 de 5", "Saved", "Possible", "Terrorismus", "Limited edition"): ok(f"{c}: {x!r} is seen as gone wrong", not bulk.bad(x))
     for where in ("risky", "first", "link"):
         for x in d[where]:
             r = pilot.RISKY_LINK if where == "link" else pilot.FIRST if where == "first" else pilot.STRONG
@@ -196,4 +225,4 @@ t = time.perf_counter()
 for _ in range(2000): words.is_stop("open the settings page"); words.trails("open the settings page"); words.has_order("open the settings page"); reflex.shaped("open the settings page")
 print(f"English, four looks at one sentence: {500 * (time.perf_counter() - t):.0f} us")
 for b in bad[:60]: print("WRONG", b)
-print(f"{n - len(bad)}/{n}"); sys.exit(bool(bad))
+print(f"{n - len(bad)}/{n}", flush=True); own.leave(bool(bad))

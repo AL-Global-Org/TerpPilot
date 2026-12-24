@@ -154,8 +154,13 @@ if len(sys.argv) < 2 or sys.argv[1] == "plain":         # no sound, no model, no
         H.hushed = True; H.s.raw = words_; H.s.wrote = P(); H.s.recent = [("user", words_)]; time.sleep(.3); H.hushed = False; until(lambda: len(H.voice.said) > n or not L.reading, 5); return len(H.voice.said) > n, L.reading
     H.said = "read me this whole article"; H.voice.said.clear(); read(); until(lambda: H.voice.said); H.s.raw = "Read me this hole article."; H.s.wrote = P()
     check("the request's own words come in late: it just reads on", lambda: until(lambda: not L.reading, 20) and text() == full); H.said = ""
-    H.voice.said.clear(); read(); until(lambda: len(H.voice.said) == 1 and H.voice.said[0][2]); H.s.raw = "Wait, who is that?"; H.s.wrote = P(); H.s.recent = [("user", H.s.raw)]
-    check("a word exactly between two parts is not missed", lambda: until(lambda: not L.reading, 5) and len(H.voice.said) <= 2 and L.book.at); time.sleep(.5)
+    page, piece, parts_ = type(L.book), type(L.book).piece, []
+    def between(book, most):        # the reader fetches the second part: the first is over, and this one has not begun
+        parts_.append(most)
+        if len(parts_) == 2: H.s.raw = "Wait, who is that?"; H.s.recent = [("user", H.s.raw)]; H.s.wrote = P()
+        return piece(book, most)
+    H.voice.said.clear(); page.piece = between; read()
+    check("a word exactly between two parts is not missed", lambda: until(lambda: not L.reading, 15) and len(parts_) == 2 and len(H.voice.said) <= 2 and L.book.at); page.piece = piece; time.sleep(.5)
     check('"a bit louder" in between: it goes on', lambda: cut("A bit louder.") == (True, True)); L.stop(); time.sleep(.5)
     check("a question in between: it waits for him", lambda: cut("Who is Dr. Weiss?") == (False, False) and L.book.at); time.sleep(.3)
     H.voice.dumb = True; read(); check("the voice stays silent: it lets go", lambda: until(lambda: not L.reading, 20) and H.notes); H.voice.dumb = False

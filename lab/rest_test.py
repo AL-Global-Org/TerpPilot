@@ -1,6 +1,7 @@
 """I do the first one, you do the rest: a hand puts one order into a form, and the other 39 have to go in the same way. What the form took is read from the form itself. No model.
 
     python lab/rest_test.py words                        how values and rows are matched, without a window
+    python lab/aside.py lab/rest_test.py sheet          the list is a Google sheet: in another window, or in a tab that is not showing. A practice page, no sign-in
     python lab/aside.py lab/rest_test.py [page] [desk] [app]   40 orders in one window, the form in another; a form in a desktop program; the whole session, with its queue, its card and its stop
 """
 from here import LAB, ROOT, SCRATCH
@@ -10,7 +11,7 @@ import pilot, reflex, rest, teach
 from pc import Trouble
 from guide import Sight
 
-PARTS, count = set(sys.argv[1:]) or {"page", "desk", "app"}, [0, 0]
+PARTS, count = set(sys.argv[1:]) or {"page", "sheet", "desk", "app"}, [0, 0]
 
 
 def ok(name, good, note=""):
@@ -94,6 +95,9 @@ def says(do):
 
 
 def test_words():
+    for said, want in (("do this for everybody in that sheet", 1), ("do the same for everyone else in the sheet", 1), ("okay now do it for all of them", 1), ("do that for every row in this google sheet please", 1), ("you do the rest", 1), ("do the same for me", 0), ("do this for everybody who asked", 0), ("do it", 0), ("read this for everybody in that sheet", 0)):
+        ok(f"{said!r} {'goes on with the others' if want else 'is something else'}", bool(rest.GO.fullmatch(said)) == bool(want))
+    import bulk; ok("which rows are a Google sheet, and which a file", [bool(bulk.SHEET.fullmatch(x)) for x in ("sheet", "Sheet Team 2.0", "google sheet: Team", "sheet music.csv", "sheets.csv")] == [True, True, True, False, False])
     ok("the same words, and other capitals", went("Berlin", ["Berlin", "Lyon"]) == [["Lyon"]] and went("BERLIN", ["Berlin", "Lyon"]) == [["LYON"]] and went("berlin", ["Berlin", "Le Mans"]) == [["le mans"]])
     ok("a number written his way", went("1240.10", ["$1,240.10", "$980.55", "$12,000.00"]) == [["980.55", "12000.00"]] and went("1.240,10", ["$1,240.10", "$980.50"]) == [["980,50"]] and went("12", ["12.00", "9.00"]) == [["9"]], (went("1240.10", ["$1,240.10", "$980.55"]), went("1.240,10", ["$1,240.10", "$980.50"])))
     ok("cents are never cut off", went("12", ["12.00", "9.75"]) == [["9.75"]] and went("12.0", ["12.00", "9.75"]) == [[None]], (went("12", ["12.00", "9.75"]), went("12.0", ["12.00", "9.75"])))
@@ -119,6 +123,8 @@ def test_words():
     e = says(lambda: r.which(one(Name="Nobody", City="Oslo"), shelf(b))); ok("a row that is nowhere is said by name", isinstance(e, Trouble) and '"Nobody"' in str(e) and '"Oslo"' in str(e), e)
     ok("the same list in two windows is one list", r.which(one(Name="Beck", City="Lyon"), shelf(b, book(*b.table.all_)))[1] == [1])
     other = book(["Who", "Place"], ["Theo Beck", "Lyon"], ["Ada", "Rome"]); ok("two lists that both have it: he is asked", isinstance(says(lambda: r.which(one(Name="Beck", City="Lyon"), shelf(b, other))), rest.Ask))
+    looked = []; r.sheets = lambda spots, been: looked.append(spots) or shelf(other); more = {(3, 1): "People"}; r.which(one(Name="Beck", City="Lyon"), shelf(b), more); ok("a Google sheet he was not in is left alone when the row was found", not looked, looked)
+    ok("and looked into, once, when it was not", r.which(one(Name="Ada", City="Rome"), shelf(b), more)[1] == [1] and looked == [more], looked); ok("nowhere there either", isinstance(says(lambda: r.which(one(Name="Nobody", City="Oslo"), shelf(b), more)), Trouble) and len(looked) == 2, looked)
     late = book(["Order", "Name", "City"], ["2", "Theo Beck", "Lyon"]); late.seen = set(); ok("the form's own list is not where he copied from", late.fits([("Beck", "Edit")]) == (0, []))
 
     cities = book(["Order", "Billing city", "Shipping city", "Qty", "Items"], ["1", "Lyon", "Lyon", "2", "2"], ["2", "Rome", "Oslo", "3", "3"])
@@ -182,7 +188,7 @@ class Host:
         try: r = self.terppilot.run(text, self.desktop.current(), 1, self.desktop) or dict(status="none", say="nobody knew what to do")
         except Exception as e: r = dict(status="error", say=repr(e))
         self.s.active = None; r["took"] = time.perf_counter() - t
-        for a in self.addons.values(): a.noted(text, r)
+        for a in self.addons.values(): hasattr(a, "noted") and a.noted(text, r)
         print(f"     {text!r}: {r['took']:.1f} s, {r['status']}: {r['say'][:260]}", flush=True); return r
 
 
@@ -284,6 +290,40 @@ def test_page():
     finally: R.close()
 
 
+def test_sheet():
+    import across, bulk, gdocs, gdocs_test as G, page
+    R = Room(); host, him = R.host, R.him; FEW = ["Order", "Last name", "City"]; site = type("Site", (http.server.ThreadingHTTPServer,), dict(daemon_threads=True))(("127.0.0.1", 0), G.Pages); threading.Thread(target=site.serve_forever, daemon=True).start(); gdocs.HOST = base = f"http://127.0.0.1:{site.server_port}"
+    R.d.front_of = lambda x: type(R.d).front_of(R.d, x)            # here a window has to come up in truth
+    host.addons.update(gdocs=gdocs.Gdocs(host), across=across.Across(host)); host.gdocs, host.across = host.addons["gdocs"], host.addons["across"]
+    def sheet(id, rows): G.SHEETS[id] = {4: dict(title=f"Shop {id}", tab="Orders", raw=G.cells(rows), high=60, wide=9, at=[1, 0], delay=300)}; return f"{base}/spreadsheets/d/{id}/edit?gid=4#gid=4"
+    def small(want, i=0): him.fill(Order=want[i]["Order"], Last_name=want[i]["Last name"], City=want[i]["City"]); him.press("Save shipment"); time.sleep(.6)
+    def beside(url): t = R.lc.Tab(next(p for p in R.lc.pages() if p["url"].endswith("#form"))["webSocketDebuggerUrl"]); t.call("Runtime.evaluate", expression=f"window.open({url!r}); 1", userGesture=True); t.close(); time.sleep(2.5)
+    tabs = lambda: [(t["label"].split(" - ")[0], bool(t["selected"])) for t in page.tabs(R.form)]
+    try:
+        # in a window of its own. Its list begins under a title, and a second one stands below it
+        want = R.case(rows=6); cells = R.js("list", "rows"); heads = ["Order", "Customer", "Billing city", "Shipping city", "Date", "Quantity", "Total", "Priority"]; whole = [["Orders of this week"], [], heads, *cells, [], [], ["Order", "Reason"], ["TP-1", "sent back"]]
+        R.js("list", f"location.href={sheet('week', whole)!r}"); time.sleep(2.5); host.do("I'll do the first one, you do the rest"); R.clerk.look(); small(want); was = dict(G.SHEETS["week"][4]["raw"])
+        r = host.do("do this for everybody in that sheet"); ok("a Google sheet in another window is the list", same(R.saved(), want, FEW) and len(host.asked) == 1 and "each of these 5 rows" in host.asked[0][0], (len(R.saved()), r, host.asked[:1])); ok("the sheet is as it was", G.SHEETS["week"][4]["raw"] == was)
+        t = R.lc.Tab(next(p for p in R.lc.pages() if "/d/week/" in p["url"])["webSocketDebuggerUrl"]); t.js(f"location.href='{R.at}#list'; 1"); t.close(); time.sleep(1.5)
+
+        # in a tab beside the form, that he looked at before
+        want = R.case(rows=5); cells = [[w["Order"], f"{w['First name']} {w['Last name']}", w["Bill"], w["City"], "", "", "", w["Priority"]] for w in want]; url = sheet("tab", [heads, *cells]); beside(url)
+        back = lambda name: (R.d.windows(), R.d.at(next(x for x in R.d.windows() if x["window_id"] == R.form)).click(next(t for t in page.tabs(R.form) if t["label"].startswith(name))), time.sleep(1))
+        ok("the sheet has a tab beside the form", len(tabs()) == 2, tabs()); back("New shipment"); host.do("I'll do the first one, you do the rest"); back("Shop tab"); him.look(); back("New shipment"); small(want); host.yes = False; had = tabs(); r = host.do("do the same for everyone else in the sheet")
+        ok("read from a tab that is not showing, and a no is a no", len(host.asked) == 1 and "each of these 4 rows" in host.asked[0][0] and len(R.saved()) == 1, (r, host.asked[:1])); ok("the form is the tab he has again", tabs() == had, tabs()); host.yes = True; r = host.do("go on"); ok("and a yes later does them", same(R.saved(), want, FEW), (R.saved(), r))
+
+        # without an example, as the model asks for it
+        beside(f"{base}/spreadsheets/d/week/edit?gid=4#gid=4"); back("New shipment"); had = tabs()
+        want = R.case(rows=1); G.SHEETS["tab"][4]["raw"] = G.cells([["People"], ["Order", "Last name", "City"], ["TP-1", "Ort, Ada", "Graz"], ["TP-2", "Nair", ""], ["TP-3", "3", "Lyon"]]); back("Shop tab"); R.lc.Tab(next(p for p in R.lc.pages() if "/d/tab/" in p["url"])["webSocketDebuggerUrl"]).js("location.reload(); 1"); time.sleep(2); back("New shipment"); host.addons["gdocs"].kept.clear()
+        b = bulk.Bulk(host); host.addons["bulk"] = b; host.asked.clear(); host.terppilot.halted = False; host.terppilot.spoken = "fill this in for everybody in that sheet"; told = b.around(); ok("the model is told which sheets are open", "Shop tab" in told and "Shop week" in told, told); host.terppilot.spoken = "what time is it"; ok("and only when he speaks of a list", b.around() == "", b.around())
+        w = lambda: next(R.d.at(x) for x in R.d.windows() if x["window_id"] == R.form).read(); save = lambda w: next(i for i, e in w.rows.items() if e.get("label") == "Save shipment"); at = w()
+        try: b.serve(dict(do="each", rows="sheet", then=[save(at)]), at); why = "nothing"
+        except Exception as e: why = str(e)
+        ok("two sheets are open: it asks which", "Shop week" in why and "Shop tab" in why and not host.asked and not R.saved(), why)
+        at = w(); got = b.serve(dict(do="each", rows="sheet Shop tab", then=[save(at)]), at); ok("every row of the sheet that he named, one card, his tab is back", [(x["Order"], x["Last name"], x["City"]) for x in R.saved()] == [("TP-1", "Ort, Ada", "Graz"), ("TP-2", "Nair", ""), ("TP-3", "3", "Lyon")] and len(host.asked) == 1 and tabs() == had, (R.saved(), host.asked, tabs(), got)); ok("the card says where the rows are from", "From Shop tab (Google):" in host.asked[0][1], host.asked)
+    finally: site.shutdown(); R.close()
+
+
 def test_desk():
     from desk import Desk
     R = Room(); one = Desk("rest"); R.d.only.add(one.pid); time.sleep(.5); hwnd = next(x["window_id"] for x in R.d.windows() if x["pid"] == one.pid); host, him = R.host, Person(R.h, R.d, hwnd, "pwsh.exe")
@@ -334,7 +374,7 @@ def test_app():
 
 if __name__ == "__main__":
     import faulthandler; faulthandler.dump_traceback_later(int(os.environ.get("HANG", 580)), exit=True)
-    for name, part in (("words", test_words), ("page", test_page), ("desk", test_desk), ("app", test_app)):
+    for name, part in (("words", test_words), ("page", test_page), ("sheet", test_sheet), ("desk", test_desk), ("app", test_app)):
         if name in PARTS:
             try: part()
             except Exception: import traceback; traceback.print_exc(); ok(name + " ran to its end", False)

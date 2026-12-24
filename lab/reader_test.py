@@ -114,6 +114,14 @@ def plain():
     # ---- the answer
     def answer(text, got, hold=False, **step): H.mind.text = text; H.spoken.clear(); H.mind.asked.clear(); S.now = got; S.serve(dict(do="page", **step), types.SimpleNamespace(blind=False, body=[], at=dict(window_id=0))); until(lambda: not H.s.speaking and P() - H.spoken[-1][0] > .7, 4); return H.words()
     lease = page_("The deposit is 3,150 dollars.\n" + "More text. " * 30)
+    book = page_("\n".join(["Rent", "The rent is 940 euros. " + "It is due early. " * 60, *["Nothing of note stands in this line, whatever he is looking for."] * 400, "Deposit", "2,350 euros", "Pets", "None", *["The rent again."] * 400]))
+    def find(got, words): S.now = got; H.spoken.clear(); H.mind.asked.clear(); return S.serve(dict(do="page", find=words), types.SimpleNamespace(blind=False))
+    check("to work with it: what stands anywhere on the page goes to the planner, nothing is said, no model asked", lambda: all(x in find(book, "deposit, Rent") for x in ("940 euros", "Deposit\n2,350 euros")) and S.UNSEEN and not H.spoken and not H.mind.asked)
+    check("it never gets more than there is room for, and hears that there is more", lambda: len(find(book, "rent")) < 6000 and "more places are not listed" in find(book, "rent") and "2,350" in find(book, ["rent", "deposit"]))
+    check("a book of 60,000 lines with the word in each", lambda: len(find(page_("\n".join(f"line {i} rent" for i in range(60_000))), "rent, line")) < 6000, 1500)
+    check("one line from end to end: every place in it is found, not only the first", lambda: all(x in find(page_("word " * 3000 + "deposit 2,350 " + "word " * 3000 + "deposit back in May " + "word " * 3000), "deposit") for x in ("deposit 2,350", "back in May")))
+    check("a word that is not there is named, a short page comes whole", lambda: "Nowhere on it: kaution" in find(book, "Kaution; deposit") and find(lease, "x") == lease.text)
+    check("an answer that he hears is not for the planner", lambda: answer("Yes.", lease, ask="x") and not S.UNSEEN)
     check("the first sentence at once, the rest behind it, no word twice", lambda: answer("The deposit is 3,150 dollars. You get it back in 45 days. It is on page 23.", lease, ask="how big is the deposit") == "The deposit is 3,150 dollars. | You get it back in 45 days. It is on page 23." and .3 < H.spoken[1][0] - H.spoken[0][0] < 1.5)
     check("all of it is there for whoever asked in writing", lambda: S.outcome == "The deposit is 3,150 dollars. You get it back in 45 days. It is on page 23." and H.secret)
     H.s.mode = "hush"; check("quiet: all of it stands in the bar in the end", lambda: answer("One. The second one is longer.", lease, ask="x").endswith("One. The second one is longer.")); H.s.mode = ""

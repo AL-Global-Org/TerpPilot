@@ -19,11 +19,26 @@ Say what you want done, not where to click. TerpPilot reads the window in front,
 
 | | |
 |---|---|
-| Websites | In Chrome, Edge, Brave, Vivaldi, Opera and Arc, in the tabs you have open and signed in. Firefox is not on that list |
+| Websites | In Chrome, Edge, Brave, Vivaldi, Opera and Arc, in the tabs you have open and signed in. Firefox 143 and newer is built, but nobody has tried it in the real one yet. [Which browser is tried how](#which-browser-is-tried-how) |
 | Modern apps, such as Discord, Claude and ChatGPT | The same way as websites |
 | Ordinary Windows programs | By the names of their buttons, fields and menus |
 | Spreadsheets and documents | LibreOffice Calc and Writer: cells, totals, sorting, bold, headings. The same is built for Excel and Word, but nobody has tried it in the real programs yet |
 | Windows and pages that paint themselves | It reads their picture: words, buttons and icons. It presses in the background and looks whether the picture changed |
+
+### Which browser is tried how
+
+| | |
+|---|---|
+| Chrome | On practice pages, many times |
+| Edge | On practice pages |
+| Brave | Not tried in the real one. A fault that somebody found there was rebuilt with stand-ins and repaired |
+| Vivaldi, Opera | Not tried in the real ones. Vivaldi draws its own tabs, so TerpPilot reads the page in front but cannot switch tabs by name |
+| Arc | Not tried |
+| Firefox 143 and newer | Not tried in the real one. A practice window built after Mozilla's source can be read, filled in, scrolled and switched to another tab, in the background. It needs the description that Firefox gives Windows itself, which Mozilla planned to switch on with version 143 |
+| Older Firefox | As an ordinary Windows program: it knows neither the tabs nor the address |
+| Zen, LibreWolf, Waterfox, Floorp | Made from Firefox and treated the same. Not tried |
+
+In Firefox, TerpPilot puts a text into a box all at once instead of typing it, because Firefox does not say where its cursor is while another window is in front. For the same reason an address goes into the tab you see only while Firefox is in front, and into a new tab otherwise. A site you want left alone is known by its address there too, but in an older Firefox only by its title.
 
 It opens right-click menus and drop-downs, picks dates, moves sliders, marks text and moves around on a canvas or a map. It also drags cards, sortable lists, links and files onto a page.
 

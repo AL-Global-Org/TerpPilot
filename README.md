@@ -41,7 +41,7 @@ Setup asks what you want to run on, installs what is missing after you say yes, 
 
 **Then start it with `start.cmd`, press Ctrl+Alt+L and talk.** Press the keys again to hang up. **[Ten things to say first](docs/FIRST.md)** shows you around.
 
-`update.cmd` updates it and keeps your settings. `remove.cmd` removes it and asks about each thing first.
+Say "update yourself" to get a new version, or run `update.cmd`. Both keep your settings. `remove.cmd` removes it and asks about each thing first.
 
 ### Pick what it runs on
 
@@ -74,8 +74,8 @@ Ask me what it should run on, then keep going until the health check passes.
 | **Draw and explain** | "Explain how a candlestick chart works, draw it." "Circle the subscribe button." "Show me how to turn on dark mode here." | [Drawing and teaching](docs/DRAW.md) |
 | **Remember and repeat** | "When I say stream mode, open OBS and Discord." "Watch me do this: send the weekly report." "Make a lesson out of that." "Wake me at half past six." | [Routines and reminders](docs/ROUTINES.md) |
 | **Know your day and your papers** | "What does my day look like?" "What does my lease say about pets?" "Fill in this form, my name is Ada Lovelace." "What did I miss?" | [What you can say](docs/COMMANDS.md#your-day-and-your-papers) |
-| **Look after the PC** | "My printer is offline." "What's eating my space?" "What needs updating?" "Clean up my downloads." | [Windows, files and clips](docs/PC.md) |
-| **Play and learn** | "Play some jazz." "Follow this video with me." "Press Claim the moment it appears." "Get ten iron", to a Minecraft teammate with a body of its own | [Games](docs/GAMES.md), [Minecraft](docs/MINECRAFT.md) |
+| **Look after the PC** | "My printer is offline." "What's eating my space?" "What needs updating?" "Back up my documents to the external drive every Sunday at 8 pm." | [Windows, files and clips](docs/PC.md) |
+| **Play and learn** | "Put captions on this video." "Follow this video with me." "Cover the important words and test me." "Press Claim the moment it appears." "Get ten iron", to a Minecraft teammate with a body of its own | [Games](docs/GAMES.md), [Minecraft](docs/MINECRAFT.md) |
 
 Short commands such as "next tab", "scroll down" or "volume to thirty" need no AI model, so they work the moment you stop talking. "No wait, make that four" changes what it is doing. "Undo that" puts back your whole last request. "Show numbers" puts a small number on everything that can be pressed, for the one button that has no name. Hold **Ctrl+Alt+D** to write with your voice in any window. [What you can say](docs/COMMANDS.md) has everything on one page.
 

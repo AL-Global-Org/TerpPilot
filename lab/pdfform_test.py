@@ -208,7 +208,9 @@ def app():
     check("the real session and planner: the copy is there, and he hears our count and not the model's guess", got == {"City": "Oslo", "Full name of the applicant": "Ada Lovelace"} and "2 of 17" in r[1] and "signed!" not in r[1] and opened == [str(copy)], (r, got, opened))
     forget_test.yes[0] = False; r = tell("put my autograph into the filled lease where the applicant signs", dict(do="pdf", act="sign", file=copy.name, picture="autograph", where="signature of applicant"), end=dict(do="done", say="Signed."))
     check("his no to the signature: asked once, not signed, and nobody says it is", len(asked) == 1 and "autograph.png" in asked[0][0] and "Signed." not in r[1] and b"/TpS" not in copy.read_bytes(), (r, asked)); forget_test.yes[0] = True
-    r = tell("undo that"); check("undo that: it asks, and the copy is gone, the form is not", asked and not copy.exists() and p.exists(), (r, asked)); s.close()
+    r = tell("undo that"); check("undo that: it asks, and the copy is gone, the form is not", asked and not copy.exists() and p.exists(), (r, asked))
+    r = tell("Fill in this form, my name is Ada Lovelace.", dict(do="pdf", act="fill", file="lease")); got = {b.label: b.has for b in pdfpage.Form(copy.read_bytes()).blanks if b.has and not b.shut} if copy.exists() else {}
+    check("the sentence of the front page: his name is in it, and the city he named earlier in the call", got == {"City": "Oslo", "Full name of the applicant": "Ada Lovelace"}, (r, got)); s.close()
 
 
 # ---- in a browser -----------------------------------------------------------------------------------------------

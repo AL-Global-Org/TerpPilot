@@ -307,7 +307,7 @@ def clock(at, day=True, now=None):
     """"6:10 PM", with the day if that is not today."""
     t, today = dt.datetime.fromtimestamp(at), dt.datetime.fromtimestamp(time.time() if now is None else now).date()
     days = (t.date() - today).days * day
-    return t.strftime("%I:%M %p").lstrip("0") + ("" if days == 0 else " tomorrow" if days == 1 else t.strftime(" on %A" if -7 < days < 7 else f" on %B {t.day}" + ("" if t.year == today.year else ", %Y")))
+    return (t.strftime("%I:%M %p").lstrip("0") if tongue.code == "en" else f"{t.hour}:{t.minute:02}") + ("" if days == 0 else " tomorrow" if days == 1 else t.strftime(" on %A" if -7 < days < 7 else f" on %B {t.day}" + ("" if t.year == today.year else ", %Y")))
 
 
 def told(t, now=None):
@@ -341,7 +341,7 @@ def yours(what):
 
 
 # ---- his answer ---------------------------------------------------------------
-LEAD = re.compile(r"^(?:(?:ok|okay|alright|all right|hey|terp|terppilot|please|yeah|yep|yes|no|oh|just|and|thanks|thank you|can you|could you|sure|ugh|god|i'm up|i'm awake) )+")
+LEAD = re.compile(r"^(?:(?:ok|okay|alright|all right|hey|terp ?pilot|terp|please|yeah|yep|yes|no|oh|just|and|thanks|thank you|can you|could you|sure|ugh|god|i'm up|i'm awake) )+")
 HEARD = re.compile(r"(?:ok|okay|okey|alright|all right|yes|yeah|yep|yup|sure|fine|cool|thanks|thank you|got it|gotcha|done|on it|will do|i will|i know|i did(?: it| that)?|i(?:'m| am) (?:up|awake|on it|coming|doing it)|i (?:hear|heard) (?:you|it|that)|already did(?: it)?)(?: (?:now|already|thanks|thank you|terp))*")
 WHAT = r"(?: (?:it|that|this|(?:(?:the|my|this|that) )?(?:alarm|timer|reminder|ringing|ring|sound|noise|bell|beeping)))"
 OFF = re.compile(rf"(?:stop|hush|cancel|dismiss|silence|end|quiet|enough|shut up|be quiet|shush|turn(?: off)?{WHAT}? ?off|turn off{WHAT}|(?:stop|cancel|dismiss|silence|end|kill|mute|quit){WHAT}|stop ringing|shut{WHAT} (?:up|off))(?: (?:now|please|already|thanks|thank you))*")
@@ -354,7 +354,7 @@ SNOOZE = 600
 def answer(text, plain=True):
     """Seconds until it is to ring again, 0 if he has heard it, None if he says something else. plain: "okay" and "yes" count, because nothing else was asked."""
     said = " ".join(words.clean(tongue.en(text)))
-    bare = re.sub(r"(?: (?:please|thanks|thank you|now|terp|okay|ok))+$", "", LEAD.sub("", said + " ").strip()) or said
+    bare = re.sub(r"(?: (?:please|thanks|thank you|now|terp ?pilot|terp|okay|ok))+$", "", LEAD.sub("", said + " ").strip()) or said
     if plain and (HEARD.fullmatch(said) or HEARD.fullmatch(bare) or words.verdict(text)):
         return 0
     if OFF.fullmatch(bare) or words.is_stop(text):

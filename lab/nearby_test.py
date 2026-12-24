@@ -204,6 +204,14 @@ def always():
     ears.voices, wake.Phrase, wake.native.locked, parts.NOW, nearby.AGAIN = voices, phrase, locked, before, 20
 
 
+def captions_too():
+    """Captions write down all this PC plays, so they are not for a server either, whatever they need a model for."""
+    import captions; A = serve(text="open the calculator"); far = nearby.Hears(dict(address=A.at), Whisper); table = dict(use="server", address=A.at, device="cpu")
+    c = object.__new__(captions.Captions); c.host = types.SimpleNamespace(s=types.SimpleNamespace(ears=types.SimpleNamespace(model=far, failed=False))); was, parts.now = parts.now, lambda: dict(ears=dict(table), brain=dict(use="local"))
+    try: lent, want = c.here(); c.hears = "en"; check("captions with a speech server as his ears: the model on this PC writes them", isinstance(lent, Whisper) and c.model(False) is lent and want["use"] == "auto" and want["device"] == "cpu", (lent, want)); check("and the server hears none of it", not A.got, len(A.got))
+    finally: parts.now = was; far.close(); gone(A)
+
+
 def languages():
     A = serve(); far = nearby.Hears(dict(address=A.at), Whisper); long = np.tile(SOUND, 3); was = tongue.pick, tongue.code
     try:
@@ -403,7 +411,7 @@ def window():
 
 
 if __name__ == "__main__":
-    for part in [globals()[n] for n in sys.argv[1:] if n in globals()] or (hearing, failing, always, languages, sounds, talking, offering, setup, page):
+    for part in [globals()[n] for n in sys.argv[1:] if n in globals()] or (hearing, failing, always, captions_too, languages, sounds, talking, offering, setup, page):
         start = P()
         try: part()
         except Exception as e:

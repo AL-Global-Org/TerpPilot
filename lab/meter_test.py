@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace as Fake
 if len(sys.argv) == 3 and sys.argv[1] == "--stand-in":
     # Claude Code, Codex or a background agent, as far as they are needed here. The tokens come from a list, so what the sum has to be is known.
-    say, kind, n = lambda **m: (sys.stdout.write(json.dumps(m) + "\n"), sys.stdout.flush()), sys.argv[2], 0
+    say, kind, n, of = lambda **m: (sys.stdout.write(json.dumps(m) + "\n"), sys.stdout.flush()), sys.argv[2], 0, {}
     usage = lambda n: (dict(input_tokens=100 + n, cache_creation_input_tokens=10, cache_read_input_tokens=1000 * n, output_tokens=1), dict(input_tokens=100 + n, cache_creation_input_tokens=10, cache_read_input_tokens=1000 * n, output_tokens=7 * n))
     event = lambda **e: say(type="stream_event", event=e)
     def step(n, name="Read"):                   # one turn of an agent: it reads the same file again
@@ -23,11 +23,11 @@ if len(sys.argv) == 3 and sys.argv[1] == "--stand-in":
             event(type="message_stop"); time.sleep(.3); say(type="rate_limit_event", rate_limit_info=dict(status="allowed", unifiedWindows=dict(seven_day=dict(utilization=.1 + n / 100, resetsAt=time.time() + 86400))))
             say(type="result", is_error=False, result="fine")
         elif kind == "codex" and "id" in m:
-            say(id=m["id"], result={"account/read": dict(account=dict(type="chatgpt")), "thread/start": dict(thread=dict(id="t1")), "account/rateLimits/read": dict(rateLimits=dict(primary=dict(usedPercent=41, windowDurationMins=300, resetsAt=time.time() + 60)))}.get(m["method"], {}))
+            say(id=m["id"], result={"account/read": dict(account=dict(type="chatgpt")), "thread/start": dict(thread=dict(id=f"t{m['id']}")), "account/rateLimits/read": dict(rateLimits=dict(primary=dict(usedPercent=41, windowDurationMins=300, resetsAt=time.time() + 60)))}.get(m["method"], {}))
             if m["method"] == "turn/start":
-                n += 1; say(method="item/completed", params=dict(item=dict(type="agentMessage", id="a", text="fine", phase="final_answer"))); time.sleep(.3)
-                say(method="thread/tokenUsage/updated", params=dict(tokenUsage=dict(total=dict(inputTokens=500 * n, cachedInputTokens=300 * n, outputTokens=9 * n))))
-                say(method="account/rateLimits/updated", params=dict(rateLimits=dict(primary=dict(usedPercent=23, windowDurationMins=10080, resetsAt=time.time() + 86400)))); say(method="turn/completed", params=dict(turn=dict(id="u", status="completed")))
+                at = m["params"]["threadId"]; n = of[at] = of.get(at, 0) + 1; say(method="item/completed", params=dict(threadId=at, item=dict(type="agentMessage", id="a", text="fine", phase="final_answer"))); time.sleep(.3)
+                say(method="thread/tokenUsage/updated", params=dict(threadId=at, tokenUsage=dict(total=dict(inputTokens=500 * n, cachedInputTokens=300 * n, outputTokens=9 * n))))
+                say(method="account/rateLimits/updated", params=dict(rateLimits=dict(primary=dict(usedPercent=23, windowDurationMins=10080, resetsAt=time.time() + 86400)))); say(method="turn/completed", params=dict(threadId=at, turn=dict(id="u", status="completed")))
         elif kind.startswith("agent"):
             if m["type"] == "control_request": say(type="control_response", response=dict(request_id=m["request_id"]))
             else:

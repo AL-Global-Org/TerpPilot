@@ -2,10 +2,11 @@
 
     python lab/instant_test.py
 """
-from here import LAB, ROOT, SCRATCH
 import sys, time
+from pathlib import Path
 from types import SimpleNamespace as Fake
-sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT), str(ROOT / "lab")]; sys.stdout.reconfigure(encoding="utf-8")
 import draw, effects, pilot, reflex, words
 good = bad = 0
 

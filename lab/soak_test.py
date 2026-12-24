@@ -1,5 +1,5 @@
 """A long day in a few minutes: everything that goes wrong between morning and night, done to stand-ins. No model, no window, no sound, no internet.
-    python lab/soak_test.py [part ...]        parts: net brain limit driver disk files sleep call lock ears start over leak"""
+    python lab/soak_test.py [part ...]        parts: forgets net brain limit driver disk files sleep call lock ears start over leak"""
 import builtins, json, os, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
@@ -151,7 +151,8 @@ def sleep_():
 
 
 def call():
-    s = session("chatgpt"); check("a call opens", s.start("v=0", None) and s.state == "live"); s.opened -= 60; how(steps=TWO, claude="half", codex="ok"); r = later(s, "remember one and two"); until(lambda: "one" in s.notes.all())
+    s = session("chatgpt"); s.speakers.others = lambda back=8.0: False          # what is playing on this PC right now is no part of this
+    check("a call opens", s.start("v=0", None) and s.state == "live"); s.opened -= 60; how(steps=TWO, claude="half", codex="ok"); r = later(s, "remember one and two"); until(lambda: "one" in s.notes.all())
     net.off(); how(steps=TWO, claude="offline", codex="drops"); until(lambda: s.state == "idle"); check("the call drops: he is told", until(lambda: any("call back" in x for x in texts("ended"))), texts("ended")); time.sleep(2); check("it does not ring while nothing is there", not [m for m in seen if m["t"] == "again"])
     how(steps=TWO); net.on(); check("the internet is back: the call comes back by itself", until(lambda: [m for m in seen if m["t"] == "again" and m.get("back")], 8)); check("a new call opens", s.start("v=0", None) and s.state == "live"); r = r(30); check("and the request from before was finished", r and r[1] == "Both are written down.", r)
     seen.clear(); s.end("", s.call); check("he hangs up himself: it stays off", s.state == "idle" and time.sleep(1.5) is None and not [m for m in seen if m["t"] == "again"])
@@ -250,7 +251,26 @@ def over():
     check("he takes it off the list while it still waits in line: it does not run any more", did == ["asked", "post"] and not h.going, (did, h.going)); h.close(); s.host.addons.pop("habits"); return s
 
 
-ALL = dict(net=net_, brain=brain, limit=limit, driver=driver, disk=disk, files=files, sleep=sleep_, call=call, lock=lock, ears=ears_, start=start, over=over, leak=leak)
+def forgets():
+    """What nobody needs any more goes, also in an app that nobody ever restarts."""
+    import page, workers
+    real, app.Server = app.Server, lambda **k: (_ for _ in ()).throw(RuntimeError(json.dumps(k))); argv, sys.argv = sys.argv, ["app.py"]
+    try: app.main(); made = {}
+    except RuntimeError as e: made = json.loads(str(e))
+    finally: app.Server, sys.argv = real, argv
+    a, b = app.Server(port=47814, logs=OUT / "z/calls", **made), app.Server(port=47814, logs=OUT / "z/calls"); [x.push(t="step", text="private") for x in (a, b) for _ in range(500)]
+    check("the app itself keeps no copy of what it tells its windows, only a test does", (a.seen.qsize(), b.seen.qsize()) == (0, 500), (made, a.seen.qsize(), b.seen.qsize()))
+    here, gone = native.u.GetDesktopWindow(), 0x7FFF0002; [setattr(x.of(h), "last", "his text") for x in (page.Kept, page.Known) for h in (here, gone)]; page.changes.count.update({here: 1, gone: 1, 0: 1}); page.Kept.forget()
+    check("what was read in a window that is closed is forgotten, and in an open one it stays", [sorted(x.windows) for x in (page.Kept, page.Known)] == [[here]] * 2 and sorted(page.changes.count) == [0, here], (page.Known.windows, page.changes.count)); [x.windows.clear() for x in (page.Kept, page.Known)]
+    known, got, always = page.Known(), set(), set()
+    for i in range(3 * page.MANY): got.add(known.number((1, i))); always.add(known.number("reload")) if i % 100 == 0 else None
+    check("a browser that is open for days: the numbers of its controls have an end, none is used twice, and what is always there keeps its own", len(known.ids) <= page.MANY and len(got) == 3 * page.MANY and len(always) == 1 and not always & got, (len(known.ids), len(got), always))
+    n, job, team = threading.active_count(), Fake(most=dict(minutes=60, steps=300), begun=1, state="working", clocks=[]), Fake(host=Fake(data=OUT)); team.unwatch = lambda x: workers.Workers.unwatch(team, x)
+    for _ in range(20): workers.Workers.watch(team, job)
+    m = threading.active_count(); team.unwatch(job); check("an agent that is done leaves no thread waiting for the end of its hour", m <= n + 2 and until(lambda: threading.active_count() <= n, 5), (n, m, threading.active_count()))
+
+
+ALL = dict(forgets=forgets, net=net_, brain=brain, limit=limit, driver=driver, disk=disk, files=files, sleep=sleep_, call=call, lock=lock, ears=ears_, start=start, over=over, leak=leak)
 if __name__ == "__main__":
     for name in sys.argv[1:] or ALL:
         print("==", name, flush=True); how(); s = None

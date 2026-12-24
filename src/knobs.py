@@ -492,8 +492,8 @@ def tops(pid):
 def menu(window, path, row=None, check=lambda: None):
     """Choose from the menu bar, or from the menu that belongs to a control. Gives [] when it is done, the names when the path only led to another menu,
     and nothing when this has to be done the old way, with the window in front.
-    In window.ticks: which entries of the menu that was opened have a check mark."""
-    window.ticks = set()
+    In window.ticks: which entries of the menu that was opened have a check mark. In window.had: whether the one that was chosen had one before."""
+    window.ticks, window.had = set(), None
     top = window.at["window_id"]
     if row and "element_index" not in row:
         raise ValueError("this window tells nothing about its controls, so there is no menu of one")
@@ -571,6 +571,7 @@ def menu(window, path, row=None, check=lambda: None):
             check()
             if native.kind(h) == POPUP:             # it listens to the keys its program gets, whichever window is in front
                 deep, m = got[i][2], send(h, 0x1E1)
+                had = ticked(m, i)
                 send(h, 0x1E5, i)
                 for _ in got:
                     if u.GetMenuState(m, i, 0x400) & 0x80:
@@ -582,11 +583,12 @@ def menu(window, path, row=None, check=lambda: None):
                 u.PostMessageW(h, 0x100, RIGHT if deep else ENTER, 1)
             else:
                 p = opener(got[i][2])
-                deep = bool(p)
+                deep, had = bool(p), None if p else ticked(got[i][2], i)
                 p.Expand() if p else pointed(h, got[i][2]) or invoke(got[i][2])
             if not deep:
                 if left:
                     raise ValueError(f"{said[-1]!r} has no menu behind it")
+                window.had = had
                 return []
     except BaseException:
         leave()
@@ -656,21 +658,18 @@ def seek(window, words, check=lambda: None, wait=25):
 def scroller(window, id=None):
     """The part of the window that scrolls and can be asked to: the smallest one around this control, or else the largest. Nothing where the window does not tell,
     and nothing if the largest is only a small list at the side: some tables do not say that they scroll, and he may mean one of those."""
-    f, found, size = frame(window.rows.get(id) or {}), [], lambda b: (b[2] - b[0]) * (b[3] - b[1])
-    for r in window.rows.values():
-        b = frame(r)
-        if not b or "scroll" not in (r.get("actions") or []) or f and not (b[0] <= f[0] and b[1] <= f[1] and b[2] >= f[2] and b[3] >= f[3]):
-            continue
+    f, size = frame(window.rows.get(id) or {}), lambda b: (b[2] - b[0]) * (b[3] - b[1])
+    may = [(size(b), n, r) for n, r in enumerate(window.rows.values()) if (b := frame(r)) and "scroll" in (r.get("actions") or []) and
+           (b[0] <= f[0] and b[1] <= f[1] and b[2] >= f[2] and b[3] >= f[3] if f else size(b) >= size(rect(window.at["window_id"])) / 3)]
+    for *_, r in sorted(may, key=lambda x: x[:2], reverse=not f):       # the likeliest first, because looking one up takes a while in a long list
         try:
             el = element(window, r)
             p = el and pattern(el, 10004, uia()[1].IUIAutomationScrollPattern)
             if p and p.CurrentVerticallyScrollable:
-                found.append((size(b), len(found), p))
+                return p
         except COMError:
             continue
-    if not found or not f and max(found)[0] < size(rect(window.at["window_id"])) / 3:
-        return None
-    return (min if f else max)(found)[2]
+    return None
 
 
 def scroll(part, way):

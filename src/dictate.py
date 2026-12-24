@@ -57,7 +57,7 @@ CAPS = [(re.compile(r"(?<!\bin )\ball caps on\b[,.]?\s*(.+?)(?:[,.]?\s*\ball cap
         (re.compile(r"(?<!\bin )\ball caps,? (?!(?:and|or|is|are|was|but|with|for|in|on|off|to|text|letters|please|lock)\b)([\w'’-]+)", re.I), 1)]
 
 # "Tuesday, no, make that Thursday". A day replaces a day, a number a number, a name a name; anything else only when it is plain which words are meant.
-CUE = re.compile(r"([,.;!\u2014-])\s*(?=(?:oh|uh|wait|no|sorry|actually|well|or|i mean|make|change)\b)((?:(?:oh|uh|wait|no|sorry|actually|well|or rather)[,.]? )*)((?:make|change) (?:that|it)\b(?: to\b)?|i meant?\b|it's|that's|that should be)?[,:]?\s*", re.I)
+CUE = re.compile(r"([,.;!\u2014-]|(?= (?:(?:oh|no|wait|sorry),? )+(?:make|change) that\b))\s*(?=(?:oh|uh|wait|no|sorry|actually|well|or|i mean|make|change)\b)((?:(?:oh|uh|wait|no|sorry|actually|well|or rather)[,.]? )*)((?:make|change) (?:that|it)\b(?: to\b)?|i meant?\b|it's|that's|that should be)?[,:]?\s*", re.I)
 NUMBER = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)"
 KINDS = [re.compile(p + r"(?![\w-])", re.I) for p in (
     r"\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tomorrow|tonight|yesterday)",
@@ -300,8 +300,11 @@ class Box:
     own, open_end = (), ()          # words he wants written just so; the window and the end of the last text that was left without its full stop
     bars = {}                       # the address bar of each browser window
 
-    def __init__(self, session):
+    def __init__(self, session, where=None):
+        """where: the window he is in. Another one may have come up a moment ago."""
         self.window = window = session.desktop.current()
+        if where and window and window.at["window_id"] != where:
+            self.window = window = session.desktop.known(where)
         self.brain, self.hands, self.el, self.hwnd, self.row, self.reads, self.at_once = session.terppilot, getattr(session, "hands", None), None, None, None, False, False
         self.page = hasattr(window, "tap")
         if window is None:
@@ -339,7 +342,8 @@ class Box:
         try:
             if hwnd not in cls.bars:
                 a = page.client()
-                found = a.ElementFromHandle(hwnd).FindFirst(4, a.CreatePropertyCondition(page.CLASS, "OmniboxViewViews"))
+                root = a.ElementFromHandle(hwnd)
+                found = page.gecko.bar(a, root) if getattr(window, "fox", False) else root.FindFirst(4, a.CreatePropertyCondition(page.CLASS, "OmniboxViewViews"))
                 if not found:
                     return None
                 cls.bars[hwnd] = found
@@ -402,7 +406,7 @@ class Box:
 
     def here(self, session):
         """Is the cursor still in it?"""
-        if getattr(session.desktop, "front", None) not in (None, self.window.at["window_id"]):
+        if in_front(session) not in (None, self.window.at["window_id"]):
             return False
         if self.hwnd:
             return focused(self.window.at["window_id"]) == self.hwnd
@@ -544,20 +548,24 @@ def newest(text):
     return flat if len(flat) < 32 else "\u2026" + flat[-30:].partition(" ")[2]
 
 
-PASS, HOLD = {8, 13, 16, 17, 18, 0xE7} | set(range(0xA0, 0xA6)), set()       # held with another key, or possibly pressed by the typing itself; and the key for dictation
 STOP = re.compile(r"(?:please )?stop(?: (?:it|now|that))?(?: please)?$")
 AWAY, CARD = "Another window came up. Click back into the box", "Yes or no first, on the card"
 
 
+def in_front(session):
+    """The window that is in front right now, also one that just came up by itself."""
+    d = session.desktop
+    return getattr(d, "watching", False) and d.look() or getattr(d, "front", None)
+
+
 def touched(session):
-    """Has he pressed a mouse button or a key since the last look? Not the key he holds to dictate, and not a click on this program's own card."""
-    down = [k for k in range(1, 255) if k not in PASS and native.u.GetAsyncKeyState(k) & 0x8001 and k not in HOLD]      # all of them, or an old press would count at the next look
-    if down and max(down) < 7:
-        at, pid = native.w.POINT(), native.w.DWORD()
-        native.u.GetCursorPos(c.byref(at))
-        native.u.GetWindowThreadProcessId(native.w.HWND(native.u.WindowFromPoint(at)), c.byref(pid))
-        return pid.value not in getattr(session, "own", ())
-    return bool(down)
+    """The window he has gone to with his own hand since the last look, or nothing. One that comes up right after a click or a key is none, see went.py."""
+    d = session.desktop
+    if not getattr(d, "watching", False):
+        return False
+    d.look()
+    gone, d.gone = d.gone, None
+    return gone
 
 
 class Dictation:
@@ -568,7 +576,7 @@ class Dictation:
         self.box, self.old, self.raw, self.text = None, "", "", ""       # old: written and settled; raw: the last sentences as heard; text: all of it as it should stand in the box
         self.sound, self.model, self.ending, self.simple = queue.Queue(), None, 0.0, {}
         self.mark, self.looked, self.asked = None, None, ""          # what is marked while the key is down, the look at it, and "undo that" or an order said after a tap
-        self.where, self.lock = None, threading.RLock()                 # the window he is in; add() and watch() are two threads
+        self.where, self.before_that, self.lock = None, None, threading.RLock()     # the window he is in, and the one before it; add() and watch() are two threads
         self.kept = ""                              # all of it up to the last sentence that had to wait
         self.cur, self.now = [], []                 # the sound of the last sentences, one piece per breath: [quiet frames before it, sound]; and of the piece he is saying
 
@@ -576,7 +584,8 @@ class Dictation:
         """A model means: listen to the sound that comes in. Without one, whole phrases are handed over with add()."""
         self.on, self.key, self.model, settings = True, key, model, settings or {}
         self.own, self.neat = word_list(settings.get("words")), settings.get("tidy") is True
-        self.where = self.front()
+        self.front()                            # it looks five times a second, and he may have changed windows just before he pressed the key
+        self.where = getattr(self.s.desktop, "front", None)
         threading.Thread(target=self.watch, daemon=True).start()
         if key:
             self.looked = threading.Thread(target=self.look, daemon=True)
@@ -609,21 +618,17 @@ class Dictation:
         return bool(self.mark and text and rewrite.order(text, self.mark.text))
 
     def front(self):
-        d = self.s.desktop
-        if getattr(d, "watching", False):       # it looks five times a second, and he may have changed windows just before he pressed the key
-            d.look()
-        return getattr(d, "front", None)
+        return in_front(self.s)
 
     def watch(self):
         """Which window is he in? One that comes up by itself, a reminder's or another program's, gets none of his words: only one that he goes to with his own hand."""
         touched(self.s)
-        last = -9
         while self.on:
             time.sleep(.03)
-            if touched(self.s):
-                last = time.monotonic()
-            if time.monotonic() - last < 1.5:
-                self.where = self.front()
+            if (gone := touched(self.s)) and gone != self.where:
+                self.before_that, self.where = self.where, gone
+            elif self.before_that and self.front() == self.before_that and not (native.u.IsWindowVisible(self.where) and not native.u.IsIconic(self.where)):
+                self.where, self.before_that = self.before_that, None       # he went there only to close it
             if not self.model:
                 self.again()                        # else listen() does it, between two readings
 
@@ -749,7 +754,7 @@ class Dictation:
                 self.count += n
                 self.box, self.text, self.old, self.raw, self.cur = None, text, text, "", []
             if text:
-                self.box = box = Box(self.s)
+                self.box = box = Box(self.s, self.where)
                 box.own = [right for _, right in self.own]
                 if whole or box.reads:
                     box.show(box.fit(text, whole=whole))
@@ -968,8 +973,6 @@ class Key:
             keys = combo(one)
             if keys and native.u.RegisterHotKey(None, 7, keys[0] | 0x4000, keys[1]):
                 self.name, self.code = one, keys[1]
-                HOLD.clear()
-                HOLD.add(self.code)
                 break
         else:
             self.name = ""                      # other programs own all of them
