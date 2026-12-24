@@ -229,7 +229,7 @@ class Tunes:
         loud, stops = tabs and page.sounding(), self.stops(page)
         before = self.hush()
         try:
-            page.tap(*at)
+            getattr(page, "press", lambda r: False)(row) or page.tap(*at)
             if not self.plays(page, row, title, before, loud, stops):
                 sign = any(SIGN.search(r["label"]) for r in page.steady().body)
                 raise (Miss if sign else Trouble)(f"{place.name} found {title!r} but does not play it" + (". You are not signed in there" if sign else ""))

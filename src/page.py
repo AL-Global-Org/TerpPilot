@@ -189,6 +189,11 @@ def rows_of(found, known, web):
     return out
 
 
+class Typed(str):
+    """What stands in one of his boxes, and not a name on the page."""
+    typed = True
+
+
 def labels(window_id, most=700):
     """Only the names of what is visible in any window, its tabs included, and what stands in its boxes. Never what is in a password box."""
     if gaming.closed(window_id):
@@ -200,7 +205,7 @@ def labels(window_id, most=700):
         e = found.GetElement(i)
         out.append(e.CachedName or "")
         if e.CachedControlType in (50003, 50004) and not e.GetCachedPropertyValue(PASSWORD):
-            out.append(clean(e.GetCachedPropertyValue(VALUE))[:200])
+            out.append(Typed(clean(e.GetCachedPropertyValue(VALUE))[:200]))
     return [x for x in out if x]
 
 
@@ -249,6 +254,10 @@ def fits(doc, title):
         return 0 if rest is None else 3 if re.match(r"(?: and \d+ more pages?)?(?: [-\u2013\u2014] |$)", rest) else 2
     at = re.sub(r"^\w+://(?:www\.)?", "", doc.GetCurrentPropertyValue(VALUE) or "").casefold()
     return 1 if at and (title.startswith(at.rstrip("/")) or title.startswith("untitled")) else 0
+
+
+OF_YOUTUBE = re.compile(r"https://(?:www\.|m\.|music\.)?youtube\.com/")
+A_VIDEO = re.compile(r"https://(?:www\.|m\.)?youtube\.com/(?:watch\?v=|shorts/)[\w-]{11}")
 
 
 def showing(root, window_id):
@@ -1083,9 +1092,12 @@ class Page(Window):
             self.hover()
             b = button()
             if b and silent(b) != off:
-                spot = self.point(b)
-                self.hover(*spot)
-                self.tap(*spot)
+                try:                            # by name, not by place: over an advert a click there opened its website
+                    b["el"].GetCurrentPattern(10000).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+                except (comtypes.COMError, ValueError):
+                    spot = self.point(b)
+                    self.hover(*spot)
+                    self.tap(*spot)
                 end = time.perf_counter() + 1
                 while (b := button()) and silent(b) != off and time.perf_counter() < end:
                     time.sleep(.05)
@@ -1157,7 +1169,24 @@ class Page(Window):
                 self.stir()
                 p.QueryInterface(U.IUIAutomationSelectionItemPattern).Select()
                 return
-        self.tap(*self.reach(r), r.get("win"))
+        if not self.press(r):
+            self.tap(*self.reach(r), r.get("win"))
+
+    def press(self, r):
+        """A video on YouTube, or its play button, is pressed itself and not the place where it lies: an advert that slides in at that moment would get the press. Gives whether it was."""
+        if not r.get("web") or not OF_YOUTUBE.match(getattr(self, "url", "") or ""):
+            return False
+        try:
+            if r["role"] == "Hyperlink" and A_VIDEO.match(r.get("value") or ""):
+                if r["el"].GetCurrentPropertyValue(VALUE) != r["value"]:
+                    return False                # the page uses this row for another video by now
+            elif r["role"] != "Button" or not re.match(r"(?i)play\b", r["el"].CurrentName or "") or "ytp-" not in (r["el"].CurrentClassName or ""):
+                return False
+            self.stir()
+            r["el"].GetCurrentPattern(10000).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+            return True
+        except (comtypes.COMError, ValueError, AttributeError):
+            return False
 
     def chord(self, keys):
         """A key with ctrl, shift or alt held, for this window only: the user's own keyboard never sees it."""
@@ -1348,10 +1377,20 @@ class Page(Window):
             if i % 64 == 62:
                 time.sleep(.004)
 
+    def writes_in(self):
+        """The box on this page that has the cursor, also while another window is in front. False: the cursor is in no box. Nothing: nobody knows."""
+        try:
+            e = self.doc and self.doc.FindFirst(4, client().CreatePropertyCondition(FOCUS, True))
+            if not e:
+                return False if self.doc else None
+            return e if e.CurrentControlType in (50003, 50004) or e.GetCurrentPropertyValue(CANTYPE) and e.GetCurrentPropertyValue(READONLY) is not True else False
+        except (comtypes.COMError, AttributeError):
+            return None
+
     def key(self, name):
         name = name.casefold().replace(" ", "").replace("arrow", "")
         if len(name) == 1 and name.isalnum():
-            return self.chars(name)
+            return self.chord(name) if self.writes_in() is False else self.chars(name)       # "l" on YouTube, "j" in Gmail: a page's own shortcut wants the key itself, and a letter alone is none
         self.stir()
         code = KEYS.get(name)
         if code is None:
@@ -1620,17 +1659,47 @@ class Page(Window):
 
     def seek(self, r, text):
         """Search with the page's own search box. Says whether it took the words; what came of it is for the caller to see."""
-        self.tap(*self.reach(r))
-        time.sleep(.07)
-        self.chord("ctrl+a")
-        self.chars(text)
-        end = time.perf_counter() + 1
-        while " ".join(self.value_of(r).split()).casefold() != text.casefold():
-            if time.perf_counter() > end:
+        spot = self.reach(r)
+        want = " ".join(text.split()).casefold()
+
+        def there():
+            if " ".join(self.value_of(r).split()).casefold() == want:
+                return True
+            e = self.writes_in()                   # Wikipedia puts another box in the place of the one that was clicked
+            try:
+                return bool(e) and " ".join((e.GetCurrentPropertyValue(VALUE) or "").split()).casefold() == want
+            except comtypes.COMError:
                 return False
-            time.sleep(.02)
+        for again in (True, False):             # a page that is still waking up can miss the first press, or put a new box there
+            self.tap(*spot)
+            end = time.perf_counter() + .6
+            time.sleep(.07)
+            while self.writes_in() is False and time.perf_counter() < end:
+                time.sleep(.02)
+            if self.writes_in() is False:          # never typed at the page itself: there every letter is a shortcut
+                continue
+            self.chord("ctrl+a")
+            self.chars(text)
+            end = time.perf_counter() + .8
+            while not there():
+                if time.perf_counter() > end:
+                    break
+                time.sleep(.02)
+            else:
+                break
+        else:
+            return False
         self.key("enter")
         return True
+
+    def at_end(self, where):
+        """Does the page itself say that this is its top or its bottom?"""
+        try:
+            p = self.doc and self.doc.GetCurrentPattern(10004)
+            p = p and p.QueryInterface(U.IUIAutomationScrollPattern)
+            return bool(p and p.CurrentVerticallyScrollable) and (p.CurrentVerticalScrollPercent < .01 if where in ("up", "top") else p.CurrentVerticalScrollPercent > 99.9)
+        except (comtypes.COMError, AttributeError, ValueError):
+            return False
 
     def scroll(self, where, row=None):
         """Scroll, and make sure something moved. With a row: the list that row is in."""
@@ -1644,10 +1713,15 @@ class Page(Window):
                 time.sleep(.06)
                 if mark() != before:
                     return
+            if not last and row is None and self.at_end(where):
+                break
             if not last:                        # a page that is still loading misses the first turn
                 self.settle(3)
                 before = mark()
-        raise Stop("it does not scroll any further that way")
+        there = row is None and self.at_end(where)              # with a row it is about that list, and the page says nothing about it
+        if there and where in ("top", "bottom"):
+            return                              # it is there already, and that is what he wants
+        raise Stop(f"this is already the {'top' if where == 'up' else 'bottom'}" if there else "it does not scroll any further that way")
 
     def glimpse(self):
         """What the painted part looks like, roughly."""

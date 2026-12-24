@@ -134,7 +134,7 @@ name = "Zira"                   # any voice from Windows Settings, Time and lang
 # address = "http://127.0.0.1:5001/v1"
 
 [ears]
-use = "auto"                    # "large" is the most accurate, "small" and "tiny" are lighter. "server" with an address: a speech server
+use = "auto"                    # "large" is the most accurate, "small" and "tiny" are lighter. "server" with an address: a speech server. "elevenlabs" is not local
 device = "auto"                 # "gpu" or "cpu"
 ```
 

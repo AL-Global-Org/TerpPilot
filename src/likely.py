@@ -11,6 +11,8 @@ import unicodedata
 
 import numpy as np
 
+import privacy
+import scribe
 import words
 
 MOST = 400              # phrases kept from one screen
@@ -244,6 +246,7 @@ class Around:
     def __init__(self, desktop, own=lambda: [], closed=lambda: False):
         """own: more words, from his list and his notes. closed: not now, for example while a yes or no is waited for."""
         self.desktop, self.own, self.closed = desktop, own, closed
+        self.far, self.open = False, False      # do the ears send names out of this PC, and may those of this window go?
         self.at, self.when, self.took, self.likely, self.busy = None, 0.0, 0.0, None, threading.Lock()
         self.meant, self.said = [], ""                  # names made sure of lately, and everything heard lately
 
@@ -256,12 +259,22 @@ class Around:
     def read(self, front):
         start = time.monotonic()
         try:
+            self.open = self.far and bool(front) and not self.desktop.private(front)
             self.likely, self.at = Likely(phrases(self.own())[:MOST // 2] + self.desktop.names(front)), front      # many notes may not push the screen out
+            self.open = self.open and not self.desktop.private(front)       # he may have gone from one page to another while it was read
         except Exception:                               # then he is heard as well as without it
-            self.likely = None
+            self.likely, self.open = None, False
         finally:
             self.when = time.monotonic(); self.took = self.when - start       # a window that takes long to read is not asked at every sentence
             self.busy.release()
+
+    def hints(self):
+        """For scribe.py: the names in the window in front, once they have been read. Nothing for an app he keeps private, and nothing of another window."""
+        time.sleep(.01)                                 # look() was called just now
+        with self.busy:
+            front = self.desktop.front
+            may = self.likely and self.open and self.at == front and not self.closed()
+            return scribe.hints(x for x in getattr(self.desktop, "shown", ()) if not privacy.names.hides(title=x)) if may else list(scribe.OWN)      # a tab with a private site is named in every other one
 
     def mend(self, text, judge, spare):
         likely = self.likely

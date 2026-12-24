@@ -81,10 +81,11 @@ class Desktop:
 
 X = Page("https://x.com/home", ("TabItem", "For you", None), ("Hyperlink", "Notifications (3 unread)", None), ("Edit", "Search query", None))
 VIDEOS = Page("https://www.youtube.com/results?search_query=lofi", *(("Hyperlink", f"Lofi mix number {i}", f"https://www.youtube.com/watch?v=abcdefgh{i}") for i in range(4)))
+FILM = Page("https://www.youtube.com/watch?v=abcdefgh1", ("Button", "Pause (k)", None))
 
 
 def at_once(said):
-    return any(reflex.find(said, page, desktop=Desktop()) for page in (X, VIDEOS))
+    return any(reflex.find(said, page, desktop=Desktop()) for page in (X, VIDEOS, FILM))
 
 
 table = PAGES["docs/COMMANDS.md"].split("## At once")[1].split("\n## ")[0]

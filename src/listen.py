@@ -263,6 +263,17 @@ def shown(text):
     return [r for r in best if r[1].strip()] if len(best) > 2 else []
 
 
+def steadily(do):
+    """YouTube draws its player anew when an advert ends, and what was being read is gone. Only for what can be done twice."""
+    for again in (True, True, False):
+        try:
+            return do()
+        except comtypes.COMError:
+            if not again:
+                raise Trouble("the page keeps changing, so I could not do that") from None
+            time.sleep(.3)
+
+
 def invoke(el):
     """Press it without a pointer, wherever it is on the page. Gives whether it took that."""
     try:
@@ -707,10 +718,14 @@ class Listen:
         at = seconds(to)
         if not to and step.get("by") is not None:
             player = Player(window)
-            on = player.look() and not player.ad and player.press(False)       # its clock is only sure while it stands still
-            now = player.at if player.look() and not player.ad else self.position(window)
-            if on:
-                player.press(True)
+
+            def still():
+                on = player.look() and not player.ad and player.press(False)       # its clock is only sure while it stands still
+                now = player.at if player.look() and not player.ad else self.position(window)
+                if on:
+                    player.press(True)
+                return now
+            now = steadily(still)
             if now is None:
                 raise Trouble("I cannot see how far the video is")
             at = max(0, now + float(step["by"]))
@@ -721,7 +736,7 @@ class Listen:
             if not m:
                 raise Trouble(f"I went through the whole video and found nothing about {re.sub(r'^(?:where|when) (?:he|she|they|it) (?:talks?|says?|gets?)(?: about| to)? |^about ', '', to)}")
             at = max(0, seconds(m[0]) - 1)
-        self.seek(window, at)
+        steadily(lambda: self.seek(window, at))         # to a moment, so a second time does no harm
         step["at"] = clock(at)
 
     def seek(self, window, at):

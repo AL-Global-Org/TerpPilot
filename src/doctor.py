@@ -197,6 +197,14 @@ def ears(s):
     want = s["ears"]["use"]
     if want == "off" or s["voice"]["use"] == "none":
         return
+    if want == "elevenlabs":
+        import scribe
+        want, bad = "auto", ""                  # that one steps in when there is no answer, so it is looked at as well
+        try:
+            scribe.Scribe().works()
+        except Exception as x:
+            bad = str(x)[:160]
+        row("ElevenLabs writes down what it hears", not bad, bad, f"Put a working key in the Windows variable {scribe.KEY}, then start TerpPilot again. Until then this PC hears by itself", needed=False)
     # With the live voice, short commands are heard twice, and these ears are only the quicker ones.
     # In a program of its own: on some PCs the graphics card's part does not fail but takes the whole program down with it
     try:

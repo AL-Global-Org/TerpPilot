@@ -194,6 +194,7 @@ def read(paths, tmp, top=TOP, public=SRC != TOP):
 GOING = set()
 TESTS.append("oneword_test.py")
 TESTS.append("idle_test.py")
+TESTS += ["been_test.py", "scribe_test.py", "truth_test.py"]
 
 
 def end(p): subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=HIDE); p.wait()

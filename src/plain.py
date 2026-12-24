@@ -16,6 +16,7 @@ ORDERS = re.compile(r"""(?isx)(?:[;.,]\s | ,?\s and\s | ,?\s so\s | ^) (?:(?:so|
 # How the troubles of the steps read, and what he is told instead. The first that fits counts.
 KNOWN = [(re.compile(r"(?is)" + rule), said) for rule, said in {
     LATE.pattern[4:]: "the program did not answer in time",
+    r".*(?:unable to invoke any of the subscribers|\(-214\d{7},).*": "the page changed while I was doing that",
     r"approval was dropped": "the window changed while I was asking you",
     r"^ask him (which .+)": r"I do not know \1",
     r"proof that he is human": "a password, or the proof that you are human, is yours to give",

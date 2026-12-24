@@ -29,6 +29,7 @@ These are matched against what is really on your screen, so they work the moment
 | Scroll | "Scroll down." "Scroll to the top." "Keep scrolling until I say stop." Then "faster", "slower" or "that's good" |
 | Apps and windows | "Open Discord." "Put Discord on the left screen." "Move this to my other monitor." "Full screen it." "Close the calculator." |
 | Sound | "Volume to thirty." "Turn it down a bit." "Pause." "Next song." |
+| Videos on YouTube | "Skip ahead 30 seconds." "Rewind." "Jump to 2:30." "Start it over." "Skip the ad." "Mute it." |
 | Timers | "Set a timer for ten minutes for the pasta." "Remind me in half an hour to call Sam." |
 | Alarms | "Wake me at half past six." "Set an alarm for every weekday at 6:45." |
 

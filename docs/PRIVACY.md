@@ -18,9 +18,22 @@ Ask it any time: **"What leaves this PC?"** and **"What do you have on me?"**
 | What you told it to remember, and the names your sticky notes wait for when you talk about notes | stays | OpenAI, when a call opens | Anthropic, with each request | both | the service of your key, with each request |
 | The last ten lines of the call before, if it was under 12 hours ago | stays | OpenAI, when a call opens | stays | OpenAI, when a call opens | stays |
 
-With ChatGPT as the brain, read OpenAI where it says Anthropic. If you give hard questions to another model in `[thinker]`, those go there. A local model on **another** PC in your home gets everything a brain gets, over your own network. A speech server on another PC gets the sound of what you say, in calls and when you dictate, if you chose it for the ears, and the text of what TerpPilot says if you chose it for the voice. Without https neither is encrypted on the way.
+With ChatGPT as the brain, read OpenAI where it says Anthropic. If you give hard questions to another model in `[thinker]`, those go there. A local model on **another** PC in your home gets everything a brain gets, over your own network. A speech server on another PC gets the sound of what you say, in calls and when you dictate, if you chose it for the ears, and the text of what TerpPilot says if you chose it for the voice. Without https neither is encrypted on the way. ElevenLabs as the ears gets your voice too: see below.
 
-**Everything local** means `use = "local"` for the brain with an address on this PC (`127.0.0.1`), no other `[thinker]`, and `use = "local"` or `"none"` for the voice. If you use a speech server, it has to be on this PC as well. Then nothing is sent at all, unless you ask for the weather: that comes from outside, and it tells you so before the first time. `lab/privacy_test.py offline` starts the whole app that way and fails on any connection to anywhere but this PC. In TerpPilot's own process it sees every connection before it opens. The programs it starts are looked at about ten times a second, so there it could miss one that is very short, and it does not see UDP. It types its requests and does not open a call, because the tests never use a microphone. Installing is another matter: that downloads programs and models. What your model server does by itself is up to that server.
+### ElevenLabs as the ears
+
+Off unless you choose it in the settings, under **Ears**, and it needs your own key in the Windows variable `ELEVENLABS_API_KEY`. To set one: open the Start menu, type "environment variables", choose **Edit environment variables for your account**, press **New**, and start TerpPilot again.
+
+- **What goes to ElevenLabs:** the moments in a call in which somebody speaks, as sound, and up to 100 short names from the window in front, so that it writes them right. This PC decides when somebody speaks; the rest of the microphone is not sent.
+- **What does not:** what stands in text boxes, addresses, long numbers, anything that looks like a key or a password, and any name while an app or a site on your private list is in front. What you dictate, what is said while the start phrase is waited for, and what you say after "hold on a second" until "I'm back" are heard on this PC alone.
+- **When it does not answer** within a second, or the key does not work, this PC's own model takes over with that same sentence, and TerpPilot tells you.
+- **A yes that ElevenLabs heard counts as your spoken yes,** as one from your own speech server does.
+
+What ElevenLabs keeps, and for how long, is up to [its terms](https://elevenlabs.io/privacy-policy) and your plan there. "What leaves this PC?" names it as long as it is chosen.
+
+### Everything local
+
+**Everything local** means `use = "local"` for the brain with an address on this PC (`127.0.0.1`), no other `[thinker]`, `use = "local"` or `"none"` for the voice, and ears that are not ElevenLabs. If you use a speech server, it has to be on this PC as well. Then nothing is sent at all, unless you ask for the weather: that comes from outside, and it tells you so before the first time. `lab/privacy_test.py offline` starts the whole app that way and fails on any connection to anywhere but this PC. In TerpPilot's own process it sees every connection before it opens. The programs it starts are looked at about ten times a second, so there it could miss one that is very short, and it does not see UDP. It types its requests and does not open a call, because the tests never use a microphone. Installing is another matter: that downloads programs and models. What your model server does by itself is up to that server.
 
 Claude Code and Codex are programs of Anthropic and OpenAI. What they report about their own use is in their settings, not in TerpPilot's. Cua Driver, which does the clicking, has statistics as well; TerpPilot starts it with them switched off.
 

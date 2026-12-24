@@ -2,6 +2,35 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.6
+
+Videos you can move by voice, ears that know the names on your screen, and a "done" that is only said of what was seen to happen.
+
+### New
+
+- **Move a video by voice.** "Skip ahead 30 seconds", "rewind ten seconds", "jump to 2:30" and "start it over" work on YouTube at once, without a model. If an ad is playing, it waits up to eight seconds for the Skip button first. Try this: "Skip ahead thirty seconds."
+- **"Skip" during an ad skips the ad.** If it cannot be skipped yet, TerpPilot waits for the button, and your video stays. "Skip the ad" never touches the video itself. Try this: "Skip the ad."
+- **ElevenLabs can be the ears.** It is told the names in the window in front while you speak, so "Click Kubek" is not "Click back". Settings, Ears. It needs your own key, and ElevenLabs charges for it. What you say in a call then goes to them, together with up to 100 short names from that window. What you dictate stays on this PC, and so does everything after "hold on a second". If it does not answer within a second, this PC's own ears take that sentence. [What is sent](docs/PRIVACY.md#elevenlabs-as-the-ears). Try this: "What leaves this PC?"
+
+### Fixed
+
+- **A video that you ask for is opened, not the ad that slid into its place.** The page moved between looking and clicking, and the click landed on an ad. The video itself is pressed now.
+- **"Mute it" on YouTube presses the video's own button,** not whatever lies over it.
+- **It says "done" only of what it saw happen.** If a request ended after a page had opened, it could take that for the whole request. Every press now has to show its own result, and an opened page proves only that it was opened.
+- **It doubts itself less.** "The window does not show it, though" is no longer added when TerpPilot saw every step work, and being at the top or the bottom of a page already is not a failure.
+- **"Scroll to the top and hit play" does both.** "Go all the way down" needs no model any more.
+- **"Look up" searches on the site in front** when that is YouTube or Wikipedia. Wikipedia's search box takes the words now.
+- **Shortcuts of a page that are one letter reach the page** when the cursor is in no text box.
+- **An address you had open in this call is opened again without a question.** With anything added to it, TerpPilot still asks.
+- **New ears chosen in the settings know the names on your screen at once.** Until now they learned them only after a restart.
+- **Errors of Windows are no longer read out as they are.**
+
+### Known gaps
+
+- Moving a video and skipping ads are for YouTube only.
+- "Pause that", said within a second after a video started, did not hold once in 552 tries.
+- ElevenLabs was tried in English. With another language chosen it is told which one, and that has not been measured.
+
 ## 0.4.5
 
 ### Fixed

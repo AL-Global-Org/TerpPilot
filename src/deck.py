@@ -155,9 +155,13 @@ def windows(act):
         last = act, WINDOWS, False
 
 
-def media(act, window=None):
-    """Raises pc.Trouble when nothing did it."""
+def media(act, window=None, skips="", halted=bool):
+    """Raises pc.Trouble when nothing did it. skips: he said "skip", which means the advert while one runs, or "ad", which means nothing else. halted: has he said stop?"""
     d = deck(window)
+    if skips and d and past(d, window, halted):
+        return
+    if skips == "ad":
+        raise pc.Trouble("I see no ad to skip")
     if act in SKIP:
         if d and d.playing and skip(d, act):
             return
@@ -196,3 +200,49 @@ def playing(window):
         return any(now) if now else None
     d = None if last[1] else deck(window)
     return d.playing if d else pc.playing().get("playing")
+
+
+def ad(d):
+    """The advert in front of the video: "Skip" when it can be skipped, True while it cannot, else nothing."""
+    p = listen.Player(d.window)
+    p.look()
+    up, walk = p.button, page.client().RawViewWalker
+    for _ in range(8):                          # an advert that cannot be skipped has no button of its own, but the player says so
+        if p.ad or not up:
+            break
+        p.ad, up = "html5-video-player" in (kind := up.CurrentClassName or "") and "ad-showing" in kind, walk.GetParentElement(up)
+    if not p.ad:
+        return None
+    a = page.client()
+    found = d.window.doc.FindAll(4, a.CreatePropertyCondition(page.KIND, 50000))
+    return next((e for e in (found.GetElement(i) for i in range(found.Length)) if re.search(r"\bytp-(?:skip-ad-button|ad-skip-button)", e.CurrentClassName or "")), True)
+
+
+def past(d, window, halted=bool):
+    """Gets the advert out of the way: its Skip is pressed once there is one. Most have it after five seconds, and short ones are over by then. Gives whether there was an advert."""
+    there = pressed = False
+    end = time.perf_counter() + 8
+    while skip_it := listen.steadily(lambda: ad(d)):
+        there = True
+        if halted():
+            raise pc.Trouble("stopped")
+        if time.perf_counter() > end:
+            raise pc.Trouble("an ad is playing, and YouTube does not let me skip it yet")
+        if skip_it is not True and not pressed:
+            pressed = listen.invoke(skip_it)
+        time.sleep(.15)
+        d = deck(window) or d
+    return there
+
+
+def seek(window, by=None, to=None, listener=None, halted=bool):
+    """Ahead or back by some seconds, or to a moment. The listening part does it, on the video's own line, and sees it arrive."""
+    d = deck(window)
+    if not d or not VIDEO.search(window.url or ""):
+        raise pc.Trouble("I do not see a video to move here")
+    if listener is None:
+        raise pc.Trouble("moving a video needs the listening part, and that is switched off")
+    past(d, window, halted)
+    if halted():
+        raise pc.Trouble("stopped")
+    listener.serve(dict(act="jump", by=by) if by is not None else dict(act="jump", to=listen.clock(to)), window)

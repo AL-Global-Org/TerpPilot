@@ -21,7 +21,7 @@ You say: *"Add an order for Ada, two brass gears."*
 | Brain | Plans every step | Claude, ChatGPT, an API key, a local model |
 | Thinker | Hard questions, diagrams, lessons | The same |
 | Voice | Talks with you | ChatGPT's live voice, Windows' own voice, a voice on your own speech server, none |
-| Ears | Hear short commands, or everything with the local voice | Whisper, large to tiny, on the card or the processor, or a model on your own speech server |
+| Ears | Hear short commands, or everything with the local voice | Whisper, large to tiny, on the card or the processor, a model on your own speech server, or ElevenLabs with your own key |
 | Hands | Press and type in the background | [Cua Driver](https://cua.ai/docs/cua-driver) |
 | Add-ons | Drawing, agents, routines, files, clips and more | Leave out what you do not want, or [build your own](../kit/GUIDE.md) |
 

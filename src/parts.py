@@ -17,7 +17,7 @@ MIND = dict(use=str, model=str, effort=str, maker=str, address=str, key=str, con
 FIELDS = dict(brain=MIND, thinker=MIND, voice=dict(use=str, name=str, engine=str, speed=int, address=str, model=str, speaker=str), ears=dict(use=str, device=str, address=str, model=str), addons=dict(use=list, leave_out=list, extra=list))
 SERVER = ("command", "args", "keys")
 CHOICES = {("brain", "rules"): ("auto", "short", "full"), ("brain", "use"): BRAINS, ("thinker", "use"): BRAINS, ("brain", "maker"): ("anthropic", "openai"), ("thinker", "maker"): ("anthropic", "openai"),
-           ("voice", "use"): ("chatgpt", "local", "none"), ("voice", "engine"): ("auto", "windows", "kokoro", "piper", "server"), ("ears", "use"): ("auto", "large", "small", "tiny", "server", "off"), ("ears", "device"): ("auto", "gpu", "cpu")}
+           ("voice", "use"): ("chatgpt", "local", "none"), ("voice", "engine"): ("auto", "windows", "kokoro", "piper", "server"), ("ears", "use"): ("auto", "elevenlabs", "large", "small", "tiny", "server", "off"), ("ears", "device"): ("auto", "gpu", "cpu")}
 
 
 def version():
@@ -171,10 +171,10 @@ def stays(setup=None):
 
 
 def served(s):
-    """The speech servers that are not on this PC itself: where what he says goes, and where what it answers goes to be spoken. Empty if that stays here."""
+    """The speech servers that are not on this PC itself, and ElevenLabs: where what he says goes, and where what it answers goes to be spoken. Empty if that stays here."""
     far = lambda table, on: urlsplit(table["address"]).hostname if on and not at_home(table) else ""
     ears = s.get("ears", {})
-    return dict(ears=far(ears, ears.get("use") == "server"), voice=far(s["voice"], s["voice"]["use"] == "local" and s["voice"].get("engine") == "server"))
+    return dict(ears="ElevenLabs" if ears.get("use") == "elevenlabs" else far(ears, ears.get("use") == "server"), voice=far(s["voice"], s["voice"]["use"] == "local" and s["voice"].get("engine") == "server"))
 
 
 def goes(m):
@@ -205,7 +205,8 @@ def leaves(setup=None):
         return ("TerpPilot sends nothing you say, and nothing in your windows, out of this PC." if other else "Nothing you say, and nothing in your windows, leaves this PC.") + " Websites you open and messages you send still do." + sky + theirs
     asked = "What you ask, the text or a picture of the window it is about, passages of your own documents when you ask about those, which windows are open, and what Terp remembers about you go to " + " and to ".join(to) + "." if to else "Planning and thinking stay on this PC."
     mine = "What you dictate" if s["voice"]["use"] == "none" else "Your voice"
-    hears = f" {mine} goes to your speech server, {far['ears']}{', as well' if live else ''}." if far["ears"] else " Your voice stays on this PC." if s["voice"]["use"] == "local" else ""
+    hears = f" In a call your voice goes to ElevenLabs{', as well' if live else ''}, with up to a hundred short names from the window in front." if s.get("ears", {}).get("use") == "elevenlabs" else \
+        f" {mine} goes to your speech server, {far['ears']}{', as well' if live else ''}." if far["ears"] else " Your voice stays on this PC." if s["voice"]["use"] == "local" else ""
     says = f" What it says aloud goes to {'that server' if far['voice'] == far['ears'] else 'your speech server, ' + far['voice']}, to be spoken." if far["voice"] else ""
     return asked + (" During a call your voice goes to OpenAI, live from your microphone, with the title of the window in front, what Terp remembers about you and what it answers." if live else "") + hears + says + sky + theirs
 
@@ -221,7 +222,7 @@ def told(setup=None, whose="your"):
     server = lambda m: f"{whose} speech server, {'on this PC' if at_home(m) else 'on another PC'}" + (f": {m['model']}" if m.get("model") else "")
     return dict(brain=one(s["brain"]), thinker=one(s["thinker"]),
                 voice=dict(chatgpt=f"ChatGPT live voice, on {whose} plan", local=server(s["voice"]) if s["voice"].get("engine") == "server" else f"speech on {whose} own PC", none="off, typing only")[s["voice"]["use"]],
-                ears=server(s["ears"]) if s["ears"]["use"] == "server" else dict(auto="the best this PC can run", large="the large model", small="the small model", tiny="the smallest model", off="off")[s["ears"]["use"]])
+                ears=server(s["ears"]) if s["ears"]["use"] == "server" else dict(auto="the best this PC can run", elevenlabs=f"ElevenLabs Scribe v3 Live, with {whose} own key", large="the large model", small="the small model", tiny="the smallest model", off="off")[s["ears"]["use"]])
 
 
 def about(setup=None):

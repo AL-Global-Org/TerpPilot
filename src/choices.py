@@ -29,6 +29,7 @@ import line
 import nearby
 import parts
 import pc
+import scribe
 import speech
 from host import ADDONS
 from voice import VOICES
@@ -43,7 +44,7 @@ SENTENCE, SOUNDS = "Open the calculator.", "Hi, this is Terp. This is how I woul
 QUESTION, RULES = "Why is the sky blue?", "You are TerpPilot, a voice assistant on somebody's PC. Answer in one short sentence, as you would say it out loud."
 WAITS = dict(local=240, claude=45, chatgpt=45, api=45, speech=120)          # seconds a trial may take. A model at home is read from disk first
 EARS = [("auto", "Best for this PC", "The large model on a graphics card, a small one without"), ("large", "Large", "Most accurate. Wants a graphics card"), ("small", "Small", "Quick on any PC"),
-        ("tiny", "Smallest", "For slow PCs"), ("off", "Off", "Short commands wait for the live voice")]
+        ("tiny", "Smallest", "For slow PCs"), ("elevenlabs", "ElevenLabs", "Knows the names on your screen. Your voice in a call and names from the window in front go to ElevenLabs, on your own key"), ("off", "Off", "Short commands wait for the live voice")]
 OURS = "# Written by the settings page. setup.example.toml shows everything that can stand here.\n"
 PARTS = dict(tunes=("Music", "Finds music and plays it, without leaving what you work on"),
              draw=("Drawing", "Circles, diagrams and lessons on your screen"), strokes=("Drag and draw in apps", "Sliders, maps, shapes in drawing apps"),
@@ -131,7 +132,9 @@ def card():
 
 
 def heard_by(use):
-    """Is the speech model for this on the PC? None are downloaded here."""
+    """Is the speech model for this on the PC? None are downloaded here. ElevenLabs needs his key instead."""
+    if use == "elevenlabs":
+        return bool(os.environ.get(scribe.KEY))
     download_model = light.whisper(".utils").download_model
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     for name in dict(auto=("distil-large-v3", "base.en")).get(use) or (ears.MODELS[use],):
@@ -390,6 +393,11 @@ def refit(s, new, halt):
             listens.up.wait(90)
             if not listens.model and new["ears"]["use"] != "off" and (new["voice"]["use"] == "local" or new["ears"] != old["ears"]):
                 raise No("This PC's ears could not start with that model.")
+            if new["ears"]["use"] == "elevenlabs" and old["ears"]["use"] != "elevenlabs":
+                try:
+                    (listens.far or scribe.Scribe()).works()
+                except RuntimeError as e:
+                    raise No(f"{str(e)[:1].upper()}{str(e)[1:]}.")
         if speaks:
             voice = speech.make(s.on_voice, s.push, new["voice"])
             made.append(voice)
@@ -425,6 +433,7 @@ def refit(s, new, halt):
                         s.voice = voice
                     if listens:
                         gone.append(s.ears)
+                        listens.names, listens.here = s.ears.names, s.ears.here         # the names on his screen, for the new ones as well
                         s.ears, s.alone = listens, new["voice"]["use"] == "local"
                     break
             time.sleep(.3)
@@ -599,7 +608,7 @@ class Choices:
                          absent=[SERVERS[a] for a in SERVERS if f and f[a] is None and not any(r["id"] == "at " + a for r in rows)],
                          live=accounts.words("chatgpt", f["chatgpt"])[0] if f.get("chatgpt") in ("out", "key", "missing") else "",
                          card=f.get("card"), speech=self.served(s), engine=s["voice"].get("engine", ""), voice=s["voice"]["use"], name=s["voice"].get("name", ""), voices=f.get("voices") or [], ears=s["ears"]["use"],
-                         hears=[dict(id=n, name=name, about=about, fix="" if have.get(n, True) else "Not on this PC") for n, name, about in EARS],
+                         hears=[dict(id=n, name=name, about=about, fix="" if have.get(n, True) else f"Put your key in the Windows variable {scribe.KEY}, then start again" if n == "elevenlabs" else "Not on this PC") for n, name, about in EARS],
                          addons=[dict(id=n, name=part(n)[0], about=part(n)[1], on=n in on, fix="Needs a Claude plan" if n == "workers" and n not in on and not claude else "Name one in data/setup.toml, then start again" if n == "servers" and not s.get("servers") else failed.get(n, "") if n in on else "") for n in ADDONS] +
                                 [dict(id=n, name=n, about=m["about"], on=n in s["addons"].get("extra", []) and not news[n], by=m["author"], may=[extras.MAY[p][0] for p in m["may"]], seal=seals[n],
                                       fix=(news[n] or failed.get(n, "")) if n in s["addons"].get("extra", []) else "") for n, m in others.items()],

@@ -137,9 +137,15 @@ class Desktop:
                 self.next = time.perf_counter() + 3 * (time.perf_counter() - begun)     # most of the time the browser is left alone
         threading.Thread(target=go, daemon=True).start()
 
+    def private(self, hwnd):
+        """Is this an app or a site that he keeps private? A page that does not say where it is counts as one."""
+        url = page.address(hwnd) if page.modern(hwnd) else None
+        return url == "" or bool(privacy.names.shut(hwnd, url))
+
     def names(self, front):
         """The words he may be about to say: what the window in front shows, then the other windows and their tabs, then the apps he could open."""
-        out, others = page.labels(front) if front else [], [x for x in native.titles() if x[0] != front and self.allowed(x[1])][:30]
+        self.shown = page.labels(front) if front else []        # only this window: for ears that are not on this PC, see scribe.py
+        out, others = list(self.shown), [x for x in native.titles() if x[0] != front and self.allowed(x[1])][:30]
         out += [page.tab_name(title) for _, _, title in others]
         for hwnd in [h for h, _, _ in others if page.modern(h)][:4]:
             out += [t["label"] for t in page.tabs(hwnd)[:40]]

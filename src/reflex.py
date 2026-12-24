@@ -29,7 +29,7 @@ NUMBERS = {w: n for n, w in enumerate("zero one two three four five six seven ei
 TENS = {w: 10 * n for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
 SONG = r"(?: (?:it|this|that|the (?:music|song|video|track|stream|podcast|movie|show)|my music|music|(?:this|that) (?:song|video|stream)))?"
 VERB = r"(?:open|go|close|click|play|search|scroll|switch|turn|pause|show|move|drag|put|bring|refresh|reload)"
-AGAIN = re.compile(rf"({VERB})\b(?: (?!and\b|then\b|but\b)[\w']+){{0,3}}? (?=\1\b(?!(?<=search) (?:bar|box|field)\b))")        # "go to the, um, go to the YouTube tab": he started over. "Search Drake in the search bar" is no new start
+AGAIN = re.compile(rf"({VERB})\b(?: (?!and\b|then\b|but\b)[\w']+){{0,3}}? (?=\1\b(?!(?<=search) (?:bar|box|field)\b))")        # "go to the, um, go to the YouTube tab": he started over. "Search Marlo in the search bar" is no new start
 ASKED = re.compile(r"^(?:(?!\b(?:and|then|but)\b).)*\b(?:can|could|would) you\b.*(?<!\band )(?<!\bthen )\b(?=(?:can|could|would) you\b)")
 FIXED = [(re.compile(p), kind, value) for p, kind, value in (
     (r"(?:go |take me |navigate )?back(?: (?:a|one) page| to the (?:last|previous) page)?", "page", "back"),
@@ -55,6 +55,16 @@ FIXED = [(re.compile(p), kind, value) for p, kind, value in (
 WHOSE = r"(?:(?:whole |entire )?(?:pc|computer|system|windows|laptop|master)(?:'s|s)? )"
 LEVEL = re.compile(rf"(?:(?:set|turn|put) )?(?:the |my )?{WHOSE}?(?:volume|sound) (?:up |down |back )?(?:to |at |but |too )?([a-z0-9 ]+?)(?: percent)?|"
                    r"turn (?:it|that|this|the (?:volume|sound|music|video|song|stream)) (?:up |down |back )?(?:to |at )([a-z0-9 ]+?)(?: percent)?")
+MUCH = r"((?:[a-z]+|\d+)(?:[ -](?!more\b|seconds?\b|secs?\b|minutes?\b|mins?\b)[a-z]+)?|a|half a)(?: more)? (seconds?|secs?|minutes?|mins?)"
+FILM = r"(?: (?:the|this|that) (?:video|song|clip|movie|one)| it| this| that)?"
+SEEK = re.compile(rf"(skip|go|jump|move|seek|fast forward|forward|rewind)(?: me)?{FILM}(?: (ahead|forwards?|back|backwards?))?{FILM}(?: (?:by|about|like|another|for))* {MUCH}(?: (ahead|forwards?|back|backwards?|in))?{FILM}")
+BIT = re.compile(rf"(skip|jump|fast forward|rewind)(?: (ahead|forwards?))?{FILM}(?: (?:a (?:little|bit)|a little bit))?")
+SEEK_TO = re.compile(r"(?:skip|go|jump|take me|move|seek|fast forward|rewind)(?: (?:the video|it|this|that))?(?: (?:ahead|forward|back))? to (?:the )?(\d{1,2}(?:[: ]\d\d){1,2}|\d{1,3} (?:minutes?|mins?)(?: mark)?)")
+OVER_AGAIN = re.compile(rf"(?:start|play|run)(?: (?:the|this|that) (?:video|song|clip)| it| this| that)? (?:over|again from the (?:start|beginning|top)|from the (?:very )?(?:start|beginning|top))|restart (?:(?:the|this|that) (?:video|song|clip)|it|this|that)|"
+                        r"(?:go |take me |skip |rewind )?(?:it )?(?:back )?to the (?:start|beginning)(?: of (?:the|this) (?:video|song|clip))?")
+PLAY_IT = re.compile(r"(?:play|start|continue)(?: (?:it|this|that|the (?:video|song|clip)))?(?: again)?|(?:press|hit) play")
+NEXT_ONE = re.compile(r"(?:(?:play|go to|skip to|put on) )?(?:the )?next (?:video|one|song)|skip(?: (?:this|that|the))?(?: (?:video|one|song))?|skip it")
+SKIP_IT = re.compile(r"skip(?: (?:it|this|that|this one|that one))?|skip(?: (?:the|this|that|these|those))? (?P<ad>(?:ad|advert|advertisement|commercial)s?)")        # while an advert runs, "skip" means that and not the video
 ALL_SOUND = re.compile(r"\b(?:pc|computer|system|windows|laptop|master)\b")       # the PC's own volume, not that of the video in front
 # "Can you continue scrolling, like continuously, until I say stop?"
 ROLL = re.compile(r"^(?=(?:scroll|keep|continue|start|begin|auto ?scroll|slowly|automatically|continuously|go)\b)(?=.*\b(?:auto ?)?scroll(?:ing)?\b)"
@@ -212,6 +222,9 @@ LOOSE_SCROLL = set("scroll the this that for page screen website site thing it m
 TUNE = r"music|song|track|tune|podcast"
 PLAYING = rf"(?:it|this|that|(?:(?:the|this|that|my) )?(?:{TUNE}|video|vid|movie|show|episode|clip|stream|audio|playback|playing|thing)|(?:the )?(?:whatever|what)(?:'s| is) (?:playing|on))"
 LOOSE = [(re.compile(p), says) for p, says in (
+    (r"(?:go|scroll|take me|bring me|get me|head|jump)(?: right| straight)?(?: back)? all the way(?: back)? down", "scroll to the bottom"),
+    (r"(?:go|scroll|take me|bring me|get me|head|jump)(?: right| straight)?(?: back)? all the way(?: back)? up", "scroll to the top"),
+    (r"(?:go|scroll|take me|bring me|get me|head|jump)(?: (?:right|straight|all the way))?(?: back)?(?: down)? to the (?:very )?bottom(?: of (?:the|this) page)?", "scroll to the bottom"),
     (r"(?:go|scroll|take me|bring me|get me|head|jump)(?: (?:right|straight|all the way))?(?: back)?(?: up)? to the (?:very )?top(?: of (?:the|this) page)?", "scroll to the top"),
     (rf"(?:go|slide|head|take me|bring me|get me|move (?:the |this )?(?:page|screen))(?: (?:the |this )?(?:page|screen))?(?: back)?(?: (?:a (?:little|bit|little bit) )?(?:further|farther))? (?:down|lower){AMOUNT}|(?:a (?:little|bit|little bit) )?(?:further|farther|lower) down", "scroll down"),
     (rf"(?:go|slide|head|take me|bring me|get me|move (?:the |this )?(?:page|screen))(?: (?:the |this )?(?:page|screen))?(?: back)? (?:up|higher){AMOUNT}|(?:a (?:little|bit|little bit) )?(?:further|farther|higher) up", "scroll up"),
@@ -257,7 +270,7 @@ def half(text):
 
 THEN = re.compile(r"[\s,.;]*\b(?:and then|and|then)\b,?\s+(?=(?:(?:can|could) you |please |also |just |go ahead and |maybe )*"
                   r"(tell|open|go|click|play|search|scroll|refresh|reload|pause|read|write|close|show|find|type|press|turn|what|give|like|check|look|summarize|explain|mute|skip|(?:pick|choose|select)(?= (?:a|an|the|one|any|some|something|whatever|me|out)\b)|"
-                  r"drag|move|switch|let me know|see|describe|full ?screen|maximize|minimize|put|make|set|start|post|send|reply|delete|buy|follow)\b)", re.I)
+                  r"(?:hit|press) (?:play|pause|enter)\b|unmute|unpause|resume|rewind|fast forward|drag|move|switch|let me know|see|describe|full ?screen|maximize|minimize|put|make|set|start|post|send|reply|delete|buy|follow)\b)", re.I)
 # A note runs to the end of what he says, and "call mom and tell Sam about Friday" can be one thing for a list. Neither is taken apart into requests.
 WHOLE = re.compile(r"^\W*(?:(?:hey|ok|okay|terp|can you|could you|please|also|and|now|so|um|uh|just)\W+)*(?:(?:(?:take|make|leave)(?: me)? (?:a|another)(?: quick| new)? note\b(?!(?: down)?(?: that)? (?:my|our|i|we)\b)|jot (?:this |that )?down\b|write (?:this|that) down\b|note to (?:self|myself)\b)\W*\w|"
                    r"(?:add|put(?! on\b))\b(?:(?!\b(?:check)?lists?\b).)*(?<!\bgo )(?<!\bswitch )(?<!\bgo back )(?<!\bswitch back )(?<!\bgo over )(?<!\bswitch over )(?<!\bjump )(?<!\breturn )(?<!\bscroll )\b(?:to|on) (?:my|our|the)(?: [\w'-]+){0,3} (?:check)?list\W*$)", re.I | re.S)
@@ -418,7 +431,7 @@ def tab_with(want, tabs):
 def anywhere(text):
     """Sound, playing, scrolling and full screen itself: none of these needs the tabs, so a full screen video can stay as it is."""
     said = plain(text)
-    return any(rule.fullmatch(said) and kind in ("pc", "full", "unfull", "scroll") and value != "close tab" for rule, kind, value in FIXED) or bool(LEVEL.fullmatch(said) or PACE.fullmatch(said))
+    return any(rule.fullmatch(said) and kind in ("pc", "full", "unfull", "scroll") and value != "close tab" for rule, kind, value in FIXED) or bool(LEVEL.fullmatch(said) or PACE.fullmatch(said) or moves(said))
 
 
 def aims(text):
@@ -430,6 +443,24 @@ def aims(text):
 EXTRA = []              # what the add-ons know for certain, asked the same way
 
 
+def moves(said):
+    """"Skip ahead 30 seconds", "rewind", "jump to 2:30", "start it over": dict(by=) or dict(to=) in seconds, or nothing."""
+    if OVER_AGAIN.fullmatch(said):
+        return dict(to=0)
+    if m := SEEK_TO.fullmatch(said):
+        n = re.findall(r"\d+", m[1])
+        return dict(to=60 * int(n[0]) if len(n) == 1 else sum(int(x) * 60 ** k for k, x in enumerate(reversed(n))))
+    if m := SEEK.fullmatch(said):
+        way, n = m[2] or m[5] or "", {"a": 1, "half a": .5}.get(m[3]) or number(m[3])
+        if n is None or m[1] in ("go", "move", "jump", "seek") and way in ("", "in"):
+            return None
+        back = way.startswith("back") or m[1] == "rewind"
+        return dict(by=(-1 if back else 1) * n * (60 if m[4].startswith("m") else 1))
+    if (m := BIT.fullmatch(said)) and (m[2] or m[1] in ("fast forward", "rewind")):
+        return dict(by=-10 if m[1] == "rewind" else 10)
+    return None
+
+
 def shaped(text):
     """Do these words look like a finished short command? Then it can be tried before the voice has passed it on."""
     text = tongue.en(text)
@@ -438,6 +469,8 @@ def shaped(text):
         return True
     if len(parts(text)) > 1:
         return False
+    if moves(said):
+        return True
     if rolls(said) or PACE.fullmatch(said) or said and said.split()[-1] in ("that", "this") and any(rule.fullmatch(said) for rule, *_ in FIXED):
         return True                                 # "clear that" is finished, "open that" is not
     if any(rule.fullmatch(said) for rule in (OPEN_ON, MOVE, OVER)) and len(said.split()) < 10 and not JOINED.search(said):
@@ -482,6 +515,8 @@ def hunt(text, page, look, tabs, recent, desktop):
     text, exact = held(text)
     said = re.sub(r"^search (?:(?:in|on|into) (?:the |that |this )?search (?:bar|box|field)(?= \w)|(?:(?:the |that |this )?search )?(?:bar|box|field)(?= for ))", "search", plain(text))      # "search in the search bar for ..."
     said = re.sub(r"(?<=\w) (?:in|on|into) (?:the |that |this )?search (?:bar|box|field)$", "", said)
+    if said.startswith("look up ") and re.search(r"\b(?:YouTube|Wikipedia)\b", next((t["label"] for t in tabs if t["selected"]), "")) and not re.search(rf" (?:on|in) (?:{WHERE}|the web|the internet)$", said):
+        said = "search " + said[8:]             # on these two that is what it means. Elsewhere it can be a question to answer
     m = HUNT.fullmatch(said)
     if not m or ODD.search(text) or len(parts(text)) > 1:
         return None
@@ -547,6 +582,16 @@ def find(text, page, look=None, desktop=None):
             if kind == "pc" and value in ("louder", "quieter", "mute", "unmute") and ALL_SOUND.search(said):
                 return Reflex("pc", dict(act=value, of="pc"), value)
             return Reflex(kind, value, f"scrolled {'to the ' * (value in ('top', 'bottom'))}{value}" if kind == "scroll" else value or dict(full="full screen", unfull="normal size").get(kind, kind))
+    film = web and bool(PLAY_IT.fullmatch(said) or NEXT_ONE.fullmatch(said) or SKIP_IT.fullmatch(said) or moves(said))
+    if film:                                    # which page it is, is only known once it has been read
+        look()
+        film = re.search(r"youtube\.com/(?:watch|live/)", getattr(page, "url", "") or "")
+    if film and (skips := SKIP_IT.fullmatch(said)):
+        return Reflex("pc", dict(act="next", skips="ad" if skips["ad"] else "any"), "skipped the ad" if skips["ad"] else "skipped")
+    if film and (PLAY_IT.fullmatch(said) or NEXT_ONE.fullmatch(said)):
+        return Reflex("pc", "play" if PLAY_IT.fullmatch(said) else "next", "play" if PLAY_IT.fullmatch(said) else "next video")
+    if film and (to := moves(said)):
+        return Reflex("pc", dict(to, act="seek"), "back to the start" if to.get("to") == 0 else f"went to {to['to'] // 60}:{to['to'] % 60:02}" if "to" in to else f"{'back' if to['by'] < 0 else 'ahead'} {abs(to['by']):g} seconds")
     level = LEVEL.fullmatch(said)
     n = number(next(g for g in level.groups() if g)) if level else None
     if n is not None:

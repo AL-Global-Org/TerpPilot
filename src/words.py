@@ -100,6 +100,14 @@ def same_request(first, second):
     return a == b or .7 * len(a) <= len(b) <= len(a) + 2 and not (set(b) ^ set(a)) & TURNS and not tongue.has("no", " ".join(set(b) ^ set(a))) and not heard_better(first, second)
 
 
+def truer(best, other):
+    """Two listeners wrote down the same short moment, and the first one is the better one and knew what was on the screen: "Click Kubek" and "Click back".
+    Should its words stand for the other's? Never when that one heard a no or a stop, and never for a longer request."""
+    a, b = clean(best), clean(other)
+    return bool(a and b) and len(b) <= 7 and abs(len(a) - len(b)) <= 2 and a != b and not is_stop(other) and not (set(b) ^ set(a)) & TURNS and (
+        a[0] == b[0] or difflib.SequenceMatcher(None, "".join(a), "".join(b)).ratio() >= .5)
+
+
 # Things only the hands can do. If the voice answers one of these itself, nothing has happened, whatever it says.
 ORDER = re.compile(r"^(?:(?:hey|hi|ok|okay|alright|terp ?pilot|terp|terp|please|and|then|also|now|so|yo|just|quickly|actually|um|uh|uhm|er|hmm|like|well|oh|yeah|yep|yes|no|nice|cool|perfect|great|gotcha|thanks|thank you|sorry|here|can you|could you|would you|will you|"
                    r"i want you to|i need you to|i'd like you to|go ahead and|let's|for me|do me a favor and|(?:two|three|a (?:couple|few)(?: of)?) things|first(?: of all| off| up)?|second|secondly|third|finally|"

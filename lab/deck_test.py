@@ -6,8 +6,8 @@
 from here import LAB, ROOT, SCRATCH
 import os, sys
 sys.path.insert(0, str(ROOT)); sys.dont_write_bytecode = True; sys.stdout.reconfigure(encoding="utf-8")
-import deck, pc
-good, log, real = [], [], (deck.deck, deck.others, deck.skip, pc.media, pc.playing, deck.where)
+import deck, listen, pc
+good, log, real = [], [], (deck.deck, deck.others, deck.skip, pc.media, pc.playing, deck.where, deck.ad, listen.invoke)
 SILENT = "Windows' media controls did not answer"
 
 
@@ -55,6 +55,40 @@ def say(act):
 def new(): deck.last = None, None, False
 
 
+def adverts():
+    """What is in front of the video, look after look: True: an advert that cannot be skipped yet, "skip": one with its button. When the button was pressed it is gone."""
+    listener = type("Listener", (), dict(serve=lambda s, step, w: log.append(tuple(sorted(step.items())))))()
+    v = Video("video", True); v.window.url, was = "https://www.youtube.com/watch?v=abcDEF12_-9", deck.time
+    class Clock:                                # no waiting in a test
+        now = 0.0
+        def perf_counter(s): return s.now
+        def sleep(s, t): s.now += t
+        def __getattr__(s, n): return getattr(was, n)
+    def run(looks, do):
+        """looks: how often each is seen"""
+        log.clear(); scene(v); left = list(looks); deck.time = Clock()
+        deck.ad = lambda d: left.pop(0) if len(left) > 1 else left[0] if left else None
+        def press(b): log.append("skip ad"); left[:] = [None]; return True
+        listen.invoke = press
+        try: do(); return ""
+        except pc.Trouble as e: return str(e)
+        finally: deck.time = was
+    skip = lambda **k: deck.media("next", object(), **k)
+    try:
+        check('"skip" with an advert that can be skipped: only that is pressed', not run(["skip"], lambda: skip(skips="any")) and log == ["skip ad"], log)
+        check('"skip" three seconds too early: it waits, and the video stays', not run([True] * 20 + ["skip"], lambda: skip(skips="any")) and log == ["skip ad"], log)
+        check("a short advert that ends by itself: nothing is pressed", not run([True] * 20 + [None], lambda: skip(skips="any")) and not log, log)
+        check('"skip" without an advert is the next video', not run([None], lambda: skip(skips="any")) and log == [("video", "next")], log)
+        check('"skip the ad" without one never skips the video', "no ad" in run([None], lambda: skip(skips="ad")) and not log, log)
+        check('"next video" during an advert is the next video', not run([True], skip) and log == [("video", "next")], log)
+        check("one that cannot be skipped at all: it says so, and the video stays", "does not let me skip" in run([True], lambda: skip(skips="any")) and not log, log)
+        check("moving the video waits for the advert first", not run([True] * 9 + ["skip"], lambda: deck.seek(v.window, by=30, listener=listener)) and log == ["skip ad", (("act", "jump"), ("by", 30))], log)
+        halts = iter([False] * 5 + [True] * 99); check("a stop while it waits: the video is not moved any more", run([True] * 9 + ["skip"], lambda: deck.seek(v.window, by=30, listener=listener, halted=lambda: next(halts))) == "stopped" and not log, log)
+        check("to a moment", not run([None], lambda: deck.seek(v.window, to=150, listener=listener)) and log == [(("act", "jump"), ("to", "2:30"))], log)
+        v.window.url = "https://www.youtube.com/"; check("no video there: it says so", "do not see a video" in run([None], lambda: deck.seek(v.window, by=30, listener=listener)) and not log, log)
+    finally: deck.ad, listen.invoke = real[6:]
+
+
 def plain():
     new(); v = Video("video", True); scene(v)
     check("the video in front stops, although Windows does not answer", not say("pause") and log == [("video", "pause")], log)
@@ -88,11 +122,11 @@ def plain():
 
 
 PAGE = """<!doctype html><meta charset=utf-8><title>One - YouTube</title><input aria-label=Search><div id=p class="html5-video-player playing-mode"></div><p>text</p>
-<script>const $=i=>document.getElementById(i);let n=1,plays=true;window.S={log:[],keys:0};
+<script>const $=i=>document.getElementById(i);let n=1,plays=true,ads=false;window.S={log:[],keys:0};
 function draw(){$('p').innerHTML='<button id=play class="ytp-play-button ytp-button"></button>'+(location.search.includes('list')?'<a href="#n" id=next class="ytp-next-button ytp-button" aria-label="Next (SHIFT+n)">n</a>':'');name()}
-function name(){$('play').setAttribute('aria-label',(plays?'Pause':'Play')+' (k)');$('p').className='html5-video-player '+(plays?'playing-mode':'paused-mode')}
+function name(){$('play').setAttribute('aria-label',(plays?'Pause':'Play')+' (k)');$('p').className='html5-video-player '+(plays?'playing-mode':'paused-mode')+(ads?' ad-showing':'')}
 function on(){n++;S.log.push('next');$('p').innerHTML='';setTimeout(()=>{document.title=['','One','Two','Three','Four','Five'][n]+' - YouTube';plays=true;draw()},400)}
-S.plays=()=>plays;S.set=x=>{plays=x;name()};S.away=ms=>{$('p').innerHTML='';setTimeout(draw,ms)};draw();
+S.plays=()=>plays;S.ads=()=>ads;S.advert=ms=>{ads=true;name();setTimeout(()=>{$('p').insertAdjacentHTML('beforeend','<button id=skip class="ytp-skip-ad-button">Skip</button>');$('skip').onclick=e=>{e.stopPropagation();S.log.push('skip');ads=false;$('skip').remove();name()}},ms)};S.set=x=>{plays=x;name()};S.away=ms=>{$('p').innerHTML='';setTimeout(draw,ms)};draw();
 document.onclick=e=>{const b=e.target.closest('#play,#next');if(!b)return;e.preventDefault();if(b.id=='next')return on();plays=!plays;S.log.push(plays?'play':'pause');name()};
 document.onkeydown=e=>{if(e.target.tagName!='INPUT'&&e.shiftKey&&e.key.toLowerCase()=='n')on();else if(e.target.tagName=='INPUT')S.keys++}</script>"""
 
@@ -101,7 +135,7 @@ def on_a_page():
     import http.server, shutil, threading, time
     import guide_test as gt, lab_chrome as lc, page
     from hands import Hands
-    deck.deck, deck.others, deck.skip, _, pc.playing, deck.where = real; new(); deck.TEST = False           # below it only gets this test's own window
+    deck.deck, deck.others, deck.skip, _, pc.playing, deck.where, deck.ad, listen.invoke = real; new(); deck.TEST = False           # below it only gets this test's own window
     def silent(act): raise pc.Trouble(SILENT)
     pc.media = silent
     class Web(http.server.BaseHTTPRequestHandler):
@@ -123,6 +157,7 @@ def on_a_page():
         js("S.away(500)"); why, note = do("pause", w); check("while the player is drawn anew, it waits for it", not why and js("S.plays()") is False, note)
         js("S.set(true);document.querySelector('input').focus()"); why, note = do("next", w); check("next by its key, with the cursor in the search box: no letter lands there", not why and js("document.title") == "Two - YouTube" and not js("S.keys"), note)
         web.go(base + "/watch?v=one&list=1", 1); why, note = do("next", w); check("next by its link, once", not why and js("document.title") == "Two - YouTube" and js("S.log.filter(x=>x=='next').length") == 1, note)
+        web.go(base + "/watch?v=one", 1); w.read(); js("S.advert(2500)"); t = time.perf_counter(); seen = deck.ad(deck.deck(w)); deck.media("next", w, "any"); check("an advert is seen, its Skip is waited for and pressed, and the video stays", seen is True and js("S.log.join()") == "skip" and js("S.ads()") is False and js("document.title") == "One - YouTube", (seen, js("S.log"), f"{time.perf_counter() - t:.1f} s"))
         deck.others = lambda w: iter(others(w)) if w else (x for x in others(w) if x.window.at["window_id"] == web.hwnd)
         class Private:
             def all(s): return ["a site"]
@@ -137,7 +172,7 @@ def on_a_page():
         lc.stop(); hands.close(); server.shutdown(); time.sleep(1); shutil.rmtree(lc.HOME, ignore_errors=True)
 
 
-plain()
+plain(); adverts()
 if "plain" not in sys.argv and os.environ.get("TERPPILOT_LAB"): on_a_page()
 elif "plain" not in sys.argv: print("The rest needs: python lab/aside.py lab/deck_test.py")
 print(f"{sum(good)} of {len(good)}" + ("" if all(good) else ", NOT GOOD")); sys.stdout.flush(); os._exit(not all(good))

@@ -19,6 +19,7 @@ from likely import Judge
 import light
 import nearby
 import parts
+import scribe
 import tongue
 import words
 
@@ -139,6 +140,12 @@ def read(model, sound, likely=None):
     return "" if NOTHING.fullmatch(said.strip()) or tongue.has("nothing", said) else said
 
 
+def clean(said):
+    """The same care for words that ElevenLabs wrote down."""
+    said = words.names(said)
+    return "" if NOTHING.fullmatch(said.strip()) or tongue.has("nothing", said) else said
+
+
 def usual(levels):
     return sorted(levels)[len(levels) // 2]
 
@@ -173,6 +180,8 @@ class Ears:
         self.heard, self.model, self.sound, self.failed = heard, model, queue.Queue(), None
         self.begins, self.nothing, self.watch, self.partly = begins, nothing, watch, partly
         self.ending, self.sure = ending, None   # sure: what it said about the latest phrase
+        self.far, self.best = None, False       # ElevenLabs, if he chose it, and whether the latest words are from there
+        self.here = lambda: False               # are his words for nobody now, as after "hold on a second"? Then only this PC listens
         self.names = None                       # what is on the screen, see likely.Around
         self.apart = lambda: False              # is only the far louder part of a phrase wanted, and not the voice's own words before it? See count.py
         self.whole, self.longest = whole, 28 * RATE if whole else LONGEST
@@ -207,9 +216,21 @@ class Ears:
 
     def listen(self):
         want, sound, model, failed = self.want, self.sound, self.model, None
+        kind = "auto" if want["use"] == "elevenlabs" else want["use"]        # the model on this PC, for when that one does not answer
         try:
             if want["use"] != "off":
-                model = model or load(want["use"], want["device"], self.other, want, self.tell)
+                if want["use"] == "elevenlabs" and not (self.far and self.far.language == (tongue.code or "en")):
+                    try:
+                        if self.far:            # he speaks another language now
+                            self.far.close()
+                        self.far = scribe.Scribe(language=tongue.code or "en")
+                    except Exception as e:
+                        failed = repr(e)[:300]          # the model on this PC does it alone
+                        try:
+                            self.tell(f"{str(e)[:1].upper()}{str(e)[1:]}. This PC listens by itself", "ElevenLabs")
+                        except Exception:       # nobody to tell: that is no reason to be without ears
+                            pass
+                model = model or load(kind, want["device"], self.other, want, self.tell)
         except Exception as e:                  # then everything goes through the voice, as before
             failed = repr(e)[:300]
         if self.sound is not sound:             # another language again, meanwhile
@@ -229,13 +250,14 @@ class Ears:
                     self.failed, again = repr(e)[:300], again - 1
                     nearby.shut(model)
                     try:
-                        model = load(want["use"], want["device"], self.other, want, self.tell) if again >= 0 else None
+                        model = load(kind, want["device"], self.other, want, self.tell) if again >= 0 else None
                     except Exception:
                         model = None            # then everything goes through the voice
                     if self.sound is sound:
                         self.model = model
             return ""
-        before, phrase, rest = collections.deque(maxlen=8), [], np.zeros(0, np.float32)
+        before, phrase, rest = collections.deque(maxlen=16 if self.far else 8), [], np.zeros(0, np.float32)
+        missing = ""                            # what is wrong with ElevenLabs, as he was told
         lately, loud, quiet, began, text = collections.deque(maxlen=110), 0, 0, 0.0, ""     # how loud the last 3.5 s were
         talks, top, levels, closer, first, burst, near_at = voices(), 0.0, [], 0, 0, 0, -99
 
@@ -244,12 +266,21 @@ class Ears:
                 who(*what)
             except Exception as e:
                 self.failed = repr(e)[:300]
+
+        def ask_far():
+            if self.here():
+                self.far.drop()
+            else:
+                self.far.begin(phrase, self.names.hints if self.names else lambda: ())
         while model:
             got = sound.get()
             if got is None or got[1] is None:
                 self.talking = False
                 nearby.shut(model)
                 if got is not None:             # close(): the memory on the graphics card goes back
+                    if self.far:
+                        self.far.close()
+                        self.far = None
                     self.model = model = None
                 return
             at, new = got
@@ -273,9 +304,16 @@ class Ears:
                         phrase, quiet, text, began, top, self.level, levels, closer = list(before), 0, "", at - 2 * FRAME / RATE, held, 1.0, [], 0
                         burst, near_at = 0, -99
                         if self.names:
+                            self.names.far = bool(self.far)
                             self.names.look()
+                        if self.far:
+                            ask_far()
                     continue
                 phrase.append(frame)
+                if self.far and talking and quiet >= READ:      # "Open Ku-bek": he had only paused, so all of it is sent anew. Before, the small gap handed it to the other model
+                    ask_far()
+                elif self.far:
+                    self.far.more(frame)
                 if talks and talking and len(levels) > 8 and level > 3.5 * usual(levels):
                     first = first if closer or len(phrase) - near_at < 12 else len(phrase)          # "four-teen" has a gap in it, and he is no other one after that
                     near_at, closer = len(phrase), closer + 1
@@ -286,6 +324,8 @@ class Ears:
                     phrase = phrase[max(0, first - 5):]
                     loud, text, began, top, levels, closer = closer, "", at - (len(phrase) - 4) * FRAME / RATE, 0.0, [], 0
                     burst, near_at = 0, -99
+                    if self.far:
+                        ask_far()
                 top, self.peak = max(top, held), max(self.peak, near)
                 if talking and not closer:
                     levels.append(level)
@@ -302,7 +342,14 @@ class Ears:
                     self.sure = None
                     if self.ending and not full:
                         tell(lambda: setattr(self, "sure", float(self.ending(np.concatenate(phrase)))))
-                    text = words_in(np.concatenate(phrase), self.names) if self.whole or len(phrase) * FRAME <= self.longest else ""
+                    fits = self.whole or len(phrase) * FRAME <= self.longest
+                    said = self.far.end() if self.far else None       # that one is good at long sentences as well
+                    self.best = said is not None
+                    if self.far and self.far.trouble() != missing:
+                        missing = self.far.trouble()
+                        if self.tell:
+                            tell(self.tell, f"{missing}. This PC listens by itself meanwhile" if missing else "ElevenLabs listens again", missing and "ElevenLabs")
+                    text = clean(said) if self.best else words_in(np.concatenate(phrase), self.names) if fits else ""
                     if text and burst and quiet == READ and len(phrase) - burst < 48:     # a short "stop" right on top of its own voice: read by itself as well
                         last = words_in(np.concatenate(phrase[max(0, burst - 5):]))
                         if words.quiets(last):

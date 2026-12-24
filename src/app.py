@@ -269,6 +269,7 @@ class Session:
         self.pictures, self.terppilot = 0, None
         self.host = Host(self).load()
         self.names = self.ears.names = Around(self.desktop, self.own_words, lambda: self.pending or self.mode == "hold")      # a yes or a no is heard without any help
+        self.ears.here = lambda: self.mode == "hold"
         threading.Thread(target=self.rehearse, daemon=True).start()
         self.voice, up, broke = speech.make(self.on_voice, push), {}, {}
 
@@ -335,7 +336,7 @@ class Session:
     # ---- brains -----------------------------------------------------------
     def new_brain(self, setup=None, addons=None):
         """setup, addons: others than those in force, for choices.py."""
-        return brains.make("brain", SYSTEM + DESK + self.host.prompt(addons) + parts.about(setup), setup=setup).warm('Warm up. Reply with {"do":"look"} only.')
+        return brains.make("brain", SYSTEM + DESK + self.host.prompt(addons) + parts.about(setup), setup=setup).warm('Warm up. He has not asked for anything yet, and this is not from him: never speak of it. Reply with {"do":"look"} only.')
 
     def new_thinker(self, setup=None):
         return brains.make("thinker", THINK + parts.about(setup), setup=setup).warm()
@@ -407,7 +408,9 @@ class Session:
         if act.replace("_", " ") in ("keep scrolling", "close tab", "back", "forward", "reload") and window is not None and (shut := gaming.closed(window.at["window_id"])):
             raise pc.Trouble(shut)
         if act in pc.MEDIA:
-            deck.media(act, window)
+            deck.media(act, window, step.get("skips", ""), lambda: self.terppilot.halted)
+        elif act == "seek":
+            deck.seek(window, step.get("by"), step.get("to"), self.host.addons.get("listen"), lambda: self.terppilot.halted)
         elif act in pc.SOUND:
             slider = window.player() if step.get("of") != "pc" and hasattr(window, "player") else None
             window.loud(slider, act, step.get("to")) if slider else pc.sound(act, step.get("to"))     # with a video in front he means that one
@@ -733,6 +736,7 @@ class Session:
             self.shut()
             raise RuntimeError(plainly(e))
         self.state, self.opened, self.ringing = "live", time.monotonic(), False
+        self.terppilot.been = self.terppilot.been if again else []           # which addresses were open is only known for one call
         self.idle, self.soon = BRIEF if time.monotonic() - self.soon < 30 else 0, -99
         self.counted, self.planned = again and self.counted or self.opened, -1e9
         meter.book.live()
@@ -1130,9 +1134,18 @@ class Session:
         self.log("said", text=text)
         self.recent = (self.recent + [("assistant", text)])[-8:]
 
+    truth = ("", -99.0)                         # the latest words from ElevenLabs, and when
+
+    def sure_of(self, within=5):
+        """What ElevenLabs wrote down a moment ago, if he chose it for the ears. The voice service does not know the screen, so it does not correct that."""
+        text, at = self.truth
+        return text if time.perf_counter() - at < within else ""
+
     def better(self, text):
         """The voice service has written down all of it, and this PC's ears had missed something: "five of those mats", and not whose. The brain thinks about the right words then."""
         text = self.meant(text)
+        if self.sure_of():
+            return
         with self.lane:
             head = self.head
             if self.alone or not head or not head.waits or self.pending or self.trying or self.ears.talking or words.is_stop(text) or not words.heard_better(head.text, text):
@@ -1172,6 +1185,8 @@ class Session:
         now = time.perf_counter()
         if self.state != "live" or self.pending or self.active or self.trying or self.head or not self.jobs.empty() or self.ear is None or now - self.wrote < .1:
             return
+        if (far := getattr(self.ears, "far", None)) and not far.failed:
+            return                              # half a second later there are better words: "Open G" was "Open Kubek", and another song played
         with self.lane:
             text = self.without(self.unsaid())
             if not text or words.clean(text) == self.tried or self.claim or not reflex.shaped(text) or words.is_stop(text):
@@ -1194,7 +1209,8 @@ class Session:
         if now - self.off[0] > 8:
             self.put_off = []                   # those never came
         self.caught = max(self.caught, ended)
-        self.log("here", text=text if self.mode not in ("hold", "dictate") else "(not kept)", ms=round(1000 * (now - ended)))
+        self.truth = (text, now) if getattr(self.ears, "best", False) and self.mode not in ("hold", "dictate") else ("", -99.0)
+        self.log("here", text=text if self.mode not in ("hold", "dictate") else "(not kept)", ms=round(1000 * (now - ended)), best=getattr(self.ears, "best", False))
         if self.mode == "count":
             return self.rung(text, began) or self.host.count.listen(text, began)
         own = self.playing and " ".join(words.clean(text)) in " ".join(words.clean(self.saying))
@@ -1407,7 +1423,8 @@ class Session:
         if self.state != "live" or self.played(text, began, ended):
             return
         now = time.perf_counter()
-        self.log("here", text=text if self.mode not in ("hold", "dictate") else "(not kept)", ms=round(1000 * (now - ended)), loud=round(self.ears.level, 3))
+        self.truth = (text, now) if getattr(self.ears, "best", False) and self.mode not in ("hold", "dictate") else ("", -99.0)
+        self.log("here", text=text if self.mode not in ("hold", "dictate") else "(not kept)", best=getattr(self.ears, "best", False), ms=round(1000 * (now - ended)), loud=round(self.ears.level, 3))
         if self.mode == "count":                        # what he says over its voice is most often the next number, so that is judged there
             if not self.rung(text, began):
                 self.host.count.listen(text, began)
@@ -1666,6 +1683,8 @@ class Session:
         """What the voice service wrote for the same words, if something that matters is different there. This PC's ears once
         made "40 sounds 12" of "47 times 12". Its words are a second behind, so they are usually in by the time the brain has an answer.
         Only for the request they belong to: compared with the next one they would be "better", and the last order ran again."""
+        if self.sure_of():
+            return None                         # ElevenLabs heard it, and knew what is on the screen
         end = time.perf_counter() + .5
         if goal != self.got_for[0]:
             return None
@@ -1818,6 +1837,13 @@ class Session:
             self.no_head()                      # it was not a request after all
 
     def sort_out(self, data):
+        best, wrote = self.sure_of(), None      # wrote: how the voice service had it, to find those words among its own
+        if best and words.truer(best, data["text"]):        # "Click Kubek" was "Click back" there, and that went back a page
+            self.log("truer", text=best, other=data["text"])
+            data, wrote = dict(data, text=best), set(words.clean(data["text"]))
+            if words.clean(best) == self.handed:
+                self.taken, self.kept, self.owed = len(self.turn), "", 0.0      # done already, from the right words
+                return
         text, self.owed = self.without(data["text"]), 0.0
         if self.played(text):
             self.taken, self.kept = len(self.turn), ""      # done with, or they would be passed on as missed once the video is over
@@ -1835,7 +1861,7 @@ class Session:
         n, alike = len(new), lambda part: difflib.SequenceMatcher(None, "".join(part), "".join(last)).ratio()
         if not more and last and 0 < n < len(said) and said[-n:] == new and alike(said[:-n]) > max(.75, alike(said)):
             more, last = True, said[:-n]        # the same, only written down a little differently this time
-        asked = set(said[len(last):] if more else said)
+        asked = wrote or set(said[len(last):] if more else said)
         if 2 * len(asked & set(new)) < len(asked) or not new:
             # These words were not just spoken: the voice is only asking again. Never run a request twice.
             self.log("repeat", text=text)
