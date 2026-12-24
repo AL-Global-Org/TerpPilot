@@ -120,7 +120,7 @@ def really():
 
 shutil.rmtree(AT, True); AT.mkdir(parents=True); start = time.time()
 pretended(); names()
-if os.environ.get("GITHUB_ACTIONS") == "true":
+if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
     really()
 shutil.rmtree(AT, True)
 print("all good" if not bad else f"{len(bad)} bad", f"after {time.time() - start:.1f} s"); sys.exit(bool(bad))
