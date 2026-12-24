@@ -264,6 +264,7 @@ WHOLE = re.compile(r"^\W*(?:(?:hey|ok|okay|terp|can you|could you|please|also|an
 AFTER_SEARCH = {"tell", "open", "click", "play", "read", "scroll", "what", "summarize", "explain", "give", "pick", "choose", "select"}
 
 
+HELD = "thewordsinquotes"
 QUOTED = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d')
 
 
@@ -467,8 +468,16 @@ def far_from(site, page, desktop):
     return far and (far[0], far[1]["id"])
 
 
+def held(text):
+    """The first words in quotes, taken out and kept as they are: what is to be found is no order, whatever it says."""
+    m = QUOTED.search(text)
+    exact = m and " ".join(m[0][1:-1].split())
+    return (f"{text[:m.start()]} {HELD} {text[m.end():]}", exact) if exact else (text, None)
+
+
 def hunt(text, page, look, tabs, recent, desktop):
     """Search where he is, in the page's own box, or on the site he named."""
+    text, exact = held(text)
     said = re.sub(r"^search (?:(?:in|on|into) (?:the |that |this )?search (?:bar|box|field)(?= \w)|(?:(?:the |that |this )?search )?(?:bar|box|field)(?= for ))", "search", plain(text))      # "search in the search bar for ..."
     said = re.sub(r"(?<=\w) (?:in|on|into) (?:the |that |this )?search (?:bar|box|field)$", "", said)
     m = HUNT.fullmatch(said)
@@ -476,7 +485,9 @@ def hunt(text, page, look, tabs, recent, desktop):
         return None
     what, site = next(g for g in (m[2], m[4], m[6], m[9]) if g), next((g for g in (m[1], m[3], m[5], m[7], m[8]) if g), None)
     what = re.sub(r"^(?:(?:um|uh|uhm) )+(?=\w)", "", what)
-    if re.fullmatch(r"(?:(?:the|this|that) )?search (?:bar|box|field)", what) or words.QUESTION.match(what) or len(what.split()) > 12 or NO_SEARCH.fullmatch(what) or words.trails(what) or words.trails(text):
+    if exact and HELD in what:
+        what = what.replace(HELD, exact)
+    elif re.fullmatch(r"(?:(?:the|this|that) )?search (?:bar|box|field)", what) or words.QUESTION.match(what) or len(what.split()) > 12 or NO_SEARCH.fullmatch(what) or words.trails(what) or words.trails(text):
         return None                                 # he wants an answer, not a page of results
     showing = next((t for t in tabs if t["selected"]), None)
     here = showing and next((s for s in ENGINES if s in SITES and re.search(SITES[s], showing["label"])), None)
@@ -495,6 +506,8 @@ def find(text, page, look=None, desktop=None):
     said = plain(text)
     look, tabs, web = look or (lambda: getattr(page, "body", [])), getattr(page, "tabs", ()), hasattr(page, "tap")
     recent = getattr(desktop, "seen", {})
+    if QUOTED.search(text) and HUNT.fullmatch(plain(held(text)[0])):
+        return hunt(text, page, look, tabs, recent, desktop)
     if desktop and spelled(text):
         return Reflex("go", spelled(text), spelled(text)[8:-1])
     site = site_alone(said)
