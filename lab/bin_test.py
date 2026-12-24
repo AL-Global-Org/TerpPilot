@@ -71,6 +71,8 @@ def pretended():
         put(key(drive), NukeOnDelete=0, MaxCapacity=1); check("on, and it fits", system.past_bin([one, two]) == "")
         said = refused(big); check("too big for it: refused, and it says how much fits", said and "only takes 1" in said and "I left it" in said, said)
         said = refused(str(AT / "some")); check("  a folder that is too big altogether", said and "only takes" in said and os.path.exists(small[0]), said)
+        link = AT / "small" / "over there"; link.parent.mkdir(exist_ok=True); subprocess.run(["cmd", "/c", "mklink", "/j", str(link), str(AT / "some")], check=True, stdout=subprocess.DEVNULL)
+        check("  a small folder with a link to it: only the link goes", system.past_bin([str(link.parent)]) == "" and system.past_bin([str(link)]) == "", system.past_bin([str(link.parent)])); os.rmdir(link)
         said = refused(*small); check("  two that are too big together", said and "I left them" in said, said)
         put(key(drive), NukeOnDelete=1, MaxCapacity=1000); said = refused(one, two); check("switched off for this drive: refused, and it says where to switch it on", said and "switched off for " + drive.upper() in said and "Properties" in said, said)
         put(key(drive), NukeOnDelete=0); put(TEST + "\\Policy", NoRecycleFiles=1); said = refused(one); check("switched off for the whole PC", said and "on this PC" in said, said)
@@ -79,6 +81,8 @@ def pretended():
 
 
 def names():
+    at = "Z:" + "\\papers\\"
+    check("a short name after its file has gone", all(system.short_for(at + a, at + b) == ok for a, b, ok in (("QUARTE~1.TXT", "Quarterly report.txt", True), ("QUARTE~1.TXT", "one.txt", False), ("quarterly report.txt", "quarterly report 2.txt", False), ("MY9B1C~1.DOC", "My long letter.docx", True))) and not system.short_for("Z:" + "\\other\\QUARTE~1.TXT", at + "Quarterly report.txt"))
     check("a drive that is not there", system.really_at(none := "Q:" + "\\no\\such.txt") == none, system.really_at(none))
     at = AT / "a folder with a long name"; f = file("a letter to my landlord.txt", at=at); buf = system.c.create_unicode_buffer(500)
     if not k.GetShortPathNameW(f, buf, 500) or "~" not in buf.value:
@@ -102,6 +106,7 @@ def really():
         at = Path(drive + NAME); one, big, was = file("one.txt", at=at), file("big.bin", 3_000_000, at), key(drive)
         got = way("on", one); check(f"{drive} in, and back again", got == "in", got)
         buf = system.c.create_unicode_buffer(500); k.GetShortPathNameW(one, buf, 500); got = way("short", buf.value); check(f"{drive} said with the short name {buf.value}", got == "in", got)
+        long = file("Quarterly report.txt", at=at); k.GetShortPathNameW(long, buf, 500); got = way("short itself", buf.value); check(f"{drive}   and {os.path.basename(buf.value)} comes back with its whole name", got == "in" and "Quarterly report.txt" in os.listdir(at), (got, os.listdir(at)))
         put(was, NukeOnDelete=1, MaxCapacity=1000); got = way("off", one); check(f"{drive} switched off: left where it is", got == "left", got)
         put(was, NukeOnDelete=0, MaxCapacity=2); got = way("small", big); check(f"{drive} too big: left where it is", got == "left", got); got = way("fits", one); check(f"{drive}   and what fits still goes in", got == "in", got)
         put(was, NukeOnDelete=0, MaxCapacity=1000)

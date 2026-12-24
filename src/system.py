@@ -852,9 +852,20 @@ def really_at(path):
     return os.path.join(os.path.realpath(folder), os.path.basename(buf.value) if k.GetLongPathNameW(path, buf, 33000) else name) if name else path
 
 
+def origin(note):
+    """Where the thing with this note was."""
+    return Path(note).read_bytes()[28:].decode("utf-16-le", "replace").split("\0")[0]
+
+
 def came_from(note):
-    """Where the thing with this note was, without case."""
-    return Path(note).read_bytes()[28:].decode("utf-16-le", "replace").split("\0")[0].casefold()
+    return origin(note).casefold()
+
+
+def short_for(short, name):
+    """Can QUARTE~1.TXT be the short name of quarterly report.txt? Once a file has gone, Windows no longer says."""
+    (at, a), (where, b) = os.path.split(short.casefold()), os.path.split(name.casefold())
+    (a, x), (b, y) = os.path.splitext(a), os.path.splitext(b)
+    return at == where and "~" in a and a[:2] == re.sub(r"[ .]", "", b)[:2] and x == y[:4]
 
 
 def bin_notes(drive, most=100, but=()):
@@ -893,7 +904,8 @@ def binned(path, name=None, since=0, notes=None):
     try:
         if name:
             note = Path(bin_folder(os.path.splitdrive(really_at(path))[0]), name)
-            return note if patient(lambda: came_from(note)) == really_at(path).casefold() else None
+            was, at = patient(lambda: came_from(note)), really_at(path).casefold()
+            return note if was == at or short_for(at, was) else None
         note = (bin_notes(os.path.splitdrive(really_at(path))[0], 5000) if notes is None else notes).get(really_at(path).casefold())
         return note if note and note.stat().st_mtime >= since else None
     except OSError as e:
@@ -904,10 +916,10 @@ def binned(path, name=None, since=0, notes=None):
 
 def unbin(path, note):
     """Back from the Recycle Bin to where it was, by its note. False when it is not in there any more, or something else has its place now."""
-    if note is None or os.path.lexists(path) or not os.path.lexists(thing := note.with_name("$R" + note.name[2:])):
+    if note is None or os.path.lexists(path) or not os.path.lexists(thing := note.with_name("$R" + note.name[2:])) or os.path.lexists(to := patient(lambda: origin(note))):
         return False
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    patient(lambda: os.rename(thing, really_at(path)))
+    os.makedirs(os.path.dirname(to), exist_ok=True)
+    patient(lambda: os.rename(thing, to))       # with its whole name, also when it was said with the short one
     with contextlib.suppress(OSError):          # it is back. A note without its thing shows nowhere
         patient(lambda: note.unlink(True), .3)
     shell.SHUpdateRecycleBinIcon()
@@ -942,15 +954,18 @@ def past_bin(paths):
 
 
 def weight(paths, most, wait=5):
-    """How much is in these files and folders. It stops when that is more than most, and after some seconds: Windows itself asks before it destroys what is too big."""
-    total, end = 0, time.monotonic() + wait
-    for p in paths:
-        for at, _, names in os.walk(p) if os.path.isdir(p) else [(os.path.dirname(p), [], [os.path.basename(p)])]:
-            for n in names:
-                with contextlib.suppress(OSError):
-                    total += os.path.getsize(os.path.join(at, n))
-            if total > most or time.monotonic() > end:
-                return total
+    """How much is in these files and folders. A link counts as nothing: only the link goes. It stops when that is more than most, and after some seconds: Windows itself asks before it destroys what is too big."""
+    total, end, left = 0, time.monotonic() + wait, [str(p) for p in paths]
+    while left and total <= most and time.monotonic() < end:
+        p = left.pop()
+        with contextlib.suppress(OSError):
+            s = os.lstat(p)
+            if s.st_reparse_tag in (0xA0000003, 0xA000000C):         # to a folder, or to a file
+                continue
+            if s.st_file_attributes & 16:
+                left += (e.path for e in os.scandir(p))
+            else:
+                total += s.st_size
     return total
 
 
