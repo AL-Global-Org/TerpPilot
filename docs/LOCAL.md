@@ -103,7 +103,7 @@ Without `--quiet` it writes all it is given into its window. The first sentence 
 
 **Others that were tried:** [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) (voices, port 8880) and [Speaches](https://github.com/speaches-ai/speaches) (voices and ears, port 8000), both in Docker. Anything else that answers like OpenAI's `/v1/audio/speech` or `/v1/audio/transcriptions` should work, if it can send the voice as WAV.
 
-**On another PC:** start it there so that your network can reach it, type its address on the settings page and press **Find**. What you say or hear then travels over your network without encryption, unless the address begins with https. A server that wants a password does not work yet.
+**On another PC:** start it there so that your network can reach it, type its address on the settings page and press **Find**. What you say or hear then travels over your network without encryption, unless the address begins with https. A server that wants a password does not work yet. What it writes down counts as your words, also as your yes: [who can say yes](SAFETY.md#what-needs-your-yes).
 
 **When it is off,** this PC's own voice and ears take over with that very sentence, and TerpPilot tells you once. It looks every 20 seconds whether the server is back.
 
@@ -150,7 +150,7 @@ You can mix. A local brain with ChatGPT's live voice sounds better and keeps you
 | It says done, but it is not | Too small a model, or thinking is off and yours needs it. Delete the `effort` line, or go one size up |
 | It mishears you | `install.cmd -Keep -Gpu on` with an NVIDIA card, or `use = "large"` under `[ears]` |
 | "Your speech server ... does not work" | The rest of that sentence says why. This PC does it meanwhile, and nothing is lost. Start the server again, and it goes back by itself |
-| The graphics card holds this PC's speech model as well | The start phrase, and "tell me when they say my name", listen all the time. That is always done here and never sent to a server |
+| The graphics card holds this PC's speech model as well | The start phrase, and "tell me when they say my name", listen all the time. That is always done here and never sent to a server. Once loaded for that, it stays until TerpPilot is started again |
 | Your speech server is not on the settings page | Only the usual ports on this PC are looked at. Type its address there and press **Find** |
 | It starts in the middle of your sentence | When the brain is ready, a good third of a second of quiet after a whole sentence is enough, otherwise it is half a second. When something is missing ("send the invoice") or more is likely to come it waits longer, up to three seconds, and after two long pauses it waits longer for you in general. Just go on: what you add counts as a change |
 | Diagrams come out empty or odd | They are the hardest thing it does. Give `[thinker]` a bigger model |
