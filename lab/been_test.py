@@ -46,11 +46,22 @@ for goal in GO: check(f"an address can prove it: {goal}", L.only_goes(goal))
 for goal in DO: check(f"an address cannot: {goal}", not L.only_goes(goal))
 
 
+# ---- Notepad++ is not Notepad: with both open, "close Notepad++" closed the other one
+import desktop, native, reflex
+D = desktop.Desktop.__new__(desktop.Desktop); both = [dict(window_id=1, app_name="Notepad.exe", title="Untitled - Notepad"), dict(window_id=2, app_name="notepad++.exe", title="new 1 - Notepad++")]; now = list(both)
+D.windows, D.apps, titles, native.titles = lambda: now, {desktop.plain(n): dict(name=n) for n in ("Notepad", "Notepad++", "7-Zip File Manager")}, native.titles, lambda: []
+closes = lambda said: (r := reflex.find(said, NS(at=dict(window_id=9), url="", tabs=[], body=[], tap=lambda: None), desktop=D)) and r.kind == "close" and r.value["window_id"]
+for said, want in (("close Notepad++", 2), ("close Notepad", 1), ("Close notepad plus plus.", 2)): check(f"{said} closes window {want}", closes(said) == want, closes(said))
+now[:] = both[:1]; check("close Notepad++ with only Notepad open: nothing is closed", not closes("close Notepad++"), closes("close Notepad++"))
+now[:] = both[1:]; check("and the other way round", not closes("close Notepad"), closes("close Notepad"))
+check("both are apps of their own", len(D.apps) == 3 and D.has("Notepad++") and D.has("notepad plus plus") and D.has("notepad")); native.titles = titles
+
+
 # ---- whole requests, with a model that says "done" and never what one should see
 A, B, SIGN_IN = "https://a.example/1", "https://a.example/2", "https://a.example/login?next=2"
 def run(goal, steps, say, quick=0):
     """steps: where each press leads to, or None. Gives how it came out."""
-    first = [f'{{"do":"click","id":{1 if to is None else 2}}}\n' for to in steps]; leads, asked = list(steps), []
+    first = [f'{{"do":"go","url":"{to[1]}"}}\n' if isinstance(to, tuple) else f'{{"do":"click","id":{1 if to is None else 2}}}\n' for to in steps]; leads, asked = [to for to in steps if not isinstance(to, tuple)], []
     def ask(text, on_text=None, picture=None):
         for line in (first if not asked else []) + [f'{{"do":"done","say":"{say}"}}\n']: on_text(line)
         asked.append(text); return dict(final="", text="")
@@ -64,7 +75,7 @@ def run(goal, steps, say, quick=0):
         M.landed(); M.leads = object.__new__(proof.Press); M.leads.url = w.url
         w.url = leads.pop(0) or w.url; M.steps.append(dict(step, ms=1))
     M.reflex, M.act = reflex, act
-    r = M.run(goal, win, 6, NS(describe=lambda w: "", current=lambda: None), []); return r["status"], r["say"]
+    r = M.run(goal, win, 6, NS(describe=lambda w: "", current=lambda: None, go=lambda url, front, w: setattr(win, "url", url) or win), []); return r["status"], r["say"]
 for name, want, *how in (
     ("a link that led there", "done", "open the next one", [B], "Here it is."),
     ("the quick half and then a link", "done", "open YouTube and play the first one", [B], "It is playing.", 1),
@@ -72,6 +83,8 @@ for name, want, *how in (
     ("only the quick half was done", "unproven", "open YouTube and like the video", [], "I liked the video.", 1),
     ("only the quick half was done, and the rest is an opening too", "unproven", "open YouTube and play the first one", [], "It is playing.", 1),
     ("a press that led nowhere, and one that did", "unproven", "click on that and open the next one", [None, B], "I did both."),
+    ("a press that led nowhere, and then a page of its own", "unproven", "click on that and go to a.example/2", [None, ("go", B)], "I did both."),
+    ("a link that led there, and then a page of its own", "done", "open the next one and go to a.example/1", [B, ("go", A)], "I did both."),
     ("the settings are open, and nothing in them was touched", "unproven", "open the settings and turn on dark mode", [B], "Dark mode is on."),
     ("it wanted a sign-in", "unproven", "open my feed", [SIGN_IN], "Your feed is open."),
     ("a thing no address tells", "unproven", "follow this channel", [B], "You follow it now.")):

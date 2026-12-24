@@ -125,6 +125,12 @@ class Scribe:
         if p:
             p["job"].cancel()
 
+    def speaks(self, language):
+        """Another language. It is said when the line is opened, so there will be a new one."""
+        self.drop()
+        self.language = language
+        asyncio.run_coroutine_threadsafe(self.hang_up(), self.loop)
+
     def close(self):
         self.drop()
         asyncio.run_coroutine_threadsafe(self.hang_up(), self.loop).add_done_callback(lambda _: self.loop.call_soon_threadsafe(self.loop.stop))

@@ -98,6 +98,12 @@ try:
     H.yes = True; said, step = ask("find duplicate pictures"); now = tree()
     check("a yes: exactly those 40 are gone, the first ones stay", len(now) == 460 and all(f"Pictures\\Trip\\first {g}.png" in now for g in range(10)) and "Done: 40 files in the Recycle Bin" in said, (len(now), said))
     check("they are in the Recycle Bin, and he is told that this frees nothing yet", len([p for p in system.bin_notes(ROOT.drive, 5000) if p.startswith(str(D).casefold())]) == 40 and "once you empty the bin" in said)
+    real, gone = Path.read_bytes, []
+    def vanishes(p):                        # another program takes one note out between the look into the bin and the reading
+        if p.name.startswith("$I") and not gone: gone.append(p); raise FileNotFoundError(str(p))
+        return real(p)
+    Path.read_bytes = vanishes; left = [p for p in system.bin_notes(ROOT.drive, 5000) if p.startswith(str(D).casefold())]; Path.read_bytes = real
+    check("one that leaves the bin at this moment hides none of the others", len(left) >= 39 and gone, len(left))
     check("the words are told as they are, by voice as well", H.terppilot.report == said and step["aloud"] and step.get("book"))
     back(); check("one undo: 40 of 40 are back, byte for byte", tree() == was)
     check("the second look says there is nothing", (ask("find duplicate pictures"), "none is there twice" in ask("find duplicate pictures")[0])[1]); back(); check("and that comes back as well", tree() == was)

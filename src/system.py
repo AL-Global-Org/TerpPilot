@@ -831,9 +831,15 @@ def bin_notes(drive, most=100):
     me = s.ConvertSidToStringSid(s.GetTokenInformation(s.OpenProcessToken(win32api.GetCurrentProcess(), 8), s.TokenUser)[0])
     try:
         notes = sorted((e for e in os.scandir(os.path.join(drive + "\\", "$Recycle.Bin", me)) if e.name.startswith("$I")), key=lambda e: -e.stat().st_mtime)[:most]
-        return {Path(e.path).read_bytes()[28:].decode("utf-16-le", "replace").split("\0")[0].casefold(): Path(e.path) for e in reversed(notes)}      # the newest wins
     except OSError:
         return {}
+    found = {}
+    for e in reversed(notes):                   # the newest wins
+        try:
+            found[Path(e.path).read_bytes()[28:].decode("utf-16-le", "replace").split("\0")[0].casefold()] = Path(e.path)
+        except OSError:                         # another program took this one out just now: the others are still there
+            pass
+    return found
 
 
 def binned(path):

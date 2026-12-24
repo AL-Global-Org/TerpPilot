@@ -101,6 +101,14 @@ def say():
 check("ears: ElevenLabs' words", (g := say()) == [("Click Kubek.", True)], g)
 tone = np.concatenate((tone, np.zeros(512 * 5, np.float32), tone)); seen.clear(); check("ears: a small gap in a word stays with ElevenLabs, and all of it is sent", (g := say()) == [("Click Kubek.", True)] and [x for x in seen if x[0] == "sound"][-1][1] > len(tone) * 2, g)
 e.here = lambda: True; seen.clear(); check("ears: after \"hold on a second\" nothing he says leaves this PC", (g := say()) == [("local words", False)] and not seen, (g, seen)); e.here = lambda: False
+import tongue
+lines = lambda: [x[2].get("language_code") for x in seen if x[0] == "open"]; other = []; ears.read = lambda model, what, names=None: other and setattr(tongue, "code", other[0]) or "local words"
+broken, tone = tone, tone[:19200]; tongue.use("any"); seen.clear(); check("ears: any language, and he goes on in the same one", (g := say()) == [("Click Kubek.", True)] and not lines(), g)
+other.append("de"); check("ears: now he speaks another one. ElevenLabs wrote that down as English, so this PC's words count", (g := say()) == [("local words", False)], g)
+other[0] = "fr"; e.longest = 16000; check("ears: a long sentence in a third one: not half of it, the live voice hears that", (g := say()) == [] and e.far.language == "fr", (g, e.far.language)); e.longest = ears.LONGEST; other[0] = "de"; say()
+seen.clear(); check("ears: from then on ElevenLabs is asked in that language, on a new line", (g := say()) == [("Click Kubek.", True)] and lines() == ["de"], (g, lines()))
+other.clear(); tongue.use("es"); e.other = True; e.change(); seen.clear(); check("ears: from one language to the next in the settings", (g := say()) == [("Click Kubek.", True)] and lines() == ["es"], (g, lines()))
+tongue.use("en"); e.other = False; e.change(); tone = broken
 told = []; e.tell = lambda text, bad: told.append((text, bad)); mode["way"] = "silent"; check("ears: no answer, this PC's model", (g := say()) == [("local words", False)], g)
 say(); mode["way"] = "good"; say(); check("ears: he is told once that it does not answer, and once that it does", told == [("ElevenLabs does not answer. This PC listens by itself meanwhile", "ElevenLabs"), ("ElevenLabs listens again", "")], told)
 far = e.far; line = far.line[0]; e.close(); end = time.time() + 5
@@ -110,15 +118,16 @@ check("ears: other ears take over, and the line to ElevenLabs is closed", e.far 
 # which names go along: those of the window in front, and none of what he keeps private
 import desktop, likely, privacy, tempfile
 folder = tempfile.TemporaryDirectory(); lst = Path(folder.name) / "private.txt"; lst.write_text("chase\n", "utf-8"); privacy.names, was = privacy.Names(lst), privacy.names
-page.modern, page.labels, at, privacy.program = lambda hwnd: True, lambda hwnd: list(at["names"]), dict(names=["Kubek", "Chase Online", page.Typed("typed by him")], url="https://songs.example/"), lambda pid: "chrome.exe"
+page.modern, at, privacy.program = lambda hwnd: True, dict(names=["Kubek", "Chase Online", page.Typed("typed by him")], url="https://songs.example/"), lambda pid: "chrome.exe"
+page.labels = lambda hwnd, inside=False: at["names"] + ([] if inside else ["Account overview", "Money folder"])         # the browser around the page: another tab and a bookmark
 page.address = lambda hwnd: at["url"] if not at.get("next") else at["next"].pop(0)
 class Desk:
-    front, shown, private = 7, (), desktop.Desktop.private
-    def names(s, front): s.shown = page.labels(front); return list(s.shown)
+    front, private, inside = 7, desktop.Desktop.private, desktop.Desktop.inside
+    def names(s, front): return page.labels(front)
 def named(far=True, **k):
     at.update(k); a = likely.Around(Desk()); a.far = far; a.look(); time.sleep(.05); got = a.hints(); at.pop("next", None); return got
 own = ["TerpPilot", "Terp"]
-check("names: those on the page, and no tab of a private site", named() == own + ["Kubek"], named())
+check("names: those on the page, none of a private site that is linked there, and none of other tabs or bookmarks", named() == own + ["Kubek"], named())
 check("names: none of a private site", named(url="https://secure.chase.com/accounts") == own, named())
 check("names: none of a password manager's page", named(url="https://vault.bitwarden.com/#/vault") == own, named())
 check("names: none of a page that does not say where it is", named(url="") == own, named())
@@ -136,6 +145,14 @@ def breaks(model, what, names=None):
     return "local words"
 ears.read = breaks; e = n; say(); check("ears: a model that breaks is loaded again", loads == ["auto", "auto"] and e.model, (loads, e.failed))
 mode["way"] = "silent"; n = ears.Ears(lambda *a: None, None, want=dict(use="elevenlabs", device="auto")); n.up.wait(5); check("ears: with nobody to tell it hears all the same", bool(n.model), n.failed)
+
+# the model beside it is the best one on this PC: a setup for the processor has only small.en
+import light
+was, light.whisper = light.whisper, lambda *a: Fake(download_model=lambda name, **k: name in here or 1 / 0)
+from types import SimpleNamespace as Fake
+for here, use, device, want in ((["small.en"], "auto", "cpu", "small.en"), (["base.en", "small.en"], "auto", "cpu", "base.en"), (["distil-large-v3", "base.en"], "auto", "gpu", "distil-large-v3"), (["small.en"], "auto", "gpu", "small.en"), ([], "auto", "cpu", "base.en"), ([], "tiny", "cpu", "tiny.en")):
+    check(f"model: {use} on the {device} with {here}: {want}", ears.whisper(use, device) == want, ears.whisper(use, device))
+light.whisper = was
 
 # chosen in the settings: the key is tried first, and the names on his screen go over to the new ears
 import choices, parts

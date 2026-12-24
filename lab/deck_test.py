@@ -151,6 +151,8 @@ def on_a_page():
         return why, f"{1000 * (time.perf_counter() - t):.0f} ms {why} {js('S.log')}"
     try:
         w = page.Page(hands, web.pid, web.hwnd, None, None); d = deck.deck(w); check("it sees the video and that it plays", d and d.playing)
+        whole, start = page.labels(web.hwnd), time.perf_counter(); inside = page.labels(web.hwnd, inside=True); took = 1000 * (time.perf_counter() - start); frame = [x for x in whole if x not in inside]
+        check("names for ears that are not on this PC: those of the page, and none of its tabs or of the browser around it", "text" in inside and any("One - YouTube" in x for x in frame) and not any("One - YouTube" in x for x in inside) and len(frame) > 5, f"{took:.0f} ms {inside} not {frame}")
         others = deck.others; deck.others = lambda w: (x for x in others(w) if x.window.at["window_id"] == web.hwnd)
         for act, plays in (("pause", False), ("play", True)) * 3:
             why, note = do(act, w); check(f"{act}: the page did it", not why and js("S.plays()") is plays, note)

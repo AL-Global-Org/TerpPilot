@@ -28,7 +28,8 @@ HIDDEN = {"cua-driver.exe", "textinputhost.exe", "shellexperiencehost.exe", "sea
 
 
 def plain(name):
-    return re.sub(r"[^a-z0-9]+", " ", re.sub(r"\.exe$", "", name.casefold())).strip()
+    """Notepad++ is not Notepad, and "notepad plus plus" is what he says for it."""
+    return re.sub(r"[^a-z0-9]+", " ", words.pluses(re.sub(r"\.exe$", "", name.casefold()))).strip()
 
 
 def looked(window):
@@ -142,10 +143,13 @@ class Desktop:
         url = page.address(hwnd) if page.modern(hwnd) else None
         return url == "" or bool(privacy.names.shut(hwnd, url))
 
+    def inside(self, front):
+        """Only what the page or the window in front shows itself: for ears that are not on this PC, see scribe.py."""
+        return page.labels(front, inside=True) if front else []
+
     def names(self, front):
         """The words he may be about to say: what the window in front shows, then the other windows and their tabs, then the apps he could open."""
-        self.shown = page.labels(front) if front else []        # only this window: for ears that are not on this PC, see scribe.py
-        out, others = list(self.shown), [x for x in native.titles() if x[0] != front and self.allowed(x[1])][:30]
+        out, others = page.labels(front) if front else [], [x for x in native.titles() if x[0] != front and self.allowed(x[1])][:30]
         out += [page.tab_name(title) for _, _, title in others]
         for hwnd in [h for h, _, _ in others if page.modern(h)][:4]:
             out += [t["label"] for t in page.tabs(hwnd)[:40]]

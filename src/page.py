@@ -194,12 +194,18 @@ class Typed(str):
     typed = True
 
 
-def labels(window_id, most=700):
-    """Only the names of what is visible in any window, its tabs included, and what stands in its boxes. Never what is in a password box."""
+def labels(window_id, most=700, inside=False):
+    """Only the names of what is visible in any window, its tabs included, and what stands in its boxes. Never what is in a password box.
+    inside: of a browser only the page, without the names of other tabs, groups and bookmarks. Nobody can tell what sites those belong to."""
     if gaming.closed(window_id):
         return []
     a = client()
-    found = a.ElementFromHandle(window_id).FindAllBuildCache(4, a.visible, a.wanted)
+    root = a.ElementFromHandle(window_id)
+    if inside and modern(window_id):
+        root = showing(root, window_id) or (root if not tabs(window_id) else None)
+        if not root:
+            return []
+    found = root.FindAllBuildCache(4, a.visible, a.wanted)
     out = []
     for i in range(min(found.Length, most)):
         e = found.GetElement(i)

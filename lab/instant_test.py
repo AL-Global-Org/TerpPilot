@@ -66,6 +66,16 @@ check("Search by itself is no half sentence", not words.trails("Search.") and no
 check("a place that begins with Google is no search", at_once("Google Maps") == [("go", reflex.HOMES["google maps"])], at_once("Google Maps"))
 for text, what in {"search for lofi hip hop": "lofi hip hop", "search YouTube for lofi": "lofi", "search up lofi": "lofi", "search lofi on YouTube": "lofi", "google best pizza in miami": "best pizza in miami", "look for youtube": "youtube", "search for up the hill": "up the hill", "search for this is america": "this is america"}.items():
     got = at_once(text); check("a real search is still one: " + text, got[0] and got[0][0] in ("search", "site") and got[0][1].endswith("results for " + what), got)
+class Wiki(Page):
+    tabs = [tab(20, "Cat - Wikipedia", True), tab(22, "Home / X")]; url = "https://en.wikipedia.org/wiki/Cat"
+for page_, name in ((Page, "YouTube"), (Wiki, "Wikipedia")):
+    got = at_once("Look up Alan Turing.", page_); check("look up searches on " + name, got[0] and got[0] == ("search", "results for alan turing"), got)
+for text in ("Look up Alan Turing.", "look up what a tide is"): check("elsewhere it can be a question: " + text, at_once(text, Elsewhere) == [None], at_once(text, Elsewhere))
+for text in ("look up what a tide is", "look it up"): check("no search on YouTube: " + text, at_once(text) == [None], at_once(text))
+for text in ("Skip.", "skip it", "Skip this", "skip that one"): check("on a video an advert goes first: " + text, at_once(text) == [("pc", "skipped")], at_once(text))
+check("skip the ad", at_once("Skip the ad.") == [("pc", "skipped the ad")], at_once("Skip the ad."))
+for text in ("skip this video", "next video"): check("the next video, advert or not: " + text, at_once(text) == [("pc", "next")], at_once(text))
+for text in ("Skip.", "skip this"): check("anywhere else the next song: " + text, at_once(text, Elsewhere) == [("pc", "next")], at_once(text, Elsewhere))
 for text in ("go to you", "Thanks. Can you go to You", "go to up", "open it", "switch to that", "go to look"):
     check("no tab for a common word: " + text, at_once(text, d=None)[0] is None, at_once(text))
 check("a tab by its real name", at_once("go to the Things to look up tab") == [("tab", "Things to look up")], at_once("go to the Things to look up tab"))

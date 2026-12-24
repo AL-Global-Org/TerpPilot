@@ -49,6 +49,20 @@ def many(use="auto", device="auto"):
             pass
 
 
+def whisper(use, device):
+    """The model for English: the one asked for. For "auto" the best one on this PC: with ElevenLabs, or after another choice, that need not be the usual one."""
+    if use in MODELS:
+        return MODELS[use]
+    usual = ("base.en", "small.en", "tiny.en") if device == "cpu" else ("distil-large-v3", "small.en", "base.en", "tiny.en")
+    for name in usual:
+        try:
+            light.whisper().download_model(name, local_files_only=True)
+            return name
+        except Exception:                   # not here
+            pass
+    return usual[0]
+
+
 def load(use="auto", device="auto", other=False, want=None, tell=None):
     """auto: the large model on a graphics card, a small one without. Only models that are already on this PC are used; nothing is downloaded here.
     other: he does not speak English, or not only.
@@ -78,13 +92,13 @@ def load(use="auto", device="auto", other=False, want=None, tell=None):
     try:
         if device == "cpu":
             raise RuntimeError("not on the graphics card")
-        model = WhisperModel(many(use) if other else MODELS.get(use, MODELS["large"]), device="cuda", compute_type="float16")
+        model = WhisperModel(many(use) if other else whisper(use, "gpu"), device="cuda", compute_type="float16")
         model.many = other
         read(model, np.zeros(RATE, np.float32))
     except Exception:
         if device == "gpu":
             raise
-        model = WhisperModel((many(use, "cpu") or many(use)) if other else MODELS.get(use, "base.en"), device="cpu", compute_type="int8", cpu_threads=6)
+        model = WhisperModel((many(use, "cpu") or many(use)) if other else whisper(use, "cpu"), device="cpu", compute_type="int8", cpu_threads=6)
         model.many = other
     try:
         model.judge = Judge(model)
@@ -194,6 +208,8 @@ class Ears:
 
     def change(self):
         """He chose another language. English has a model of its own, all others share one."""
+        if self.far and self.far.language != (tongue.code or "en"):
+            self.far.speaks(tongue.code or "en")
         if self.other == (tongue.pick != "en"):
             return
         self.other = not self.other
@@ -344,12 +360,19 @@ class Ears:
                         tell(lambda: setattr(self, "sure", float(self.ending(np.concatenate(phrase)))))
                     fits = self.whole or len(phrase) * FRAME <= self.longest
                     said = self.far.end() if self.far else None       # that one is good at long sentences as well
+                    mine = None
+                    if self.far and tongue.pick == "any":             # only this PC tells which language that was
+                        mine = words_in(np.concatenate(phrase)[:None if fits else self.longest], self.names)
+                        mine = mine if fits else ""
+                        if tongue.code != self.far.language:
+                            self.far.speaks(tongue.code)
+                            said = None                               # it was written down in the wrong one
                     self.best = said is not None
                     if self.far and self.far.trouble() != missing:
                         missing = self.far.trouble()
                         if self.tell:
                             tell(self.tell, f"{missing}. This PC listens by itself meanwhile" if missing else "ElevenLabs listens again", missing and "ElevenLabs")
-                    text = clean(said) if self.best else words_in(np.concatenate(phrase), self.names) if fits else ""
+                    text = clean(said) if self.best else mine if mine is not None else words_in(np.concatenate(phrase), self.names) if fits else ""
                     if text and burst and quiet == READ and len(phrase) - burst < 48:     # a short "stop" right on top of its own voice: read by itself as well
                         last = words_in(np.concatenate(phrase[max(0, burst - 5):]))
                         if words.quiets(last):

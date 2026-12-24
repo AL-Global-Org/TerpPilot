@@ -412,8 +412,8 @@ class Programs:
             known = name and forms(name) & KNOWN.keys()
             sure = act != "update" and not (act == "remove" and m and m[4])          # "update the spreadsheet" is no program, and "delete the report from my PC" is a file
             if known or name and sure and len(name.split()) < 6 and not OTHER.search(name):
-                his = re.search(r"[\W_]+".join(map(re.escape, name.split())) + r"[+#]*", text, re.I)
-                return Sure(do="program", act=act, name=his[0] if his else name, loose="install" not in t, more=True)
+                his = re.search(r"[\W_]+".join(map(re.escape, name.split())) + r"[+#]*", words.pluses(text), re.I)
+                return Sure(do="program", act=act, name=re.sub(r"(?i) plus plus\b", "++", his[0] if his else name), loose="install" not in t, more=True)
         return None
 
     def around(self):

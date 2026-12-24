@@ -198,7 +198,7 @@ def lasting(seconds):
 
 def plain(text):
     """The command without the politeness around it, and without a false start."""
-    text = re.sub(r"\bvolume (?:but|too|two) (?=\w)", "volume to ", " ".join(words.clean(text)))        # how "volume to 30" is often misheard
+    text = re.sub(r"\bvolume (?:but|too|two) (?=\w)", "volume to ", " ".join(words.clean(words.pluses(text))))        # how "volume to 30" is often misheard
     text = START.sub("", ASKED.sub("", text) + " ").strip()
     while AGAIN.match(text):
         text = text[AGAIN.match(text).end():]
@@ -553,6 +553,8 @@ def find(text, page, look=None, desktop=None):
         return r if r and not (r.kind == "tab" and r.value["selected"]) else None
     if HUNT.fullmatch(said):
         return hunt(text, page, look, tabs, recent, desktop)
+    if said.startswith("look up ") and (r := hunt(text, page, look, tabs, recent, desktop)):
+        return r                                    # on YouTube and Wikipedia. Elsewhere it goes on
     moving = web and bool(getattr(desktop, "rolling", lambda: False)())
     if web and rolls(said):
         way = "up" if re.search(r"\bup\b", said) else "down"
@@ -570,6 +572,11 @@ def find(text, page, look=None, desktop=None):
     m = PACE.fullmatch(said)
     if m:
         return Reflex("pace", "slower" if "slow" in said else "faster", "slower" if "slow" in said else "faster") if moving else None
+    def filming():                              # which page it is, is only known once it has been read
+        look()
+        return re.search(r"youtube\.com/(?:watch|live/)", getattr(page, "url", "") or "")
+    if web and (skips := SKIP_IT.fullmatch(said)) and filming():       # before the key for the next song: "skip" means the advert while one runs
+        return Reflex("pc", dict(act="next", skips="ad" if skips["ad"] else "any"), "skipped the ad" if skips["ad"] else "skipped")
     for rule, kind, value in FIXED:
         if rule.fullmatch(said):
             if kind == "next tab":
@@ -582,12 +589,7 @@ def find(text, page, look=None, desktop=None):
             if kind == "pc" and value in ("louder", "quieter", "mute", "unmute") and ALL_SOUND.search(said):
                 return Reflex("pc", dict(act=value, of="pc"), value)
             return Reflex(kind, value, f"scrolled {'to the ' * (value in ('top', 'bottom'))}{value}" if kind == "scroll" else value or dict(full="full screen", unfull="normal size").get(kind, kind))
-    film = web and bool(PLAY_IT.fullmatch(said) or NEXT_ONE.fullmatch(said) or SKIP_IT.fullmatch(said) or moves(said))
-    if film:                                    # which page it is, is only known once it has been read
-        look()
-        film = re.search(r"youtube\.com/(?:watch|live/)", getattr(page, "url", "") or "")
-    if film and (skips := SKIP_IT.fullmatch(said)):
-        return Reflex("pc", dict(act="next", skips="ad" if skips["ad"] else "any"), "skipped the ad" if skips["ad"] else "skipped")
+    film = web and bool(PLAY_IT.fullmatch(said) or NEXT_ONE.fullmatch(said) or moves(said)) and filming()
     if film and (PLAY_IT.fullmatch(said) or NEXT_ONE.fullmatch(said)):
         return Reflex("pc", "play" if PLAY_IT.fullmatch(said) else "next", "play" if PLAY_IT.fullmatch(said) else "next video")
     if film and (to := moves(said)):

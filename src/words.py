@@ -351,6 +351,11 @@ def stem(text):
     return [x[:-1] if re.search(r"\w\w[^\W_s]s$", x) else x for x in str(text).casefold().replace("’", "'").split()]
 
 
+def pluses(text):
+    """Notepad++, C++: without this, "close Notepad++" is "close notepad", and that is another program."""
+    return re.sub(r"(?<=\w)\+\+(?!\w)", " plus plus", text)
+
+
 def clean(text):
     text = text.casefold().replace("’", "'")
     if not text.isascii():                  # letters of every script stay, and the marks that belong to them

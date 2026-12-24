@@ -269,7 +269,7 @@ class Session:
         self.pictures, self.terppilot = 0, None
         self.host = Host(self).load()
         self.names = self.ears.names = Around(self.desktop, self.own_words, lambda: self.pending or self.mode == "hold")      # a yes or a no is heard without any help
-        self.ears.here = lambda: self.mode == "hold"
+        self.ears.here = lambda: self.mode in ("hold", "dictate")
         threading.Thread(target=self.rehearse, daemon=True).start()
         self.voice, up, broke = speech.make(self.on_voice, push), {}, {}
 
