@@ -24,6 +24,9 @@ def jobs(names):
     return [" ".join(s[1]) for s in share]
 
 
+TEMP = os.path.realpath(os.environ.get("TEMP") or ".")         # on GitHub it is said with a short name, RUNNER~1, and a test that compares paths would not know its own files
+
+
 def about():
     """What it runs on: a small screen, a slow PC or another driver explains many a FAIL."""
     import ctypes
@@ -36,7 +39,7 @@ def about():
 def once(name):
     """(is it good, the lines that say what is not, seconds)"""
     start = time.time()
-    p = subprocess.Popen([sys.executable, str(check.LAB / "aside.py"), str(check.LAB / f"{name}_test.py")], cwd=check.TOP, env=dict(os.environ, TERPPILOT_LAB="hidden"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.Popen([sys.executable, str(check.LAB / "aside.py"), str(check.LAB / f"{name}_test.py")], cwd=check.TOP, env=dict(os.environ, TERPPILOT_LAB="hidden", TEMP=TEMP, TMP=TEMP), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     try:
         said, good = p.communicate(timeout=LIMIT)[0], p.returncode == 0
     except subprocess.TimeoutExpired:

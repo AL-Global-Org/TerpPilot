@@ -4,10 +4,12 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.15
 
-Right-click menus work again with the newest Cua Driver, the program that does TerpPilot's clicking and typing. And there are scores for one more model at home, Inkling 2 Mini, and for Muse-Glimmer 1.5 on the 48 jobs, in [docs/MODELS.md](docs/MODELS.md).
+Deleting never goes past the Recycle Bin any more, and right-click menus work again with the newest Cua Driver, the program that does TerpPilot's clicking and typing. And there are scores for one more model at home, Inkling 2 Mini, and for Muse-Glimmer 1.5 on the 48 jobs, in [docs/MODELS.md](docs/MODELS.md).
 
 ### Fixed
 
+- **Nothing is deleted for good any more when the Recycle Bin is switched off.** You can tell Windows for each drive not to use its Recycle Bin. TerpPilot asked "Move photo.png to the Recycle Bin?", and with that setting Windows then destroyed the file without a word. TerpPilot only noticed afterwards that it was not in the bin. Now it looks first, leaves the file where it is and tells you why, before it asks anything. The same goes for tidying, for old copies, for a file that would be replaced, and for what agents delete. If something is bigger than the bin may get, it stays as well.
+- "Undo that" brings a deleted file back also when its folder is really on another drive, through a link, or was said with a short name such as `RUNNER~1`. Before, TerpPilot did not find it in the Recycle Bin, although it was there.
 - **Right-click menus work with Cua Driver 0.86.** That version came out on December 24, 20:37 UTC, and dropped four commands that TerpPilot used. Whoever installed TerpPilot after that has it: anything in a right-click menu ended in "no reviewed risk classification", and so did shortcuts in programs that only listen to them while they are in front. TerpPilot now asks for the same things the new way where the old one is gone. With an older Cua Driver nothing changes.
 - **A new version of Cua Driver no longer reaches you overnight.** The installer took whatever was newest that day. Now it takes 0.85.0, the one TerpPilot was tested with, and the newest only if that one cannot be had. A Cua Driver that you have already stays as it is.
 - The check at the end of the installation, `src\doctor.py`, says which Cua Driver you have.
