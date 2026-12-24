@@ -410,7 +410,9 @@ class Guard:
             same = lambda: (window.rows.get(step.get("id")) or {}).get("label")
             was = same()
             window.read()
-            if same() != was or do == "set" and (at := window.rows.get((window.rows.get(step.get("id")) or {}).get("parent_index"))) and at["role"] == "DataItem" and at.get("label") != self.cell or not in_table(self.cell, self.goal(), list(window.rows.values())):          # also when a box that opened has moved the numbers
+            if self.astray(step, window.rows):
+                raise self.stop(f"that would be written into another row of the table than {json.dumps(self.cell, ensure_ascii=False)}, which you clicked. Nothing was changed yet. This is how it is now")
+            if same() != was or not in_table(self.cell, self.goal(), list(window.rows.values())):          # also when a box that opened has moved the numbers
                 raise self.stop("the table has changed since you clicked, so nothing was changed yet. This is how it is now")
             rows, row = window.rows, window.rows.get(step.get("id")) if do == "set" else None
             self.cell = "" if do in ("set", "type") else self.cell      # written into, and that alone can sort it anew
@@ -428,6 +430,13 @@ class Guard:
         if do in ("click", "menu", "key"):
             self.unsaved = ""
         return True
+
+    def astray(self, step, rows):
+        """Would this be written into another row of the table than the one that was clicked? It goes into the control with that number, or into the box that is open in a cell."""
+        line = {h + n: n for n, x in table(list(rows.values()))[1].items() for h in x}
+        inside = lambda r: rows.get(r.get("parent_index")) if r and r["role"] == "Edit" else None
+        to = rows.get(step.get("id")) if step["do"] == "set" else next((r for r in rows.values() if inside(r) and inside(r)["role"] == "DataItem"), None)
+        return line.get(((inside(to) or to) if to else {}).get("label"), line.get(self.cell)) != line.get(self.cell)
 
     def named(self, step, rows):
         """Does the control with this id have this name? If not, but exactly one other does, that is the one that was meant."""
