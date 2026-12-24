@@ -74,13 +74,15 @@ def tops():
 
 
 def file_window(h):
-    """What this dialog asks for, if it is one of the file windows of Windows."""
-    found, ok = {}, u.GetDlgItem(h, OK)
+    """What this dialog asks for, if it is one of the file windows of Windows.
+    The windows for Find, Replace, Print, Font and Run have boxes with the same numbers, but not the frame that shows the files."""
+    found, frame, ok = {}, [], u.GetDlgItem(h, OK)
 
     def one(x, _):
-        n = u.GetDlgCtrlID(x)
+        n, kind = u.GetDlgCtrlID(x), native.kind(x)
+        if kind == "DUIViewWndClassName":
+            frame.append(x)
         if n in (NAME, SAVE_NAME, FOLDER, TYPE):
-            kind = native.kind(x)
             if kind == "Edit":
                 found[n] = x
             elif kind == "ComboBox" and n == TYPE:
@@ -90,7 +92,7 @@ def file_window(h):
         return True
     if ok:
         u.EnumChildWindows(h, native.PROC(one), 0)
-    box = found.get(SAVE_NAME) or found.get(NAME) or found.get(FOLDER)
+    box = found.get(NAME) or (found.get(SAVE_NAME) or found.get(FOLDER) if frame else None)
     if box:
         older = "save" if re.search("save|speicher|enregistr|guardar|salva|opslaan|zapisz", text(ok) + text(h), re.I) else "file"          # an older window for saving has the same boxes as one for opening
         kind = "save" if box == found.get(SAVE_NAME) else "folder" if box == found.get(FOLDER) and TYPE not in found else older

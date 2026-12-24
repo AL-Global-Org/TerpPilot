@@ -106,6 +106,7 @@ l = List(rows(400), top=1e9, ahead=180); search(l, "nowhere", "old", True); next
 search(l, "nowhere", "old", True); check("after five minutes it looks again", l.moves > 5, l.moves)
 
 class Window(page.Page):
+    fox = False
     """The real Page.find, over lists that exist only in here."""
     def __init__(self, id, *lists, talk=False): self.at, self.title, self.url, self.doc, self.lists, self.is_talk = dict(window_id=id), "", "", None, lists, talk
     def steady(self, **_): self.body = [r for l in self.lists for r in lift(l, "eyes").rows if l.up <= r["at"][1] and r["at"][3] <= l.up + l.tall]; return self
