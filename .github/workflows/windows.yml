@@ -1,6 +1,8 @@
 name: windows on a hidden desktop
-# The tests that open pages and programs. Only by hand: Actions, windows on a hidden desktop, Run workflow. What there is: python lab/hidden.py
+# The tests that open pages and programs. By hand: Actions, windows on a hidden desktop, Run workflow. Or push to a branch called windows-something. What there is: python lab/hidden.py
 on:
+  push:
+    branches: ['windows-*']
   workflow_dispatch:
     inputs:
       tests:
