@@ -1,0 +1,127 @@
+"""Browsers made from Chrome that build their window in their own way: Brave, Opera and Vivaldi. The page he sees, the tabs, the address field, and which windows are private.
+
+    python lab/browsers_test.py         the trees of their windows as they were read in the real browsers, without a window
+"""
+import sys, time
+from pathlib import Path
+from types import SimpleNamespace as Fake
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
+import native, page, pickers, pilot, privacy, sent
+bad = []
+
+
+def check(name, ok, more=""):
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else f"   {more!r}"[:700]), flush=True); ok or bad.append(name)
+
+
+def patience():
+    was = native.u.IsWindow, page.u.IsWindow; page.u.IsWindow = lambda _: 1
+    def read(times, why):
+        P, n, t = page.Page.__new__(page.Page), [], time.perf_counter(); P.at = dict(window_id=5); P.once = lambda: P if len(n) >= times else n.append(1) or (_ for _ in ()).throw(pilot.Stop(why))
+        try: return P.steady() is P, len(n), time.perf_counter() - t
+        except pilot.Stop: return False, len(n), time.perf_counter() - t
+    try:
+        gone = f"cannot read the window ({page.GONE})"; got = read(9, gone); check("parts that go away while they are read: it is asked again until it holds still", got[0], got)
+        got = read(999, gone); check("  but not for ever", not got[0] and 2 < got[2] < 3.5, got); got = read(999, "cannot read the window (0x80004005)"); check("  and another fault is told soon", not got[0] and got[1] == 4, got)
+    finally: page.u.IsWindow = was[1]
+
+
+class Null:
+    """What Windows gives when there is no such part: an empty pointer, and that is not None."""
+    def __bool__(self): return False
+    def __getattr__(self, name): raise ValueError("NULL COM pointer access")
+
+
+class El:
+    """A part of a window, as page.py asks for it."""
+    def __init__(self, kind, name="", kids=(), url="", cls="", id="", off=False):
+        self.CurrentControlType, self.CurrentName, self.kids, self.url, self.CurrentClassName, self.id, self.off, self.up, self.CurrentHasKeyboardFocus = kind, name, list(kids), url, cls, id, off, None, False
+        for k in kids: k.up = self
+    def GetCurrentPropertyValue(self, p): return self.url
+    def every(self): return [x for k in self.kids for x in (k, *k.every())]
+    def FindAll(self, how, rule): hits = [x for x in (self.kids if how == 2 else self.every()) if rule(x)]; return Fake(Length=len(hits), GetElement=hits.__getitem__)
+    def FindFirst(self, how, rule): return next((x for x in self.every() if rule(x)), Null())
+    def FindAllBuildCache(self, how, rule, _): return self.FindAll(how, rule)
+
+
+def trees():
+    rule = lambda p, v: {page.CLASS: lambda e: e.CurrentClassName == v, page.KIND: lambda e: e.CurrentControlType == v, page.AUTO: lambda e: e.id == v}[p]
+    a = Fake(CreatePropertyCondition=rule, CreateAndCondition=lambda x, y: lambda e: x(e) and y(e), document=rule(page.KIND, 50030), tab=rule(page.KIND, 50019), edit=rule(page.KIND, 50004), CompareElements=lambda x, y: x is y, wanted=None, ControlViewWalker=Fake(GetParentElement=lambda e: e.up), RawViewWalker=Fake(GetParentElement=lambda e: e.up), CreateTrueCondition=lambda: lambda e: True, raw=None, showing=lambda e: True, visible=lambda e: True)
+    doc = lambda name, url, *kids, **k: El(50030, name, kids, url, **k)
+
+    def ask(root, call):
+        a.ElementFromHandle = lambda _: root; was = page.client, page.panes, native.kind, page.rows_of, page.frame_of; page.Known.windows.pop(5, None)
+        page.client, page.panes, native.kind, page.frame_of = lambda: a, lambda _: [], lambda _: "Chrome_WidgetWin_1", lambda _: (0, 0, 9, 9)
+        try: return call(root)
+        finally: page.client, page.panes, native.kind, page.rows_of, page.frame_of = was
+
+    def tabs_of(root):
+        page.rows_of = lambda *_: []; page.tabs(5); return page.Known.of(5).strip
+    mail, news = doc("Mail", "https://mail.test/"), doc("News", "https://news.test/", El(50019, "Overview", cls="MuiTab-root Tab"), El(50019, "Prices", cls="MuiTab-root Tab"))
+    # Vivaldi: its own window is a page with the title of the window, and the page he sees stands in it
+    side, frame_ = doc("News", "https://news.test/panel"), doc("Ad", "https://ad.test/"); news.kids.append(frame_); frame_.up = news
+    row = El(50018, "Tabs", [El(50019, "News", cls="tab-wrapper active"), El(50019, "Mail", cls="tab-wrapper")], cls="tab-strip"); at = El(50004, "Address", url="https://news.test/", cls="UrlBar-UrlField url", id="urlFieldInput")
+    ui = lambda *parts: El(50032, "News - Vivaldi", [doc("News - Vivaldi", page.VIVALDI + "window.html", *parts)]); deck_ = El(50030, "", [El(50030, "", [news], id="17")], id="webview-container")
+    check("Vivaldi: the page is taken and not the window around it, nor a page at its side", ask(ui(row, side, deck_), lambda r: page.showing(r, 5)) is news)
+    check("Vivaldi: its page is not there yet, so there is none", ask(ui(row), lambda r: page.showing(r, 5)) is None)
+    check("Vivaldi: its tabs are the browser's", ask(ui(row, deck_), tabs_of) is row and ask(ui(deck_, row), tabs_of) is row)
+    check("Vivaldi: tabs on the page he reads are not", ask(ui(deck_), tabs_of) is None)
+    def slow(root):
+        """The first look comes before the window has described its tabs."""
+        page.rows_of = lambda found, *_: [dict(label=e.CurrentName, selected=False) for e in map(found.GetElement, range(found.Length))]
+        kids = root.kids[0].kids; tabs, root.kids[0].kids = kids[0], kids[1:]; one = page.tabs(5); root.kids[0].kids = kids; return one, [t["label"] for t in page.tabs(5)]
+    got = ask(ui(row, deck_), slow); check("Vivaldi: tabs that come up a moment later are found by the next look", got == ([], ["News", "Mail"]), got)
+    P, gaps = page.Page.__new__(page.Page), []; P.at = dict(window_id=5); P.tap = lambda x, y, hwnd=None, pause=.012: gaps.append((x, y, pause)); P.click(dict(web=False, role="TabItem", el=Fake(CurrentBoundingRectangle=Fake(left=100, top=6, right=280, bottom=36), CurrentIsOffscreen=False)))
+    check("a tab is pressed without a pause, or a mouse that moves meanwhile drags it out of the window", gaps == [(182, 21, 0)], gaps)
+    def read(root):
+        """A whole look at the window, as each request takes it."""
+        P = page.Page.__new__(page.Page); P.at = dict(window_id=5); P.allow = lambda *_: None; P.now = lambda: 0; P.paints_in = lambda _: False; P.choices, P.painted = lambda: [], {}
+        page.rows_of = lambda found, *_: [dict(id=i, role="Button", label=e.CurrentName, value="", focused=False, selected=False, at=(0, 0, 9, 9), el=e) for i, e in enumerate(map(found.GetElement, range(found.Length)))]
+        real, page.tidy, page.bubbles = (page.tidy, page.bubbles), lambda rows: rows, lambda _: []
+        try: P.once(); return P.url, [r["label"] for r in P.body]
+        finally: page.tidy, page.bubbles = real
+    note, panel = doc("Note", "https://note.test/", El(50000, "Milk")), doc("Search", "https://search.test/", *[El(50000, f"Hit {i}") for i in range(9)])
+    for x in (note, panel): x.CurrentBoundingRectangle = Fake(left=0, top=0, right=9, bottom=9)
+    got = ask(ui(row, panel, El(50030, "", [note], id="webview-container")), read); check("Vivaldi: a page with next to nothing on it is not swapped for a panel at its side", got == ("https://note.test/", ["Milk"]), got)
+    empty, full = doc("", "https://app.test/"), doc("Board", "https://app.test/board", *[El(50000, f"Card {i}") for i in range(9)])
+    for x in (empty, full): x.CurrentBoundingRectangle = Fake(left=0, top=0, right=9, bottom=9)
+    got = ask(El(50032, "Board", [empty, full]), read); check("an app that stacks its pages: the one with something on it", got[0] == "https://app.test/board" and len(got[1]) == 9, got)
+    fake = El(50004, "Search", cls="UrlBar-UrlField Omnibox"); page_ = doc("News", "https://news.test/", fake)
+    check("Vivaldi: its address field, and never a field on a page", ask(ui(deck_, at), lambda r: page.field(5)) is at and ask(ui(El(50030, "", [page_], id="webview-container")), lambda r: page.field(5)) is None)
+    for name, cls in (("Opera", "AddressTextfieldView"), ("Brave", "BraveOmniboxViewViews"), ("Chrome", "OmniboxViewViews")):
+        el = El(50004, url="https://news.test/", cls=cls); check(f"{name}: its address field", ask(El(50032, "News", [doc("News", "https://news.test/", El(50004, cls=cls)), El(50021, "", [el])]), lambda r: page.field(5)) is el)
+    # Opera: the first tab can stand in a group
+    corner = El(50019, "GX Corner", cls="TabGx"); bar = El(50018, "", [El(50026, "", [corner], cls="TabGroupViewGx"), El(50019, "News", cls="TabGx")], cls="TabBarGx")
+    check("Opera: all of its tabs and not only those of the first group", ask(El(50032, "News", [bar, news2 := doc("News", "https://news.test/")]), tabs_of) is bar)
+    check("a browser whose row of tabs is no such part: what they stand in", ask(El(50032, "News", [inner := El(50033, "", [El(50019, "News", cls="Tab")])]), tabs_of) is inner)
+    # Opera shows its own list of files before the window of Windows
+    def all_files(*kids):
+        real, w_ = (pickers.u.EnumWindows, pickers.u.GetWindow, pickers.u.IsWindowVisible), El(50032, "", kids); pickers.u.EnumWindows, pickers.u.GetWindow, pickers.u.IsWindowVisible = lambda f, _: f(9, 0), lambda h, _: 5, lambda _: 1
+        try: return ask(w_, lambda _: pickers.all_files(5))
+        finally: pickers.u.EnumWindows, pickers.u.GetWindow, pickers.u.IsWindowVisible = real
+    tile, gx = El(50026, cls="Tile_tile__x App_showAllTile__+R"), El(50000, "Show all files", cls="GxButton")
+    check("Opera: its own list of files leads to all files", all_files(El(50032, cls="EasyFilesViewWebPopup", kids=[El(50026, cls="Tile_tile__x"), tile])) is tile and all_files(El(50033, cls="EasyFilesViewGx", kids=[gx, El(50000, "Close this popup", cls="GxButton")])) is gx)
+    check("  and nothing is pressed in another window of Opera's", all_files(El(50033, cls="SomethingGx", kids=[gx])) is None)
+    # private windows: each browser says it in its own way
+    def shut(app, *kids, name="x"):
+        was = privacy.program, page.modern, page.wake, time.sleep; privacy.program, page.modern, page.wake, time.sleep = lambda _: app, lambda _: True, lambda _: None, lambda _: None
+        real, native.u.GetWindowThreadProcessId = native.u.GetWindowThreadProcessId, lambda *_: 1
+        try: return ask(El(50032, name, kids), lambda r: sent.veiled(5))
+        finally: (privacy.program, page.modern, page.wake, time.sleep), native.u.GetWindowThreadProcessId = was, real
+    for app, cls, tail, more in (("chrome.exe", "BrowserRootView", " - Google Chrome", " (Incognito)"), ("msedge.exe", "BrowserRootView", " - [InPrivate] - Microsoft\u200b Edge", ""), ("brave.exe", "BraveBrowserRootView", " - Brave", " (Private)"), ("opera.exe", "RootView", " - Opera", " (Private)")):
+        check(f"{app}: a usual window is none, a private one is", (more == "" or shut(app, El(50033, "News" + tail, cls=cls)) is False) and shut(app, El(50033, "News" + tail + more, cls=cls)) is True)
+    check("Opera: a window that is not known to be a usual one counts as private", shut("opera.exe", El(50033, "Easy Files view", cls="RootView")) and shut("opera.exe"))
+    field = lambda *more: doc("News", page.VIVALDI + "window.html", El(50021, "", [El(50026, "", [at], cls="UrlField"), *more], cls="toolbar toolbar-mainbar")); badge = El(50026, cls="UrlBar-PrivateWindowIndicator")
+    check("Vivaldi: the badge beside its address field", shut("vivaldi.exe", field()) is False and shut("vivaldi.exe", field(badge)) is True); check("  no field to be seen: it counts as private", shut("vivaldi.exe", doc("News", page.VIVALDI + "window.html")) is True)
+    check("  a badge on a page he reads says nothing", shut("vivaldi.exe", field(), El(50032, "", [doc("News", "https://news.test/", El(50026, cls="UrlBar-PrivateWindowIndicator"))])) is False)
+    # a tab strip behind the page, as with tabs on the side, and a page with tabs of its own
+    side = El(50019, "News", cls="EdgeTab"); pane = El(50018, "", [side]); news2 = doc("News", "https://news.test/", El(50019, "Prices", cls="MuiTab-root Tab"))
+    check("tabs on the side: the browser's own are found behind the page", ask(El(50032, "News - Brave", [news2, pane]), tabs_of) is pane)
+    news3 = doc("News", "https://news.test/", El(50019, "Prices", cls="MuiTab-root Tab"))
+    check("an app window without tabs has none, whatever the page calls its own", ask(El(50032, "News", [news3]), tabs_of) is None)
+
+
+patience()
+trees()
+print(f"browsers: {bad or 'all good'}")
+sys.exit(bool(bad))
