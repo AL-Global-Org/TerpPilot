@@ -15,6 +15,7 @@ What a first full run in real browsers and on a brand-new Windows found.
 - **In Vivaldi it reads the page you see**, finds its tabs, closes them and goes back.
 - **VS Code can be read while it is still drawing itself.** TerpPilot gave up after a quarter of a second. Now it waits up to two and a half.
 - **A file window that has just come up can lose the first press of "Open" or "Save".** It is pressed again when the window is still there with the same name in it and asks nothing.
+- **The first file window after Windows has started** can take more than five seconds to come up. TerpPilot waits up to twelve.
 - **Asking about Windows updates no longer switches the update service back on** if you have disabled it.
 
 ### Known gaps

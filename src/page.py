@@ -352,6 +352,9 @@ def tabs(window_id):
                 found = root.FindAll(4, a.tab)
                 first = next((e for e in map(found.GetElement, range(found.Length - 1, -1, -1)) if re.search("Tab|^tab-wrapper", e.CurrentClassName or "") and not drawn(e, root)), None)
             known.looked, known.frame = True, frame
+            if not first and native.kind(window_id) == MODERN + "1":
+                doc = root.FindFirst(4, a.document)
+                known.looked = bool(doc) and not address_of(doc).startswith(VIVALDI)       # it has not described itself yet, or only its frame: the next look finds them
             if first:
                 known.strip = row_of(first, root)
         if known.strip is None:
