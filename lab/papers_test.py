@@ -76,7 +76,7 @@ def plain():
     made.docx(D / "Documents/Work contract.docx", [["# Holiday", "You have 28 days of paid holiday.", ("Bonus", "2,000 dollars")], ["# Notice", "Three months to the end of a quarter."]]); made.docx(D / "Documents/Club rules.docx", [["# Guests", "Guests pay seven dollars."]], broken=False)
     made.odt(D / "Documents/Loan.odt", ["# Interest", "The interest rate is 3.9 percent & fixed."]); made.pptx(D / "Documents/Kickoff.pptx", [["Welcome"], ["Launch day is September 14"]])
     made.xlsx(D / "Documents/Shots.xlsx", [("Vaccine", "Date", "Price"), ("Tetanus", 44689, 12.3), ("Polio", 40000, 0.1 + 0.2)], "Family", dates=(1,)); put("Documents/spend.csv", "Date;What;Amount\n2025-02-11;Guitar lessons;95,00\n"); put("Documents/bread.html", "<style>p{color:walnut}</style><h2>Oven</h2><p>Bake at 240&deg; with steam</p>")
-    put("Documents/plan.md", "# Lisbon\nCheck-in is after 3 pm\n"); put("Documents/old.txt", "Grüße vom Müller, er schuldet 30 Euro".encode("cp1252")); put("Documents/letter.rtf", rb"{\rtf1\ansi The gas man comes on Friday the 9th.\par}")
+    put("Documents/plan.md", "# Lisbon\nCheck-in is after 3 pm, at Zebulon's\n"); put("Documents/old.txt", "Grüße vom Müller, er schuldet 30 Euro".encode("cp1252")); put("Documents/letter.rtf", rb"{\rtf1\ansi The gas man comes on Friday the 9th.\par}")
     def text(name): return papers.bits(papers.read(str(D / "Documents" / name)))
     check("a PDF by its pages, an empty one counts too", lambda: [p for p, _ in text("Lease 2024.pdf")] == ["page 1", "page 3"] and "One cat is allowed" in text("Lease 2024.pdf")[1][1])
     check("a Word file by its pages, with its tables", lambda: [p for p, _ in text("Work contract.docx")] == ["page 1", "page 2"] and "Bonus | 2,000 dollars" in text("Work contract.docx")[0][1])
@@ -123,7 +123,9 @@ def plain():
 
     # ---- what changes, what cannot be read, what is none of its business
     gets = lambda words_: H.ask(f"What do my documents say about the {words_}?") and "\n".join(H.mind.asked)
-    put("Documents/plan.md", "# Lisbon\nThe walrus comes at noon\n", 5); check("a file that was saved again", lambda: until(lambda: "walrus comes at noon" in gets("walrus")) and "after 3 pm" not in gets("check-in"), 3000)
+    put("Documents/plan.md", "# Lisbon\nThe walrus comes at noon\n", 5); check("a file that was saved again", lambda: until(lambda: "walrus comes at noon" in gets("walrus")), 3000)
+    def left(*words_): until(lambda: H.papers.reading is None); raw = (ROOT / "data/papers.db").read_bytes(); return [x for x in words_ if x in raw]
+    check("     and what it said before is not left in the copy, not even in the index", lambda: left(b"after 3 pm", b"zebulon", b"walrus") == [b"walrus"] and "after 3 pm" not in gets("check-in"))
     (D / "Documents/plan.md").unlink(); check("a file that is gone is gone here too", lambda: until(lambda: "comes at noon" not in gets("walrus")) and not any("plan.md" in p for p in H.papers.shelf.files()))
     import win32file; p = put("Documents/open.txt", "The giraffe is tall."); h = win32file.CreateFile(str(p), 0xC0000000, 0, None, 3, 0, None)
     check("a file another program holds is not lost, and does not stop the rest", lambda: "is tall" not in gets("giraffe") and "One cat" in gets("cat")); h.close(); check("and read as soon as it is free", lambda: "is tall" in gets("giraffe"))
