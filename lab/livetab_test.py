@@ -15,9 +15,9 @@ def standins():
     a = page.client(); doc = lambda name, url, focus=0: Fake(CurrentName=name, GetCurrentPropertyValue=lambda _: url, CurrentHasKeyboardFocus=focus)
     json, mail, mail2, tools = doc("", "https://api.example.com/v1/list.json"), doc("Inbox", "https://mail.example.com/a"), doc("Inbox", "https://mail.example.com/b", 1), doc("DevTools", "devtools://devtools/x")
     new, long = doc("Example Domain", "https://example.com/"), doc("Example Domain and more", "https://example.com/more")
-    def shown(title, docs, there=(), kind="Chrome_WidgetWin_1"):
+    def shown(title, docs, there=(), kind="Chrome_WidgetWin_1", gone=False):
         """there: the pages that have a visible window of their own; the rest is hidden, as a tab behind should be."""
-        many = Fake(Length=len(docs), GetElement=lambda i: docs[i]); root = Fake(CurrentName=title, FindFirst=lambda *_: docs[0] if docs else None, FindAll=lambda *_: many)
+        many = Fake(Length=0 if gone else len(docs), GetElement=lambda i: docs[i]); root = Fake(CurrentName=title, FindFirst=lambda *_: docs[0] if docs else None, FindAll=lambda *_: many)
         was = page.client, page.panes, native.kind
         page.client = lambda: Fake(document=0, ElementFromHandle=lambda x: Fake(FindFirst=lambda *_: x)); page.panes = lambda _: list(there); native.kind = lambda _: kind
         try: return page.showing(root, 1)
@@ -31,6 +31,7 @@ def standins():
     check("docked developer tools are not the page", shown("Example Domain - Google Chrome", [tools, new], [tools, new]) is new)
     check("an app that is no browser: the first one, as before", shown("Some app", [mail, new], [mail, new]) is mail)
     check("one page: that one, also while its title is still the old one", shown("Something else - Brave", [new], [new]) is new); check("none: nothing", shown("Brave", []) is None)
+    check("it goes away while it is looked for: nothing, and no crash", shown("Brave", [mail], gone=True) is None)
 
 
 SITE = """<title>Page {0}</title><h1>This is page {0}</h1><p>{1}</p><button onclick="fetch('/pressed/{0}')">Press me</button><button onclick="fetch('/pressed/{0}')">Only on {0}</button>"""

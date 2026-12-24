@@ -264,6 +264,8 @@ def showing(root, window_id):
     if not docs:
         found = root.FindAll(4, a.document)
         docs = [found.GetElement(i) for i in range(min(found.Length, 16))]
+    if not docs:                            # it went away while it was looked for: the page is being loaded again
+        return None
     title = root.CurrentName or ""
     best = max(docs, key=lambda d: (fits(d, title), bool(d.CurrentHasKeyboardFocus)))
     return best if fits(best, title) else first             # nothing goes with the title: an app that is no browser
