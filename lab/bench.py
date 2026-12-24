@@ -218,24 +218,27 @@ class Script:
     """Stands in for the model and writes down the steps that tasks.py gives. <Save note> becomes the number that control has right now.
     Only what is visible is listed, and how much of a page that is depends on the screen. So it scrolls to what it does not see, as a model has to."""
     long, name, short, slow, asking, dropped = 10 ** 9, "script", True, False, False, False
-    def __init__(self, answers): self.answers, self.rows, self.again, self.down = list(answers), [], 0, False
+    def __init__(self, answers): self.answers, self.rows, self.again, self.above = list(answers), [], 0, []             # above: what it has passed on the way down from the top of a page. None: it is somewhere further down
     def ask(self, text, on_text=None, picture=None):
         seen = [(r["id"], r["role"], r["name"]) for r in (json.loads(x) for x in re.findall(r'^\{"id".*\}$', text, re.M))] + [(int(i), role, json.loads(name)) for i, role, name in re.findall(r'^\[(\d+)\] (\w+) ("(?:[^"\\]|\\.)*")', text, re.M)]
         self.rows = seen or self.rows; page, lost, unsure = re.search(r"^\[\d+\] ", text, re.M), [], []; "-v" in sys.argv and print(text[:6000], "\n----", flush=True)
         def number(m):
             if m[1].startswith('"'): return next((n for n, title in re.findall(r'"window": ?(\d+),.*?"title": ?("(?:[^"\\]|\\.)*")', text) if title == m[1]), "999")
             role, label, nth = re.fullmatch(r"(?:(\w+):(?=\S))?(.*?)(?:#(\d+))?", m[1]).groups()
-            hits = [i for i, r, n in self.rows if n.startswith(label) and (r.casefold() == role.casefold() if role else r not in ("Text", "Group", "group", "Edit") or n == label)]
-            hits = [i for i, r, n in self.rows if n == label and i in hits] or hits
-            if self.down and (nth or len(hits) > 1): unsure.append(label)           # "the third of these" counts from the top of the page
+            here = {r[0] for r in self.rows}; rows = [r for r in self.above or () if r[0] not in here] + self.rows
+            hits = [i for i, r, n in rows if n.startswith(label) and (r.casefold() == role.casefold() if role else r not in ("Text", "Group", "group", "Edit") or n == label)]
+            hits = [i for i, r, n in rows if n == label and i in hits] or hits
+            if self.above is None and (nth or len(hits) > 1): unsure.append(label)           # "the third of these" counts from the top of the page
             if len(hits) > int(nth or 0): return str(hits[int(nth or 0)])
-            lost.append(label); return "99999"
+            lost.append((label, nth, hits, rows)); return "99999"
         plan = self.answers.pop(0) if self.answers else 'done "Done."'; out = re.sub(r"(?<=[ ])<(.+?)>(?=\s|$)", number, plan)
-        if unsure: self.down = False; self.answers.insert(0, plan); out = "scroll top\nlook"
+        if unsure: self.above = []; self.answers.insert(0, plan); out = "scroll top\nlook"
         elif re.search(r"\b99999\b|^window 999$", out, re.M) and self.again < 3:          # a list that is just being drawn again is empty for a moment. A model would look again too
             self.again += 1; self.answers.insert(0, plan); time.sleep((.3, .8, 2)[self.again - 1]); out = "look"
-            if page and lost and self.again == 1: self.down = True; out = f"scroll to {json.dumps(lost[0])}\nlook"
-        else: self.again = 0
+            label, nth, hits, rows = lost[0] if page and lost else (None,) * 4
+            if nth and (hits or self.again > 1): self.above = rows; out = "scroll down\nlook"           # some of them are there, and the one that is meant comes further down
+            elif label and not nth and self.again == 1: self.above = None; out = f"scroll to {json.dumps(label)}\nlook"
+        else: self.again = 0; self.above = None if self.above else self.above
         "-v" in sys.argv and print(">>", out, flush=True)
         for line in out.splitlines(True):
             if line.startswith("press "): time.sleep(.3); self.press(line[6:].strip())
