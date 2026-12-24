@@ -1,0 +1,26 @@
+name: hangs
+on:
+  push:
+    branches: [try-hang]
+permissions:
+  contents: read
+jobs:
+  mix:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        python: ['3.11', '3.13']
+        n: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r lab/requirements.txt
+      - shell: bash
+        run: |
+          for i in 1 2 3 4 5; do echo "ROUND $i"; python lab/check.py privacy hearsay tongue aloud ownlanguage speakers listen habits meetings sentences renew pauses once || true; done
