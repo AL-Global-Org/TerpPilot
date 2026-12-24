@@ -354,7 +354,8 @@ class Renew:
             agents = any(getattr(a, "state", "") in ("working", "needs_you") for a in getattr(self.host.addons.get("workers"), "all", None) or [])
             ends = ("Your call ends" if self.host.live else "I close for a moment") + ", background agents that are still working stop" * agents
             making = any(getattr(j, "state", "") in ("working", "queued", "needs_you") for j in getattr(self.host.addons.get("media"), "jobs", None) or [])
-            if self.host.approve(f"Update TerpPilot from {here} to {to}", f"{HOW_LONG}. {ends}, and I start again by myself. {'The video or file I am still making stops, and you have to ask for it again. ' * making}Your settings, history and add-ons stay. If {to} does not come up, {here} comes back") is not True:
+            left = any(j.state in ("working", "queued") and not j.halted and j.at < len(j.rows) for j in getattr(self.host.addons.get("programs"), "jobs", None) or [])       # winget itself goes on without this program, and nobody begins with the next one
+            if self.host.approve(f"Update TerpPilot from {here} to {to}", f"{HOW_LONG}. {ends}, and I start again by myself. {'The video or file I am still making stops, and you have to ask for it again. ' * making}{'The program I am on now finishes, but the others I have not begun stay as they are, and you have to ask for them again. ' * left}Your settings, history and add-ons stay. If {to} does not come up, {here} comes back") is not True:
                 return f"Okay, I stay on {here}."
             try:
                 note = self.stage(here, to, sha, clone)
@@ -501,11 +502,11 @@ class Renew:
             time.sleep(.1)
 
     def leave(self):
-        """What he dictates, or has asked for meanwhile, is finished first, for ten minutes at most. swap.py waits longer than that."""
+        """What he dictates, types into the bar, or has asked for meanwhile, is finished first, for ten minutes at most. swap.py waits longer than that."""
         s, end, still = self.host.s, time.time() + 600, 0
         while time.time() < end and still < 15:         # a second and a half of nothing: until the answer begins, and between his last word and what is done for it, nothing shows either
             time.sleep(.1)
-            still = 0 if self.host.engaged or (head := s.head) and not head.idle or s.jobs.qsize() else still + 1           # idle: it only reads the window ahead
+            still = 0 if self.host.engaged or s.drafting or (head := s.head) and not head.idle or s.jobs.qsize() else still + 1           # idle: it only reads the window ahead
         self.host.push(t="renewed")
 
     def after(self):

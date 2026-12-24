@@ -46,14 +46,14 @@ def words_alone():
     for u, ok in (("https://lichess.org/abc", 1), ("https://www.chess.com/play/online", 1), ("https://agar.io/", 1), ("https://play2048.co/", 0), ("https://notlichess.org/", 0), ("http://127.0.0.1:81/2048.html", 0)): check(f"{u} is {'' if ok else 'not '}played with others", bool(react.SHARED.search(react.site(u))) == bool(ok))
     L = Fake(spoken="", window=web); r = react.React(Fake(terppilot=L, said="Scroll down please")); none = r.around(); r.host.said = "Press Start as soon as the countdown is over"
     check("the planner hears of it only when his words call for it", not none and "react" in r.around() and not react.React.PROMPT)
-    for t in ("Click the three dots.", "press the 3 dots", "can you click the three dots for me", "click on the nine dots", "only click the green button", "click only the blue button", "press just the red light"): check(f"about one that is there, no game: {t}", quick(t) is None, quick(t))
-    for t, want in {"hit three dots for ten seconds": dict(press="dot", each="moves", times=3, all=True, **{"for": 10}), "hit twenty dots": dict(press="dot", each="moves", times=20, all=True, more=True), "hit the three targets": dict(press="target", each="moves", times=3, all=True, more=True), "only press the green ones": dict(colour="green", each=True, all=True, more=True), "only click the green button when it appears": dict(colour="green", each=True, all=True, more=True)}.items(): check(f"still a game: {t}", quick(t) == dict(want, do="react"), quick(t))
+    for t in ("Click the three dots.", "press the 3 dots", "can you click the three dots for me", "click on the nine dots", "only click the green button", "click only the blue button", "press just the red light", "only click the green buttons", "press only the red buttons"): check(f"about one that is there, no game: {t}", quick(t) is None, quick(t))
+    for t, want in {"hit three dots for ten seconds": dict(press="dot", each="moves", times=3, all=True, **{"for": 10}), "hit twenty dots": dict(press="dot", each="moves", times=20, all=True, more=True), "hit the three targets": dict(press="target", each="moves", times=3, all=True, more=True), "only press the green ones": dict(colour="green", each=True, all=True, more=True), "only click the green button when it appears": dict(colour="green", each=True, all=True, more=True, new=True), "only click the green buttons when they appear": dict(colour="green", each=True, all=True, more=True, new=True), "only click the green buttons for thirty seconds": dict(colour="green", each=True, all=True, **{"for": 30}), "only click the green buttons, not the red ones": dict(colour="green", but="red", each=True, all=True, more=True)}.items(): check(f"still a game: {t}", quick(t) == dict(want, do="react"), quick(t))
 
 
 def again():
     """When does the last reading of a page still hold? What asks for a yes stands in there, so in doubt it is read anew."""
     import react
-    r, reads, n = react.React(Fake()), [], [0]; page = Fake(at=dict(window_id=0), url="https://x.test/", text="", body=[], rows={}, steady=lambda: reads.append(1)); page.doc = Fake(GetCurrentPropertyValue=lambda _: page.url)
+    r, reads, n = react.React(Fake()), [], [0]; page = Fake(at=dict(window_id=0), url="https://x.test/", title="", text="", body=[], rows={}, steady=lambda: reads.append(1)); page.doc = Fake(GetCurrentPropertyValue=lambda _: page.url)
     text = lambda name, x=30, y=90: (50020, name, (x, y, x + 200, y + 20), None)
     def anew(*scene):
         n[0] += 1; x = 100 * n[0] % 900; reads.clear(); r.unchanged(page, dict(id=n[0], role="Button", label="Target", at=(x, 300, x + 64, 364)), [*scene, (50000, "Target", (x, 300, x + 64, 364), None)]); return bool(reads)
@@ -61,10 +61,35 @@ def again():
     check("a new sentence, one that stands elsewhere now, and another address are read", anew(text("Score 3"), text("Delete them?")) and anew(text("Score 4"), text("Delete them?", 600, 280)) and not anew(text("Score 5"), text("Delete them?", 600, 280)) and (setattr(page, "url", "https://x.test/pay") or anew(text("Score 6"), text("Delete them?", 600, 280))))
     page.body = [dict(id=-1, role="Edit", label="To")]; check("a page with a box to fill in is read before every press", anew(text("Score 7")) and anew(text("Score 7")))
     page.body, page.rows = [], {}; same = dict(id=5, role="Button", label="Target", at=(0, 0, 64, 64)); r.mine = 5; page.rows.update({4: 1, 5: 2, 6: 3}); r.unchanged(page, same, []); check("one that comes back keeps its place between the others", list(page.rows) == [4, 5, 6])
-    r.broad, page.text = True, "Place your bets"; got = None
+    r.broad, page.body = True, [dict(id=-2, role="Text", label="Place your bets", value="", at=(0, 0, 9, 9))]; got = None
     try: anew(text("Place your bets"))
     except react.Trouble as e: got = str(e)
     check("a page that turns into one with bets: over", got and "bets" in got, got)
+    def broad(tab="Game", title="Reaction game", url="https://game.test/", label="Score 3", value=""):
+        """Is a page with this on it left alone? The page itself has its words in `text`, together with what the tabs of the window are called."""
+        try: return r.stakes(Fake(title=title, url=url, body=[dict(label=label, value=value)], labels=[label], tabs=[dict(label=tab)], text="\n".join([title, url, tab, label, value])))
+        except react.Trouble as e: return str(e)
+    r.broad = True; tabs = [broad(tab=x) for x in ("Concert tickets | Shop", "Jira tickets", "Steam: Trade offers", "Swap - Uniswap")]; check("what another tab is called does not matter", tabs == [None] * 4, tabs)
+    own = [broad(**x) for x in (dict(title="Concert tickets"), dict(url="https://swap.test/"), dict(label="Your bid"), dict(value="trade"))]; check("the same in its title, its address, its words or a box does", all(own), own)
+
+
+def standing():
+    """Green ones that were there from the start. The picture is put in, so no window is looked at."""
+    import react
+    q = lambda x, wide=60: dict(spot=(x + wide // 2, 130), at=(x, 100, x + wide, 100 + wide)); was = react.pages.depth, react.QUIET, react.EACH; react.pages.depth = lambda doc: 0; react.QUIET = .2
+    def game(green, others=dict(red=[q(200), q(400)]), later=(), most=.8, **more):
+        """What he hears, how long it took, and what was pressed. later: green ones that come up after a moment."""
+        r, pressed, begun = react.React(Fake(terppilot=Fake(check=lambda: None), push=lambda **k: None)), [], clock(); r.shot = lambda page: 0; r.together = lambda page: False; r.where = lambda page: "x.test"
+        r.shapes = lambda shot, colour: list(others.get(colour, ())) if colour != "green" else green + (list(later) if clock() - begun > .1 else []); r.press = lambda row, *a: pressed.append(row["spot"][0])
+        said = r.watch(dict(do="react", colour="green", each=True, all=True, **more), Fake(at=dict(window_id=0), url="https://x.test/", doc=Fake(CurrentIsOffscreen=False)), most); return said, clock() - begun, pressed
+    try:
+        two = [q(100), q(300)]; said, took, pressed = game(two); check("they stand there the whole time: he hears so soon, and how to have them pressed", not pressed and took < .7 and "were there already" in said and "not the red ones" in said and "did not come up" not in said, (said, round(took, 1)))
+        said = game(two, dict(blue=[q(200)]))[0]; check("it names a colour that is there", "not the blue ones" in said, said); said = game(two, {})[0]; check("and none if there is none", "were there already" in said and "Say" not in said, said)
+        said, took, pressed = game(two, but="red"); check("beside red ones they are pressed", pressed == [130, 330] and "2 times" in said, said)
+        said, took, pressed = game(two, new=True); check("when they appear: it waits all the time for new ones", took >= .8 and not pressed, (said, round(took, 1)))
+        said, took, pressed = game(two, later=[q(500)]); check("a new one comes: that one is pressed, and not the two", pressed == [530] and "1 time " in said, (said, pressed))
+        said, took, pressed = game([q(100)]); check("one alone can be a logo: it goes on waiting", took >= .8 and "did not come up" in said, (said, round(took, 1)))
+    finally: react.pages.depth, react.QUIET, react.EACH = was
 
 
 def board():
@@ -272,5 +297,5 @@ $t = [Windows.Forms.Timer]::new(); $t.Interval = 40; $t.add_Tick({ if (Test-Path
 
 if __name__ == "__main__":
     if "page" in sys.argv: whole([x for x in sys.argv[1:] if x != "page"])
-    else: words_alone(); again(); board()
+    else: words_alone(); again(); standing(); board()
     print("ALL GOOD" if not bad else f"{len(bad)} BAD: {bad}"); sys.stdout.flush(); os._exit(bool(bad))

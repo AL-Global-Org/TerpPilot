@@ -23,6 +23,7 @@ from ctypes import wintypes as w
 from pathlib import Path
 
 import borrow
+import carry
 import disguise
 import envelope
 import gaming
@@ -1517,7 +1518,7 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
             (window.look if mint else window.read)()
             count, was = len(text.splitlines()), sight()
             what = what or (f"Paste the copied {f'text, {count} line' + 's' * (count != 1) + ',' if kind == 'text' else kind} into {row and row.get('label') or (nice(window.app) if window.app and not shell else 'the terminal')}" +
-                            " and press enter" * (shell and text.endswith("\n")) + (terminal.waits(window) + terminal.comes(window) if shell else "") + f", without the {left} invisible character{'s' * (left != 1)} in it" * bool(left))
+                            " and press enter" * (shell and text.endswith("\n")) + (terminal.waits(window) + terminal.comes(window) + terminal.enters(text) if shell else "") + f", without the {left} invisible character{'s' * (left != 1)} in it" * bool(left))
             if hasattr(self.host, "private"):
                 self.host.private()             # what is copied stands on the card, and must not get into the logs
             if not self.host.approve(what, text if kind == "text" else ""):
@@ -1532,10 +1533,11 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
             if step.get("id") is not None:
                 window.tap(*window.point(row))
                 time.sleep(.06)
-            had, flat = window.value_of(row), lambda x: "".join(str(x).split())
+            had, flat, fox = window.value_of(row), lambda x: "".join(str(x).split()), getattr(window, "fox", False)
+            typed = kind == "text" and (shell or len(text) <= 1000 and not (fox and "\n" in text.strip()))      # it needs no clipboard then and stays in the background. Firefox does not say which box has lines, but for what is pasted it goes by that itself
+            fox and not typed and window.aimed()
             if kind == "text":
                 undo.wrote(L, window, row, row["id"], undo.full(window, row), text, "type")
-            typed = kind == "text" and (shell or len(text) <= 1000)      # it needs no clipboard then and stays in the background
             with borrow.Clip() if n > 1 and not typed else contextlib.nullcontext() as clip:       # what he copied last is on it again afterwards
                 clip and clip.put(text)
                 window.write(text, window.lines(row)) if typed else window.chord("ctrl+v")
@@ -1640,17 +1642,7 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
     @staticmethod
     def step_in(h, label):
         import pythoncom
-        import win32com.client
-        from win32com.shell import shell as com
-        name, top = label.casefold(), pythoncom.MakeIID("{4C96BE40-915C-11CF-99D3-00AA004AE837}")
-        front = native.u.FindWindowExW(w.HWND(h), None, "ShellTabWindowClass", None)      # the tab that is showing comes first. Before Windows 11 there are none
-        x = None
-        for one in win32com.client.Dispatch("Shell.Application").Windows():       # each tab counts as a window of its own here
-            try:
-                if int(one.HWND) == h and (not front or one._oleobj_.QueryInterface(pythoncom.IID_IServiceProvider).QueryService(top, com.IID_IShellBrowser).GetWindow() == front):
-                    x = one
-            except (pythoncom.com_error, AttributeError):       # one that is just closing
-                continue
+        name, x = label.casefold(), carry.tab(h)
         hits = [i for i in x.Document.Folder.Items() if name and name in (str(i.Name).casefold(), os.path.basename(str(i.Path)).casefold())] if x else []
         if len(hits) != 1:
             return None
@@ -1703,7 +1695,8 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
         if how == "copy" and not to:
             return self.clip.files(paths)
         if how == "delete":
-            if not self.host.approve(f"Move {len(paths)} things to the Recycle Bin" if len(paths) > 1 else f"Move {names} to the Recycle Bin", [os.path.basename(p) for p in paths]):
+            place = os.path.dirname(paths[0])           # another folder can have one of the same name
+            if not self.host.approve(f"Move {len(paths)} things to the Recycle Bin" if len(paths) > 1 else f"Move {names} from {os.path.basename(place) or place} to the Recycle Bin", [os.path.basename(p) for p in paths]):
                 raise Declined("the user said no, so nothing was deleted")
             with self.noting(step, "deleted") as did:
                 for drive in {os.path.splitdrive(p)[0] for p in paths}:

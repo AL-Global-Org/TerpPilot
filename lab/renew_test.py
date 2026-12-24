@@ -126,7 +126,7 @@ class Him:
     engaged = False
     def __init__(self, root, yes=True, live=False):
         self.root, self.yes, self.live, self.cards, self.pushed, self.logs, self.said, self.addons = root, yes, live, [], [], [], [], {}
-        self.data = root / "data" if root else OUT / "nowhere"; self.data.mkdir(parents=True, exist_ok=True); self.s = Fake(speaking=False, playing=False, real=False, terppilot=1, head=None, jobs=queue.Queue()); self.terppilot = Fake(guest=None, check=self.check); self.halt = False
+        self.data = root / "data" if root else OUT / "nowhere"; self.data.mkdir(parents=True, exist_ok=True); self.s = Fake(speaking=False, playing=False, real=False, terppilot=1, head=None, jobs=queue.Queue(), drafting=False); self.terppilot = Fake(guest=None, check=self.check); self.halt = False
         renew.ROOT = root; self.old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], creationflags=HIDE); parts.version = lambda: (root / "VERSION").read_text().strip() if root else "0.3.0"
         self.r = renew.Renew(self)
     def check(self):
@@ -165,11 +165,17 @@ def words():
     with mock.patch.object(renew, "ROOT", OUT), mock.patch.object(renew.swap, "read", lambda home: None):
         for state, addons in (("working", dict(media=busy)), ("done", dict(media=busy)), ("done", {})): busy.jobs[0].state, app.addons = state, addons; renew.Renew.update(me)
     check("a video in the making is named in the question; one that is done is not", ["The video or file I am still making stops, and you have to ask for it again. Your settings" in x for x in seen] == [True, False, False], seen)
+    import programs; twelve = programs.Job(None, "update", [dict(id=f"Practice.{n}", name=f"Practice {n}") for n in range(12)]); app.addons = dict(media=busy, programs=Fake(jobs=[twelve])); busy.jobs[0].state = "working"
+    with mock.patch.object(renew, "ROOT", OUT), mock.patch.object(renew.swap, "read", lambda home: None):
+        for twelve.state, twelve.at, twelve.halted in (("working", 3, False), ("queued", 0, False), ("working", 12, False), ("working", 3, True), ("stopped", 3, False)): renew.Renew.update(me)
+    check("programs he said yes to and that have not begun are named as well; not the last one, nor what he stopped", ["ask for it again. The program I am on now finishes, but the others I have not begun stay as they are, and you have to ask for them again. Your settings" in x for x in seen[3:]] == [True, True, False, False, False], seen[3:])
+    twelve.home, twelve.halted, began = Fake(closed=False, host=Fake(log=lambda *a, **k: None, push=lambda **m: None)), False, []; twelve.go, twelve.look = lambda row, lead: began.append((row["id"], twelve.at)) or setattr(twelve.home, "closed", len(began) == 3) or 0, lambda row, code: ""; twelve.run()
+    check("  a job knows how many of them it has begun with", began == [(f"Practice.{n}", n + 1) for n in range(3)] and twelve.at == 3, (began, twelve.at))
     for code in tongue.ALL:
         tongue.use(code)
-        try: got = tongue.about(seen[0])
+        try: got = tongue.about(seen[3])
         finally: tongue.use("en")
-        check(f"  in {code} as well", len(got.split(". ")) == 5 and not set(got.split(". ")) & set(seen[0].split(". ")), got)
+        check(f"  in {code} as well", len(got.split(". ")) == 6 and not set(got.split(". ")) & set(seen[3].split(". ")), got)
 
 
 def download():
@@ -251,13 +257,15 @@ def stage():
 def leaving():
     h, none, one, waits = Him(None), queue.Queue(), queue.Queue(), []; one.put(1)
     def closes(goes_on):
-        """The second in which it closes, by a clock that costs no time. goes_on: second -> does he dictate or talk, what is being thought about, what is in line."""
+        """The second in which it closes, by a clock that costs no time. goes_on: second -> does he dictate or talk, what is being thought about, what is in line, and is there text on the bar that he has not sent."""
         now = [0.0]; h.pushed.clear()
-        def sleep(n): now[0] += n; h.engaged, h.s.head, h.s.jobs = goes_on(now[0])
+        def sleep(n): now[0] += n; h.engaged, h.s.head, h.s.jobs, h.s.drafting = (*goes_on(now[0]), False)[:4]
         with mock.patch.object(renew, "time", Fake(time=lambda: now[0], sleep=sleep)): h.r.leave()
         return now[0] if h.pushed == [dict(t="renewed")] else -1
     t = closes(lambda t: (False, None, none)); check("nothing goes on: it closes once the answer can have begun", 1.4 < t < 1.8, t); t = closes(lambda t: (t < 40, None, none)); check("he dictates while it gets the new one: that is finished first", 41 < t < 42, t)
     t = closes(lambda t: (9.6 < t < 20, Fake(idle=False) if t < 5 else None, one if 5.4 < t < 9 else none)); check("  what he asked for meanwhile as well, also in the moments when nothing shows", 21 < t < 22, t)
+    t = closes(lambda t: (False, None, one if 30 < t < 35 else none, t < 30)); check("  and what he is typing: he can finish it, send it, and it is done", 36 < t < 37, t)
+    forgot = closes(lambda t: (False, None, none, True)); check("  words he left there hold it up for ten minutes at most", 599 < forgot < 601, forgot)
     t = closes(lambda t: (False, Fake(idle=True), none)); check("  reading the window ahead is nothing he asked for", 1.4 < t < 1.8, t); most = closes(lambda t: (True, None, none)); check("  and after ten minutes it closes all the same", 599 < most < 601, most); h.end()
     home = OUT / "patient/.update"; home.mkdir(parents=True); swap.write(home / "plan.json", json.dumps(dict(state="ready", pid=0, files=[], gone=[], fresh=[])))
     with mock.patch.object(swap, "ended", lambda pid, wait: waits.append(wait)): swap.run(home)
@@ -409,6 +417,22 @@ def session():
         try: app.Session(lambda **m: None, None, root / "data/calls")
         except RuntimeError as e: r = str(e)
         check("the plan is used up or the service busy: the new version stays" if stays else "  its own mistake: it is taken back", r and swap.came(root / ".update", plan) is stays, (Spent.why, r))
+    class Slow(brain.ClaudeBrain):
+        """No answer within the minute. What Claude Code says meanwhile is read by the real code."""
+        said, over = [], None
+        def __init__(self, *a, **k):
+            lines, over = [json.dumps(m).encode() + b"\n" for m in self.said], self.over
+            self.asked, self.door, self.stops, self.stopped, self.err = True, threading.Lock(), 0, 0, []; self.p = Fake(stdin=io.BytesIO(), stdout=Fake(readline=lambda: lines.pop(0) if lines else over.wait(60) and b""), kill=over.set, poll=lambda: 0)
+        close = brain.ClaudeBrain.kill
+    brain.make = app.brains.make = lambda *a, **k: Slow(); join = threading.Thread.join; again = lambda **f: dict(type="system", subtype="api_retry", attempt=1, max_retries=10, **f)
+    for name, Slow.said, stays in (("the service is too busy and Claude Code still tries again when the minute is over: the new version stays", [again(error_status=529, error="rate_limit")], True), ("  the service is broken: the same", [again(error_status=500, error="server_error")], True),
+                                   ("  not a word: that may be its own mistake, so it is taken back", [], False), ("  no connection: the same", [again(error_status=None, error="unknown")], False)):
+        (root / ".update/up").unlink(missing_ok=True); swap.write(root / ".update/plan.json", json.dumps(plan)); r, brain.BUSY, Slow.over = None, False, threading.Event()
+        with mock.patch.object(threading.Thread, "join", lambda t, timeout=None: join(t, timeout and min(timeout, 1))):          # the minute is a second here
+            try: app.Session(lambda **m: None, None, root / "data/calls")
+            except RuntimeError as e: r = str(e)
+        Slow.over.set(); check(name, r == "The brain took too long to start." and swap.came(root / ".update", plan) is stays, r)
+    brain.BUSY = False
 
 
 ALL = dict(words=words, download=download, look=look, news=news, stage=stage, leaving=leaving, switch=switch, cut=cut, trouble=trouble, git=git, session=session)

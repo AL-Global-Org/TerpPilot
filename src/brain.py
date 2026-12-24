@@ -33,6 +33,7 @@ DEFAULT, THINKER = parts.MODELS["claude"]      # the user's choice, 2026-12-21. 
 HURRY = "\nAnswer directly without deliberating."      # Claude thinks before some easy requests even at the lowest effort, for up to two seconds, and no switch ends that
 ROOM = 24_000                                  # characters of instructions a command line is given. Windows starts no program whose whole line has more than 32,767
 LONG = 160_000                                 # characters after which a conversation gets slow
+BUSY = False                                   # has Claude Code said that the service turns it away and that it tries again? It does that for minutes before it gives up
 
 
 class Refused(RuntimeError):
@@ -272,8 +273,11 @@ class ClaudeBrain(Numbered):
             self.spent(*meter.read(u), more=more)
 
     def aside(self, event):
+        global BUSY
         if event.get("type") == "rate_limit_event":
             meter.book.claude(event.get("rate_limit_info") or {})
+        elif event.get("subtype") == "api_retry" and event.get("error") in ("rate_limit", "server_error"):      # too much is asked of it, or it broke. No connection and a wrong sign-in are called something else
+            BUSY = True
 
     def rest(self):
         silent = threading.Timer(self.patience, end, (self.p,))         # one that never says it heard would keep every later question waiting. Without it a new one takes over

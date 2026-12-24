@@ -166,7 +166,7 @@ def ringing(s): s.timers.ringing = [dict(at=time.time(), what="tea", rang=time.t
 def lesson(s): s.host.guide.lesson = Fake(open=True, lending=None, request="", n=2, goal="turn on dark mode", step=None, finish=lambda *a: None)
 def reading(s, on): b = listen.Book("Candles", "https://a.example/", [(True, "Wax"), (False, "Wax melts. It burns."), (True, "Price"), (False, "Four euros.")]); b.at = 2; s.host.listen.book, s.host.listen.reading = b, on
 def drawing(s): d = s.host.draw; d.made, d.drawn_at = [dict(k="ring", batch=1, glue=None, id="a"), dict(k="arrow", batch=1, glue=None, id="b")], time.time()
-def agent(s): s.host.workers.all = [Fake(id="a", name="laptop", state="working", boss=None, ended=None, step="reading", result="", files=[], begun=time.time(), stop=lambda *a: None, fields=dict)]
+def agent(s): s.host.workers.all = [Fake(id="a", name="laptop", state="working", boss=None, ended=None, private=False, step="reading", result="", files=[], begun=time.time(), stop=lambda *a: None, fields=dict)]
 def answered(s): s.host.agents.latest = dict(told=time.time(), text="One. Two. Three.", at=1)
 def tidied(s): s.host.system.kept["done"] = [dict(id=1, at=time.time(), what="Tidied downloads", did=[], made=[])]
 def running(s): s.active = "a long job"

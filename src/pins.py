@@ -40,7 +40,7 @@ from strokes import picture
 MOST, SPOTS = 8, 6              # notes to be seen at a time; places of the same words that are kept an eye on
 PURSE = .4                      # seconds of looking that a window may use up at once
 AWAY = 600                      # seconds a note stays away from a page after "hide that note"
-LEAD = r"(?:(?:hey|hi|ok|okay|yo|and|so|please|terp|terp ?pilot|terp|can you|could you|would you|will you|i want you to|from now on)[\s,]+)*"
+LEAD = r"(?:(?:hey|hi|ok|okay|yo|and|so|please|terp ?pilot|terp|can you|could you|would you|will you|i want you to|from now on)[\s,]+)*"
 WHEN = r"(?:when(?:ever)?|every ?time|each time|any ?time|(?:the )?next time|if)"
 UP = (r"(?:ever )?(?:comes? (?:back )?up|shows? up|pops? up|turns? up|appears?|comes? back|is on (?:the|my) (?:screen|page))"
       r"(?: (?:again|anywhere|somewhere|on (?:the|my) (?:screen|page)|in any (?:app|window|program)))*")

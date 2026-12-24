@@ -28,12 +28,22 @@
 #             those first, which takes a second longer. * is any ending of a word, ... is anything in between
 #   wrong     may be left out, as all that follow. What a page says when something went wrong, for a list that is worked through. These hold whatever language is chosen
 #   amid      politeness that also stands in the middle of a command: "drück bitte auf Teilen"
+#   calls     how somebody is called, in front of the name: "hallo TerpPilot". These count whatever language is chosen
+#   sounds    may be left out, as the next two. What people say in front of a stop without thinking: "äh, stopp", "oddio, fermati". Nothing that changes what the stop means
+#   agrees    what has a "no" in it and is none at the end of a yes: "ja, warum nicht", "oui, pas de problème". Alone it is no answer
+#   instead   behind a no, how something else begins that he wants: "ich meinte", "das andere", "nur die". Commands, names and most of "the" are known without
 #   some      what stands in front of a thing on a list, besides "the": "du lait"
 #   through   what else means "I did my part" while a request waits for him, and only then: "c'est bon"
 #   refers    said instead of a thing for a list: "alles", "die Zutaten". These the planner has to work out. With = in front only if it is all that is said
 #   unsung    words that no song is meant with: "play my playlist", "put on the next one", "turn on the subtitles". With one of these in it, music is for the planner
 #   cards     what it asks a yes for. gaps: what may stand in the {} of those. A name there stays as it is
 #   edits     may be left out. How an order about marked text begins: "shorter", "make it", "translate it". Said while something is marked, the text is changed instead of typed over
+#   quiz      may be left out. What he says about a test while it waits for his answer: another hint, show it, the question again, I did say that, let me think, end the test.
+#             Outside of a test these words mean nothing, so what people say there every day may stand here
+#   wants     may be left out, but then only the English words count. By these he asks for a routine, a watcher or a schedule himself, as ASKED in habits.py has them for
+#             English: none is saved without one. A word that also stands in ordinary requests lets a page ask for him, so it does not belong here.
+#             * is any letters, ... is anything in between. not: what only sounds like one of them, "guten Morgen"
+#             told: what is in the list "watch" and can also be a plain question, "tell me the time". Without one of the words in "event", or another one of "watch", he is asked first
 #   wrong     may be left out. What a page says when a press or a form did not work. A list that is being worked through counts that one as not done.
 #             These hold whatever language is chosen. Whole phrases where a word alone can stand in any text
 
@@ -98,14 +108,120 @@ bulk = ["elimina*...tutti", "elimina*...tutte", "cancella*...tutti", "cancella*.
 reader = ["questo errore", "riassum*", "riassunto", "cosa è cambiato"]
 privacy = ["dimentica*...minuti", "dimentica*...ora", "dimentica tutto", "cancella*...su di me"]
 
+# ---- words by which he asks for a routine, a watcher or a schedule himself (wants) ----
+[es.wants]
+routine = ["cuando [yo ](diga|digo)", "cada vez que (yo|diga|digo)", "siempre que (yo|diga|digo)", "(rutina|rutinas)", "modo", "(macro|macros)", "(atajo|atajos)", "(llámalo|llámala|llamarlo|llamarla|llama a esto)", "(guarda|guardar|guárdalo|guárdala|guarde)", "(recuerda|recordar|recuérdalo|acuérdate)", "(añade|añadir|añádelo|añádele|agrega|agregar|agrégalo|agrégale)",
+    "(quita|quitar|quítalo|quítale|saca|sacar|elimina|eliminar|elimínalo|borra|borrar|bórralo|bórrala|olvida|olvidar|olvídalo|olvídate)", "(cambia|cambiar|cámbialo|cámbiala|edita|editar|modifica|modificar)", "(crea|crear|créame|créalo)", "(configura|configurar)", "(te enseño|voy a enseñarte|enseñarte)", "(aprende|aprender|apréndelo|apréndete)", "en (lugar|vez) de"]
+watch = ["(avísame|avísanos|avisarme|avisa|avises|avise|avisas)", "(dime|dímelo|dígame|decirme|me digas|me dices|me diga)", "(notifícame|notificarme|alértame|alertarme|adviérteme|advertirme|recuérdame|recuérdamelo|recordarme|llámame|llamarme|despiértame|despertarme)", "(hazme|hacerme) saber", "cada [nuevo ](mensaje|correo|email|mail)", "todos los (mensajes|correos|emails)",
+    "(vigila|vigilar|vigílalo|vigile|observa|observar|monitorea|monitorear|monitoriza|monitorizar)", "(estate|está|estar|mantente) (atento|atenta|pendiente)", "un ojo", "(di|diga|decir) algo", "cuando", "en cuanto", "tan pronto como", "una vez que", "(espera|esperar|espere) (a|al|hasta)", "(para|parar|deja|deje|dejar) de", "(cancela|cancelar|cancélalo|cancele|detén|detener|detente|olvida|olvidar|olvídalo|olvídate)"]
+told = ["(dime|dímelo|dígame|decirme|me digas|me dices|me diga)", "(hazme|hacerme) saber", "(di|diga|decir) algo"]
+event = ["si", "(después|antes) de que", "hasta que", "(alguien|cualquiera)"]
+schedule = ["cada", "(todos los|todas las) (días|mañanas|tardes|noches|semanas|meses|horas|lunes|martes|miércoles|jueves|viernes|sábados|domingos|fines)", "(diariamente|a diario|semanalmente)", "entre semana", "(días|día) (laborables|laborable|hábiles|hábil)", "(fin|fines) de semana", "mañana", "esta noche", "más tarde", "(programar|prográmalo|prográmame|agendar|agéndalo|agéndame)",
+    "(en|dentro de|tras|después de) ({n}|un|una) (segundo|segundos|minuto|minutos|hora|horas|día|días|semana|semanas)", "(en|dentro de) (media hora|un cuarto de hora|un rato|unos minutos|un par de horas|unas horas)", "(a|sobre) las {n}", "a la una", "(a|al|a la) (mediodía|medianoche)", "(el|este|próximo) (lunes|martes|miércoles|jueves|viernes|sábado|domingo)", "por la (mañana|tarde|noche)",
+    "(cancela|cancelar|cancélalo|cancele|detén|detener)", "(para|parar|deja|deje|dejar) de", "(quita|quitar|quítalo|elimina|eliminar|elimínalo|borra|borrar|bórralo)"]
+not = ["(esta|ayer por la) mañana", "(cambia|cambiar) (a|al)"]
+
+[de.wants]
+routine = ["wenn ich...sage", "(immer|jedes mal) wenn ich", "wann immer ich", "(routine|routinen)", "*modus", "(makro|makros)", "(kürzel|abkürzung)", "(nenn|nenne) (es|das|sie|ihn)", "(speichere|speichern|abspeichern)", "speicher (das|es|sie|ihn|die|den|mir)", "(merk|merke) dir", "dir [das |bitte ]merken", "(hinzu|hinzufügen|hinzuzufügen)", "(ergänz|ergänze|ergänzen)", "(entfern|entferne|entfernen)", "(nimm|streich|streiche|streichen)",
+    "(lösch|lösche|löschen)", "(vergiss|vergessen)", "(bearbeite|bearbeiten)", "(erstell|erstelle|erstellen)", "einrichten", "(bringe|bring) dir...bei", "(dir beibringen|beibringen)", "(lern|lerne|lernen)", "(stattdessen|anstatt)"]
+watch = ["(sag|sage) (mir|uns)", "mir [bitte |dann ]sagen", "bescheid", "(benachrichtige|benachrichtigen)", "(ping|pinge|warn|warne|erinner|erinnere|ruf|rufe|weck|wecke) mich", "mich [bitte |dann ](warnen|erinnern|rufen|wecken)", "mich wissen", "(meld|melde) dich", "jede [neue ](nachricht|mail|email|e mail|sms)", "(beobachte|beobachten|überwach|überwache|überwachen|überwachung)", "im auge", "(pass|passe) auf", "aufpassen", "achte auf",
+    "(sag|sage) (was|etwas)", "wenn", "sobald", "(warte|wart) (auf|bis|darauf)", "auf...warten", "(stopp|stoppe|stoppen|aufhören|abbrechen|vergiss|vergessen)", "(hör|höre) auf", "(brich|breche)...ab"]
+told = ["(sag|sage) (mir|uns)", "mir [bitte |dann ]sagen", "mich wissen", "(sag|sage) (was|etwas)"]
+event = ["(falls|ob)", "(nachdem|bevor|bis)", "(jemand|irgendwer|irgendjemand)"]
+schedule = ["(jeden|jede|jedes|jeder)", "alle {n} (sekunden|minuten|stunden|tage|wochen)", "alle (halbe stunde|halben stunden|paar minuten|paar stunden|viertelstunde)", "(täglich|stündlich|wöchentlich)", "(werktag|werktags|werktagen|wochentag|wochentags|wochentagen)", "(wochenende|wochenenden)", "(morgen|übermorgen)", "heute (abend|nacht)", "(später|nachher)", "(einplanen|zeitplan)",
+    "(in|nach) {n} (sekunde|sekunden|minute|minuten|stunde|stunden|tag|tagen|woche|wochen)", "in (einer|einem) (sekunde|minute|stunde|halben stunde|viertelstunde|tag|woche|weile)", "in (ein paar|wenigen) (sekunden|minuten|stunden|tagen)", "(um|ab) {n}", "({n}|ein) uhr", "um (halb|viertel|punkt|kurz)", "(mitternacht|zu mittag|um zwölf)", "(am|nächsten|diesen|kommenden) (montag*|dienstag*|mittwoch*|donnerstag*|freitag*|samstag*|sonntag*)",
+    "(montags|dienstags|mittwochs|donnerstags|freitags|samstags|sonntags)", "am (morgen|vormittag|nachmittag|abend)", "(morgens|vormittags|nachmittags|abends|nachts)", "(stopp|stoppe|stoppen|abbrechen|absagen|lösch|lösche|löschen|entfern|entferne|entfernen|streich|streiche|streichen)", "(brich|breche)...ab", "(sag|sage) (das|es|ihn|sie|alles) ab"]
+not = ["(guten|heute|gestern) morgen", "morgen (zusammen|allerseits)"]
+
+[fr.wants]
+routine = ["(quand|lorsque) je (dis|dirai)", "(chaque|toutes les) fois que je", "(routine|routines)", "mode", "(macro|macros)", "(raccourci|raccourcis)", "appelle (ça|cela|ceci)", "nomme (ça|cela|le|la)", "(enregistre|enregistrer|sauvegarde|sauvegarder)", "(souviens toi|rappelle toi|retiens|mémorise|mémoriser)", "(ajoute|ajouter|rajoute|rajouter)", "(enlève|enlever|retire|retirer|supprime|supprimer|efface|effacer|oublie|oublier)",
+    "(change|changer|modifie|modifier|édite|éditer)", "(crée|créer)", "(configure|configurer)", "(mets|mettre) en place", "(je t'apprends|t'apprendre|apprends|apprendre)", "(au lieu de|à la place)"]
+watch = ["(dis|dites) (moi|nous)", "me (dire|dis|prévenir|préviens|préviennes|avertir|avertis|avertisses|rappeler|rappelles|réveiller|réveilles|appeler|appelles|alerter|alertes)", "(préviens|prévenez|prévenir)", "(avertis|avertissez|alerte|alertez|notifie|notifiez|rappelle|rappelez|appelle|appelez|réveille|réveillez) (moi|nous)", "(fais|faites) (moi|le moi) savoir", "me faire savoir", "(tiens|tenez) moi (au courant|informé|informée)", "me tenir au courant",
+    "chaque [nouveau |nouvel ](message|mail|email|e mail|sms)", "tous les [nouveaux ](messages|mails|emails|e mails|sms)", "(surveille|surveiller|surveillez|observe|observer|guette|guetter)", "(garde|garder|gardez|jette|jeter) un (œil|oeil)", "(dis|dites|dire) quelque chose", "(quand|lorsque|lorsqu'*)", "dès (que|qu'*)", "aussitôt (que|qu'*)", "une fois (que|qu'*)", "(attends|attendez|attendre) (que|qu'*|la|le|l'*|jusqu'*)",
+    "(arrête|arrêter|arrêtez|cesse|cesser|annule|annuler|annulez|oublie|oublier)"]
+told = ["(dis|dites) (moi|nous)", "me (dire|dis)", "(fais|faites) (moi|le moi) savoir", "me faire savoir", "(dis|dites|dire) quelque chose"]
+event = ["(si|s'il|s'ils)", "(après|avant) que", "jusqu'à ce", "quelqu'un"]
+schedule = ["chaque", "(tous|toutes) les (jours|matins|soirs|après midi|semaines|mois|heures|lundis|mardis|mercredis|jeudis|vendredis|samedis|dimanches|week ends|weekends)", "toutes les {n} (secondes|minutes|heures|semaines)", "tous les {n} (jours|mois)", "(quotidiennement|hebdomadairement)", "en semaine", "jours (ouvrés|ouvrables)", "(week end|week ends|weekend|weekends)", "demain", "(ce soir|cette nuit)", "plus tard", "(programmer|planifie|planifier)",
+    "(dans|après|d'ici) ({n}|une|un) (seconde|secondes|minute|minutes|heure|heures|jour|jours|semaine|semaines)", "dans (une demi heure|un quart d'heure|quelques minutes|quelques heures|un moment)", "(à|vers|dès) ({n}|une) (heure|heures|h)", "(à|vers|dès) {n}h*", "(à|vers) (midi|minuit)", "(ce|le|dès|chaque) (lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)", "(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) (prochain|matin|soir|midi|après midi|à)",
+    "(le|au|du) (matin|soir)", "(l'après|cet après|de l'après) midi", "(annule|annuler|annulez|arrête|arrêter|arrêtez|supprime|supprimer|retire|retirer|enlève|enlever)"]
+not = ["(enregistre|enregistrer) l'écran"]
+
+[pt.wants]
+routine = ["quando eu (disser|digo|diga|falar)", "(sempre|cada vez|toda vez|todas as vezes) que eu", "(rotina|rotinas)", "modo", "(macro|macros)", "(atalho|atalhos)", "(chama|chame) (isso|isto|lhe)", "(guarda|guarde|guardar|salva|salve|salvar)", "(lembra|lembre) (te|se|disso|disto)", "(memoriza|memorize|memorizar|decora|decore)", "(adiciona|adicione|adicionar|acrescenta|acrescente|acrescentar)",
+    "(remove|remova|remover|tira|tire|tirar|apaga|apague|apagar|exclui|exclua|excluir|elimina|elimine|eliminar|esquece|esqueça|esquecer)", "(muda|mude|mudar|altera|altere|alterar|edita|edite|editar)", "(cria|crie|criar)", "(configura|configure|configurar)", "(ensinar te|te ensinar|te ensino|ensinar você)", "(aprende|aprenda|aprender)", "(em vez|ao invés)"]
+watch = ["(avisa|avise|avisar|avises|avisas)", "me (diga|diz|dizer|digas|fala|fale|falar|notifica|notifique|notificar|alerta|alerte|alertar|lembra|lembre|lembrar|chama|chame|chamar|acorda|acorde|acordar)", "(diz|diga|dizer|notifica|notifique|alerta|alerte|lembra|lembre|chama|chame|acorda|acorde) me", "(me deixa|me deixe|deixa me|deixe me) saber", "(cada|toda) [nova ](mensagem|e mail|email)", "(todas as|todos os) [novas |novos ](mensagens|e mails|emails)",
+    "(vigia|vigie|vigiar|observa|observe|observar|monitora|monitore|monitorar|monitoriza|monitorizar)", "de olho", "(fica|fique|ficar) (atento|atenta)", "(diz|diga|fala|fale) (algo|alguma coisa)", "quando", "(assim|logo) que", "(espera|espere|esperar|aguarda|aguarde|aguardar) (até|por|pelo|pela|que)", "(para|pare|parar|deixa|deixe|deixar) de", "(pare|cancela|cancele|cancelar|esquece|esqueça|esquecer)"]
+told = ["me (diga|diz|dizer|digas|fala|fale|falar)", "(diz|diga|dizer) me", "(me deixa|me deixe|deixa me|deixe me) saber", "(diz|diga|fala|fale) (algo|alguma coisa)"]
+event = ["se", "(depois|antes|até) que", "(alguém|qualquer um)"]
+schedule = ["cada", "(todo|toda) (dia|manhã|tarde|noite|semana|hora|mês|segunda|terça|quarta|quinta|sexta|sábado|domingo)", "(todos os|todas as) (dias|manhãs|tardes|noites|semanas|horas|meses|segundas|terças|quartas|quintas|sextas|sábados|domingos|fins)", "(diariamente|semanalmente)", "dias (úteis|de semana)", "(fim|fins|final|finais) de semana", "amanhã", "(hoje à|esta) noite", "mais tarde", "(agendar|agende|programar|programe)",
+    "(em|daqui a|dentro de|depois de|após) ({n}|um|uma) (segundo|segundos|minuto|minutos|hora|horas|dia|dias|semana|semanas)", "(em|daqui a|dentro de) (meia hora|um quarto de hora|alguns minutos|algumas horas|umas horas|um pouco|pouco)", "às {n}", "à uma (hora|da)", "(a partir|depois|antes|por volta) das {n}", "(ao meio dia|à meia noite)", "(segunda|terça|quarta|quinta|sexta) feira", "(próxima|nesta) (segunda|terça|quarta|quinta|sexta)", "(no|neste|próximo|aos) (sábado|domingo|sábados|domingos)",
+    "(de|da|pela) manhã", "(à|da|pela) (tarde|noite)", "(para|pare|parar|deixa|deixe|deixar) de", "(cancela|cancele|cancelar|pare|remove|remova|remover|tira|tire|tirar|apaga|apague|apagar|exclui|exclua|excluir|elimina|elimine|eliminar)"]
+not = ["(muda|mude|mudar) (para|pra)"]
+
+[it.wants]
+routine = ["quando [io ](dico|dirò)", "ogni volta che (io|dico)", "(routine|abitudine)", "modalità", "(macro|scorciatoia|scorciatoie)", "(chiamalo|chiamala)", "(salva|salvare|salvalo|salvala)", "(ricorda|ricordare|ricordati|ricordalo|memorizza|memorizzare)", "(aggiungi|aggiungere|aggiungilo|aggiungila|aggiungici)", "(togli|togliere|toglilo|toglila|rimuovi|rimuovere|rimuovilo|elimina|eliminare|eliminalo|eliminala|cancella|cancellare|cancellalo|cancellala|dimentica|dimenticare|dimenticalo)",
+    "(cambia|cambiare|cambialo|modifica|modificare|modificalo)", "(crea|creare|creami)", "(configura|configurare)", "(ti insegno|insegnarti)", "(impara|imparare)", "invece"]
+watch = ["(dimmi|dirmi|dimmelo|dirmelo|mi dici|mi dica)", "(avvisami|avvisarmi|mi avvisi|avvertimi|avvertirmi|mi avverti|notificami|notificarmi|ricordami|ricordamelo|ricordarmi|mi ricordi|chiamami|chiamarmi|svegliami|svegliarmi)", "(fammi|farmi) sapere", "ogni [nuovo |nuova ](messaggio|mail|email|e mail)", "tutti i [nuovi ]messaggi", "(sorveglia|sorvegliare|osserva|osservare|monitora|monitorare)", "(tieni|tenere|tienilo|tienila) d'occhio", "(stai|stare) attento",
+    "(di'|dì|dire) qualcosa", "quando", "non appena", "appena (il|lo|la|i|gli|le|l'*|è|ha|si|c'è|mi|qualcuno|arriva|finisce)", "una volta che", "(aspetta|aspettare|attendi|attendere) (che|il|lo|la|l'*|finché|fino)", "(ferma|fermare|fermalo|smetti|smettere|smettila|annulla|annullare|annullalo|dimentica|dimenticare|dimenticalo)"]
+told = ["(dimmi|dirmi|dimmelo|dirmelo|mi dici|mi dica)", "(fammi|farmi) sapere", "(di'|dì|dire) qualcosa"]
+event = ["se", "(dopo|prima) che", "(finché|fino a quando)", "qualcuno"]
+schedule = ["ogni", "tutti i (giorni|mesi|pomeriggi|lunedì|martedì|mercoledì|giovedì|venerdì|sabati|weekend|fine settimana)", "tutte le (mattine|sere|notti|ore|settimane|domeniche)", "(quotidianamente|giornalmente|settimanalmente)", "(giorni feriali|giorno feriale|fine settimana|weekend)", "(domani|dopodomani|stasera|stanotte)", "più tardi", "(programmare|pianifica|pianificare)",
+    "(tra|fra|in|entro|dopo) ({n}|un|una) (secondo|secondi|minuto|minuti|ora|ore|giorno|giorni|settimana|settimane)", "(tra|fra) (un'ora|mezz'ora|mezzora|un quarto d'ora|un paio d'ore|qualche minuto|qualche ora|poco)", "(alle|verso le) {n}", "all'una", "a (mezzogiorno|mezzanotte)", "(di|il|questo|questa|prossimo|prossima) (lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica)", "(lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica) (prossimo|prossima|mattina|sera|pomeriggio)",
+    "(di|la|alla) (mattina|sera)", "(al|del|di|nel) (mattino|pomeriggio)", "(annulla|annullare|annullalo|ferma|fermare|elimina|eliminare|eliminalo|cancella|cancellare|cancellalo|togli|togliere|toglilo|rimuovi|rimuovere)", "(smetti|smettere) di"]
+
+# ---- what he says about a test while a question is open (quiz) ----
+[es.quiz]
+hint = ["[dame |quiero ](otra|una) pista [más]", "la primera letra", "(cómo|con qué letra|por qué letra) empieza"]
+show = ["[la ](siguiente|próxima) [pregunta|palabra]", "(pasa|paso|pasemos) [a la siguiente]", "(sáltala|sáltatela|saltar|salta esta|sáltate esta)", "me rindo", "(dime|dame|enséñame|muéstrame) la (respuesta|palabra)", "(dímelo|dímela|enséñamela|muéstramela)", "cuál es [la (respuesta|palabra)]", "no (me acuerdo|lo recuerdo|me sale|estoy seguro|estoy segura)", "se me (olvidó|ha olvidado)", "no tengo [ni ]idea"]
+again = ["(otra vez|de nuevo|una vez más)", "(repite|repítela|repítemela|repetir) [la (pregunta|frase)]", "(lee|léela|dila) [la (pregunta|frase)] [otra vez|de nuevo]", "la pregunta [otra vez|de nuevo]", "(cómo|qué|perdón|perdona)", "cómo era [la pregunta]"]
+counts = ["(eso|ya) lo (dije|he dicho)", "[eso ](es|fue) lo que (dije|he dicho)", "lo (dije|he dicho)", "(tenía|tengo) razón", "(estaba bien|era correcto|era correcta)", "eso cuenta", "me (has entendido|entendiste) mal"]
+wait = ["(espera|espérate) [un (momento|segundo|poco|poquito)]", "(déjame|déjeme) (pensar|pensarlo) [un (momento|segundo|poco)]", "[lo ]estoy pensando", "[lo ]tengo en la punta de la lengua", "dame un (momento|segundo|minuto)"]
+over = ["(termina|terminar|acaba|acabar|para|parar|detén|cancela|deja) (el test|la prueba|el examen)", "[ya ]basta [por hoy|de preguntas]", "[ya ]es suficiente", "no más preguntas"]
+
+[de.quiz]
+hint = ["[gib mir ](noch einen|noch ein|einen|den nächsten) (tipp|hinweis)", "der erste buchstabe", "[sag mir |nenn mir ]den ersten buchstaben", "(womit|wie) (fängt es|fängt das) an", "womit beginnt (es|das)"]
+show = ["[die ]nächste [frage]", "[das ]nächstes [wort]", "das nächste [wort]", "(überspringen|überspring|überspringe) [die|es]", "[ich ]passe", "ich (gebe|geb) auf", "(zeig|zeige|sag|sage|verrat|verrate) (es mir|mir die antwort|mir die lösung|mir das wort)", "(was|wie) ist (es|die antwort|die lösung|das wort)", "wie lautet (es|die antwort|die lösung|das wort)", "[ich bin mir |bin ich mir |bin mir ]nicht sicher", "[das ](hab|habe) ich vergessen", "[das ]fällt mir [gerade ]nicht ein", "(es fällt mir|mir fällt es) [gerade ]nicht ein", "[ich |da ]kann mich nicht [daran ]erinnern", "keinen (schimmer|plan)", "auflösen"]
+again = ["(nochmal|noch mal|noch einmal|nochmals)", "(wiederhole|wiederhol|wiederholen) [das|es|die frage|den satz]", "(lies|sag|sage) (das|es|die frage|den satz) (nochmal|noch mal|noch einmal)", "die frage [nochmal|noch mal|noch einmal]", "(wie bitte|was|wie|hä)", "wie war (das|die frage) [nochmal|noch mal]"]
+counts = ["(das|genau das) (hab|habe) ich [doch ](gesagt|gemeint)", "(hab|habe) ich doch gesagt", "das (meinte|sagte) ich [doch]", "das war [doch ]richtig", "ich hatte [doch ]recht", "das (zählt|gilt)", "du hast mich falsch verstanden", "du hast dich verhört"]
+wait = ["(warte|wart) [kurz|mal kurz|noch|einen moment|eine sekunde]", "lass mich [kurz |mal |mal kurz |noch mal ](überlegen|nachdenken)", "ich (überlege|denke nach|überlege noch|denke noch nach|überlege gerade)", "ich muss [kurz |noch ](überlegen|nachdenken)", "[es |das ]liegt mir auf der zunge", "[gib mir ](einen moment|eine sekunde) [noch|zeit]", "gib mir eine minute", "moment noch"]
+over = ["(beende|beenden|stopp|stoppe) (den test|das quiz)", "(test|den test|quiz|das quiz) (beenden|abbrechen|stoppen)", "(brich|breche) (den test|das quiz) ab", "(hör|höre) (mit dem test|mit dem quiz) auf", "(hör|höre) auf mit (dem test|dem quiz)", "[es |das ]reicht [für heute|jetzt]", "genug [fragen|für heute]", "keine fragen mehr"]
+
+[fr.quiz]
+hint = ["[donne moi ](un autre|encore un) indice", "la première lettre", "ça commence (par|avec) quoi", "par quelle lettre ça commence"]
+show = ["[la |question |la question ]suivante", "suivant", "(passe|je passe|on passe)", "saute (la|celle ci|cette question)", "j'abandonne", "je donne ma langue au chat", "(donne|dis|montre) moi (la réponse|le mot)", "(dis|montre) le moi", "c'est quoi [la réponse|le mot]", "quelle est la réponse", "[je ne |je ]sais plus", "j'ai oublié", "je [ne ]me (souviens|rappelle) (pas|plus)", "[je ne suis |je suis ]pas (sûr|sûre)", "je n'(en ai|ai) aucune idée"]
+again = ["encore [une fois]", "de nouveau", "(répète|relis|redis) (la|la question|la phrase)", "la question [encore une fois]", "(comment|quoi|pardon|hein)", "c'était quoi [la question]"]
+counts = ["c'est [bien ]ce que j'ai dit", "je l'ai [bien |déjà ]dit", "j'avais raison", "c'était (juste|bon|correct)", "ça compte", "c'est ce que je voulais dire", "tu m'as mal (compris|entendu|comprise|entendue)"]
+wait = ["attends [un peu|une seconde|une minute|un moment|un instant]", "laisse moi [un peu ]réfléchir [un peu|une seconde|une minute|un moment|un instant]", "laisse moi (une seconde|une minute|un moment|un instant)", "(je réfléchis|je suis en train de réfléchir)", "je l'ai sur le bout de la langue", "[donne moi ]une (seconde|minute)"]
+over = ["(arrête|arrêter|termine|terminer|finis|stoppe) (le test|le quiz|l'interrogation)", "(ça suffit|c'est assez|assez) [pour aujourd'hui]", "plus de questions"]
+
+[pt.quiz]
+hint = ["[me dá |dá me |me dê ](outra|mais uma) (pista|dica)", "a primeira letra", "(como|com que letra) começa"]
+show = ["[a ](próxima|seguinte) [pergunta|palavra]", "(pula|pule|pular|salta|passa|passo) [essa|esta]", "[eu ]desisto", "(mostra me|me mostra|me mostre|diz me|me diz|me diga|me fala) (a resposta|a palavra)", "qual é [a resposta|a palavra]", "[eu ](esqueci|não me lembro|não lembro)", "não tenho (ideia|certeza)"]
+again = ["(outra vez|de novo|mais uma vez|novamente)", "(repete|repita|repetir|lê|leia) (a pergunta|a frase) [de novo|outra vez]", "a pergunta [de novo|outra vez]", "(como|quê|o quê|perdão)", "como (é|era) [a pergunta]"]
+counts = ["(foi isso|foi|é isso|é) [o ]que eu disse", "eu (disse isso|já disse)", "eu (estava certo|estava certa|tinha razão)", "estava (certo|certa)", "isso conta", "(você me entendeu|entendeste me|me entendeu) mal"]
+wait = ["(espera|espere|peraí|calma) [aí|um pouco|um momento|um segundo]", "(deixa me|me deixa|deixa eu|deixe me|me deixe) pensar [um pouco|um momento|um segundo]", "estou (pensando|a pensar)", "[está |tá |tenho ]na ponta da língua", "(me dá|dá me|me dê) um (momento|segundo|minuto)"]
+over = ["(para|pare|parar|termina|termine|terminar|encerra|encerre|acaba|acabe) (o teste|o quiz)", "(chega|já chega|basta) [por hoje|de perguntas]", "(sem|não quero) mais perguntas"]
+
+[it.quiz]
+hint = ["[dammi ](un altro|ancora un) (indizio|aiuto)", "la prima lettera", "(come|con che lettera) (inizia|comincia)"]
+show = ["[la ](prossima|successiva) [domanda|parola]", "(passo|salta|saltala|saltiamola)", "mi arrendo", "(dimmi|dammi|mostrami) la (risposta|parola)", "(dimmelo|dimmela|mostramela)", "qual è [la (risposta|parola)]", "non (ricordo|mi ricordo|me lo ricordo|me la ricordo|lo ricordo|mi viene)", "(l'ho|ho) dimenticato", "non ne ho idea", "non sono (sicuro|sicura)"]
+again = ["(ancora|di nuovo|un'altra volta|ancora una volta)", "(ripeti|rileggi|leggi) la (domanda|frase) [di nuovo]", "la domanda [di nuovo]", "(come|cosa|che cosa|scusa)", "com'era [la domanda]"]
+counts = ["è quello che ho detto", "(l'ho|l'avevo) detto", "avevo ragione", "era (giusto|giusta|corretto)", "questo (vale|conta)", "[mi ]hai capito male"]
+wait = ["(aspetta|aspetti) [un attimo|un momento|un secondo|un po']", "(fammi|lasciami) (pensare|pensarci) [un attimo|un momento|un secondo]", "[ci ]sto pensando", "ce l'ho sulla punta della lingua", "(dammi|solo) un (attimo|momento|secondo|minuto)"]
+over = ["(termina|terminare|ferma|fermare|finisci|finire) (il test|il quiz)", "basta [domande|per oggi|così]", "niente più domande"]
+
 [es]
 name = "Español"
 english = "Spanish"
 windows = 0x0A
 please = ["por favor", "oye", "hey", "terp", "ahora", "bueno", "vale", "gracias", "puedes", "podrías", "quiero que", "necesito que", "a ver", "ya", "entonces", "y"]
+calls = ["hey", "ey", "oye", "hola", "ok", "okay", "eh"]
 yes = ["sí", "sí claro", "claro que sí", "por supuesto", "hazlo", "adelante", "confirmo", "confirmado", "envíalo", "envíala", "mándalo", "sí bórralo", "sí bórrala", "sí elimínalo"]
 no = ["no", "nunca", "jamás", "espera", "cancela", "cancelar", "detente", "pero", "déjalo", "olvídalo", "mejor", "todavía"]
-stop = ["para", "páralo", "para todo", "detente", "alto", "basta", "cancela", "cancélalo", "cancela todo", "cancelar", "olvídalo", "déjalo", "stop"]
+stop = ["para", "páralo", "para todo", "detente", "alto", "basta", "cancela", "cancélalo", "cancela todo", "cancelar", "olvídalo", "déjalo", "stop", "parar", "para ahora mismo", "detente ahora mismo", "páralo ahora mismo", "cancela eso", "deja eso", "deja de hacer eso"]
+sounds = ["oh", "ah", "ay", "uy", "uf", "eh", "um", "uh", "hum", "hm", "ups", "vaya", "dios", "dios mío", "madre mía", "perdón", "perdona", "disculpa", "lo siento", "un momento", "un segundo", "mierda", "joder", "hombre", "oh no"]
+agrees = ["por qué no", "cómo no", "sin problema", "sin problemas", "no hay problema", "ningún problema"]
+instead = ["quise decir", "mejor el", "mejor la", "mejor los", "mejor las", "mejor otro", "mejor otra", "quería decir", "me refería a", "digo", "otro", "otra", "otros", "otras", "solo el", "solo la", "solo los", "solo las", "sólo el", "sólo la", "al otro", "a la otra", "en el", "en la", "en otro", "en otra", "para el", "para la", "con el", "con la", "sin el", "sin la", "del", "de la"]
 go = ["lo hago"]
 risky = ["enviar", "envía", "mandar", "publicar", "eliminar", "suprimir", "borrar", "comprar", "pagar", "vender", "transferir", "retirar", "desinstalar", "descartar", "sobrescribir", "reemplazar todo", "reemplazar todos", "vaciar", "cerrar sesión", "realizar pedido", "finalizar compra", "tramitar pedido", "apagar", "desactivar", "autorizar", "aprobar"]
 first = ["confirmar", "compartir", "responder", "reiniciar", "restablecer", "instalar", "permitir", "conceder", "formatear", "donar", "suscribirse", "suscribirme", "suscríbete", "postear", "aceptar todo", "aceptar todas", "aceptar y", "aceptar los", "aceptar las", "aceptar términos", "retuitear", "retwittear", "repostear", "papelera", "ejecutar"]
@@ -141,7 +257,7 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "when do i respawn" = ["cuándo (reaparezco|revivo)", "cuánto falta para (reaparecer|revivir)"]
 "tell me when i respawn" = ["avísame cuando (reaparezca|reviva)", "dime cuando (reaparezca|reviva)"]
 "go back" = ["atrás", "(ve|vuelve|volver|regresa|ir) [hacia ]atrás", "vuelve", "regresa", "vuelve a la página anterior", "página anterior", "(vuelve|volver|ve) [a la página ]atrás", "(vuelve|volver) una página"]
-"go forward" = ["(ve|ir) [hacia ]adelante", "página siguiente"]
+"go forward" = ["(ve|ir) [hacia ]adelante"]
 "refresh" = ["(recarga|recargar|actualiza|actualizar|refresca) [la página|la pestaña|esto]", "vuelve a cargar [la página]", "(recarga|actualiza) esta página"]
 "scroll down" = ["baja [un poco|más|un poco más]", "desplázate [hacia ]abajo", "más abajo", "desplázate hacia abajo", "(baja|bajar) (un poquito|la página)"]
 "scroll up" = ["sube [un poco|más|un poco más]", "desplázate [hacia ]arriba", "más arriba", "desplázate hacia arriba", "(sube|subir) (un poquito|la página)"]
@@ -186,7 +302,8 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "set an alarm for {when}" = ["(pon|ponme|poner|crea|programa) (la|una) alarma (para |a |){when}", "alarma (para |a |){when}"]
 "remind me {when} to {words}" = ["(recuérdame|avísame) {when} (que |de |){words}"]
 "snooze" = ["posponer", "(pospón|posponer|aplaza|retrasa) la alarma", "pospón", "(más tarde|luego)", "(recuérdamelo|despiértame|avísame) (más tarde|luego)"]
-"{n} more minutes" = ["{n} (minuto|minutos) [más]", "(otros|otro|dame) {n} (minuto|minutos) [más]", "(recuérdamelo|despiértame) en {n} (minuto|minutos)"]
+"{n} more minutes" = ["{n} (minuto|minutos) [más]", "(otros|otro|dame) {n} (minuto|minutos) [más]", "recuérdamelo en {n} (minuto|minutos)"]
+"wake me in {n} minutes" = ["(despiértame|despertarme) en {n} (minuto|minutos)"]
 "turn off the alarm" = ["(apaga|apagar|quita|quitar|para|detén|desactiva) la alarma", "(apaga|quita|para) el despertador"]
 "add {items} to my shopping list" = ["(añade|añadir|agrega|agregar|pon|poner|apunta|apuntar|anota|mete) {items} (a|en) (la|mi|nuestra) lista de [la ](compra|compras)"]
 "take {items} off my shopping list" = ["(quita|quitar|borra|borrar|elimina|eliminar|tacha|saca) {items} de (la|mi) lista de [la ](compra|compras)"]
@@ -219,7 +336,7 @@ more = { "un" = 1, "una" = 1, "veinticinco" = 25, "treinta" = 30, "cuarenta" = 4
 "go to {x}" = ["(ve|vaya|ir|vamos|llévame|vuelve|vuelva|cambia) (a|al) [la pestaña de ]{x}", "(entra|entrar) (en|a) {x}"]
 "open {x}" = ["(abre|abra|abrir|abras|ábreme) {x}", "(inicia|iniciar|lanza|ejecuta|ábreme) {x}"]
 "be quiet" = ["silencio", "cállate", "no hables", "(quédate|estate) (callado|en silencio)", "modo silencio"]
-"you can talk again" = ["puedes [volver a ]hablar", "habla otra vez"]
+"you can talk again" = ["puedes [volver a ]hablar", "habla otra vez", "(desactiva|quita) el modo silencioso", "desactiva el silencio"]
 "be silent from now on" = ["(mantente|quédate|estate|sé) (en silencio|callado|silencioso) (a partir de ahora|desde ahora|siempre)", "(a partir de ahora|desde ahora) (en silencio|silencio)", "activa el (modo silencioso|silencio)"]
 "hold on a second" = ["un (segundo|momento|minuto)", "(dame|espera) un (segundo|momento|minuto)"]
 "say that again" = ["(repítelo|repite eso|repite lo último)", "(dilo|dime eso) otra vez", "qué has dicho", "qué dijiste"]
@@ -597,6 +714,7 @@ every = ["los {d}", "cada {d}", "todos los {d}"]
 "Let it look at your windows and work in them, until it closes" = "Dejar que mire tus ventanas y trabaje en ellas, hasta que se cierre"
 "Move {} things to the Recycle Bin" = "Mover {} cosas a la papelera"
 "Move {} files to the Recycle Bin" = "Mover {} archivos a la papelera"
+"Move {} from {} to the Recycle Bin" = "Mover {} de {} a la papelera"
 "Move {} to the Recycle Bin" = "Mover {} a la papelera"
 "Put {} in the Recycle Bin, {}" = "Poner {} en la papelera, {}"
 "Empty the Recycle Bin: {}, {}" = "Vaciar la papelera: {}, {}"
@@ -668,6 +786,7 @@ every = ["los {d}", "cada {d}", "todos los {d}"]
 "Change {}" = "Cambiar {}"
 "Put {} back to what it was" = "Dejar {} como estaba"
 "When {}, do this" = "Cuando {}, hacer esto"
+"Tell you when {}" = "Avisarte cuando {}"
 "Every day at {}, do this" = "Hacer esto todos los días a las {}"
 "Every {} minutes, do this" = "Hacer esto cada {} minutos"
 "Today at {}, do this" = "Hacer esto hoy a las {}"
@@ -706,6 +825,10 @@ every = ["los {d}", "cada {d}", "todos los {d}"]
 "Paste the copied text, {} lines, into {}" = "Pegar el texto copiado, {} líneas, en {}"
 "Paste the copied text, 1 line, into {}" = "Pegar el texto copiado, 1 línea, en {}"
 "Paste the copied text, {} lines, into {} and press enter" = "Pegar el texto copiado, {} líneas, en {} y pulsar Intro"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter {} more times" = "Pegar el texto copiado, {} líneas, en {} y pulsar Intro, y pulsar Intro {} veces más"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter 1 more time" = "Pegar el texto copiado, {} líneas, en {} y pulsar Intro, y pulsar Intro 1 vez más"
+"Paste the copied text, {} lines, into {}, and press Enter {} more times" = "Pegar el texto copiado, {} líneas, en {}, y pulsar Intro {} veces más"
+"Paste the copied text, {} lines, into {}, and press Enter 1 more time" = "Pegar el texto copiado, {} líneas, en {}, y pulsar Intro 1 vez más"
 "Set {} to {}" = "Poner {} en {}"
 "Turn your microphone on in {}" = "Activar tu micrófono en {}"
 "Turn your camera on in {}" = "Activar tu cámara en {}"
@@ -800,6 +923,7 @@ every = ["los {d}", "cada {d}", "todos los {d}"]
 "It takes a minute or two" = "Tarda uno o dos minutos"
 "{}, and I start again by myself" = "{}, y vuelvo a arrancar por mi cuenta"
 "The video or file I am still making stops, and you have to ask for it again" = "El vídeo o archivo que todavía estoy haciendo se para, y tendrás que volver a pedirlo"
+"The program I am on now finishes, but the others I have not begun stay as they are, and you have to ask for them again" = "El programa con el que estoy ahora se termina, pero los que aún no he empezado se quedan como están, y tendrás que volver a pedirlos"
 "Your settings, history and add-ons stay" = "Tus ajustes, tu historial y tus complementos se quedan"
 "If {} does not come up, {} comes back" = "Si {} no arranca, vuelve {}"
 
@@ -841,9 +965,13 @@ name = "Deutsch"
 english = "German"
 windows = 0x07
 please = ["bitte", "hey", "terp", "ok", "okay", "also", "mal", "jetzt", "danke", "kannst du", "könntest du", "du kannst", "ich möchte dass du", "und", "gut", "eben", "kurz"]
+calls = ["hey", "ey", "hallo", "hi", "ok", "okay", "he", "du"]
 yes = ["ja", "ja klar", "jawohl", "ja genau", "mach das", "mach es", "mach's", "tu es", "tu das", "leg los", "schick es ab", "schick es", "sende es", "ja lösch es", "ja lösche es", "bestätigt", "ich bestätige", "auf jeden fall"]
 no = ["nein", "nee", "nö", "nicht", "nichts", "kein", "keine", "nie", "niemals", "stopp", "stop", "halt", "abbrechen", "warte", "aber", "lass", "vergiss", "lieber", "noch"]
-stop = ["stopp", "stop", "halt", "hör auf", "aufhören", "abbrechen", "brich ab", "brich das ab", "lass das", "lass es", "vergiss es", "schluss", "halt an", "stopp das", "stopp alles"]
+stop = ["stopp", "stop", "halt", "hör auf", "aufhören", "abbrechen", "brich ab", "brich das ab", "lass das", "lass es", "vergiss es", "schluss", "halt an", "stopp das", "stopp alles", "stopp sofort", "sofort stopp", "sofort aufhören", "hör sofort auf", "hör auf damit", "hör damit auf", "halt stopp"]
+sounds = ["oh", "ah", "ach", "äh", "ähm", "öh", "öhm", "uh", "um", "hm", "hmm", "oje", "ups", "hoppla", "gott", "oh gott", "mein gott", "mann", "oh no", "mist", "scheiße", "verdammt", "sorry", "entschuldigung", "moment", "moment mal", "einen moment", "sekunde"]
+agrees = ["warum nicht", "wieso nicht", "kein problem", "gar kein problem"]
+instead = ["ich meinte", "lieber der", "lieber die", "lieber das", "lieber den", "lieber an", "ich meine", "ich wollte", "das andere", "das nächste", "das letzte", "das erste", "das zweite", "das dritte", "das obere", "das untere", "das linke", "das rechte", "das rote", "das blaue", "das grüne", "das große", "das kleine", "das neue", "das alte", "das von", "das mit", "das aus", "nur das", "nur der", "nur die", "nur den", "an den", "an die", "an das", "an meinen", "an meine", "in den", "in die", "ins", "für den", "für die", "für das", "mit dem", "mit der", "ohne den", "ohne die", "ohne das", "vom", "von der", "zum", "zur", "beide"]
 go = ["soll ich das tun"]
 risky = ["senden", "absenden", "abschicken", "verschicken", "löschen", "entfernen", "verwerfen", "deinstallieren", "veröffentlichen", "kaufen", "bezahlen", "zahlen", "verkaufen", "bestellen", "bestellung aufgeben", "zur kasse", "überweisen", "auszahlen", "abmelden", "ausloggen", "herunterfahren", "überschreiben", "alle ersetzen", "leeren", "deaktivieren", "autorisieren", "genehmigen", "freigeben", "in den papierkorb"]
 first = ["bestätigen", "teilen", "antworten", "posten", "neu starten", "neustart", "zurücksetzen", "installieren", "jetzt installieren", "zulassen", "erlauben", "erteilen", "formatieren", "übertragen", "spenden", "abonnieren", "papierkorb", "ausführen", "akzeptieren", "zustimmen", "übermitteln", "einreichen"]
@@ -924,7 +1052,8 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 "set an alarm for {when}" = ["(stell|stelle|setz|mach|mache) [mir ](einen|den) wecker {when}", "wecker {when}", "(den|einen) wecker {when} stellen"]
 "remind me {when} to {words}" = ["(erinner|erinnere) mich {when} (an|daran|ans) {words}", "(erinner|erinnere) mich {when} dass {words}"]
 "snooze" = ["schlummern", "schlummer", "(später|gleich) (noch mal|nochmal|noch einmal|wieder)", "(weck|wecke|erinner|erinnere) mich später [noch mal|nochmal|noch einmal|wieder]"]
-"{n} more minutes" = ["noch {n} (minute|minuten)", "{n} (minute|minuten) [länger|mehr]", "(weck|wecke|erinner|erinnere) mich in {n} (minute|minuten) [noch|nochmal|noch einmal|wieder]"]
+"{n} more minutes" = ["noch {n} (minute|minuten)", "{n} (minute|minuten) [länger|mehr]", "(erinner|erinnere) mich in {n} (minute|minuten) [noch|nochmal|noch einmal|wieder]"]
+"wake me in {n} minutes" = ["(weck|wecke) mich in {n} (minute|minuten) [auf|noch|nochmal|noch einmal|wieder]"]
 "turn off the alarm" = ["[(mach|mache|schalt|schalte|stell|stelle) ](den |)(wecker|alarm) (aus|ab)", "(stopp|stoppe) den (wecker|alarm)", "[den ](wecker|alarm) (ausmachen|ausschalten)"]
 "add {items} to my shopping list" = ["(setz|setze|schreib|schreibe|tu|pack|packe|nimm|leg) {items} (auf|mit auf) (die|meine|unsere) einkaufsliste", "{items} auf (die|meine) einkaufsliste [setzen|schreiben|packen]", "(füg|füge) {items} [zu ](der|zur|meiner) einkaufsliste hinzu"]
 "take {items} off my shopping list" = ["(streich|streiche|nimm|lösch|lösche|entfern|entferne) {items} (von|aus) (der|meiner) einkaufsliste", "{items} (von|aus) (der|meiner) einkaufsliste (streichen|nehmen|löschen|entfernen)"]
@@ -957,7 +1086,7 @@ more = { "ein" = 1, "eine" = 1, "einen" = 1, "fünfundzwanzig" = 25, "dreißig" 
 "go to {x}" = ["(geh|gehe|wechsle|wechsel|spring) [zurück ](zu|zum|zur|auf|in) [tab ]{x}"]
 "open {x}" = ["(öffne|starte) {x}", "mach {x} auf", "{x} (öffnen|aufmachen|starten)", "{x} aufmachen"]
 "be quiet" = ["sei (still|leise|ruhig)", "ruhe", "nicht reden", "(red|rede) nicht", "halt die klappe", "halt den mund"]
-"you can talk again" = ["du (kannst|darfst) wieder (reden|sprechen)", "(red|rede|sprich) wieder"]
+"you can talk again" = ["du (kannst|darfst) wieder (reden|sprechen)", "(red|rede|sprich) wieder", "(schalte|schalt) den stillen modus [wieder ]aus"]
 "be silent from now on" = ["(sei|bleib) ab (jetzt|sofort) (still|leise|stumm)", "(sei|bleib) (still|leise|stumm) ab (jetzt|sofort)", "ab (jetzt|sofort) (still|leise|stumm)", "(schalte|schalt) den stillen modus ein"]
 "hold on a second" = ["[einen |ein ](moment|augenblick)", "[eine ]sekunde", "warte (kurz|mal|einen moment|eine sekunde)"]
 "say that again" = ["(sag|sage) das (noch mal|nochmal|noch einmal)", "(wiederhole|wiederhol) das", "was hast du gesagt"]
@@ -1334,6 +1463,7 @@ every = ["jeden {d}", "{d}s"]
 "Let it look at your windows and work in them, until it closes" = "Es deine Fenster ansehen und darin arbeiten lassen, bis es sich schließt"
 "Move {} things to the Recycle Bin" = "{} Dinge in den Papierkorb verschieben"
 "Move {} files to the Recycle Bin" = "{} Dateien in den Papierkorb verschieben"
+"Move {} from {} to the Recycle Bin" = "{} aus {} in den Papierkorb verschieben"
 "Move {} to the Recycle Bin" = "{} in den Papierkorb verschieben"
 "Put {} in the Recycle Bin, {}" = "{} in den Papierkorb legen, {}"
 "Empty the Recycle Bin: {}, {}" = "Den Papierkorb leeren: {}, {}"
@@ -1405,6 +1535,7 @@ every = ["jeden {d}", "{d}s"]
 "Change {}" = "{} ändern"
 "Put {} back to what it was" = "{} wieder so machen, wie es war"
 "When {}, do this" = "Wenn {}, das hier tun"
+"Tell you when {}" = "Bescheid sagen, wenn {}"
 "Every day at {}, do this" = "Jeden Tag um {} das hier tun"
 "Every {} minutes, do this" = "Alle {} Minuten das hier tun"
 "Today at {}, do this" = "Heute um {} das hier tun"
@@ -1443,6 +1574,10 @@ every = ["jeden {d}", "{d}s"]
 "Paste the copied text, {} lines, into {}" = "Den kopierten Text einfügen, {} Zeilen, in {}"
 "Paste the copied text, 1 line, into {}" = "Den kopierten Text einfügen, 1 Zeile, in {}"
 "Paste the copied text, {} lines, into {} and press enter" = "Den kopierten Text einfügen, {} Zeilen, in {}, und Enter drücken"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter {} more times" = "Den kopierten Text einfügen, {} Zeilen, in {}, und Enter drücken, und noch {} Mal Enter drücken"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter 1 more time" = "Den kopierten Text einfügen, {} Zeilen, in {}, und Enter drücken, und noch 1 Mal Enter drücken"
+"Paste the copied text, {} lines, into {}, and press Enter {} more times" = "Den kopierten Text einfügen, {} Zeilen, in {}, und noch {} Mal Enter drücken"
+"Paste the copied text, {} lines, into {}, and press Enter 1 more time" = "Den kopierten Text einfügen, {} Zeilen, in {}, und noch 1 Mal Enter drücken"
 "Set {} to {}" = "{} auf {} stellen"
 "Turn your microphone on in {}" = "Dein Mikrofon in {} einschalten"
 "Turn your camera on in {}" = "Deine Kamera in {} einschalten"
@@ -1537,6 +1672,7 @@ every = ["jeden {d}", "{d}s"]
 "It takes a minute or two" = "Das dauert ein, zwei Minuten"
 "{}, and I start again by myself" = "{}, und ich starte von selbst neu"
 "The video or file I am still making stops, and you have to ask for it again" = "Das Video oder die Datei, an der ich noch arbeite, wird nicht fertig, und du musst noch einmal darum bitten"
+"The program I am on now finishes, but the others I have not begun stay as they are, and you have to ask for them again" = "Das Programm, an dem ich gerade bin, wird noch fertig, aber die übrigen bleiben, wie sie sind, und du musst noch einmal darum bitten"
 "Your settings, history and add-ons stay" = "Deine Einstellungen, dein Verlauf und deine Add-ons bleiben"
 "If {} does not come up, {} comes back" = "Wenn {} nicht startet, kommt {} zurück"
 
@@ -1578,9 +1714,13 @@ name = "Français"
 english = "French"
 windows = 0x0C
 please = ["s'il te plaît", "s'il vous plaît", "hey", "terp", "ok", "bon", "alors", "maintenant", "merci", "peux-tu", "tu peux", "est-ce que tu peux", "pourrais-tu", "tu pourrais", "je veux que tu", "et", "eh bien"]
+calls = ["hey", "salut", "bonjour", "ok", "okay", "dis", "eh", "hé", "allô"]
 yes = ["oui", "oui bien sûr", "ouais", "vas-y", "fais-le", "confirmé", "je confirme", "envoie-le", "envoie-la", "oui supprime-le", "oui supprime-la", "absolument"]
 no = ["non", "pas", "ne", "jamais", "arrête", "stop", "attends", "annule", "mais", "laisse", "plutôt", "oublie", "nan", "rien"]
-stop = ["stop", "arrête", "arrête ça", "arrête tout", "arrête-toi", "arrêtez", "annule", "annule ça", "annule tout", "laisse tomber", "oublie", "oublie ça", "ça suffit", "halte"]
+stop = ["stop", "arrête", "arrête ça", "arrête tout", "arrête-toi", "arrêtez", "annule", "annule ça", "annule tout", "laisse tomber", "oublie", "oublie ça", "ça suffit", "halte", "arrêter", "t'arrêter", "arrête tout de suite", "arrête ça tout de suite", "arrête de faire ça", "arrête avec ça"]
+sounds = ["oh", "ah", "euh", "heu", "hum", "hm", "hé", "eh", "ben", "oups", "zut", "mince", "merde", "putain", "mon dieu", "pardon", "désolé", "désolée", "un instant", "un moment", "une seconde", "oh no"]
+agrees = ["pourquoi pas", "pas de problème", "pas de souci", "aucun problème", "aucun souci", "sans problème"]
+instead = ["je voulais dire", "plutôt le", "plutôt la", "plutôt les", "plutôt l'autre", "plutôt celui", "plutôt celle", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "je voulais", "je parlais de", "celui", "celle", "ceux", "celles", "l'autre", "un autre", "une autre", "juste le", "juste la", "juste les", "seulement le", "seulement la", "seulement les", "au", "aux", "à la", "à l'autre", "dans le", "dans la", "dans l'autre", "pour le", "pour la", "avec le", "avec la", "sans le", "sans la"]
 go = ["je le fais"]
 risky = ["envoyer", "supprimer", "effacer", "publier", "acheter", "payer", "vendre", "passer la commande", "passer commande", "valider la commande", "transférer", "virer", "retirer", "désinstaller", "abandonner les modifications", "écraser", "tout remplacer", "vider", "se déconnecter", "déconnexion", "éteindre", "arrêter l'ordinateur", "désactiver", "autoriser", "approuver"]
 first = ["confirmer", "valider", "partager", "répondre", "redémarrer", "réinitialiser", "installer", "toujours autoriser", "accorder", "formater", "commander", "=poster", "reposter", "retweeter", "tweeter", "faire un don", "s'abonner", "corbeille", "exécuter", "accepter", "soumettre"]
@@ -1616,7 +1756,7 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 "when do i respawn" = ["quand (est-ce que je réapparais|je réapparais)", "dans combien de temps je réapparais"]
 "tell me when i respawn" = ["(dis-moi|préviens-moi) quand je réapparais"]
 "go back" = ["retour", "(reviens|retourne|va|revenir) en arrière", "[(reviens|retourne) à la ]page précédente", "reviens", "[(reviens|retourne|va) à la ]page (précédente|d'avant)", "(reviens|retourne) (d'une page|en arrière d'une page)"]
-"go forward" = ["(va|avance) (en avant|d'une page)", "page suivante"]
+"go forward" = ["(va|avance) (en avant|d'une page)"]
 "refresh" = ["(actualise|actualiser|recharge|recharger|rafraîchis) [la page|l'onglet|ça]", "(actualise|recharge) cette page"]
 "scroll down" = ["descends [un peu|encore|encore un peu|plus bas]", "plus bas", "[(défile|fais défiler) ]vers le bas"]
 "scroll up" = ["remonte [un peu|encore|encore un peu|plus haut]", "plus haut", "[(défile|fais défiler) ]vers le haut"]
@@ -1661,7 +1801,8 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 "set an alarm for {when}" = ["(mets|mettre|règle|régler|programme) (un|une|le|l') (réveil|alarme) (pour |à |){when}", "(réveil|alarme) (pour |à |){when}", "mets l'alarme (pour |à |){when}"]
 "remind me {when} to {words}" = ["rappelle-moi {when} (de |d'|que ){words}"]
 "snooze" = ["(rappelle-moi|réveille-moi|répète) plus tard", "plus tard", "repousse (le réveil|l'alarme)", "[laisse-moi ]encore un peu [dormir]"]
-"{n} more minutes" = ["encore {n} (minute|minutes)", "{n} (minute|minutes) [de plus|encore]", "(rappelle-moi|réveille-moi) dans {n} (minute|minutes)"]
+"{n} more minutes" = ["encore {n} (minute|minutes)", "{n} (minute|minutes) [de plus|encore]", "rappelle-moi dans {n} (minute|minutes)"]
+"wake me in {n} minutes" = ["(réveille-moi|réveillez-moi) dans {n} (minute|minutes)"]
 "turn off the alarm" = ["(éteins|éteindre|arrête|arrêter|coupe|couper|stoppe|désactive) (le réveil|l'alarme)"]
 "add {items} to my shopping list" = ["(ajoute|ajouter|mets|mettre|note|noter|rajoute|écris) {items} (à|sur|dans) (la|ma|notre) liste (de courses|des courses)"]
 "take {items} off my shopping list" = ["(enlève|enlever|retire|retirer|supprime|supprimer|raye|barre) {items} de (la|ma) liste (de courses|des courses)"]
@@ -1694,7 +1835,7 @@ more = { "une" = 1, "vingt-cinq" = 25, "trente" = 30, "quarante" = 40, "cinquant
 "go to {x}" = ["(va|allez|aller|retourne|retournez|passe|passez|reviens|revenez) (à|au|aux|sur|dans) {x}", "(va|aller) (sur|à) {x}"]
 "open {x}" = ["(ouvre|ouvrez|ouvrir|ouvre-moi|lance|lancez|lancer) {x}", "(démarre|démarrer|ouvre) {x}"]
 "be quiet" = ["silence", "tais-toi", "chut", "ne parle (pas|plus)", "reste silencieux", "mode silencieux"]
-"you can talk again" = ["tu peux (parler|reparler) [à nouveau]", "(parle|reparle) à nouveau"]
+"you can talk again" = ["tu peux (parler|reparler) [à nouveau]", "(parle|reparle) à nouveau", "(désactive|quitte|enlève) le mode silencieux"]
 "be silent from now on" = ["(sois|reste) silencieux (à partir de maintenant|désormais|toujours)", "(à partir de maintenant|désormais) (sois|reste) silencieux", "active le mode silencieux"]
 "hold on a second" = ["[attends ]une (seconde|minute)", "[attends ]un (instant|moment)", "[attends ]deux secondes"]
 "say that again" = ["(répète|répète ça|redis-le|redis ça)", "qu'est-ce que tu as dit", "tu as dit quoi"]
@@ -2072,6 +2213,7 @@ every = ["le {d}", "tous les {d}s", "chaque {d}"]
 "Let it look at your windows and work in them, until it closes" = "Le laisser regarder tes fenêtres et y travailler, jusqu'à ce qu'il se ferme"
 "Move {} things to the Recycle Bin" = "Mettre {} éléments dans la corbeille"
 "Move {} files to the Recycle Bin" = "Mettre {} fichiers dans la corbeille"
+"Move {} from {} to the Recycle Bin" = "Mettre {} de {} dans la corbeille"
 "Move {} to the Recycle Bin" = "Mettre {} dans la corbeille"
 "Put {} in the Recycle Bin, {}" = "Mettre {} dans la corbeille, {}"
 "Empty the Recycle Bin: {}, {}" = "Vider la corbeille : {}, {}"
@@ -2143,6 +2285,7 @@ every = ["le {d}", "tous les {d}s", "chaque {d}"]
 "Change {}" = "Changer {}"
 "Put {} back to what it was" = "Remettre {} comme avant"
 "When {}, do this" = "Quand {}, faire ceci"
+"Tell you when {}" = "Te prévenir quand {}"
 "Every day at {}, do this" = "Faire ceci tous les jours à {}"
 "Every {} minutes, do this" = "Faire ceci toutes les {} minutes"
 "Today at {}, do this" = "Faire ceci aujourd'hui à {}"
@@ -2181,6 +2324,10 @@ every = ["le {d}", "tous les {d}s", "chaque {d}"]
 "Paste the copied text, {} lines, into {}" = "Coller le texte copié, {} lignes, dans {}"
 "Paste the copied text, 1 line, into {}" = "Coller le texte copié, 1 ligne, dans {}"
 "Paste the copied text, {} lines, into {} and press enter" = "Coller le texte copié, {} lignes, dans {} et appuyer sur Entrée"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter {} more times" = "Coller le texte copié, {} lignes, dans {} et appuyer sur Entrée, et appuyer encore {} fois sur Entrée"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter 1 more time" = "Coller le texte copié, {} lignes, dans {} et appuyer sur Entrée, et appuyer encore 1 fois sur Entrée"
+"Paste the copied text, {} lines, into {}, and press Enter {} more times" = "Coller le texte copié, {} lignes, dans {}, et appuyer encore {} fois sur Entrée"
+"Paste the copied text, {} lines, into {}, and press Enter 1 more time" = "Coller le texte copié, {} lignes, dans {}, et appuyer encore 1 fois sur Entrée"
 "Set {} to {}" = "Mettre {} sur {}"
 "Turn your microphone on in {}" = "Activer ton micro dans {}"
 "Turn your camera on in {}" = "Activer ta caméra dans {}"
@@ -2275,6 +2422,7 @@ every = ["le {d}", "tous les {d}s", "chaque {d}"]
 "It takes a minute or two" = "Cela prend une minute ou deux"
 "{}, and I start again by myself" = "{}, et je redémarre tout seul"
 "The video or file I am still making stops, and you have to ask for it again" = "La vidéo ou le fichier que je suis en train de faire s'arrête, et il faudra me le redemander"
+"The program I am on now finishes, but the others I have not begun stay as they are, and you have to ask for them again" = "Le programme en cours se termine, mais ceux que je n'ai pas commencés restent comme ils sont, et il faudra me les redemander"
 "Your settings, history and add-ons stay" = "Tes réglages, ton historique et tes modules restent"
 "If {} does not come up, {} comes back" = "Si {} ne démarre pas, {} revient"
 
@@ -2316,9 +2464,13 @@ name = "Português"
 english = "Portuguese"
 windows = 0x16
 please = ["por favor", "ei", "hey", "terp", "ok", "agora", "então", "obrigado", "obrigada", "você pode", "pode", "podes", "poderia", "quero que você", "preciso que você", "e", "bom", "aí"]
+calls = ["ei", "hey", "oi", "olá", "opa", "ok", "okay"]
 yes = ["sim", "sim claro", "claro que sim", "com certeza", "pode fazer", "faz isso", "faça isso", "vai em frente", "manda ver", "confirmo", "confirmado", "pode enviar", "pode mandar", "sim pode apagar", "sim pode excluir"]
 no = ["não", "nunca", "jamais", "espera", "espere", "cancela", "cancele", "pare", "mas", "deixa", "deixe", "esquece", "esqueça", "melhor", "ainda", "nada"]
-stop = ["para", "pare", "parar", "para tudo", "pare tudo", "para com isso", "cancela", "cancele", "cancela tudo", "cancelar", "chega", "esquece", "esqueça", "deixa pra lá", "deixa para lá", "stop"]
+stop = ["para", "pare", "parar", "para tudo", "pare tudo", "para com isso", "cancela", "cancele", "cancela tudo", "cancelar", "chega", "esquece", "esqueça", "deixa pra lá", "deixa para lá", "stop", "para agora mesmo", "pare agora mesmo", "pare imediatamente", "para imediatamente", "pare com isso", "para de fazer isso", "pare de fazer isso", "cancela isso", "cancele isso", "esquece isso", "esqueça isso"]
+sounds = ["oh", "ah", "ai", "ih", "uh", "um", "hum", "hm", "eh", "opa", "ops", "nossa", "meu deus", "caramba", "puxa", "merda", "droga", "desculpa", "desculpe", "perdão", "um momento", "um segundo", "um instante", "oh no"]
+agrees = ["por que não", "porque não", "sem problema", "sem problemas", "não tem problema", "não há problema", "nenhum problema"]
+instead = ["eu quis dizer", "melhor o", "melhor a", "na segunda", "na terça", "na quarta", "na quinta", "na sexta", "no sábado", "no domingo", "quis dizer", "eu queria dizer", "eu queria", "outro", "outra", "outros", "outras", "só o", "só a", "só os", "só as", "ao outro", "à outra", "no outro", "na outra", "para o", "para a", "pra", "pro", "com o", "com a", "sem o", "sem a", "do", "da"]
 go = ["posso fazer"]
 risky = ["enviar", "envie", "mandar", "publicar", "excluir", "apagar", "eliminar", "deletar", "remover", "comprar", "pagar", "vender", "transferir", "sacar", "desinstalar", "descartar", "sobrescrever", "substituir tudo", "esvaziar", "sair da conta", "terminar sessão", "encerrar sessão", "fazer pedido", "finalizar compra", "finalizar pedido", "fechar pedido", "desligar", "desativar", "autorizar", "aprovar"]
 first = ["confirmar", "compartilhar", "partilhar", "responder", "reiniciar", "redefinir", "repor", "instalar", "permitir", "conceder", "formatar", "postar", "repostar", "doar", "inscrever-se", "subscrever", "assinar", "lixeira", "reciclagem", "executar", "aceitar", "tuitar"]
@@ -2354,7 +2506,7 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "when do i respawn" = ["quando eu (renasço|volto a viver)", "quando (renasço|volto a viver)"]
 "tell me when i respawn" = ["(me avisa|me avise|avisa-me) quando eu renascer"]
 "go back" = ["(volta|volte|voltar) [uma página|para trás|pra trás]", "página anterior", "(volta|volte|voltar) atrás", "(volta|volte|voltar) (para|pra|à) [a ]página anterior", "(volta|volte) uma página"]
-"go forward" = ["(avança|avance) [uma página]", "página seguinte", "próxima página"]
+"go forward" = ["(avança|avance) [uma página]"]
 "refresh" = ["(atualiza|atualize|atualizar|recarrega|recarregue|recarregar) [a página|a aba|isso]"]
 "scroll down" = ["(desce|desça) [mais|um pouco|mais um pouco|para baixo|pra baixo]", "(rola|role) (para baixo|pra baixo)", "mais (para|pra) baixo"]
 "scroll up" = ["(sobe|suba) [mais|um pouco|mais um pouco|para cima|pra cima]", "(rola|role) (para cima|pra cima)", "mais (para|pra) cima"]
@@ -2399,7 +2551,8 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "set an alarm for {when}" = ["(coloca|coloque|põe|bota|cria|programa) (o|um) (alarme|despertador) (para |pra |){when}", "(alarme|despertador) (para |pra |){when}"]
 "remind me {when} to {words}" = ["(me lembra|me lembre|lembra-me|lembre-me|me avisa|avisa-me) {when} (de |que ){words}"]
 "snooze" = ["adiar", "soneca", "(adia|adie|adiar) (o alarme|o despertador)", "adia", "mais tarde", "(me lembra|me acorda|lembra-me|acorda-me) mais tarde"]
-"{n} more minutes" = ["[só ]mais {n} (minuto|minutos)", "{n} (minuto|minutos) [a mais|mais]", "(me acorda|acorda-me|me lembra|lembra-me) (em|daqui a) {n} (minuto|minutos)"]
+"{n} more minutes" = ["[só ]mais {n} (minuto|minutos)", "{n} (minuto|minutos) [a mais|mais]", "(me lembra|lembra-me) (em|daqui a) {n} (minuto|minutos)"]
+"wake me in {n} minutes" = ["(me acorda|me acorde|acorda-me|acorde-me) (em|daqui a) {n} (minuto|minutos)"]
 "turn off the alarm" = ["(desliga|desligue|desligar|para|pare|cancela|apaga) (o alarme|o despertador)"]
 "add {items} to my shopping list" = ["(adiciona|adicione|adicionar|acrescenta|acrescente|coloca|coloque|põe|bota|anota|inclui) {items} (à|a|na) [minha |nossa ]lista (de|das) compras"]
 "take {items} off my shopping list" = ["(tira|tire|tirar|remove|remova|remover|apaga|risca|retira) {items} (da|de) [minha ]lista (de|das) compras"]
@@ -2432,7 +2585,7 @@ more = { "uma" = 1, "duas" = 2, "catorze" = 14, "dezasseis" = 16, "dezassete" = 
 "go to {x}" = ["(vai|vá|ir|volta|volte|muda) (para|pra|pro|ao|à) [aba do ]{x}", "(entra|entre|entrar) (em|no|na) {x}"]
 "open {x}" = ["(abre|abra|abrir) {x}", "(inicia|inicie|lança) {x}"]
 "be quiet" = ["silêncio", "(fica|fique) (quieto|calado|em silêncio)", "cala a boca", "não fala [nada]", "modo silencioso"]
-"you can talk again" = ["pode [voltar a ]falar [de novo]", "fala de novo"]
+"you can talk again" = ["pode [voltar a ]falar [de novo]", "fala de novo", "(desativa|desative|desliga|tira) o modo silencioso"]
 "be silent from now on" = ["(fica|fique) (em silêncio|calado|silencioso) (a partir de agora|de agora em diante|sempre)", "(a partir de agora|de agora em diante) (fica|fique) (em silêncio|calado|silencioso)", "(ativa|ative) o modo silencioso"]
 "hold on a second" = ["[só |espera |espere ]um (momento|segundo|instante|minuto)"]
 "say that again" = ["(repete|repita) [isso|o que (disseste|você disse)]", "(diz|diga) isso (outra vez|de novo)", "o que (disseste|você disse)"]
@@ -2810,6 +2963,7 @@ every = ["toda {d}", "todas as {d}s", "todo {d}", "todos os {d}s"]
 "Let it look at your windows and work in them, until it closes" = "Deixar que olhe as suas janelas e trabalhe nelas, até fechar"
 "Move {} things to the Recycle Bin" = "Mover {} itens para a lixeira"
 "Move {} files to the Recycle Bin" = "Mover {} arquivos para a lixeira"
+"Move {} from {} to the Recycle Bin" = "Mover {} de {} para a lixeira"
 "Move {} to the Recycle Bin" = "Mover {} para a lixeira"
 "Put {} in the Recycle Bin, {}" = "Pôr {} na lixeira, {}"
 "Empty the Recycle Bin: {}, {}" = "Esvaziar a lixeira: {}, {}"
@@ -2881,6 +3035,7 @@ every = ["toda {d}", "todas as {d}s", "todo {d}", "todos os {d}s"]
 "Change {}" = "Mudar {}"
 "Put {} back to what it was" = "Deixar {} como estava"
 "When {}, do this" = "Quando {}, fazer isto"
+"Tell you when {}" = "Avisar quando {}"
 "Every day at {}, do this" = "Fazer isto todos os dias às {}"
 "Every {} minutes, do this" = "Fazer isto a cada {} minutos"
 "Today at {}, do this" = "Fazer isto hoje às {}"
@@ -2919,6 +3074,10 @@ every = ["toda {d}", "todas as {d}s", "todo {d}", "todos os {d}s"]
 "Paste the copied text, {} lines, into {}" = "Colar o texto copiado, {} linhas, em {}"
 "Paste the copied text, 1 line, into {}" = "Colar o texto copiado, 1 linha, em {}"
 "Paste the copied text, {} lines, into {} and press enter" = "Colar o texto copiado, {} linhas, em {} e apertar Enter"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter {} more times" = "Colar o texto copiado, {} linhas, em {} e apertar Enter, e apertar Enter mais {} vezes"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter 1 more time" = "Colar o texto copiado, {} linhas, em {} e apertar Enter, e apertar Enter mais 1 vez"
+"Paste the copied text, {} lines, into {}, and press Enter {} more times" = "Colar o texto copiado, {} linhas, em {}, e apertar Enter mais {} vezes"
+"Paste the copied text, {} lines, into {}, and press Enter 1 more time" = "Colar o texto copiado, {} linhas, em {}, e apertar Enter mais 1 vez"
 "Set {} to {}" = "Pôr {} em {}"
 "Turn your microphone on in {}" = "Ligar o seu microfone no {}"
 "Turn your camera on in {}" = "Ligar a sua câmera no {}"
@@ -3013,6 +3172,7 @@ every = ["toda {d}", "todas as {d}s", "todo {d}", "todos os {d}s"]
 "It takes a minute or two" = "Leva um ou dois minutos"
 "{}, and I start again by myself" = "{}, e eu reinicio sozinho"
 "The video or file I am still making stops, and you have to ask for it again" = "O vídeo ou arquivo que ainda estou fazendo para, e você terá que pedir de novo"
+"The program I am on now finishes, but the others I have not begun stay as they are, and you have to ask for them again" = "O programa em que estou agora termina, mas os que ainda não comecei ficam como estão, e você terá que pedir de novo"
 "Your settings, history and add-ons stay" = "Suas configurações, seu histórico e seus complementos ficam"
 "If {} does not come up, {} comes back" = "Se {} não iniciar, {} volta"
 
@@ -3054,9 +3214,13 @@ name = "Italiano"
 english = "Italian"
 windows = 0x10
 please = ["per favore", "per piacere", "ehi", "hey", "terp", "ok", "allora", "adesso", "grazie", "puoi", "potresti", "voglio che tu", "e", "bene", "dai", "senti"]
+calls = ["ehi", "hey", "ciao", "ok", "okay", "eh", "senti", "scusa"]
 yes = ["sì", "sì certo", "certo che sì", "assolutamente sì", "fallo", "procedi", "confermo", "confermato", "invialo", "inviala", "mandalo", "sì cancellalo", "sì eliminalo", "sì eliminala", "vai pure"]
 no = ["no", "non", "mai", "fermo", "ferma", "fermati", "aspetta", "annulla", "ma", "però", "lascia", "meglio", "ancora", "niente", "basta", "stop"]
-stop = ["stop", "ferma", "fermati", "fermo", "ferma tutto", "basta", "basta così", "annulla", "annulla tutto", "lascia perdere", "lascia stare", "smettila", "alt"]
+stop = ["stop", "ferma", "fermati", "fermo", "ferma tutto", "basta", "basta così", "annulla", "annulla tutto", "lascia perdere", "lascia stare", "smettila", "alt", "fermati subito", "ferma subito", "stop subito", "fermarti", "smetti", "smettere", "smettila subito", "smettila di farlo", "annullalo"]
+sounds = ["oh", "ah", "eh", "ehm", "uhm", "uh", "um", "mm", "ops", "oddio", "dio", "dio mio", "mamma mia", "cavolo", "accidenti", "merda", "cazzo", "scusa", "scusami", "un momento", "un attimo", "un secondo", "oh no"]
+agrees = ["perché no", "come no", "nessun problema", "non c'è problema", "senza problemi"]
+instead = ["intendevo", "meglio il", "meglio la", "meglio l'altro", "meglio l'altra", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica", "volevo dire", "volevo", "quello di", "quella di", "quelli di", "quelle di", "quello del", "quella del", "l'altro", "l'altra", "un altro", "un'altra", "gli altri", "le altre", "solo il", "solo la", "solo i", "solo le", "solo lo", "solo l'", "al", "alla", "all'", "nel", "nella", "nell'altro", "nell'altra", "per il", "per la", "con il", "con la", "senza il", "senza la", "del", "della"]
 go = ["lo faccio"]
 risky = ["invia", "inviare", "manda", "pubblica", "elimina", "cancella", "rimuovi", "acquista", "compra", "paga", "vendi", "ordina ora", "effettua ordine", "completa ordine", "completa l'ordine", "procedi all'acquisto", "trasferisci", "preleva", "disinstalla", "scarta", "sovrascrivi", "sostituisci tutto", "sostituisci tutti", "svuota", "esci dall'account", "disconnetti", "spegni", "arresta il sistema", "disattiva", "autorizza", "approva"]
 first = ["conferma", "condividi", "rispondi", "riavvia", "ripristina", "reimposta", "installa", "consenti", "concedi", "formatta", "=posta", "ripubblica", "dona", "iscriviti", "abbonati", "cestino", "esegui", "accetta", "accetto"]
@@ -3092,7 +3256,7 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 "when do i respawn" = ["quando (rinasco|torno in vita)", "tra quanto rinasco"]
 "tell me when i respawn" = ["(avvisami|dimmi) quando rinasco"]
 "go back" = ["indietro", "(torna|vai|tornare) indietro", "[torna alla ]pagina precedente", "[(torna|tornare|vai) alla ]pagina precedente", "(torna|vai) indietro (di una pagina|di una)"]
-"go forward" = ["(vai|andare) avanti", "avanti di una pagina", "pagina successiva"]
+"go forward" = ["(vai|andare) avanti", "avanti di una pagina"]
 "refresh" = ["(aggiorna|aggiornare|ricarica|ricaricare) [la pagina|la scheda|questo]"]
 "scroll down" = ["scendi [un po'|ancora|ancora un po'|più giù]", "scorri (giù|in basso|verso il basso)", "più (giù|in basso)"]
 "scroll up" = ["sali [un po'|ancora|ancora un po'|più su]", "scorri (su|in alto|verso l'alto)", "più (su|in alto)"]
@@ -3137,7 +3301,8 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 "set an alarm for {when}" = ["(metti|mettere|imposta|impostare|punta) (la|una) sveglia (per |){when}", "sveglia (per |){when}"]
 "remind me {when} to {words}" = ["(ricordami|avvisami) {when} (di |che ){words}"]
 "snooze" = ["posticipa", "posticipare", "(rimanda|posticipa|ritarda) (la sveglia|l'allarme)", "più tardi", "(svegliami|ricordamelo|avvisami) più tardi"]
-"{n} more minutes" = ["(altri|ancora|altre) {n} (minuto|minuti)", "{n} (minuto|minuti) [in più|ancora|di più]", "(svegliami|ricordamelo) (tra|fra) {n} (minuto|minuti)"]
+"{n} more minutes" = ["(altri|ancora|altre) {n} (minuto|minuti)", "{n} (minuto|minuti) [in più|ancora|di più]", "ricordamelo (tra|fra) {n} (minuto|minuti)"]
+"wake me in {n} minutes" = ["svegliami (tra|fra) {n} (minuto|minuti)"]
 "turn off the alarm" = ["(spegni|spegnere|ferma|fermare|disattiva|togli) (la sveglia|l'allarme)"]
 "add {items} to my shopping list" = ["(aggiungi|aggiungere|metti|mettere|scrivi|segna|inserisci) {items} (alla|nella|sulla) [mia |nostra ]lista della spesa"]
 "take {items} off my shopping list" = ["(togli|togliere|rimuovi|rimuovere|cancella|elimina|depenna) {items} dalla [mia ]lista della spesa"]
@@ -3170,7 +3335,7 @@ more = { "un" = 1, "una" = 1, "venticinque" = 25, "trenta" = 30, "quaranta" = 40
 "go to {x}" = ["(vai|andare|torna|portami|passa) (a |al |alla |all'|su |sul |sulla ){x}"]
 "open {x}" = ["(apri|aprire|aprimi|avvia) {x}", "(avviare|lancia) {x}"]
 "be quiet" = ["silenzio", "[stai ]zitto", "non parlare", "fai silenzio", "modalità silenziosa"]
-"you can talk again" = ["puoi parlare [di nuovo]", "(puoi tornare|torna) a parlare", "parla di nuovo"]
+"you can talk again" = ["puoi parlare [di nuovo]", "(puoi tornare|torna) a parlare", "parla di nuovo", "(disattiva|togli) la modalità silenziosa"]
 "be silent from now on" = ["(resta|stai|rimani) in silenzio (da ora in poi|d'ora in poi|sempre)", "(da ora in poi|d'ora in poi) (resta|stai|rimani) in silenzio", "attiva la modalità silenziosa"]
 "hold on a second" = ["[aspetta |dammi ]un (attimo|momento|secondo|minuto)"]
 "say that again" = ["(ripeti|ripetilo|ripeti quello che hai detto)", "dillo (di nuovo|ancora una volta)", "cosa hai detto", "che hai detto"]
@@ -3548,6 +3713,7 @@ every = ["ogni {d}", "tutti i {d}"]
 "Let it look at your windows and work in them, until it closes" = "Lasciargli guardare le tue finestre e lavorarci, finché non si chiude"
 "Move {} things to the Recycle Bin" = "Spostare {} elementi nel cestino"
 "Move {} files to the Recycle Bin" = "Spostare {} file nel cestino"
+"Move {} from {} to the Recycle Bin" = "Spostare {} da {} nel cestino"
 "Move {} to the Recycle Bin" = "Spostare {} nel cestino"
 "Put {} in the Recycle Bin, {}" = "Mettere {} nel cestino, {}"
 "Empty the Recycle Bin: {}, {}" = "Svuotare il cestino: {}, {}"
@@ -3619,6 +3785,7 @@ every = ["ogni {d}", "tutti i {d}"]
 "Change {}" = "Cambiare {}"
 "Put {} back to what it was" = "Riportare {} a com'era"
 "When {}, do this" = "Quando {}, fare questo"
+"Tell you when {}" = "Avvisarti quando {}"
 "Every day at {}, do this" = "Fare questo ogni giorno alle {}"
 "Every {} minutes, do this" = "Fare questo ogni {} minuti"
 "Today at {}, do this" = "Fare questo oggi alle {}"
@@ -3657,6 +3824,10 @@ every = ["ogni {d}", "tutti i {d}"]
 "Paste the copied text, {} lines, into {}" = "Incollare il testo copiato, {} righe, in {}"
 "Paste the copied text, 1 line, into {}" = "Incollare il testo copiato, 1 riga, in {}"
 "Paste the copied text, {} lines, into {} and press enter" = "Incollare il testo copiato, {} righe, in {} e premere Invio"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter {} more times" = "Incollare il testo copiato, {} righe, in {} e premere Invio, e premere Invio altre {} volte"
+"Paste the copied text, {} lines, into {} and press enter, and press Enter 1 more time" = "Incollare il testo copiato, {} righe, in {} e premere Invio, e premere Invio 1 altra volta"
+"Paste the copied text, {} lines, into {}, and press Enter {} more times" = "Incollare il testo copiato, {} righe, in {}, e premere Invio altre {} volte"
+"Paste the copied text, {} lines, into {}, and press Enter 1 more time" = "Incollare il testo copiato, {} righe, in {}, e premere Invio 1 altra volta"
 "Set {} to {}" = "Impostare {} su {}"
 "Turn your microphone on in {}" = "Attivare il tuo microfono in {}"
 "Turn your camera on in {}" = "Attivare la tua fotocamera in {}"
@@ -3751,6 +3922,7 @@ every = ["ogni {d}", "tutti i {d}"]
 "It takes a minute or two" = "Ci vuole un minuto o due"
 "{}, and I start again by myself" = "{}, e riparto da solo"
 "The video or file I am still making stops, and you have to ask for it again" = "Il video o il file che sto ancora facendo si ferma, e dovrai chiedermelo di nuovo"
+"The program I am on now finishes, but the others I have not begun stay as they are, and you have to ask for them again" = "Il programma su cui sto lavorando ora viene completato, ma quelli che non ho ancora iniziato restano come sono, e dovrai chiedermeli di nuovo"
 "Your settings, history and add-ons stay" = "Le tue impostazioni, la cronologia e i componenti restano"
 "If {} does not come up, {} comes back" = "Se {} non parte, torna {}"
 

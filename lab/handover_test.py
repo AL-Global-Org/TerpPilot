@@ -67,7 +67,22 @@ def words_alone():
     for code in tongue.ALL:
         if code == "en": continue
         tongue.use(code); check(f"every sentence of it in {code}", all(tongue.say(x) != x for x in ("Your turn", *h.WORDS.values())))
-    tongue.use("en"); others()
+    tongue.use("en"); sites(); others()
+
+
+def sites():
+    """An address on the site he is on goes into the same tab. Every other one gets a tab of its own, or what he was writing would be gone."""
+    import desktop
+    class Desk(desktop.Desktop):
+        def __init__(self): self.went = []; self.opener = self.new
+        def new(self, url): self.went.append("new"); raise desktop.Stop("opened")
+        def windows(self): return []
+    for was, to, want in (("www.shop.co.uk", "www.news.co.uk", "new"), ("mail.one.com.br", "two.com.br", "new"), ("one.net.au", "www.two.net.au", "new"), ("192.0.2.1", "127.0.2.1", "new"), ("shop.test", "news.test", "new"),
+                          ("www.shop.co.uk", "help.shop.co.uk", "same"), ("www.gov.uk", "gov.uk", "same"), ("mail.shop.com", "docs.shop.com", "same"), ("mobile.twitter.com", "x.com", "same"), ("192.0.2.1", "192.0.2.1", "same")):
+        d, here = Desk(), Fake(url=f"https://{was}/a", app="chrome.exe", at=dict(window_id=7)); here.read, here.visit = lambda: here, lambda _: d.went.append("same")
+        try: d.go(f"https://{to}/b", False, here)
+        except desktop.Stop: pass
+        check(f"from {was} to {to}: the {want} tab", d.went == [want], d.went)
 
 
 def others():

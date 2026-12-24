@@ -566,7 +566,7 @@ def held(text):
 
 COMMENTS = re.compile(r"(?:(?:scroll|go)(?: (?:all the way|right|on))?(?: down)?(?: (?:to|until i (?:can )?see|(?:so (?:that )?)?i can (?:see|read)|so we can (?:see|read)|and show me))|show me|let me see|let's (?:see|read)) the comments?(?: section)?")
 
-SECTION = re.compile(r"\s*(?:[\d.,\s]+[kmb]?\s*)?comments(?:\s*[\d.,]+[kmb]?|\s+are turned off.*)?\s*", re.I)      # how that part of the page is headed. A video called "Reading your comments" is not it
+SECTION = re.compile(r"\s*(?:[\d.,][\d.,\s]*[kmb]?\s*)?comments(?:\s*[\d.,]+[kmb]?|\s+are turned off.*)?\s*", re.I)      # how that part of the page is headed. A video called "Reading your comments" is not it
 
 
 def hunt(text, page, look, tabs, recent, desktop):

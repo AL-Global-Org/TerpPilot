@@ -340,12 +340,12 @@ def check(file, which=None):
     """Tells what is wrong with a record, and what in it nobody can check. The score is worked out again from what was in the windows."""
     try:
         r = load(file); about, results = r["about"], r["results"]; names, _ = [x["task"] for x in results], (about["test"], about["tasks"] + 0, {x["task"] for x in results})
-        todo, version = jobs(which or ("second" if about.get("set") == "second" else ""))           # a record from somebody else must not name a file to open here
+        todo, version = jobs(which or (about["set"] if about.get("set") in ("second", "2") else ""))           # a record from somebody else must not name a file to open here
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, sums.zlib.error) as e: return [f"cannot be read: {e!r}"[:200]], []
     bad, open_ = [], []; tasks = {t["name"]: t for t in todo}
     if "sha256" not in r: open_.append("it has no checksum, so nobody can tell whether it was changed")
     elif r["sha256"] != sums.checksum(r): bad.append("it was changed after the checksum was written")
-    if about["test"] != version: return bad + [f"it was made with test version {about['test']}, and here is {version}: check it with the TerpPilot of that day" + ", and with set= and the file of its jobs" * (about.get("set") not in (None, "second"))], open_
+    if about["test"] != version: return bad + [f"it was made with test version {about['test']}, and here is {version}: check it with the TerpPilot of that day" + ", and with set= and the file of its jobs" * (about.get("set") not in (None, "second", "2"))], open_
     if len(set(names)) < len(names) or names != [n for n in tasks if n in names]: bad.append("a job is there twice, is not from this test, or is out of order")
     if len(names) != about["tasks"]: bad.append(f"it stopped after {len(names)} of {about['tasks']} jobs. The rest counts as not done")
     if about["tasks"] < len(todo) and not about.get("control"): open_.append(f"only {about['tasks']} of the {len(todo)} jobs were meant to run. A part is not a result")

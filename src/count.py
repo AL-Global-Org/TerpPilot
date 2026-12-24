@@ -83,6 +83,10 @@ class Ended(str):
     """A word with a comma or a full stop behind it."""
 
 
+class Lead(str):
+    """A number in front of a name that can be a part of it, as in "three ring binders"."""
+
+
 def tone(w):
     """How a word sounds, so that spelling makes no difference: Meyer and Maier, Schmidt and Schmitt, racs and racks. Short words and numbers stand for themselves."""
     if len(w) < 3 or not w.isalpha():
@@ -162,10 +166,17 @@ def one_of(run, apart):
     return run[0] * 100 + run[1] if len(run) == 2 and 0 < run[0] < 10 <= run[1] < 100 and not apart else run
 
 
+def run_of(t, i):
+    """The words from there on, up to a number, a pause or a correction."""
+    return t[i:next((k for k in range(i, len(t)) if t[k] in ",.;" or t[k] in AGAINST or t[k] in ("and", "not") or number(t, k)), len(t))]
+
+
 def heard_as(text, rows, waiting=False):
     """What he said, one after the other: Bag(name, value, add, fix). name: the words of a row, or none for "the next one". value: a number, a mark, None when only a row was named,
     or a list when it is not clear which number. add: so many more. fix: it takes the place of what he said before. waiting: a row was named already, so a number belongs to that one."""
     t, seq, i = tokens(text, True), [], 0
+    last = next((w for w in reversed(t) if w not in ",.;" and w not in FILL), "")
+    ends = last in SCALE or bool(number([last], 0))         # is a number the last thing he said
     while i < len(t):
         w, two = t[i], tuple(t[i:i + 2])
         if w in ",.;" or w == "and" and seq[-1:] and seq[-1][0] == "n":
@@ -178,8 +189,14 @@ def heard_as(text, rows, waiting=False):
             raw = "".join(t[i:got[1]]) if w[0].isdecimal() else str(got[0])
             name = [x for _, x in seq[next((k + 1 for k in range(len(seq) - 1, -1, -1) if seq[k][0] != "w"), 0):]]
             after = unit(t[got[1]]) if got[1] < len(t) else None
+            word = "" if got[1] > i + 1 else SAID.get(got[0], "") if w[0].isdecimal() else w         # the list can write it in letters
+            fresh = not name or t[i - 1] in ",.;" and not (seq[0][0] == "n" and not waiting and not ends)         # no other name is open. In "five mugs, three pans" the number comes first
             if rows.numbered(name, raw, after):
                 seq.append(("w", raw))                      # "screws 5 mm, forty": the five is part of the name
+            elif name and rows.numbered(name, word, stem(t[got[1]]) if got[1] < len(t) else None):
+                seq.append(("w", word))                     # "phase two, forty"
+            elif word and fresh and (part := rows.leads((raw, word), run_of(t, got[1]))):
+                seq.append(("w", part if seq[-1:] and seq[-1][0] == "n" else Lead(part)))           # "three-ring binders, twelve"
             elif seq[-1:] == [("not", None)]:
                 seq[-1] = "no", None                        # "sixteen, not six"
             else:
@@ -212,6 +229,12 @@ def heard_as(text, rows, waiting=False):
             if joined and joined[-1][2] == "open":
                 joined[-1][2] = False
             joined.append([kind, [x], False])
+    glued = all(seq[k + 1:k + 2] and seq[k + 1][0] == "w" for k, x in enumerate(seq) if x[0] == "n")           # "three ring binders and six tea towels": no pause behind the six
+    unsure = (not waiting and len(joined) > 1 and joined[-1][0] == "w" and {x[0] for x in joined} == {"n", "w"} and
+              (bool(rows.counted(joined[0][1])) or glued and len(joined[0][1]) > 1 and isinstance(joined[0][1][0], Lead)))
+    if unsure:                                              # "three ring binders, six tea towels": each number can be for the name in front of it or for the one behind it
+        part, *rest = joined[0][1]
+        joined[:1] = ["n", [number([part], 0)[0]], False], ["w", rest, joined[0][2]]
     if not waiting and joined and joined[0][0] == "n" and joined[-1][0] == "w" and {x[0] for x in joined} == {"n", "w"}:
         joined = [x for k in range(0, len(joined), 2) for x in (joined[k + 1], joined[k])]          # "fourteen blue mugs, six tea towels"
     out, name, fix, add = [], [], False, False
@@ -229,6 +252,8 @@ def heard_as(text, rows, waiting=False):
             fix = fix or not name                           # "blue mugs, make that fifteen" is no correction of the row before
         else:
             new = Bag(name=name, value=one_of(x, apart is True), add=add, fix=fix)
+            if unsure and not isinstance(new.value, list):
+                new.value = [new.value]                     # that is asked about at the end
             if fix and out and out[-1].value is not None:           # said and taken back in one breath
                 new.name, new.fix = name or out[-1].name, out[-1].fix
                 out.pop()
@@ -309,8 +334,29 @@ class Rows:
         return bool((raw, after) in self.pairs and (not name or (name[-1], raw) in self.pairs) or
                     name + (raw,) in self.keys and name not in self.keys)
 
+    def leads(self, said, run):
+        """The number that a name in the list begins with, as it is written there: "three ring binders", "2 ply toilet paper". Nothing if the words behind it fit another row better: "two door handles".
+        said: that number in digits and in letters. run: the words behind it."""
+        for w in said if run else ():
+            pair = w, (unit if w[-1:].isdecimal() else stem)(run[0])
+            if pair in self.pairs:
+                own = lambda x: pair in zip(x.key, x.key[1:])
+                (hits, sure), (rest, other) = self.find([w, *run]), self.find(run)
+                if sure and all(map(own, hits)) or not other or any(map(own, rest)):
+                    return w
+
+    def counted(self, name):
+        """The rows it can be as well if the number in front is no part of the name: "three ring binders", and the list has ring binders too."""
+        if len(name) < 2 or not isinstance(name[0], Lead):
+            return []
+        hits, (rest, sure) = self.find([str(name[0]), *name[1:]])[0], self.find(name[1:])
+        before = lambda x: next((a for a, b in zip(x.key, x.key[1:]) if b in (stem(name[1]), unit(name[1]))), "")         # four-ring binders are not meant
+        return [x for x in rest if sure and x not in hits and not number([before(x)], 0)]
+
     def find(self, name, typed=False):
         """(the rows it can be, is that certain). One row and not certain: it only sounds a little like it. How a name is spelled says nothing about whom he meant when two sound the same, unless he typed it."""
+        if more := self.counted(name):
+            return self.find([str(name[0]), *name[1:]])[0] + more, False
         key = self.key(" ".join(name))
         if not key or not self.all:
             return [], False
@@ -336,7 +382,7 @@ class Rows:
         """"Light bulbs. Blue mugs, fourteen": two names, and only the last one has a number."""
         if not self.find(x.name)[1]:
             for i in [i for i, w in enumerate(x.name[:-1], 1) if isinstance(w, Ended)]:
-                if self.find(x.name[i:])[1]:
+                if self.find(x.name[i:])[1] or self.counted(x.name[i:]):
                     return [*self.apart(Bag(name=x.name[:i], value=None, add=False, fix=x.fix)), Bag(name=x.name[i:], value=x.value, add=x.add, fix=False)]
         return [x]
 
@@ -833,7 +879,7 @@ class Count:
             return self.say(self.sum())
         if AGAIN.match(said):
             return self.say(self.back)
-        got = heard_as(text, self.rows, bool(self.waiting))
+        got = heard_as(text, self.rows, bool(self.waiting) and not self.rows.counted(self.waiting))
         if got and got[0].fix and not got[0].name and got[0].value is None:         # "No." and nothing behind it
             what = None if self.waiting else self.last or (self.done[-1] if self.done else None)
             self.take_back()
@@ -1146,8 +1192,10 @@ class Count:
             text = re.sub(r"(?i)(?<!are )\b(?:none|nothing|nil)\b", "", text)          # "no, change nothing" is no zero
         got = heard_as(text, self.rows, True)
         x = got[-1] if got else Bag(name=[], value=None)
+        if d.row and x.value is None and d.row in self.rows.counted(x.name):         # "ring binders: which number?", and he says "three ring binders"
+            x.name, x.value = x.name[1:], number(x.name[:1], 0)[0]
         value = d.value if x.value is None else x.value
-        hits, sure = self.rows.find(x.name, self.typed) if x.name else ([], False)
+        hits, sure = self.rows.find(x.name if d.row else [*map(str, x.name)], self.typed) if x.name else ([], False)        # asked which row it is, he says its whole name
         if d.row is None:
             said = set(Rows.key(" ".join(x.name))) if x.name else set()
             near = [r for r in d.fits if said & set(r.key)] if self.typed else [r for r in d.fits if set(map(tone, said)) & set(r.tones)]

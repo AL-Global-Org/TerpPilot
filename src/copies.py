@@ -5,6 +5,7 @@
 Nothing is ever deleted there. A file that has changed is copied beside the old one first, and then the old one goes to "Earlier versions", which keeps the last one of each.
 What came of it stands in 3.result.json beside the plan. backup.py makes the plans and tells him.
 """
+import contextlib
 import ctypes as c
 import json
 import os
@@ -19,6 +20,8 @@ from pathlib import Path
 
 k = c.WinDLL("kernel32", use_last_error=True)
 k.CopyFileExW.argtypes = [w.LPCWSTR, w.LPCWSTR, c.c_void_p, c.c_void_p, c.c_void_p, w.DWORD]
+k.CreateMutexW.argtypes, k.CreateMutexW.restype = [c.c_void_p, w.BOOL, w.LPCWSTR], c.c_void_p
+k.WaitForSingleObject.argtypes, k.ReleaseMutex.argtypes, k.CloseHandle.argtypes = [c.c_void_p, w.DWORD], [c.c_void_p], [c.c_void_p]
 LINKS = 0xA0000003, 0xA000000C                  # a folder that is really somewhere else
 EARLIER = "Earlier versions"
 SKIP = {"desktop.ini", "thumbs.db"}
@@ -115,11 +118,28 @@ def swap(old, new):
     os.replace(old, new)
 
 
+@contextlib.contextmanager
+def alone(base):
+    """Only one backup at a time puts a file in place there. It is held for one file and not for the whole run, so nobody waits long."""
+    h = k.CreateMutexW(None, False, f"Local\\TerpPilot copies {zlib.crc32(json.dumps(os.path.normcase(base)).encode()):08x}")
+    try:
+        if k.WaitForSingleObject(h, 60_000) not in (0, 0x80):          # 0x80: the one before was ended in the middle of it
+            raise Away("another backup to the same place did not let go of it")
+        try:
+            yield
+        finally:
+            k.ReleaseMutex(h)
+    finally:
+        k.CloseHandle(h)
+
+
 def copy(src, dst, base, name, part):
-    """One file: whole or not at all. What stood there before goes to the earlier versions."""
+    """One file: whole or not at all. What stood there before goes to the earlier versions. False when another backup has brought it there meanwhile."""
     part, old = long(os.path.join(base, part)), long(os.path.join(base, EARLIER, name))
     for _ in range(2):
         before = os.stat(long(src))
+        if (there := look(dst)) and like(before, there):
+            return False
         if os.path.lexists(part):
             os.chmod(part, stat.S_IWRITE)
         if not k.CopyFileExW(long(src), part, None, None, None, 0):
@@ -130,10 +150,16 @@ def copy(src, dst, base, name, part):
     else:
         raise OSError(0, "it was being written to")
     os.makedirs(long(os.path.dirname(dst)), exist_ok=True)
-    if os.path.lexists(long(dst)):
-        os.makedirs(os.path.dirname(old), exist_ok=True)
-        swap(long(dst), old)
-    os.replace(part, long(dst))
+    with alone(base):                           # two backups with a folder in common can run at the same hour: the second must not put the first one's new copy over the version before
+        if (there := look(dst)) and (like(after, there) or there.st_mtime > after.st_mtime + 2):
+            os.chmod(part, stat.S_IWRITE)
+            os.remove(part)
+            return False
+        if os.path.lexists(long(dst)):
+            os.makedirs(os.path.dirname(old), exist_ok=True)
+            swap(long(dst), old)
+        os.replace(part, long(dst))
+    return True
 
 
 def run(plan, tell=lambda **more: None):
@@ -172,9 +198,11 @@ def run(plan, tell=lambda **more: None):
     said = time.time()
     for src, dst, name, size, had in todo:
         try:
-            copy(src, dst, base, name, part(plan))
-            r["changed" if had else "new"] += 1
-            r["bytes"] += size
+            if copy(src, dst, base, name, part(plan)):
+                r["changed" if had else "new"] += 1
+                r["bytes"] += size
+            else:
+                r["same"] += 1
         except OSError as e:
             code = getattr(e, "winerror", 0) or 0
             done = f" after {r['new'] + r['changed']:,} of {len(todo):,} files"
@@ -191,10 +219,19 @@ def run(plan, tell=lambda **more: None):
     return dict(r, left=left[:50], missing=len(left))
 
 
+def cloudy(plan, r):
+    """Are more of the files only in the cloud than he was told, and not just a few more? Then he has to hear of this run."""
+    told = plan.get("cloud", 0)
+    return r.get("cloud", 0) > told + (told and max(9, told // 10))
+
+
 def write(path, d):
     """The old file or the new one, never half of one."""
     new = path.with_suffix(".new")
-    new.write_text(json.dumps(d, ensure_ascii=False), "utf-8")
+    with open(new, "w", encoding="utf-8") as f:
+        f.write(json.dumps(d, ensure_ascii=False))
+        f.flush()
+        os.fsync(f.fileno())                    # on the disk, and not only on its way there: else a power cut leaves the new name with nothing in it
     for again in range(10):
         try:
             return os.replace(new, path)
@@ -217,10 +254,12 @@ def main(file):
         now["trouble"] = f"something went wrong ({e})"[:200]
     now.pop("pid")
     write(out, dict(now, ended=time.time()))
-    if ("trouble" in now or now["missing"]) and plan.get("bell"):       # in a minute, unless TerpPilot runs and tells him itself: then it takes this off Windows' list
+    bad = "trouble" in now or now["missing"]
+    if (bad or cloudy(plan, now)) and plan.get("bell"):         # in a minute, unless TerpPilot runs and says it aloud: then it takes this off Windows' list
         import bell
-        text = now.get("trouble") or f"{now['missing']:,} files could not be copied"
-        bell.Bell(Path(file).parent.parent, "backup").keep({f"{plan['id']}-{int(now['began'])}"[-16:]: (time.time() + 60, f"The backup of {plan['what']} did not work", text[:1].upper() + text[1:] + ".", False)})
+        text = now.get("trouble") or (f"{now['missing']:,} files could not be copied" if bad else "only in the cloud, not on this PC")
+        title = f"The backup of {plan['what']} " + ("did not work" if bad else f"left out {now['cloud']:,} file{'s' * (now['cloud'] != 1)}")
+        bell.Bell(Path(file).parent.parent, "backup").keep({f"{plan['id']}-{int(now['began'])}"[-16:]: (time.time() + 60, title, text[:1].upper() + text[1:] + ".", False)}, f"{plan['id']}-")
     return 2 if "trouble" in now else 1 if now["missing"] else 0
 
 

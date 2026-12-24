@@ -71,7 +71,7 @@ Sending, posting, buying and deleting wait for your yes. Say it, or click it. [W
 - "Put the rows I copied into this form."
 - "I'll do the first one, you do the rest." Put one row into the form by hand and save it. It finds out what went where, shows you every row that is left, and fills them in after your yes.
 - "Let me count into this table." Then "blue mugs, fourteen, tea towels, six, no, sixteen". Each number lands in its row and is said back. "Done" ends it. It works in a table of a page or a program, in Excel, LibreOffice and Google Sheets.
-- "Do this for everybody in that sheet." Fill in the form for the first person by hand. The others come from the Google sheet that is open, and you see them before anything is saved.
+- "Do this for everybody in that sheet." Fill in the form for the first person by hand. What you leave in the form is saved with the others. If you saved it and the form is empty again, it asks about that person first: say no, and that row is left out. The others come from the Google sheet that is open, and you see them before anything is saved.
 
 **Across two windows.**
 
@@ -179,7 +179,7 @@ More: [Windows, files and clips](PC.md).
 | Say | It |
 |---|---|
 | "Quiet mode." | keeps working and stops talking. "You can talk again" ends it |
-| "Hold on a second." | ignores everything until "I'm back" |
+| "Hold on a second." | ignores everything until "I'm back". While a test waits for your answer it only gives you more time, so say "be right back" there |
 | "Type everything I say." | writes down your words where the cursor is, until "done" |
 | "What can you do?" | names a few things that fit the window in front. "Skip the tips" ends the first hints |
 | "Goodbye." | hangs up |

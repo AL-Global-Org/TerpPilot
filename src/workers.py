@@ -75,7 +75,7 @@ def tool(name, about, need, **fields):
 TEXT, TEXTS, YES = dict(type="string"), dict(type="array", items=dict(type="string")), dict(type="boolean")
 OWN = [
     tool("run", "Run a command line.", ["command", "why"], command=TEXT, why=dict(TEXT, description="what it does, 3 to 6 plain words, for the status line"), use=TEXTS, outside=YES, seconds=dict(type="integer", description="time limit, 120 if left out")),
-    tool("move", "Move or rename files. Never overwrites. Makes missing folders.", ["moves"], moves=dict(type="array", items=dict(type="object", required=["from", "to"], properties={"from": TEXT, "to": TEXT}))),
+    tool("move", "Move or rename files. Never overwrites. Makes missing folders. `to` is the full new path with the file's name in it, or a folder that is there already.", ["moves"], moves=dict(type="array", items=dict(type="object", required=["from", "to"], properties={"from": TEXT, "to": TEXT}))),
     tool("delete", "Put files or folders in the Recycle Bin.", ["paths"], paths=TEXTS),
     tool("finish", "The end of the job.", ["say", "files"], say=TEXT, files=dict(TEXTS, description="what you made or changed for him, the main one first"), details=dict(TEXT, description="under 100 words: what he might ask about next")),
     tool("split", "Only for a team lead: start one agent per part, wait for all, get their results.", ["parts"],
@@ -241,6 +241,7 @@ PRIVATE = [HOME / n for n in ("AppData", ".ssh", ".aws", ".azure", ".gnupg", ".k
 SECRET = re.compile(r"(?i)^(\.env(?!\.(example|sample|template)$).*|.*\.(pem|key|pfx|p12|kdbx|ppk|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519).*|\.?credentials?(\..*)?|(client_)?secrets?(\..*)?|(auth|access|refresh)?[-_]?tokens?(\.(json|txt|yaml|yml))?|"
                     r"cookies(\.\w+)?|login data.*|web data|\.netrc|_netrc|\.npmrc|\.pypirc|\.git-credentials|wallet\.dat|passwords?(\..*)?|seed[-_ ]?phrase.*)$")
 SPAWNERS = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk", ".reg", ".scr", ".com", ".hta", ".jar", ".py", ".pyw", ".url"}
+SCRIPTS = SPAWNERS | {".mjs", ".cjs", ".ts", ".sh", ".wsf"}         # what an agent can write and then run with a command
 
 
 def real(path):
@@ -1008,8 +1009,10 @@ class Worker:
         at = re.search(r"They lie in (.+?)\. Run one only", self.guide[1])            # the folder of a plugin's skill alone can be longer than that. The card shows all of it
         if len(os.path.normcase(command).replace(os.path.normcase(at[1]), "", 1) if at else command) > 120:
             raise pc.Trouble("Too long for him to judge. Make it one short command that does one thing.")
-        own = any(p.name.lower() in command.lower() for p in [*self.own.rglob("*.*"), *self.changed] if p.suffix.lower() in SPAWNERS)
-        if not self.ask_him(f"Let {self.name} run {'a script it wrote itself' if own else 'this'} on your PC, with internet", command, once=own):
+        where = lambda p: os.path.normcase(os.path.normpath(p))
+        called = {where(os.path.join(self.named or self.own, x)) for x in re.findall(r'[^\s"]+', command)}           # "node build" is build.js, "python -m get" is get.py
+        own = any(p.name.lower() in command.lower() or where(p.with_suffix("")) in called for p in [*self.own.rglob("*.*"), *self.changed] if p.suffix.lower() in SCRIPTS)
+        if not self.ask_him(f"Let {self.name} run {'a script it wrote itself' if own else 'this'} on your PC, with internet", command, once=True):        # always: "npm start" runs what stands in a file, and that can be another one by the next time
             raise pc.Trouble(NO)
         n = len(self.did)
         self.once(f"ran {command}")
@@ -1053,7 +1056,7 @@ class Worker:
                     shutil.copy2(source, to / os.path.relpath(at, path) / f)
 
     def do_move(self, moves):
-        plan, done = [], []
+        plan, done, taken = [], [], {}
         for m in moves:
             a, b = real(m["from"]), real(m["to"])
             b = b / a.name if b.is_dir() else b
@@ -1065,6 +1068,9 @@ class Worker:
                 raise pc.Trouble("His files stay out of your folder. To work with one, name it in `use`. Nothing was moved.")
             if not a.exists() or b.exists() or a == self.named:
                 raise pc.Trouble(f"{f'{b} is already there' if b.exists() else f'{a} cannot be moved, or is not there'}. Nothing was moved.")
+            if first := taken.get(os.path.normcase(b)):
+                raise pc.Trouble(f"{first} and {a} would both become {b}, and only one of them would be left. Nothing was moved. Give each its own name: `to` is the full new path with the file's name in it, unless it is a folder that is there already.")
+            taken[os.path.normcase(b)] = a
             plan.append((a, b))
         if out := [x for x in plan if not all(map(self.mine, x))]:
             names = ", ".join(a.name for a, _ in out[:4]) + (f" and {len(out) - 4} more" if len(out) > 4 else "")
@@ -1072,6 +1078,8 @@ class Worker:
                 raise pc.Trouble(NO)
         try:
             for a, b in plan:
+                if b.exists():                          # by now: he can have been asked for minutes, and shutil.move writes over it
+                    raise pc.Trouble(f"{b} is there by now, so {a} was not moved, nor what comes after it. Moved before that: {len(done)} of {len(plan)}.")
                 b.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(a, b)
                 done.append((a, b))
@@ -1402,8 +1410,7 @@ After a start say in a few words that an agent is on it, never that the job is d
         self.log(f"{x.known}: {x.state}", seconds=x.seconds(), first=round(1000 * (x.first - x.begun)) if x.first and x.begun else None)
         if not x.boss and not self.closed and x.state in ("done", "failed"):
             say = f"{big(x.name)} has finished. {x.result}" if x.state == "done" else f"{big(x.name)} did not work out. {x.result}"
-            if x.private:                           # what it found stays out of the log, whatever window he is at by now
-                self.host.s.secrets = [*self.host.s.secrets, (time.time(), set(words.clean(say)))][-4:]
+            self.unlogged(say, [x])
             for tell, text in ((lambda x: pc.news(self.host, x), say), (self.host.know, x.details and f"More about the agent {x.name}, only if he asks: {x.details}")):
                 try:
                     text and tell(text)
@@ -1420,6 +1427,12 @@ After a start say in a few words that an agent is on it, never that the job is d
         t.start()
         self.pump()
 
+    def unlogged(self, text, them):
+        """What is said about one of these that he started at a private window stays out of the log, whatever window he is at by now."""
+        if any(x.private and x.name.lower() in text.lower() for x in them):
+            self.host.s.secrets = [*self.host.s.secrets, (time.time(), set(words.clean(text)))][-4:]
+        return text
+
     def find(self, name, among=None):
         among = [x for x in among or self.all if not x.boss] or list(self.all)
         said = re.sub(r"\b(the|my|one|agent|worker|result|it)\b", " ", str(name or "").lower()).split()
@@ -1428,14 +1441,14 @@ After a start say in a few words that an agent is on it, never that the job is d
         if not said:
             busy = [x for x in among if x.state in BUSY + ("queued",)]
             if len(busy) > 1:
-                raise pc.Trouble("which one: " + ", ".join(x.name for x in busy) + "?")
+                raise pc.Trouble(self.unlogged("which one: " + ", ".join(x.name for x in busy) + "?", busy))
             return (busy or among)[-1]
         score = lambda x: max(difflib.SequenceMatcher(None, " ".join(said), x.name.lower()).ratio(), len(set(said) & set(x.name.lower().split())) / len(said))
         best = max(reversed(among), key=score)
         if score(best) < 0.6:                           # then perhaps one agent of a team
             best = max([best] + [x for x in self.going() if x.boss], key=score)
         if score(best) < 0.6:
-            raise pc.Trouble(f"there is no agent called {name}. There is " + ", ".join(x.name for x in among[-6:]))
+            raise pc.Trouble(self.unlogged(f"there is no agent called {name}. There is " + ", ".join(x.name for x in among[-6:]), among))
         return best
 
     def going(self):
@@ -1499,12 +1512,12 @@ After a start say in a few words that an agent is on it, never that the job is d
         elif act == "open":
             self.open(self.find(name))
         elif act == "used":
-            self.host.say(self.used())
+            self.host.say(self.unlogged(self.used(), self.all))
         elif act in ("told", "day"):
             if text := agentlog.answer(step, self.host):
                 self.host.say(text)
         elif act == "status":
-            self.host.say(self.report(self.find(name) if name and not every(name) else None).strip())
+            self.host.say(self.unlogged(self.report(self.find(name) if name and not every(name) else None).strip(), self.all))
         else:
             raise pc.Trouble(f"an agent cannot {act}")
 
@@ -1574,7 +1587,8 @@ After a start say in a few words that an agent is on it, never that the job is d
 
     def around(self):
         now = [x for x in self.all if not x.boss and x in self.going() + self.lately()][-6:]
-        return "Your agents: " + "; ".join(f"{x.name} ({x.state.replace('_', ' ')}: {json.dumps((x.result if x.ended else x.step)[:110], ensure_ascii=False)})" for x in now) if now else ""
+        what = lambda x: "" if x.private else f": {json.dumps((x.result if x.ended else x.step)[:110], ensure_ascii=False)}"         # this goes along with every request, and "status" tells it when he asks
+        return "Your agents: " + "; ".join(f"{x.name} ({x.state.replace('_', ' ')}{what(x)})" for x in now) if now else ""
 
     def told(self, step):
         name, act = step.get("name") or "the agent", step.get("act") or "start"

@@ -145,8 +145,9 @@ class Bell:
         except OSError as e:                    # the planned ones are tried all the same
             self.trouble = str(e)
 
-    def keep(self, rows):
-        """Make Windows' list the same as this one: {name: (when, title, text, stay)}, stay as in looks(). A name stands for one moment, so another moment needs another name."""
+    def keep(self, rows, only=""):
+        """Make Windows' list the same as this one: {name: (when, title, text, stay)}, stay as in looks(). A name stands for one moment, so another moment needs another name.
+        only: how the names begin that this is about. The others stay as they are."""
         quiet = silent.on or silent.kept(self.data)       # in force also when the file could not be written
         group = self.group + QUIET * quiet      # so that those with a sound are not taken for the same
 
@@ -163,7 +164,8 @@ class Bell:
                 labels = v.a(entry, LABELS)
                 if (of := v.read(labels, 9)).removesuffix(QUIET) == self.group:
                     name = v.read(labels, 7)
-                    there.add(name) if name in rows and of == group else v.call(to, 10, entry)
+                    if name.startswith(only):
+                        there.add(name) if name in rows and of == group else v.call(to, 10, entry)
             for name, (at, title, text, stay) in rows.items():
                 if name in there or at <= time.time() + 1:
                     continue

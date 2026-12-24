@@ -268,6 +268,7 @@ class Session:
         self.door, self.call = threading.Lock(), 0      # one call opens or closes at a time; how many the window has asked for
         self.push, self.logs, self.file = push, logs, None
         self.jobs, self.pending, self.answered, self.head = outside.Jobs(), None, 0.0, None
+        self.drafting = False                   # do words stand on the bar that he has not sent yet
         self.active, self.state, self.epoch, self.hush = None, "idle", 0, False
         self.did = ""                       # the last step of the job that runs
         self.pondering = False              # a stronger model is thinking about it, and nothing is being done on the PC
@@ -317,7 +318,7 @@ class Session:
             self.timers.close()                 # Windows rings meanwhile, and the next start reads them from the file
             for x in (self.voice, self.host, self.ears, self.hands, up.get("thinker")):         # he can choose another brain now, and then all of this starts anew
                 x and x.close()
-            if re.search(r"(?i)(?:hit|reached) your|usage limit|limit reached|rate.?limit|out of (?:extra )?usage|credit balance|no credit|overloaded|too much .*right now|internal server|problem \(5", str(broke.get("brain"))):
+            if "brain" not in broke and brains.BUSY or re.search(r"(?i)(?:hit|reached) your|usage limit|limit reached|rate.?limit|out of (?:extra )?usage|credit balance|no credit|overloaded|too much .*right now|internal server|problem \(5", str(broke.get("brain"))):
                 renew.up()                      # a plan that is used up or a busy service is no fault of a new version, so that one stays
             raise RuntimeError(brains.plainly(broke["brain"]) if "brain" in broke else "The brain took too long to start.")
         self.thinker, self.searcher = up.get("thinker"), None       # without this one the short things still work; it is tried again when needed
@@ -1075,6 +1076,8 @@ class Session:
             return True
         if ask == "hold" and (self.active or self.pending or self.terppilot.roll.on or held.on()):
             return False                    # "hold on" while it works means stop
+        if ask == "hold" and (thinks := door.ask(self.host, "quiz", "waits", text)) is not None:
+            return thinks                   # a test waits for his answer: "give me a second" is for the question then
         if ask in ("hush", "hold", "dictate") and ask != self.mode:
             why = ask == "dictate" and (self.no_ears() or self.dictate())
             if why:
@@ -1673,6 +1676,10 @@ class Session:
             if not (self.wants_else(text) and not self.speaking and began > self.stilled + .3):
                 p = self.pending
                 self.settled(text, began)       # an answer to the question, or nothing at all
+                if (not p["done"].is_set() and words.asks_back(text) and p.get("put") and not p.get("aside") and p.get("back", 0) < 2
+                        and not (self.speaking or self.far()) and began > self.stilled + .3):
+                    p.update(at=now, again=True, back=p.get("back", 0) + 1)          # "You sure?": he hears once more what it is about. No third time, in case that was the room
+                    return self.speak(p["question"])
                 if not p["done"].is_set() or p["yes"] or not words.instead(text):
                     return                      # "No, just open the folder" is a no and a new request
             else:
@@ -1713,7 +1720,7 @@ class Session:
     def asks_me(self, text):
         """What is worth doing or answering even if it comes from far away: he may have walked off."""
         said = " ".join(words.clean(text))
-        return words.is_stop(text) or words.has_order(text) or words.has_change(text) or words.is_goodbye(text) or words.mode(text) == "hush" or reflex.shaped(text) or words.QUESTION.match(said) or re.match(r"(?:(?:hey|okay|ok|yo) )?(?:terp|terp ?pilot|terp)", said)
+        return words.is_stop(text) or words.has_order(text) or words.has_change(text) or words.is_goodbye(text) or words.mode(text) == "hush" or reflex.shaped(text) or words.QUESTION.match(said) or re.match(r"(?:(?:hey|okay|ok|yo) )?(?:terp ?pilot|terp)", said)
 
     def partly(self, text):
         """The first words while it talks itself. If they are his and more than a nod, it is quiet at once, and not only when he is done."""
@@ -2135,15 +2142,15 @@ class Session:
                     self.put_off = []
             elif rest and words.clean(rest)[-1:] not in (['keep'], ['go'], ['carry'], ["don't"]) and self.over < self.began and (self.active or self.pending or self.his_part()) and not words.quotes(" ".join(turn[self.taken:self.phrase])) and not self.quoting(self.began - 1):        # written down about a second after he said it
                 self.stop(everybody=words.stops_all(raw))       # "cancel that and open the ...": no need to hear the end of it. "Never mind, keep" may still become "keep going"
-            stop = words.is_stop(phrase) and self.over < self.began and not not_his
+            stop = words.is_stop(raw) and self.over < self.began and not not_his         # with its marks: "sure?" is no yes, and "não, para" no "don't stop"
             if stop and self.active:
                 self.terppilot.clear.clear()       # freeze first, decide in a moment: it may still become "stop the music"
             else:
                 self.terppilot.clear.set()
             if final:
-                self.settled(phrase, self.began)
+                self.settled(raw, self.began)
             else:
-                self.quiet = threading.Timer(.35 if stop else .7, self.pause, (phrase, self.began, len(turn)))
+                self.quiet = threading.Timer(.35 if stop else .7, self.pause, (raw, self.began, len(turn)))
                 self.quiet.daemon = True
                 self.quiet.start()
         if final:
@@ -3462,6 +3469,8 @@ class Server:
         if role:
             return await self.other(ws, role)
         old, self.socket = self.socket, ws
+        if self.session:
+            self.session.drafting = False       # a page that has anything says so
         if old is not None and self.session:    # its end has not been noticed yet, and with it went the call
             for over in (functools.partial(self.session.end, "the window closed"), self.session.dictation.drop):
                 await asyncio.get_running_loop().run_in_executor(None, over)
@@ -3495,7 +3504,9 @@ class Server:
                 continue
             if s is None:
                 continue
-            if d["t"] == "offer":
+            if d["t"] == "drafting":
+                s.drafting = d.get("on") is True
+            elif d["t"] == "offer":
                 s.call += 1
                 try:
                     await ws.send_json(dict(t="answer", sdp=await run(None, s.start, d["sdp"], d.get("voice"))))
@@ -3535,6 +3546,7 @@ class Server:
         if self.socket is ws:
             self.socket = None
             if self.session:
+                self.session.drafting = False
                 run(None, self.session.end, "the window closed")
                 run(None, self.session.dictation.drop)      # it needs no call, but this microphone
             for _ in range(0 if self.shelled else 40):      # in Edge: is the window closed, or did the PC only sleep? Counted, because a clock would run on in its sleep

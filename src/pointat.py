@@ -35,15 +35,21 @@ LATE, GONE = 4.0, 15.0                  # seconds after his last word in which h
 ROOT, PARAGRAPH, UNITS = 2, 4, dict(word=2, line=3)
 u.WindowFromPoint.restype, u.GetAncestor.restype = w.HWND, w.HWND
 u.WindowFromPoint.argtypes, u.GetAncestor.argtypes = [w.POINT], [w.HWND, w.UINT]
-FOLDERS = {"CabinetWClass", "Progman", "WorkerW"}
+FOLDERS, DESK = {"CabinetWClass"}, {"Progman", "WorkerW"}
 SPACE = {"Group", "Pane", "Window", "Custom", "Document", "Table", "List", "Tree", "ScrollBar", "TitleBar", "Header", ""}      # where nothing certain is pointed at
 MORE = {50025: "Custom", 50030: "Document", 50032: "Window", 50033: "Pane", 50036: "Table", 50008: "List", 50023: "Tree", 50014: "ScrollBar", 50037: "TitleBar", 50034: "Header", 50035: "HeaderItem"}
 PRESS = {"Button", "Hyperlink", "CheckBox", "RadioButton", "MenuItem", "TabItem", "SplitButton", "ListItem", "TreeItem", "ComboBox", "Edit", "Slider", "DataItem", "HeaderItem"}
 ROWS = {"ListItem", "DataItem", "TreeItem"}
 CALLED = dict(Button="button", SplitButton="button", Hyperlink="link", Image="picture", Edit="box", ComboBox="box", CheckBox="box to tick", ListItem="entry", DataItem="entry", TreeItem="entry", TabItem="tab", MenuItem="menu entry", Text="text")
-DELETES = re.compile(r"(?i)\b(?:delete|remove|trash|erase|discard|bin|löschen|entfernen|eliminar|borrar|supprimer|excluir|remover|elimina|verwijderen)\b")
-SHUTS = re.compile(r"(?i)\W*(?:close|dismiss|×|x|✕|✖|got it|no thanks|not now|hide)\b.{0,20}|[×✕✖]")
+PUSH = {"Button", "SplitButton", "MenuItem"}
+DELETE, SHUTTING = "delete|remove|trash|erase|discard|löschen|entfernen|eliminar|borrar|supprimer|excluir|remover|elimina|verwijderen", "schlie(?:ß|ss)en|fermer|cerrar|fechar|chiudi"
+DELETES = re.compile(rf"(?i)\b(?:{DELETE})\b|^\W*bin(?: (?:this|it|item|entry|message|post))?\W*$|\bto (?:the )?(?:recycle |recycling )?bin\b")        # "Ich bin morgen nicht da" deletes nothing
+DROPS = re.compile(rf"(?i)\W*(?:{DELETE}|bin)(?:\W+(?:this|the|it|item|entry|message|post|comment|from|my|your|cart|basket|list))*\W*")         # all of a link: "Remove old wallpaper" is what he wants gone
+SHUTS, CROSS = re.compile(r"(?i)\W*(?:x\W+)?(?:close|dismiss|got it|no thanks|not now|hide)\b.{0,20}|\W*[x×✕✖]\W*"), re.compile(r"(?i)\W*x\W*")
 SHUT = re.compile(r"(?i)\b(?:close|dismiss|got it|no thanks|not now|hide)\b")          # anywhere in the name of a button: "Click to close"
+SHUTTAB = re.compile(rf"(?i)\b(?:close|{SHUTTING})\b")
+LEAVE = re.compile(rf"(?i)\W*(?:cancel|abbrechen|annuler|cancelar|annulla|{SHUTTING})(?:\W*\(.{{1,12}}\))?\W*")         # the way out of a box that has no Close. Whole: "Cerrar sesión" signs him out
+SITES = re.compile(r"(?i)(?!.*\b(?:continue|log ?in|sign ?(?:in|up)|connect)\b).{0,40}\b(?:facebook|messenger|whatsapp|linkedin|reddit|telegram|pinterest|bluesky|mastodon)\b.{0,40}|(?:share (?:by|via|with|on) )?(?:e-?mail|threads)|copy (?:the )?link")       # with these beside it, X is the site
 
 # ---- his words ------------------------------------------------------------------
 COUNTS = dict(zip("two three four five six seven eight nine ten".split(), range(2, 11)), both=2, couple=2)
@@ -482,12 +488,13 @@ class Pointat:
         """The things that count for one word, the surest first, with how much each counts for. but: places that count for nothing, because what is put somewhere came from there."""
         path, spots = list(self.trail.path), list(self.trail.spots)
         until = max(time.perf_counter(), spots[-1][0])
-        score, things, seen, gave = collections.Counter(), {}, {}, collections.defaultdict(list)
+        score, things, seen, gave, on = collections.Counter(), {}, {}, collections.defaultdict(list), (0, None)
         *each, none = weigh(spots, path, span, until, still)
         for s, n in zip(spots, each):
             if n <= .01 or s in but:
                 continue
             leaf = s[3].leaf
+            on = max(on, (n, leaf and s), key=lambda q: q[0])
             same = (s[3].top, leaf and leaf.key, tuple(s[3].ours), None if leaf and leaf.role not in SPACE and leaf.role not in ROWS else s[1:3])
             if same not in seen:
                 seen[same] = self.meant(s, act, cmd, window)
@@ -498,7 +505,7 @@ class Pointat:
                     things[t.key] = n, t
             none += 0 if seen[same] else n
         order = [(things[k][1], n) for k, n in score.most_common()]
-        return Bag(things=[t for t, _ in order], weight=[n for _, n in order], none=none, spots=gave[order[0][0].key] if order else [])
+        return Bag(things=[t for t, _ in order], weight=[n for _, n in order], none=none, spots=gave[order[0][0].key] if order else [], on=on[1])
 
     def meant(self, spot, act, cmd, window):
         """Which thing he can mean at one place: one, several that are equally near, or none."""
@@ -514,9 +521,10 @@ class Pointat:
         if leaf and act not in ("bigger", "smaller") and not (out and act == "put"):
             was = under.leaf.at
             x, y = x + leaf.at[0] - was[0], y + leaf.at[1] - was[1]             # the page was scrolled since: the place moved along with what is there
-            it = self.win(under.top, window)
-            if it is not None:
-                fits = self.fits(leaf, it, x, y, act, noun)
+            desk = native.kind(under.top) in DESK
+            it = None if desk else self.win(under.top, window)
+            if desk or it is not None:
+                fits = self.desk(leaf, act) if desk else self.fits(leaf, it, x, y, act, noun)
                 for f in fits:
                     f.top, f.point = under.top, (x, y)
                 out += fits
@@ -545,7 +553,7 @@ class Pointat:
         return hits[0] if len(hits) == 1 else None
 
     def thing(self, one, it, role=None, id=None, **more):
-        return Bag(**{**dict(key=one.key, ours=None, label=one.name or short(one.value), role=role or one.role, at=one.at, id=self.number(one, it) if id is None else id, el=one, secret=one.secret, line=""), **more})
+        return Bag(**{**dict(key=one.key, ours=None, label=one.name or short(one.value), role=role or one.role, at=one.at, id=self.number(one, it) if id is None and it is not None else id, el=one, secret=one.secret, line=""), **more})
 
     def row(self, r, line=""):
         """The same for a row of the window."""
@@ -556,13 +564,24 @@ class Pointat:
         want, up = NOUNS.get(noun) or set(), list(above(leaf))
         if native.kind(it.at["window_id"]) in FOLDERS and act in ("copy", "open", "delete", "put", "to"):
             entry = next((a for a in up if a.role in ROWS), None)
-            paths = self.files(it, entry.name if entry else None, act == "to")
-            return [self.thing(entry or leaf, it, "File", label=os.path.basename(paths[0]) or paths[0], path=paths[0])] if len(paths) == 1 else []
+            paths = self.files(it, entry.name if entry else None, act == "to") if not entry or entry.role != "TreeItem" else []        # what is in the folder tree is not in the list beside it
+            if len(paths) == 1:
+                return [self.thing(entry or leaf, it, "File", label=os.path.basename(paths[0]) or paths[0], path=paths[0])]
+            if act != "open" or entry:
+                return [t] if act == "open" and (t := self.thing(entry, it)).id is not None else []        # a drive, a folder in Home: Explorer opens it by itself
         if act == "delete":
             return self.beside(up, it, DELETES)
         if act == "close":
             tab = next((a for a in up if a.role == "TabItem"), None)
-            return [self.thing(tab, it)] if tab else self.beside(up, it, SHUTS) or [Bag(key=("window", it.at["window_id"]), ours=None, label=it.title or it.app, role="Window", at=frame(it), id=None, el=None, secret=False, line="")]
+            if tab:                             # only a browser closes its own tabs by their number. Elsewhere a click on one just goes there
+                one = self.thing(tab, it)
+                row = it.rows.get(one.id)
+                if row and not row.get("web") and row in list(getattr(it, "tabs", ())):
+                    return [one]
+                inner = [r for r in self.rows(it) if r["role"] in PUSH and (SHUTS.fullmatch(r.get("label") or "") or SHUTTAB.search(r.get("label") or "")) and holds(tab.at, box_of(r)) and r["id"] in it.rows]
+                return [self.row(inner[0], short(one.label))] if len(inner) == 1 else []
+            shut = self.beside(up, it, SHUTS)
+            return [] if shut is None else shut or [Bag(key=("window", it.at["window_id"]), ours=None, label=it.title or it.app, role="Window", at=frame(it), id=None, el=None, secret=False, line="")]
         if act == "open":
             hits = [a for a in up if (a.role in want if want else a.role in PRESS and (a.can or a.role in ("Button", "Hyperlink", "Edit", "ComboBox", "CheckBox")))]
             for a in hits[:3]:
@@ -591,20 +610,32 @@ class Pointat:
         return [self.row(self.rows(it)[n]) for _, _, n in rows[:3]]
 
     def beside(self, up, it, rule):
-        """The Delete of the line he points at: the only one in the smallest box around it that has any."""
-        name = up[0].name
-        says = rule.search(name) if rule is DELETES else rule.fullmatch(name) or up[0].role == "Button" and SHUT.search(name)        # "Inbox" and "Share on X" end in an x and close nothing
+        """The Delete of the line he points at: the only one in the smallest box around it that has any. None: an X is there, but not one that closes."""
+        name, rows, near, most = up[0].name, self.rows(it), [], .3 * big(frame(it))
+        for a in up:
+            if big(a.at) > most:
+                break
+            near.append(a)
+        held = lambda r: any(holds(a.at, box_of(r)) for a in near)
+        share = rule is SHUTS and any(r["role"] in PRESS and SITES.fullmatch(r.get("label") or "") and held(r) for r in rows)
+
+        def does(role, name):
+            if rule is DELETES:                 # an entry is the thing itself, whatever its name says
+                return role in PUSH and rule.search(name) or role == "Hyperlink" and DROPS.fullmatch(name)
+            return rule.fullmatch(name) and (not CROSS.fullmatch(name) or role in ("Button", "SplitButton") and not share)
+        says = does(up[0].role, name) or rule is SHUTS and up[0].role == "Button" and SHUT.search(name)        # "Inbox" and "Share on X" end in an x and close nothing
         if up[0].role in PRESS and says and (n := self.number(up[0], it)) is not None:
             return [self.thing(up[0], it, id=n, line=self.line(it, n))]
-        those = [r for r in self.rows(it) if r["role"] in ("Button", "SplitButton", "Hyperlink", "MenuItem") and (rule.fullmatch if rule is SHUTS else rule.search)(r.get("label") or "") and len(r["label"]) < 60 and r["id"] in it.rows]
-        all_ = big(frame(it))
-        for a in up if those else ():
-            if big(a.at) > .3 * all_:
-                break
+        ways = [r for r in rows if r["role"] in PUSH | {"Hyperlink"} and len(r.get("label") or "") < 60 and r["id"] in it.rows]
+        those, out = [r for r in ways if does(r["role"], r.get("label") or "")], [r for r in ways if rule is SHUTS and LEAVE.fullmatch(r.get("label") or "")]
+        for n, a in enumerate(near if those or out else ()):
             hits = [r for r in those if holds(a.at, box_of(r))]
+            hits = [r for r in hits if rule is SHUTS or r["role"] != "Hyperlink"] or hits
+            if not hits and not any(b.role in ROWS for b in near[:n + 1]) and not any(r["role"] in ("Edit", "ComboBox") and r.get("value") and holds(a.at, box_of(r)) for r in rows):      # not the Cancel of an order in a list, and not over something he has filled in
+                hits = [r for r in out if holds(a.at, box_of(r))]
             if hits:
                 return [self.row(hits[0], self.line(it, hits[0]["id"]) or short(up[0].name))] if len(hits) == 1 else []
-        return []
+        return None if rule is SHUTS and any(CROSS.fullmatch(r.get("label") or "") and held(r) for r in ways) else []
 
     def line(self, it, n):
         """The words that say whose button that is."""
@@ -614,15 +645,30 @@ class Pointat:
             return ""
 
     def files(self, it, name, folder=False):
-        """The file an entry of a folder window stands for. With hidden endings two can look the same: then it is none. folder: a place for one; without an entry that is the folder that is open."""
-        here = [p for h, p, _ in carry.folders() if h == it.at["window_id"]]
+        """The file an entry of a folder window stands for, in the tab he sees: one behind it can have another of that name. folder: a place for one; without an entry that is the folder that is open."""
+        if not name and not folder:
+            return []
+        here, real = carry.shows(it.at["window_id"], name)
+        return self.among([here], name, folder) if here else [p for p in real if os.path.isdir(p) == folder]        # a folder or a drive in Home and the like is only a place
+
+    def desk(self, leaf, act):
+        """An icon on his desktop. That is no window that can be read, so only files and folders are known there."""
+        if act not in ("copy", "open", "delete", "put", "to", ""):
+            return []
+        entry = next((a for a in above(leaf) if a.role in ROWS), None)
+        paths = self.among(carry.desk(), entry.name if entry else None, act == "to")
+        return [self.thing(entry or leaf, None, "File", label=os.path.basename(paths[0]) or paths[0], path=paths[0])] if len(paths) == 1 else []
+
+    @staticmethod
+    def among(here, name, folder):
+        """What an entry of this name is in these folders. With hidden endings two can look the same: then it is none."""
         if not name:
-            return here[:1] if folder and len(here) == 1 else []
+            return here[:1] if folder else []
         try:
             hits = [os.path.join(p, n) for p in here for n in os.listdir(p) if name.casefold() in (n.casefold(), os.path.splitext(n)[0].casefold())]
         except OSError:
             return []
-        return [p for p in hits if not folder or os.path.isdir(p)] or (here if folder and len(here) == 1 and hits else [])
+        return [p for p in hits if not folder or os.path.isdir(p)] or (here[:1] if folder and hits else [])
 
     # ---- what comes of it ---------------------------------------------------------------
     def quick(self, text, window):
@@ -646,7 +692,7 @@ class Pointat:
             return Sure(do="pointed") if None not in spans and not idle(cmd.said[cmd.what[0]], self.trail.moved(spans[-1][1] + .9)) else None
         if cmd.act == "copy" and not cmd.noun and window is not None and self.marked(window):
             return None                         # what he marked is what he means, wherever the mouse came to lie
-        plan = window is not None and self.plan(cmd, self.look(text, window), window.at["window_id"])
+        plan = self.plan(cmd, self.look(text, window), window.at["window_id"] if window is not None else None)       # none in front: he looks at his desktop
         return self.go(plan, window) if plan else None
 
     def now(self, t, window):
@@ -654,7 +700,7 @@ class Pointat:
         if not t.el:
             return t
         here, it = fresh(t.el), self.win(t.top, window)
-        if not here or it is None or t.id is not None and (id := self.number(Bag(key=t.key, name=here.name, at=here.at), it)) is None:
+        if not here or it is None and (t.id is not None or t.role != "File") or t.id is not None and (id := self.number(Bag(key=t.key, name=here.name, at=here.at), it)) is None:
             raise Trouble(f"{t.label[:60]!r} is gone meanwhile")
         dx, dy = here.at[0] - t.at[0], here.at[1] - t.at[1]
         return Bag(**{**vars(t), "at": here.at, "point": (t.point[0] + dx, t.point[1] + dy), "id": None if t.id is None else id})
@@ -672,7 +718,7 @@ class Pointat:
         one, it = plan.what[0], self.win(plan.what[0].top, window)
         if self.read:
             self.read.used = True               # typed once more, the same words do not mean the same place
-        if plan.act in ("open", "close") and len(plan.what) == 1 and one.id is not None and it is window and not (one.role in ROWS and plan.verb == "open" and not hasattr(it, "tap")):
+        if plan.act in ("open", "close") and len(plan.what) == 1 and one.id is not None and it is window and not (plan.verb == "open" and (one.role == "File" or self.twice(one, it))):       # a click only marks a file
             row = it.rows.get(one.id)
             if row and one.role == "TabItem" and not row.get("web") and row in list(getattr(it, "tabs", ())):
                 self.show(one, .3 * (plan.act == "close"))
@@ -680,8 +726,15 @@ class Pointat:
             elif row:
                 self.show(one, .3)
                 return reflex.Reflex("click", dict(row, id=one.id), row.get("label") or one.label)
+        if plan.act == "close" and one.role == "TabItem":
+            return None
         self.todo = plan
         return Sure(do="pointed", act=plan.act)
+
+    @staticmethod
+    def twice(one, it):
+        """Does it take a double click? An entry of a list in a normal program does, but not one in the folder tree of File Explorer."""
+        return one.role in ROWS and not hasattr(it, "tap") and not (one.role == "TreeItem" and native.kind(it.at["window_id"]) in FOLDERS)
 
     def show(self, thing, wait=0.0):
         """Outline what was understood, and leave him a moment to say stop before anything happens to it."""
@@ -724,6 +777,8 @@ class Pointat:
         need = "system" if plan.act == "copy" or file and plan.act != "put" else None if one.ours else "strokes" if plan.act == "put" or plan.act == "open" and one.role in ROWS else "bulk" if plan.act == "delete" and plan.many else None
         if need and need not in self.host.addons:
             return False                        # he switched that part off
+        if file and plan.act == "open" and plan.verb != "open" and one.id is None:
+            return False                        # "select this" does not open it, and there is nothing to click
         if plan.act == "put":
             return bool(one.ours or one.role == "File" and to.role == "File" and to.path != one.path or one.role != "File" != to.role and (to.role == "Edit" and to.id is not None or to.top == one.top))
         return True
@@ -873,7 +928,7 @@ class Pointat:
             return f"Closed {name}." if one.role != "Window" else None
         if plan.act == "open":
             self.show(one, .3)
-            if one.role in ROWS and not hasattr(it, "tap"):
+            if self.twice(one, it):
                 self.host.owner("drag").serve(dict(do="drag", act="double", at=one.id), it)
             else:
                 L.act(dict(do="click", id=one.id), it)
@@ -980,17 +1035,30 @@ class Pointat:
         out = []
         for ref in got.refs:
             some = self.sure(ref) or ref.things[:1]
+            named = bool(some and some[0].role != "Place")
+            some = some if named else self.lost(ref, window)
             if not some:
                 out.append(f'When he said "{ref.word}" his mouse was on nothing that has a name.')
                 continue
             it = self.win(some[0].top, window)
             says = " or just as well on ".join(self.name(t, self.win(t.top, window), window is not None and t.top == window.at["window_id"]) for t in some)
-            there = "" if window is not None and some[0].top == window.at["window_id"] or it is None else f" in another window, {short(it.title or it.app)!r}"
-            out.append(f'When he said "{ref.word}" his mouse was on {says}{there}.' + (" Ask which one, if it matters." if len(some) > 1 else "") +
+            kind = native.kind(some[0].top)
+            there = "" if window is not None and some[0].top == window.at["window_id"] else " on his desktop" if kind in DESK else "" if it is None else f" in another window, {short(it.title or it.app)!r}"
+            out.append(f'When he said "{ref.word}" his mouse was on {says}{there}.' + (" Which file on the disk that is, is not certain: another one can have the same name." if not named and kind in FOLDERS | DESK and some[0].role in ("ListItem", "DataItem") else "") + (" Ask which one, if it matters." if len(some) > 1 else "") +
                        (f" It had not moved for {ref.rest:.0f} s, so he may mean something else." if idle(ref.word, ref.rest) else " It may have been lying there since before he called, so he may mean the window in front." if there and ref.rest is None else ""))
             if len(some) == 1 and not idle(ref.word, ref.rest):
                 self.host.terppilot.touch(dict(at=some[0].at))
         return out
+
+    def lost(self, ref, window):
+        """What his mouse was on all the same, when that is nothing his words can be done with here: then the brain at least hears its name."""
+        leaf = ref.on and fresh(ref.on[3].leaf)
+        if not leaf:
+            return []
+        one = next((a for a in above(leaf, 6) if a.name and a.role in ROWS | {"TabItem"}), leaf) if leaf.role in SPACE | {"Text", "Edit", "Image"} else leaf
+        if one.role in SPACE or not (one.name or one.value):
+            return []
+        return [Bag(**{**vars(self.thing(one, self.win(ref.on[3].top, window))), "top": ref.on[3].top, "point": ref.on[1:3]})]
 
     def name(self, t, it, here):
         """here: is it in the window the brain works in? A number of another one would press something else there."""

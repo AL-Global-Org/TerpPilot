@@ -261,6 +261,7 @@ class Job:
         self.home, self.verb, self.rows, self.id = home, verb, rows, uuid.uuid4().hex[:8]
         self.name = f"{verb.capitalize()} {called(rows[0]) if len(rows) == 1 else f'{len(rows)} programs'}"
         self.state, self.step, self.result, self.begun, self.ended, self.halted, self.loading = "queued", "Waiting", "", time.time(), None, False, False
+        self.at = 0                             # how many of them it has begun with
 
     def fields(self):
         return dict(id=self.id, app="Programs", name=self.name, state=self.state, step=self.step, seconds=round((self.ended or time.time()) - self.begun), result=self.result, files=[], at=round(1000 * (self.ended or self.begun)))
@@ -275,6 +276,7 @@ class Job:
         for n, row in enumerate(self.rows, 1):
             if self.halted or self.home.closed:
                 break
+            self.at = n
             try:
                 code = self.go(row, f"{n} of {len(self.rows)}: {called(row)}, " if len(self.rows) > 1 else "")
                 if code is None:                # he stopped it while it was only being downloaded

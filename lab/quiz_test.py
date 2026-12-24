@@ -141,11 +141,28 @@ def plain():
             s.terppilot, s.ears = types.SimpleNamespace(halted=False, open=False), types.SimpleNamespace(talking=False, level=1); s.push = lambda **m: s.pushed.append(m); s.log = lambda *a, **k: None; s.state, s.epoch, s.pending, s.active, s.head, s.going, s.near, s.recent, s.answered = "live", 1, None, None, None, None, 0, [], 0.0
             s.outcome, s.piece = (time.time() - 3, "Quiz me", "", 0), (said, 1.0); s.turn_over(said, 1.0, 1); return s.jobs.qsize()
         check("\"It's phloem.\" right after the question is an answer, and without a test a remark", lambda: (call("It's phloem."), call("It's phloem.", False)) == (1, 0) or (call("It's phloem."), call("It's phloem.", False)))
+        def moded(said, left=50):
+            """The real moded(), a while after the question: is it dealt with there, how does the call listen now, and has his time begun anew?"""
+            s = app.Session.__new__(app.Session); h.quiz, z.test, t.put = z, t, time.monotonic() - left; s.set_mode = lambda to, *a: s.__dict__.update(mode=to)
+            s.__dict__.update(mode="", active=None, pending=None, host=h, terppilot=types.SimpleNamespace(roll=types.SimpleNamespace(on=False)), silent_now=lambda _: False); return s.moded(said, "here"), s.mode, time.monotonic() - t.put < 5
+        t.now = by["chlorophyll"]; late = quiz.WAITS + 1
+        for x in ("Give me a second", "One second.", "Hold on.", "Hold on a second", "Just a minute", "Hold on, let me think", "Wait, hold on, I know this one"): check(f"{x} -> he thinks, and is still heard", lambda: moded(x) == (True, "", True) and on(x).get("act") == "wait" or (moded(x), on(x)))
+        for x in ("Be right back.", "Hold on, somebody is at the door", "Stop listening for a minute"): check(f"{x} -> on hold", lambda: moded(x) == (True, "hold", False) and on(x).get("act") != "say" or (moded(x), on(x)))
+        check("\"hold on, I think it's chlorophyll\" is an answer, a wrong one as well", lambda: [(moded(x), on(x).get("act")) for x in ("Hold on a second, I think it's chlorophyll", "Hold on, I think it's phloem")] == [((False, "", False), "say")] * 2)
+        check("the question is long ago, or there is none: on hold", lambda: moded("Give me a second", late) == (True, "hold", False) and (setattr(t, "asks", False), moded("Give me a second"), setattr(t, "asks", True))[1] == (True, "hold", False)); t.put = time.monotonic()
+        check("about the test, and no answer", lambda: [on(x).get("act") for x in ("Let me think for a second", "It's on the tip of my tongue", "I can't think of it", "One more time")] == ["wait", "wait", "show", "again"])
+        t.now = quiz.Item("minute", "It takes a ____."); check("the word itself is the answer", lambda: on("a minute").get("act") == "say"); t.now = by["chlorophyll"]
+        for c in tongue.ALL:
+            tongue.use(c); lost = [(act, x, got) for act, ways in tongue.ALL[c].get("quiz", {}).items() for way in ways for x in tongue.spread(way) if (h.__setattr__("asked", tongue.en(x)), got := on(h.asked).get("act"))[1] != act]
+            check(f"{c}: what he says about the test is no answer", lambda: set(tongue.ALL[c].get("quiz", ())) == {act for act, _ in quiz.IN} and not lost or lost[:5])
+            check(f"{c}: a moment to think", lambda: moded(dict(es="Un momento", de="Moment", fr="Un instant", pt="Um momento", it="Un attimo").get(c, "One second")) == (True, "", True)); h.asked = ""
+        tongue.use("de"); check("Nochmal, Noch mal, Warte: they reach the test through the end of a turn", lambda: [call(x) for x in ("Nochmal", "Noch mal", "N\u00e4chste Frage", "Warte", "Beende den Test")] == [1] * 5); tongue.use("en"); h.asked = ""
         z.test = None
 
         # ---- what comes back, and when
         day = [datetime.date(2026, 12, 23)]; quiz.today = lambda: day[0]; h = Host(tmp); z = quiz.Quiz(h); t = quiz.Test(None, True, False); it = quiz.Item("starch", "It stores it as ____.", [], "a tip"); f = Path(tmp) / "tests.json"
         t.items = [it]; z.test = t; z.ask(t)
+        n = len(h.said); h.mind.text = '{"none":true}'; t.put -= 50; z.answer(t, "was that the door"); check("no answer at all: the question stays open, nothing is said or kept", lambda: t.now is it and not it.state and not it.said and len(h.said) == n and time.monotonic() - t.put < 5 and z.load() == [])
         h.mind.text = '{"right":false}'; z.answer(t, "fat"); due = lambda: [(r["word"], r["due"], r["step"]) for r in z.load()]
         check("missed: it comes back tomorrow", lambda: due() == [("starch", "2026-12-24", 0)] or due())
         check("and that is said with the result", lambda: h.said[-1] == "No, it is starch. A tip. That was it: 0 of 1. Say test me on what I missed, tomorrow or whenever you like." or h.said)

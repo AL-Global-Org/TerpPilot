@@ -401,10 +401,10 @@ class Filler(bulk.Bulk):
                 if not self.held(row):
                     w.chars(value)
 
-    def put(self, row, value):
+    def put(self, row, value, item=None):
         self.look = 0, []
         if row["role"] != "RadioButton":
-            return super().put(row, value)
+            return super().put(row, value, item)
         self.tap(row)
         end = time.perf_counter() + 1
         while not self.holds(self.now(row) or row, value):
@@ -479,14 +479,12 @@ class Filler(bulk.Bulk):
             there = self.whole()
             here = [self.now(r, there) for r in rows]
             old = self.plan.first and self.last and time.perf_counter() - start < .6 and all(here) and all(self.holds(r, x) for r, x in zip(here, self.last))
-            if all(here) and not old:
+            if all(here) and not old and not self.moved(self.where):        # on a busy PC the address and the tabs come later than what the page shows
                 break
             if time.perf_counter() - start > 8:
-                raise Trouble("the form did not come up")
+                raise Trouble("another page is showing now, so I stopped" if all(here) and not old else "the form did not come up")
             self.terppilot.check()
             time.sleep(.04)
-        if self.moved(self.where):
-            raise Trouble("another page is showing now, so I stopped")
         if self.web and self.swift:
             self.swiftly(here, item["cells"])
         self.plan.open, self.last = False, item["cells"]
@@ -495,9 +493,9 @@ class Filler(bulk.Bulk):
     def first(self, item, label):
         """What he pressed before he typed. Without it some programs write over the row before."""
         end = time.perf_counter() + 4
-        while not (hits := self.buttons(label)):
+        while not (hits := self.buttons(label)) or self.moved(self.where):
             if time.perf_counter() > end:
-                raise Trouble(f"there is no {label!r} to press any more")
+                raise Trouble("another page is showing now, so I stopped" if hits else f"there is no {label!r} to press any more")
             self.terppilot.check()
             time.sleep(.04)
         self.gate(item, hits[0])

@@ -30,6 +30,7 @@ try:
     ok("each keeps to its own", (b.list(), other.list(), copy.list()) == ({"b"}, {"c"}, {"d"}))
     seen = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(Path(bell.__file__).parent)!r}); import bell; print(sorted(bell.Bell({str(OUT)!r}, 'timer', app='OnlyTerp.TerpPilot.Lab', on=True).list()))"], capture_output=True, text=True, creationflags=0x08000000)
     ok("another program sees them, so they outlive this one", seen.stdout.strip() == "['b']", seen.stdout + seen.stderr)
+    other.keep({"1-5": (FAR, "x", "", False), "2-5": (FAR, "x", "", False)}); other.keep({"1-6": (FAR, "x", "", False)}, "1-"); ok("only those that begin like this: the others of the kind stay", other.list() == {"1-6", "2-5"}, other.list()); other.keep({"c": (FAR, "x", "", False)})
     ok("one in the past is left out, not an error", b.keep({"b": rows["b"], "old": (time.time() - 5, "x", "", True)}) and b.list() == {"b"})
     ok("what was shown can be asked for", b.shown() == set() and not b.trouble, b.trouble)
     # the name Windows shows, written into a registry file of the lab's own

@@ -165,6 +165,92 @@ def adding():
     finally: page.gecko.ours, page.client, page.u.GetForegroundWindow = was
 
 
+def boxed(text="", high=20, front=True, aria="", keeps=True, **more):
+    """A page with one box, with the real lines(), write() and undo around it. keeps: a shift+enter is a new line in there."""
+    P, at = page.Page.__new__(page.Page), [text]; P.at, P.body, P.spaced, P.app, P.title, P.did, P.front = dict(window_id=5), [], False, "firefox.exe", "Forum", [], front
+    el = Fake(CurrentAriaProperties=aria, GetCurrentPattern=lambda _: Fake(QueryInterface=lambda _: Fake(DocumentRange=Fake(Select=lambda: at.__setitem__(0, "")))))
+    P.row = dict(id=1, role="Edit", label="Message", hint="", value=text, plain=False, is_password=False, at=(0, 0, 400, high), el=el) | more; P.rows = {1: P.row}
+    def aimed():
+        if not front: raise pilot.Stop("Use set with the number of the box")
+    def chars(x, sure=False): aimed(); at[0] += x
+    def chord(keys): P.did.append(keys); at[0] += dict([("shift+enter", "\n" if keeps else " "), ("ctrl+v", "1 Mill Lane\nOldtown")]).get(keys, "")
+    def put(r, value): P.did.append("anew"); at[0] = value
+    P.value_of, P.point, P.tap, P.quit, P.aimed, P.chars, P.chord, P.put, P.cursor, P.read = lambda r: at[0].strip(), lambda r: (1, 1), lambda *_: None, lambda: False, aimed, chars, chord, put, lambda: P.row, lambda: P
+    return P
+
+
+def newlines():
+    """Firefox does not say whether a box has lines. No line break gets lost where that can be known, and shift+enter sends no form where it cannot."""
+    import rewrite, undo
+    was, scale, fox, now = (page.gecko.ours, page.u.GetDpiForWindow, page.u.GetForegroundWindow, page.knobs.mixed), [96], [True], [5]
+    page.gecko.ours, page.u.GetDpiForWindow, page.u.GetForegroundWindow, page.knobs.mixed = lambda _: fox[0], lambda _: scale[0], lambda: now[0], lambda el: links
+    letter, short, links = "Dear Ada,\n\nthe garden is ready.\n- roses\n- tulips\n\nYours, Tom", "Dear Ada, all is ready.", False
+    try:
+        for what, want, dpi, box in (("a line break in it", True, 96, boxed(letter)), ("a high empty one", True, 96, boxed(high=200)), ("a low empty one", False, 96, boxed(high=40)), ("a high one to search in", False, 96, boxed(high=200, label="Search the forum")),
+                                     ("a password", False, 96, boxed(high=200, is_password=True)), ("one line on a screen with large letters", False, 192, boxed(high=120)), ("an editor of the page's own", True, 96, boxed(high=40, plain=True)), ("a drop-down", False, 96, boxed(high=200, role="ComboBox"))):
+            scale[0] = dpi; check(f"does it take a new line: {what}: {want}", box.lines(box.row) is want, box.lines(box.row))
+        fox[0], box, high = False, boxed(aria="multiline=true"), boxed(letter, high=200); check("  Chrome says it itself, and nothing is guessed there", box.lines(box.row) and not high.lines(high.row)); fox[0] = True
+
+        def back(box, part, old, want):
+            now[0] = 5 if box.front else 6
+            try: undo.swap(box, box.row, part, old, want, False, want if part else None); return box.value_of(box.row)
+            except Exception as e: return f"{type(e).__name__}: {e}"
+        for what, box, part, old, want, how in (("all of it", boxed(short), None, letter, letter, "shift+enter"), ("behind other windows", boxed(short, front=False), None, letter, letter, "anew"), ("one line", boxed(short), None, "Dear Ada", "Dear Ada", ""),
+                                                ("only my part, behind other windows", boxed("Hi.\n" + short, front=False), short, "", "Hi.\n", "anew")):
+            got = back(box, part, old, want); check(f"\"undo that\" in Firefox, {what}: his text with its lines", got == want.strip() and set(box.did) == {how} - {""}, (got, box.did))
+        links = True; box = boxed("Hi.\n" + short, front=False); got = back(box, short, "", "Hi.\n"); links = False; check("  where links would be lost it is left alone, and he is told what to do", got.startswith("Held") and "Go to Firefox" in got and not box.did, (got, box.did))
+        fox[0] = False; got = back(boxed(short), None, letter, letter); check("  the words without their line breaks are not called back", "but not the line breaks" in got, got); fox[0] = True
+
+        now[0], S, copied = 5, system.System.__new__(system.System), "1 Mill Lane\nOldtown"
+        for what, text, box, did in (("two lines", copied, boxed(high=40), ["ctrl+v"]), ("one line and the end of it", "Oldtown\r\n", boxed(high=40), []), ("two lines, behind other windows", copied, boxed(high=40, front=False), ["Stop"])):
+            S.clip, S.host = Fake(look=lambda t=text: ("text", t), past=[]), Fake(terppilot=Fake(risk=lambda *_: None, past=None))
+            try: S.do_paste({}, box)
+            except pilot.Stop: box.did.append("Stop")
+            check(f"\"paste it here\" in Firefox, {what}", box.did == did and (did == ["Stop"] or box.value_of(box.row) == text.strip()), (box.did, box.value_of(box.row)))
+        M = rewrite.Marked.__new__(rewrite.Marked); M.why, M.box = "", Fake(many=False, page=True, hwnd=None, window=boxed()); got = M.write("- one\n- two"); check("\"make it a list\" in a low box: not called a box of one line", "cannot tell" in got, got)
+    finally: page.gecko.ours, page.u.GetDpiForWindow, page.u.GetForegroundWindow, page.knobs.mixed = was
+
+
+def behind():
+    """Firefox behind another window takes no address. No tab is opened for nothing: it comes to the front for that long, or he is told why not."""
+    import gdocs, habits, onair, threading
+    from contextlib import contextmanager
+    was, now, did = (native.u.GetForegroundWindow, gaming.games.at, habits.by_hand), [6], []; native.u.GetForegroundWindow, gaming.games.at, habits.by_hand = lambda: now[0], lambda h: "Chess" * (h == 8), lambda *_: False
+    class Desk:
+        front, deaf = 6, False
+        def windows(self): return [dict(window_id=h, app_name="") for h in (5, 6, 7, 8)]
+        def front_of(self, x):
+            did.append(f"up {x['window_id']}"); self.front = x["window_id"]
+            if self.deaf: raise pilot.Stop("Windows kept another window in front")
+            now[0] = x["window_id"]
+    O, G = onair.Onair.__new__(onair.Onair), gdocs.Gdocs.__new__(gdocs.Gdocs); fox = Fake(fox=True, at=dict(window_id=5), url=gdocs.HOST + "/spreadsheets/d/abc/edit", doc=None, steady=lambda: None, glimpse=lambda: 1); chrome = Fake(**{**vars(fox), "fox": False})
+    @contextmanager
+    def aside(window, url):
+        did.append("tab"); then()
+        try: yield Fake()
+        finally: did.append("shut")
+    O.looks, O.window, O.aside, O.form, O.note, O.says = None, lambda site: browser, aside, lambda *_: "form", lambda **_: None, lambda *_: ("Title", "Chess"); O.lock = G.lock = threading.RLock(); O.state = dict(site="twitch", name="ada")
+    G.wrote, G.fits, G.aside = (None, 0, {}), lambda _: (gdocs.HOST, "document", ""), lambda *_: did.append("tab") or then()
+    ok, none = ["up 5", "tab", "shut", "up 6"], []
+    try:
+        for what, browser, start, live, deaf, then, want, end in (
+                ("over his mail: up, and his mail comes back", fox, 6, "", False, lambda: None, ok, 6), ("over a game: said, and nothing opens", fox, 8, "", False, lambda: None, none, 8), ("while others see his screen: the same", fox, 6, "you are live", False, lambda: None, none, 6),
+                ("he went somewhere else meanwhile: he stays there", fox, 6, "", False, lambda: now.__setitem__(0, 7), ok[:3], 7), ("Windows keeps another one in front: no tab", fox, 6, "", True, lambda: None, ["up 5", "up 6"], 6),
+                ("it is in front already", fox, 5, "", False, lambda: None, ok[1:3], 5), ("Chrome stays behind, over a game as well", chrome, 8, "you are live", False, lambda: None, ok[1:3], 8)):
+            for part, look in (("his stream title", lambda: O.look("twitch")), ("a Google document", lambda: G.whole(browser))):
+                now[0], did[:], d, G.kept = start, [], Desk(), {}; d.front, d.deaf = start, deaf; O.host = G.host = Fake(desktop=d, addons=dict(veil=Fake(why=live)))
+                try: look(); said = ""
+                except onair.Trouble as e: said = str(e)
+                wants = [x for x in want if x != "shut" or part != "a Google document"]
+                check(f"{part}, Firefox {what}", did == wants and now[0] == end and ("in front" in said) == ("tab" not in want) and (d.front == start or end == 7), (did, now, said, d.front))
+        now[0], did[:], browser, then = 6, [], fox, lambda: None; O.host = Fake(desktop=Desk(), addons={}, engaged=False, log=lambda *_, **k: None, push=lambda **_: did.append("told")); O.off = Fake(is_set=lambda: False, wait=lambda _: None); O.browsers = lambda: [fox]
+        tabs, page.tabs = page.tabs, lambda _: [1]
+        try: O.looks = t = threading.Thread(target=O.first_look, args=("twitch",)); t.start(); t.join(5)
+        finally: page.tabs = tabs
+        check("he goes live with Firefox behind OBS: nothing comes up and no tab opens, he did not ask for it", not did and not t.is_alive(), did)
+    finally: native.u.GetForegroundWindow, gaming.games.at, habits.by_hand = was
+
+
 def honest():
     """What Firefox does not tell is not said to him as a fact, and no wheel is turned for it: that would go to whatever lies under his own pointer."""
     was, did = (page.gecko.ours, page.u.PostMessageW), []; page.gecko.ours, page.u.PostMessageW = lambda _: True, lambda *a: did.append("wheel") or 1
@@ -398,5 +484,5 @@ def window():
 
 
 if "window" in sys.argv: window()
-else: names(); filling(); came(); patience(); first(); ways(); adding(); honest(); trees(); calls()
+else: names(); filling(); came(); patience(); first(); ways(); adding(); newlines(); behind(); honest(); trees(); calls()
 print(f"{len(bad)} wrong: {bad}" if bad else "gecko: all good"); sys.stdout.flush(); os._exit(bool(bad))

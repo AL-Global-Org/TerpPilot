@@ -93,8 +93,8 @@ def formulas():
     door("Google Sheets", googled, fine=plain)
     w = SHEETS["calc"](cell())
     def listed(f):
-        try: bulk.Bulk.put(Fake(window=w, terppilot=pilot.TerpPilot(None, None, None), web=False), w.rows[1], f)
-        except system.Trouble: return True
+        try: bulk.Bulk.put(Fake(window=w, terppilot=pilot.TerpPilot(None, None, None), web=False, yes=({}, None)), w.rows[1], f)
+        except (system.Trouble, pilot.Stop): return True       # this row is left out, and he hears of it
         except AttributeError: return False         # it went on to the driver, which is not there
     door("rows into a form", listed, fine=TEXTS)
 
@@ -165,6 +165,8 @@ def pastes():
 
     tab, ends = TERMINALS["tab"], lambda: Clip(*COPIED["ends"])
     a, got = rig(tab(), [paste()], ends()); check("his no types nothing", a and not got, got); check("he hears that it will run", a[0][0] == "Paste the copied text, 1 line, into the terminal and press enter", a)
+    for copied, says in (("npm init\n\n\n\n", "4 lines, into the terminal and press enter, and press Enter 3 more times"), ("cd x\r\n  \r\nnpm init", "3 lines, into the terminal, and press Enter 1 more time"), ("cd x\nnpm init\n", "2 lines, into the terminal and press enter")):
+        a, got = rig(tab(), [paste()], Clip("text", copied)); check(f"empty lines are Enter as well, and he hears how many: {copied!r}", a and a[0][0] == "Paste the copied text, " + says and not got, (a, got))
     a, got = rig(tab(), [paste()], Clip(*COPIED["hidden"]), yes=True); check("what cannot be seen is left out, and he is told", got == ["echo hi; rm[2J -rf x\necho more"] and a[0][0].endswith("without the 4 invisible characters in it"), (a, got))
     for name, step in (("shift+insert", key("shift+insert")), ("ctrl+shift+v", key("Ctrl + Shift + V")), ("Edit > Paste", dict(do="menu", path=["Edit", "Paste"])), ("Bearbeiten > Einf\u00fcgen", dict(do="menu", path=["Bearbeiten", "Einf\u00fcgen"]))):
         a, got = rig(TERMINALS["console"](), [step], ends()); check(f"{name} shows it too", a and EVIL in a[0][1] and not got, (a, got))

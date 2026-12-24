@@ -4,6 +4,7 @@
 changed it himself since, and it is his. What cannot be taken back is said, never passed over for something older.
 """
 import bisect
+import contextlib
 import os
 import re
 import shutil
@@ -641,6 +642,21 @@ def wrote(me, window, row, id, was, ours, way="set"):
 def swap(window, row, part, instead, want, gap, left):
     """In a box of a page: mark my part of the text, or all of it, and type over it what was there before. The rest keeps its looks."""
     import page
+    fox = getattr(window, "fox", False)
+
+    def shows():
+        now = full(window, row)
+        return "".join(now.split()) == "".join(want.split()) and ("\n" in now or "\n" not in want.strip())
+
+    def anew():                         # Firefox: the box is given all of its text, line breaks and all
+        with contextlib.suppress(page.Stop):        # an editor may keep one line break more or less, and what counts is looked at here
+            window.put(row, want)
+        if not until(shows, 1.5):
+            raise pc.Trouble("the box does not show it")
+    if fox and page.u.GetForegroundWindow() != window.at["window_id"]:          # behind other windows it takes nothing that is typed
+        if part is not None and window.mixed(row):
+            raise Held("Behind other windows I can only replace all of that text in Firefox, and its links and pictures would be lost. Go to Firefox and say it again.")
+        return anew()
     window.tap(*window.point(row))
     time.sleep(.06)
     try:
@@ -667,10 +683,10 @@ def swap(window, row, part, instead, want, gap, left):
     except (page.comtypes.COMError, ValueError, AttributeError):
         if part is not None:
             raise Left(f"I cannot take just my part out of {short(row['label']) or 'the box'}, so I left it.")
-        return window.set(row, instead)
-    window.write(instead, window.lines(row)) if instead else window.key("backspace")
-    if not until(lambda: "".join(full(window, row).split()) == "".join(want.split()), 1.5 + len(instead) / 500):
-        raise pc.Trouble("the box does not show it")
+        return anew() if fox else window.set(row, instead)
+    window.write(instead, window.lines(row) or fox and "\n" in instead) if instead else window.key("backspace")          # a text with line breaks can only have stood in a box that has lines
+    if not until(shows, 1.5 + len(instead) / 500):
+        raise pc.Trouble("the words are back, but not the line breaks between them" if "".join(full(window, row).split()) == "".join(want.split()) else "the box does not show it")
 
 
 def pressed(me, window, said, row=None, id=None):

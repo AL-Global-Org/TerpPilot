@@ -149,14 +149,17 @@ class Book:
         """The agent he means, the one used last if his words fit several. app: the name of the app, when that is all he said."""
         with self.lock:
             rows = [x for x in list(self.all.values())[::-1] if not x["part"]]
-        said = set(re.findall(r"\w+", name)) - SMALL
+        said, sent_to, asker = set(re.findall(r"\w+", name)) - SMALL, lambda x: not all(t.calls for t in x["turns"]), None
         if not said and re.search(r"\b(?:agent|worker)\b", name):           # "what did you tell the agent?": one of his own, if there is one
-            return next((x for x in rows if not x["app"]), rows[0] if rows else None)
+            return next((x for x in rows if not x["app"]), next(filter(sent_to, rows), rows[0] if rows else None))
         for x in rows:
             title, named = set(re.findall(r"\w+", x["name"].casefold())) - SMALL, x["called"] and re.search(rf"\b(?:{x['called']})\b", name)
             rest = said - set(re.findall(r"\w+", named[0])) if named else said
             if rest <= title if named else rest and (rest == title or rest <= title and re.search(r"\b(?:agent|one|chat|worker|bot|session)\b", name)):       # "what did you tell Sam" is not about a chat called "Sam's bakery"
-                return x
+                if rest or sent_to(x):
+                    return x
+                asker = asker or x                      # only the app was said, and this chat has only asked him something: he means one that was sent something, if there is one
+        return asker
 
 
 SMALL = set("the a an my your in on at of for one ones agent agents chat chats worker session bot s".split())
@@ -276,6 +279,8 @@ def day(rows=()):
             return f"{name} is still at it"
         if t.why:
             return f"{name}: {brief(cover(t.why), 110)}"
+        if x["app"] and not t.answer:                   # nobody waited for an answer, so nobody knows how far it is
+            return f"I passed a message to {name}"
         first = "" if cover.shut else re.split(r"(?<=[.!?])\s", cover.all(t.answer).strip(), maxsplit=1)[0]
         return f"{name}: {brief(first, 130)}" if first else f"{name} is done"
     out = [line(*x).rstrip(".") + "." for x in all_[:4]]

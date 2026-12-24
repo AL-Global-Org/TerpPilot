@@ -779,6 +779,7 @@ class TerpPilot:
         self.services = {}                  # what the HOST steps call, by name
         self.past = undo.Past()             # what he can take back
         self.host = None                    # the add-ons, if there are any
+        self.switches = proof.Switches()    # what it ticked in menus for this request
         self.unfolded, self.served = "", 0  # the menu that was clicked open since the brain last looked; how many of the steps the host itself saw to have worked
         self.filled, self.covered, self.agreed, self.looked = {}, set(), set(), {}      # what it put into which box, what of that he has agreed to and where, and the windows of this job as they were at first
         self.memory = None                  # what he told it and what it learned, see memory.py
@@ -826,8 +827,8 @@ class TerpPilot:
             self.window.quit = lambda: self.halted or door.left()      # a page that waits for something hears it too
 
     # ---- gate -------------------------------------------------------------
-    def risk(self, step, window):
-        """What to ask the user first, or nothing."""
+    def risk(self, step, window, shown=""):
+        """What to ask the user first, or nothing. shown: what of it stood on a card that he said yes to."""
         do, page = step["do"], hasattr(window, "tap")
         if self.guest and (what := self.guest.risk(step, window)):
             return what
@@ -837,7 +838,7 @@ class TerpPilot:
             return what
         if do in ("set", "key", "type"):
             typed = str(step.get(dict(set="value", key="keys", type="text")[do]))
-            if TerpPilot.account(self, typed if do != "key" or len(typed) == 1 else "", getattr(window, "text", "")):
+            if TerpPilot.account(self, typed if do != "key" or len(typed) == 1 else "", shown or getattr(window, "text", "")):
                 return f'Type "{whole(typed)}" in {window.app or "this window"}, which has the address of your Claude account in it'
             at = window.rows.get(step.get("id")) or (window.read().cursor() if page and do != "set" else None)      # without an id it goes where the cursor is
             if do != "key" and secret(at, window):

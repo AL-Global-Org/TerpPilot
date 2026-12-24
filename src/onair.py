@@ -19,6 +19,7 @@ from types import SimpleNamespace as Site
 import page                                 # first: it decides how COM runs in this program
 import comtypes
 import gaming
+import gecko
 import habits
 import handover
 import obs
@@ -271,11 +272,12 @@ class Onair:
         return site
 
     def window(self, site):
-        """A window of his browser to work in: the one with his dashboard, or else the last one."""
-        some = lambda: sorted((x for x in self.browsers() if page.tabs(x.at["window_id"])), key=lambda x: (key(page.address(x.at["window_id"])) or [""])[0] != site)
+        """A window of his browser to work in: the one with his dashboard, or else the last one. A Firefox behind other windows comes last, see gecko.raised."""
+        behind = lambda x: getattr(x, "fox", False) and x.at["window_id"] != page.u.GetForegroundWindow()
+        some = lambda: sorted((x for x in self.browsers() if page.tabs(x.at["window_id"])), key=lambda x: ((key(page.address(x.at["window_id"])) or [""])[0] != site, behind(x)))
         if not (found := some()):
             if gaming.games.at(page.u.GetForegroundWindow()):
-                raise Trouble("I need your browser for that. Open it behind the game, then ask me again")
+                raise Trouble("I need your browser for that. Open it behind the game, or go to it if it is Firefox, then ask me again")
             self.host.desktop.go(SITES[site].home)
             found = some()
         if not found:
@@ -353,7 +355,7 @@ class Onair:
         open_ = key(page.address(window.at["window_id"])) or ("", "")
         whose = open_[1] if open_[0] == site else ""
         whose = whose or self.state.get("site") == site and self.state.get("name") or ""
-        with self.aside(window, x.form.format(whose) if x.form and whose else x.home) as side:
+        with gecko.raised(self.host, window, threading.current_thread() is not self.looks), self.aside(window, x.form.format(whose) if x.form and whose else x.home) as side:
             if x.form and not whose:
                 def came():
                     self.check()

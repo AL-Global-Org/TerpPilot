@@ -19,6 +19,7 @@ import page                                 # first: it decides how COM runs in 
 import comtypes
 import effects
 import gaming
+import gecko
 import habits
 import undo
 from across import BROWSERS, COLUMN, GRID, ITEM, ROW, Across, Table, alike, flat
@@ -331,7 +332,8 @@ For a question about the text use page."""
                     side.travel("reload")
                 return None
             return found
-        found = self.aside(window, url, got, 20 if ready else 12)
+        with gecko.raised(self.host, window):
+            found = self.aside(window, url, got, 20 if ready else 12)
         window.steady()
         self.kept[hwnd] = key, time.time(), window.glimpse(), found
         return found

@@ -34,7 +34,7 @@ import privacy                                                          # noqa: 
 import reflex                                                           # noqa: E402
 import words                                                            # noqa: E402
 from fresh import Kept, changes, frame_of                               # noqa: E402
-from pilot import FIRST, STRONG, Private, Stop, Window, risky, wording        # noqa: E402
+from pilot import FIRST, SEARCHY, STRONG, Private, Stop, Window, risky, wording        # noqa: E402
 from native import u, w                                                 # noqa: E402
 
 comtypes.client.GetModule("UIAutomationCore.dll")
@@ -515,8 +515,11 @@ class Lift:
                     raise
                 time.sleep(.01)
         self.slow = max(self.slow, time.perf_counter() - begun)
-        many = Counter(r["label"] for r in self.rows)
-        self.place = {r["label"]: r["at"][1] for r in self.rows if r["label"] and many[r["label"]] == 1}
+        tops = {}
+        for r in self.rows:
+            if r["label"]:
+                tops.setdefault((r["role"], r["label"]), []).append(r["at"][1])
+        self.place = {k: min(ys) for k, ys in tops.items() if max(ys) - min(ys) < 24}        # not what stands in many rows, like "Edit". A row and the button in it that has its name are one place
 
     def reach(self):
         """From where to where on the screen everything is known, also beyond what can be seen, and whether the part that can be seen is filled.
@@ -1587,11 +1590,19 @@ class Page(Window):
             u.AttachThreadInput(me, them, False)
 
     def lines(self, r):
-        """Does this box hold more than one line? Firefox does not say, and then a new line becomes a space."""
+        """Does this box hold more than one line? Firefox does not say. There it is one that has a line break in it, or an editor of the page's own or a high box that is not there to search.
+        What is not certain counts as one line: a new line becomes a space then, but shift+enter would send the form."""
         try:
-            return "multiline=true" in (r["el"].CurrentAriaProperties or "")
+            if "multiline=true" in (r["el"].CurrentAriaProperties or ""):
+                return True
         except comtypes.COMError:
             return False
+        if r["role"] != "Edit" or r.get("is_password") or not self.fox:
+            return False
+        if "\n" in self.value_of(r):
+            return True
+        high = r["at"][3] - r["at"][1] > 90 * (u.GetDpiForWindow(w.HWND(self.at["window_id"])) or 96) / 96
+        return (high or bool(r.get("plain"))) and not SEARCHY.search(f"{r['label']} {r.get('hint') or ''}")
 
     def write(self, text, many, more=False):
         """Type. A new line is shift+enter where the box has lines, because a bare enter sends in many chats; elsewhere it is a space.

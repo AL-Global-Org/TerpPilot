@@ -106,6 +106,16 @@ def words_():
     r = said("what did you tell grok bot"); check("nothing was sent: it says so", "nothing" in str(r) and "Grok Bot" in str(r), r)
 
 
+def passed():
+    """A chat that only asked him something, and one that only got a message."""
+    row = lambda key, app_, name, *end: (BOOK.add(key, app_, name, agentlog.Turn("x", "Mend the fence page.", windows=({}, {})), f"{name} in {app_}" if app_ else name, app_.lower()).end(*end), agentlog.day())[1]
+    BOOK.forget(); r = row("Claude/f", "Claude", "Fence page"); check("a message nobody waits for an answer to: passed on, and not that it is done", "I passed a message to Fence page in Claude." in r and "is done" not in r, r)
+    told = lambda name: (x := BOOK.find(name)) and agentlog.told(dict(act="told", of=x["key"])); asks = lambda: BOOK.questions("Claude/s", "Claude", "web-shop", [(time.time(), "Run npm test", True, "click", True)], call="web-shop in Claude", called="claude"); asks()
+    check("another chat of that app has asked him something since: he hears what was sent to Claude", all("I told Fence page in Claude: Mend the fence page." in told(x) for x in ("claude", "the agent")), (told("claude"), told("the agent"))); check("that other one by its name got nothing", "web-shop in Claude nothing" in told("the web shop one in claude"), told("the web shop one in claude"))
+    BOOK.forget(); asks(); check("only questions, and nothing sent: it says so", "web-shop in Claude nothing" in told("claude"), told("claude"))
+    r = row("Codex/a", "Codex", "Tests", "All passed. Two were slow."); check("a real answer is told", "Tests in Codex: All passed." in r and "message" not in r, r); r = row("Codex/a", "Codex", "Tests", "", "It is done, but wrote nothing back"); check("done without a word is still done", "It is done, but wrote nothing back" in r, r); r = row("work/1", "", "lamps", ""); check("and so is an agent of his own", "lamps is done." in r, r); BOOK.forget()
+
+
 def hook():
     """The real hook program against the real server: whose name is on the card, and what stays of it."""
     BOOK.forget(); s, sv, a = waits_test.rig(); up = lambda what: until(lambda: s.pending and what in s.pending["item"] and s.pending, 8); real, names = callers.behind, []
@@ -148,7 +158,7 @@ def page():
 
 if __name__ == "__main__":
     want = sys.argv[1:]
-    for part in (apps, team, hidden, words_, hook, offer, page):
+    for part in (apps, team, hidden, words_, passed, hook, offer, page):
         if not want or part.__name__.strip("_") in want: print("--", part.__name__.strip("_"))
         else: continue
         try: part()

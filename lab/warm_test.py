@@ -281,7 +281,7 @@ def real_one():
 
 
 def app():
-    yes = ("No, the other one.", "no, open the other one", "wait, the blue one", "Actually make it five.", "not that one", "I meant Friday", "Sorry, the second one."); no = ("No.", "Sorry.", "no thanks", "Never mind.", "Stop.", "No problem.", "Not bad.", "No, open Spotify.", "Actually, remind me to call Ada.", "Open the calculator.", "What time is it?", "the other one")
+    yes = ("No, the other one.", "no, open the other one", "wait, the blue one", "Actually make it five.", "not that one", "I meant Friday", "Sorry, the second one.", "Don't save it!", "But don't save it yet.", "Do not save it.", "Please don't press save.", "Don't close the window.", "Don't send it. Save it as a draft."); no = ("No.", "Sorry.", "no thanks", "Never mind.", "Stop.", "No problem.", "Not bad.", "No, open Spotify.", "Actually, remind me to call Ada.", "Open the calculator.", "What time is it?", "the other one", "Don't worry about it.", "Don't forget the milk.", "Don't mind me.", "Don't you think?", "Don't they close at eight?", "Don't get me wrong.", "Don't look at this site.", "Do not disturb.")
     about = lambda t: words.corrects(t) and words.goes_on("Open the first one.", t); bad = [t for t in yes if not about(t)] + [t for t in no if about(t)]; check("what takes back the job that runs, also after a while, and what does not", not bad, bad)
     for code, said in dict(de=("nein, das andere", "nein danke", "lauter"), es=("no, el otro", "no gracias", "no"), fr=("non, l'autre", "non merci", "non")).items(): tongue.use(code); check(f"the same in {code}", [about(t) for t in said] == [True, False, False], [about(t) for t in said])
     tongue.use("en")

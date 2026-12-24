@@ -4,7 +4,7 @@ the same one: is it let go again, also when this program is ended the hard way i
     python lab/held_test.py plain                      no window that can be seen, no browser
     python lab/aside.py lab/held_test.py window page   a practice window (held.ps1) and a practice page (held.html)
 """
-import ctypes as c, http.server, json, subprocess, sys, tempfile, threading, time
+import ctypes as c, http.server, json, os, subprocess, sys, tempfile, threading, time
 from ctypes import wintypes as w
 from pathlib import Path
 from types import SimpleNamespace as Fake
@@ -94,16 +94,18 @@ def corners(S, b, hold):
     S.halt = True; got = tried(lambda: S.keep(hold(), "space", same)); check("stop just before the key goes down: it does not stay down", "you said stop" in got and not held.on(), got); S.halt = False
     got = tried(lambda: S.keep(hold(same=lambda: (_ for _ in ()).throw(Trouble("gone"))), "space", lambda: time.sleep(.8))); check("it ended by itself at once: not told as being held", got.startswith("!") and "gone" in got, got)
     h = hold(seconds=5); threading.Timer(.2, held.let_go).start(); got = tried(lambda: S.keep(h, "space", same)); check("he says it is enough: the planner is told not to begin again", "Do not hold it again" in got, got)
-    row, kind, folders = (lambda label: [dict(role="ListItem", label=label)]), strokes.kind, strokes.carry.folders
+    row, kind, folders = (lambda label: [dict(role="ListItem", label=label)]), strokes.kind, strokes.carry.shows
     with tempfile.TemporaryDirectory() as d:
         for n in ("setup.exe", "notes.txt"): Path(d, n).write_text("")
         Path(d, "Trips").mkdir()
         try:
-            strokes.carry.folders = lambda: [(b.hwnd, d, [])]
+            strokes.carry.shows = lambda h, name: (d, []) if h == b.hwnd else ("", [])
             for where, label, want in (("CabinetWClass", "setup", "Run setup"), ("CabinetWClass", "setup.exe", "Run setup.exe"), ("CabinetWClass", "notes", None), ("CabinetWClass", "Trips", None), ("CabinetWClass", "Some program", "Open Some program"), ("Progman", "Bin", "Open Bin"), ("Tool", "tool.exe", "Run tool.exe"), ("Tool", "Ada", None), ("Tool", "notes.txt", None)):
                 strokes.kind = lambda h: where
                 got = S.opens(win, row(label)); check(f"a double click on {label} in {where}: {want or 'nothing to ask'}", got == want, got)
-        finally: strokes.kind, strokes.carry.folders = kind, folders
+            for real, want in (([os.path.join(d, "setup.exe")], "Run setup"), ([os.path.join(d, "notes.txt")], None), ([], "Open setup")):
+                strokes.kind, strokes.carry.shows = lambda h: "CabinetWClass", lambda h, name: ("", real); got = S.opens(win, row("setup")); check(f"in search results, on what is {os.path.basename(real[0]) if real else 'not certain'}: {want or 'nothing to ask'}", got == want, got)
+        finally: strokes.kind, strokes.carry.shows = kind, folders
     from app import Session
     ends = lambda text, **s: Session.ends(Fake(**{**dict(terppilot=Fake(roll=Fake(on=False)), pending=None, active=None, his_part=lambda: ""), **s}), text)
     check("nothing held: these words are not spent", not ends("stop")); hold()

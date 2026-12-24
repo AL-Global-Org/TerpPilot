@@ -564,7 +564,7 @@ def on_it():
     assert len(h.spoken) == 1 and not j.spoken and a.open and b.open
     x.words("x1", "All 212 passed."); y.words("x1", "All 212 passed.")
     assert until(lambda: not a.open and not b.open, 12) and h.spoken == [first, result] and j.spoken == [result], (h.spoken, j.spoken)
-    assert not a.file.exists() and not b.file.exists()                                          # nothing left to wait for
+    assert until(lambda: not a.file.exists() and not b.file.exists())                                         # nothing left to wait for
     a.close(); b.close()
 
     # he asks right after the start, before what was left open has been taken up: that is not waited for twice, and nothing of it is lost

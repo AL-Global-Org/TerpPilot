@@ -278,6 +278,35 @@ def rules():
         s.unchanged = lambda window: lambda: not changes
         try: return s.drag({"points": two}, N(at=dict(pid=1, window_id=0), app="mixer.exe", hands=N(call=lambda *a, **k: dict(ok=True))))
         except Trouble as e: return str(e)
+    def stopped(asked=None, start=None, body=(), onto=False, lost=False, slow=0):
+        """A page that follows the pointer by itself. He says stop while the card is held at (400, 300), where it is to go. start: what he is asked when a press where it began is one.
+        onto: to a control, not a place. lost: the browser breaks it off by itself, and nobody says stop. slow: so many seconds the page is behind. Gives where it was let go each time, how long after it was brought there, and whether the list was put back."""
+        s, ends, rolled = object.__new__(strokes.Strokes), [], []; was = strokes.picture, strokes.stretch, strokes.carry.Trip
+        class P(strokes.Pen):
+            def spot(self, x, y): return round(x), round(y)
+            def send(self, messages, hold=()):
+                for m in messages: self.last = time.perf_counter() if m[0] == 0x200 else self.last; ends.append((m[2], time.perf_counter() - self.last)) if m[0] == 0x202 else None; self.at = m[2]
+        def going():
+            if lost: return
+            if p.at == (400, 300) and (since := p.__dict__.setdefault("since", time.perf_counter())) and time.perf_counter() - since > .03 + slow: raise Trouble("you said stop")
+        p = P(0, going=going); p.last = 0; back = lambda: rolled.append(1); two = [(100, 100), (400, 300)]
+        rows = [dict(label=x, role="Button", web=True, at=at, el=N(CurrentName=x, CurrentIsOffscreen=False, CurrentBoundingRectangle=N(left=at[0], top=at[1], right=at[2], bottom=at[3]))) for x, at in (("Card", (60, 80, 140, 120)), ("Bin", (350, 270, 450, 330)))]
+        s.host, s.halt, s.going, s.pen = N(said=""), False, going, lambda w: p; s.asked, s.held = lambda *a: asked and (asked, ""), lambda *a: ""; s.meant = lambda w, a, b: start if a == b else asked
+        s.find = lambda w, v: (tuple(v), None) if not isinstance(v, int) else (two[v], rows[v]); s.unchanged = lambda w: lambda: False; s.rolled = lambda w, r: type("R", (), dict(__call__=lambda self: (0, 0), back=staticmethod(back)))(); s.landed = lambda *a: lambda got: None
+        strokes.picture, strokes.stretch = lambda h: (strokes.np.zeros((600, 800, 3), strokes.np.uint8), (0, 0)), lambda h: 1
+        strokes.carry.Trip = lambda *a, **k: N(set=lambda: None, end=lambda: None, on=lambda: False, lost=lambda: lost, began=False)
+        page = N(tap=1, at=dict(window_id=0), url="https://cards.test/", rows={}, body=[r for r in rows] + [dict(at=b) for b in body], doc=N(CurrentBoundingRectangle=N(left=0, top=0, right=800, bottom=600)), point=lambda r: two[rows.index(r)])
+        try: s.drag({"from": 0, "to": 1} if onto else {"points": two}, page); why = ""
+        except Trouble as e: why = str(e)
+        finally: strokes.picture, strokes.stretch, strokes.carry.Trip = was
+        return [e[0] for e in ends], ends[-1][1], len(rolled), why
+    for onto in (False, True):
+        way = "onto a control" if onto else "to a place"; r = stopped(onto=onto); check(f"{way}, stop while it is held there: let go where it began", r[0] == [(100, 100)] and "stop" in r[3] and r[2] == onto, r)
+        r = stopped("Drop that on Bin", onto=onto); check(f"{way}, and he had said yes to it: the same, and not in the bin", r[0] == [(100, 100)] and "stop" in r[3] and r[2] == onto, r)
+        r = stopped("Drag Pay there", "Pay", onto=onto); (x, y), = r[0]; check(f"{way}, and a press where it began is one to ask about: let go beside it, where nothing lies", not (54 <= x <= 146 and 74 <= y <= 126) and math.dist((x, y), (100, 100)) < 60, r)
+        r = stopped("Drag Pay there", "Pay", [(0, 0, 800, 600)], onto); check(f"{way}, and the page is full: let go outside of it", r[0] == [(-9, 100)], r)
+        r = stopped("Drop that on Bin", onto=onto, lost=True); check(f"{way}, broken off by the browser: one yes is good for one try", len(r[0]) == 1, r)
+    r = stopped(lost=True); check("without a yes it is tried again", len(r[0]) == 3, r); r = stopped("Drop that on Bin", slow=.3); check("a page that is behind gets the time to see that it has left the bin", r[0] == [(100, 100)] and r[1] > .5, r)
     r = dragged(True); check("a normal window took the drag", r is None, r)
     r = dragged(False); check("a normal window did nothing with it: it says so", "nothing in the window changed" in str(r), r)
     S, W = strokes.Strokes(Host()), type("P", (), dict(url="https://excalidraw.com/", tap=1, rows={}, body=[], at=dict(window_id=0)))()

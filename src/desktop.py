@@ -12,6 +12,7 @@ import time
 from urllib.parse import urlsplit
 
 import gaming
+import handover
 import java
 import native
 import page
@@ -43,7 +44,7 @@ def looked(window):
 
 
 def site(host):
-    return ".".join((host or "").casefold().removeprefix("www.").split(".")[-2:]).replace("twitter.com", "x.com")
+    return handover.site((host or "").casefold().removeprefix("www.")).replace("twitter.com", "x.com")
 
 
 class Desktop:

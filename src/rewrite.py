@@ -342,7 +342,7 @@ class Marked:
         if self.why:
             return self.why
         if "\n" in new and (not box.many or not box.page and not box.hwnd):
-            return "That box has only one line" if box.page or box.hwnd else "I cannot make new lines there"
+            return "I cannot tell whether that box takes new lines" if getattr(box.window, "fox", False) else "That box has only one line" if box.page or box.hwnd else "I cannot make new lines there"
         if not self.same():
             return "It is not marked any more"
         front, back = self.held[:len(self.held) - len(self.held.lstrip())], self.held[len(self.held.rstrip()):]

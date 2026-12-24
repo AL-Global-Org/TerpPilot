@@ -220,14 +220,14 @@ class Pen:
                     return trip.carry(path[-1:], hold)
                 time.sleep(.01)
         except BaseException:
-            if aim and aim.back and mine:       # he said stop: it goes back to where it was, and so does a list that has scrolled, else another row lies there by now
+            if aim and mine:                    # he said stop: it goes back to where it was, and so does a list that has scrolled, else another row lies there by now
+                at = aim.home
                 try:
                     aim.back()
-                    at = points[0]
-                    self.move(*at, flag, hold)
-                    time.sleep(.05)
                 except comtypes.COMError:       # the page is gone
                     pass
+                self.move(*at, flag, hold)
+                time.sleep(min(1, max(.05, 2 * (aim.slow or aim.there and time.perf_counter() - aim.there))))      # a page that is behind still has it over the target
             raise
         finally:
             if mine:                            # else Windows has let go of it, and a second time would be a click
@@ -246,22 +246,27 @@ class Aim:
     the page shows that it has got that far: something new is to be seen at the target, it follows a small movement there and back, and it has come to rest. A list that scrolls meanwhile is followed.
     Called with where the hand is, gives where it goes next, or None: let go. place: where the target is by now. inner: a few points from there further into it.
     lift: brings a target that is out of sight into view, once the thing is held, and says whether it is to be seen.
-    back: puts a list that has scrolled meanwhile back. False: given up, it may not be let go where it began, because that can count as a click."""
+    back: puts a list that has scrolled meanwhile back. home: where it is let go when it is given up. once: he was asked about it, so there is no second try.
+    own: where the thing itself lay. That it looks pressed there is no news of a target beside it."""
 
-    def __init__(self, hwnd, start, place, inner, lift=None):
-        self.hwnd, self.start, self.place, self.inner, self.raises, self.goal = hwnd, start, place, inner, lift, place()
+    def __init__(self, hwnd, start, place, inner, lift=None, own=None):
+        self.hwnd, self.start, self.place, self.inner, self.raises, self.goal, self.own = hwnd, start, place, inner, lift, place(), own
         self.begin()
-        self.source, self.back = self.look(start), lambda: None
-        self.before = None if lift else self.look(self.goal)
+        self.source, self.back, self.home, self.once = self.look(start), lambda: None, start, False
+        self.before = None if lift else self.look(self.goal, own)
 
     def begin(self):
         self.slow, self.there, self.first, self.turn, self.last, self.seen, self.carried, self.gone, self.lift = 0.0, 0.0, 0.0, 0, None, False, False, 0.0, self.raises
 
-    def look(self, at):
-        """The window around this place."""
+    def look(self, at, own=None):
+        """The window around this place. own: a part of it that is left blank."""
         image, (left, top) = picture(self.hwnd)
         big = stretch(self.hwnd)
         x, y = round((at[0] - left) / big), round((at[1] - top) / big)
+        if own:
+            l, t, r, b = (max(0, round((p - (left, top)[i % 2]) / big) + (-3, -3, 3, 3)[i]) for i, p in enumerate(own))
+            image = image.copy()
+            image[t:b, l:r] = 0
         return image[max(0, y - 60):max(0, y + 60):2, max(0, x - 110):max(0, x + 110):2].astype(np.int16)
 
     def still(self):
@@ -311,7 +316,7 @@ class Aim:
                 self.seen, self.slow = True, max(self.slow, all_)
             return None if all_ > (.09 if self.seen else .2) and calm > .06 + min(.7, self.slow) or all_ > 1.5 + self.slow else at
         if not self.seen:
-            self.seen = self.before is None or self.differ(look, self.before)
+            self.seen = self.before is None or self.differ(self.look(self.goal, self.own) if self.own else look, self.before)
             if self.seen:
                 self.slow = all_
             elif not self.gone and not self.still():
@@ -1179,6 +1184,17 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if b and effects.icon(b[0][2].get("label") or "") in ("delete", "send", "buy", "post"):
             return f"Drag {a[0][2].get('label') or 'this' if a else 'this'} to {b[0][2]['label']}"
 
+    def nowhere(self, window, start, end):
+        """Where a drag that he said yes to is let go when he stops it after all: where it began, but not when that is a press he has to be asked for. Then close by, where nothing lies."""
+        if not self.meant(window, start, start):
+            return start
+        r = self.rect(window)
+        l, t, r, b = pages.box_of(window.doc) if window.doc else (r.left, r.top, r.right, r.bottom)
+        taken = [x["at"] for x in window.body]
+        near = sorted(((x, y) for x in range(l + 10, r - 10, 20) for y in range(t + 10, b - 10, 20)), key=lambda p: math.dist(p, start))
+        return next((p for p in near if math.dist(p, start) <= math.dist(p, end) and not any(x0 - 6 < p[0] < x1 + 6 and y0 - 6 < p[1] < y1 + 6 for x0, y0, x1, y1 in taken)),
+                    (l - 9 if start[0] - l < r - start[0] else r + 9, start[1]))        # all of it is full: outside of the page
+
     # ---- dragging
     def drag(self, step, window, asked=False):
         page, target, far = hasattr(window, "tap"), None, None
@@ -1188,6 +1204,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             points, row = [self.find(window, p)[0] for p in step["points"]], None
             if len(points) < 2:
                 raise Trouble("a line needs at least two points")
+            a = points[0]
         else:
             a, row = self.find(window, step.get("from", step.get("id")))
             if step.get("by"):
@@ -1251,7 +1268,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 raise Trouble("these two are too far apart to be in sight together")
             aim = Aim(window.at["window_id"], a, lambda: points[-1], tuple(4 * (p - q) / long for p, q in zip(*points)) if long > 4 else (0, 4)) if one else None
             if aim and asked:
-                aim.back = False
+                aim.once, aim.home = True, self.nowhere(window, a, points[-1])
             same, got = self.unchanged(window), self.stroke(window, points, long, button, hold, aim, row)
             if got is False or same():
                 raise Trouble(self.nothing(got))
@@ -1259,8 +1276,10 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         rolled = self.rolled(window, target)
         began, inner = rolled(), next((tuple(4 * (m - p) / d for m, p in zip(middle, points[1])) for middle in (((target["at"][0] + target["at"][2]) / 2, (target["at"][1] + target["at"][3]) / 2), a) if (d := math.dist(middle, points[1])) > 4), (0, 4))
         place = lambda: tuple(p + s - n for p, s, n in zip(points[1], began, rolled()))
-        aim = Aim(window.at["window_id"], a, place, inner, (lambda: self.fetch(target) or not target["el"].CurrentIsOffscreen) if far else None)
-        aim.back = not asked and rolled.back
+        aim = Aim(window.at["window_id"], a, place, inner, (lambda: self.fetch(target) or not target["el"].CurrentIsOffscreen) if far else None, own=row and row.get("at"))
+        aim.back = rolled.back
+        if asked:
+            aim.once, aim.home = True, self.nowhere(window, a, b)
         way = "across" if abs(b[0] - a[0]) > abs(b[1] - a[1]) else "down"
         landed = self.landed(window, row, target, step.get("edge"), way, aim)
         first = [a, tuple(p + 14 * (q - p) / long for p, q in zip(a, b))] if far else points
@@ -1276,7 +1295,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         for again in (True, True, False):
             aim and aim.begin()
             got, lost = self.once(window, points, long, button, hold, aim)
-            if not lost or not again or not aim.back:
+            if not lost or not again or aim.once:
                 return got
             aim.back()
             end = time.perf_counter() + .6
@@ -1498,15 +1517,20 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             if gone:
                 raise Trouble(f"{os.path.basename(gone[0])} is not there any more")
             return [found[n - 1] for n in wanted]
-        shown = carry.folders()
+        shown = carry.seen()
         shown.sort(key=lambda x: x[0] != window.at["window_id"])
         if what == "selected":
             hits = [x for x in shown if x[2]]
             hits = [x for x in hits if x[0] == window.at["window_id"]] or hits
-            if len(hits) != 1:                  # tabs of one window count as well: which of them he sees, Windows does not say here
+            if len(hits) != 1:
                 raise Trouble("files are selected in more than one folder window or tab" if hits else "no file is selected in a folder window")
             return hits[0][2]
         want = str(what).strip().casefold()
+        if want and kind(window.at["window_id"]) == "CabinetWClass" and window.at["window_id"] not in {x[0] for x in shown}:      # search results, Home, This PC: the entry he sees, and never one of that name somewhere else
+            if real := carry.shows(window.at["window_id"], want)[1]:
+                return real
+            if any(want in (t.casefold(), os.path.splitext(t)[0].casefold()) for r in window.rows.values() if (t := str(r.get("label") or ""))):
+                raise Trouble(f"which file on the disk {what!r} is, is not certain, because this window shows no folder. Open the folder it lies in first")
         for own in (True, False):               # the window in front first
             hits = {os.path.join(p, n) for h, p, _ in shown if (h == window.at["window_id"]) == own for n in os.listdir(p) if want and want in (n.casefold(), os.path.splitext(n)[0].casefold())}
             if len(hits) == 1:
@@ -1699,8 +1723,9 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if kind(window.at["window_id"]) not in ("CabinetWClass", "Progman", "WorkerW"):
             return next((f"Run {x}" for x in names if os.path.splitext(x)[1] and system.starts(x)), None)
         for name in names[-1:]:                 # the whole entry, not one of its columns
+            here, files = carry.shows(window.at["window_id"], name)         # in the tab he sees: one behind it can have a harmless file of that name
             try:
-                files = [os.path.join(p, n) for h, p, _ in carry.folders() if h == window.at["window_id"] for n in os.listdir(p) if name.casefold() in (n.casefold(), os.path.splitext(n)[0].casefold())]
+                files = [os.path.join(here, n) for n in os.listdir(here) if name.casefold() in (n.casefold(), os.path.splitext(n)[0].casefold())] if here else files
             except OSError:
                 files = []
             if any(map(system.starts, files)) or not files:     # none: the desktop, the Bin, "Uninstall a program". Nobody knows what happens there

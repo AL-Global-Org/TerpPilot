@@ -96,9 +96,9 @@ def several(text):
         return None
     if "colour" in g and not ("but" in g or "each" in g or re.search(r"\b(?:only|just)\b", text)) or "name" in g and not (g["name"] == "target" or many or "fast" in g):
         return None
-    if not ({"span", "fast", "each", "but"} & g.keys() or "until i" in text) and (g.get("name") == "dot" and many and many < 10 or "colour" in g and not re.search(rf"\b{g['colour']} \w+s\b", text)):
-        return None                             # "the three dots" and "the nine dots" are a menu, and "only click the green button" is about one that is there
-    step = dict(do="react", **({"press": g["name"], "each": "moves"} if "name" in g else {"each": True}), **{k: g[k] for k in ("colour", "but", "numbers") if k in g}, **({"times": many} if many else {}))
+    if not ({"span", "fast", "each", "but"} & g.keys() or "until i" in text) and (g.get("name") == "dot" and many and many < 10 or "colour" in g and not re.search(rf"\b{g['colour']} (?!buttons\b)\w+s\b", text)):
+        return None                             # "the three dots" and "the nine dots" are a menu, and "only click the green button", or "buttons", is about what is there
+    step = dict(do="react", **({"press": g["name"], "each": "moves"} if "name" in g else {"each": True}), **{k: g[k] for k in ("colour", "but", "numbers") if k in g}, **({"times": many} if many else {}), **({"new": True} if {"each", "colour"} <= g.keys() else {}))
     return dict(step, all=True, **({"for": LONGEST} if "until i" in text else {"for": span} if span else {"more": True}))
 
 
@@ -318,8 +318,8 @@ class React:
             raise His("human")
 
     def stakes(self, page):
-        """All of a kind are only pressed where none of them can be a bet or a booking. Looked at again whenever the page is read anew."""
-        if self.broad and (at := STAKES.search(page.text)):
+        """All of a kind are only pressed where none of them can be a bet or a booking. Looked at again whenever the page is read anew. What the other tabs are called says nothing about this one."""
+        if self.broad and (at := STAKES.search("\n".join([page.title, page.url] + [f"{r['label']}\n{r['value']}" for r in page.body]))):
             raise Trouble(f"this page is about {at[0].casefold()!r}, so there I only press what you name")
 
     def together(self, page):
@@ -636,13 +636,14 @@ class React:
         many, last = int(step.get("times") or 0), 0.0
         look, over = self.eye(step, page), set()
         end, checked, looked, count, heard, listened, covered, lost, hid = begun + most, begun, 0.0, 0, None, 0.0, None, 0, False
+        stood = lambda: not count and len(getattr(look, "old", ())) > 1          # only what was there from the start. One alone can be a logo
         self.host.push(t="step", text=f"Waiting to press {what}"[:120], ok=True)
         while (now := time.perf_counter()) < end:
             pilot.check()
             if now - listened > 20:             # nobody is listened to for longer than a minute without being asked for
                 listened = now
                 changes.mark(hwnd)
-            if step.get("all") and not step.get("for") and count and now - last > QUIET:
+            if step.get("all") and not step.get("for") and (count and now - last > QUIET or now - begun > QUIET and not step.get("but") and not step.get("new") and stood()):
                 break
             asks = now - checked > .5
             if asks and self.wants_else():
@@ -700,6 +701,10 @@ class React:
                 return f"Pressed {words.shown(row.get('label') or what)[:60]}{'' if asked or self.changed(page, row) else ', but nothing on the page changed'}."
             if count == many:
                 break
+        if stood():
+            colour = str(step["colour"]).casefold()
+            other = next((c for c in COLOURS if c != colour and self.patches(page, colour, c)()), "")           # beside these they count
+            return f"The {colour} ones you see were there already, so I left them alone." + (f' Say "press the {colour} ones, not the {other} ones", and I press them.' if other else "")
         return self.sums(what, each, count, begun, "")[:-1] + (", but the page was not showing all that time." if hid else ".")
 
     @staticmethod

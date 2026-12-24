@@ -123,7 +123,7 @@ def folders():
     """No real folder window: only what one would say. The files are real, in a folder of this test."""
     import carry, native, shutil
     home = Path(tempfile.mkdtemp(prefix="pointat-", dir=os.environ.get("TERPPILOT_OUT") or None)); (home / "Old").mkdir(); [(home / n).write_text(n, "utf-8") for n in ("offer.txt", "notes.txt", "notes.md")]
-    was = native.kind, carry.folders, pointat.fresh, pointat.above; native.kind, carry.folders, pointat.fresh, pointat.above = lambda h: "CabinetWClass", lambda: [(77, str(home), "")], lambda t: t, lambda t, most=14: iter([t, Row("", (0, 0, 900, 900), "List")])
+    was = native.kind, carry.shows, pointat.fresh, pointat.above; native.kind, carry.shows, pointat.fresh, pointat.above = lambda h: "CabinetWClass", lambda h, name: (str(home), []), lambda t: t, lambda t, most=14: iter([t, Row("", (0, 0, 900, 900), "List")])
     moved, did, clip = [], [], Clip()
     class Files:
         def __init__(self): self.clip, self.found = clip, []
@@ -135,6 +135,7 @@ def folders():
     try:
         for text, places, want in (("open this", ["offer.txt"], ("open", ["offer.txt"])), ("delete this one", ["offer.txt"], ("delete", ["offer.txt"])), ("copy this file", ["notes.md"], "clip"), ("put this there", ["offer.txt", "Old"], "moved"), ("delete this", ["notes"], None), ("put this there", ["offer.txt", "notes.md"], None)):
             P = pointat.Pointat(host, lambda: None); did.clear(), moved.clear(); clip.text(""); now = clock(); w = [(x, now - 2 + .8 * i, now - 1.7 + .8 * i) for i, x in enumerate(text.split())]
+            window.rows = {30 + i: dict(role="ListItem", label=name, frame=dict(x=100 + 200 * i, y=100, w=100, h=40)) for i, name in enumerate(places)}        # as in a real one, where a click would only mark it
             for i, name in enumerate(places):
                 a, b = (w[1 if i == 0 else -1])[1:]; at = (100 + 200 * i, 100, 200 + 200 * i, 140)
                 P.trail.spots.append((a - .2, at[0] + 20, 120, pointat.Bag(top=77, leaf=Row(name, at), ours=[]))); P.trail.path.extend((a - .2 + k * .03, at[0] + 20 + k % 2 * 5, 120) for k in range(14))
@@ -172,7 +173,94 @@ def folders():
         check("the same step written by a model does nothing", ok)
         P.question = pointat.Bag(plan=pointat.Bag(what=[]), until=clock() + 9, says=[{"heading"}]); host.terppilot.guest = "a program"; check("another program does not answer his question", P.quick("the heading", window) is None and P.question); host.terppilot.guest = None
     finally:
-        native.kind, carry.folders, pointat.fresh, pointat.above = was; shutil.rmtree(home, ignore_errors=True)
+        native.kind, carry.shows, pointat.fresh, pointat.above = was; shutil.rmtree(home, ignore_errors=True)
+
+
+# ---- names that only sound right, and places that are no window ---------------------------------------
+LINE, DELETES_IT = (300, 200, 900, 224), (860, 200, 890, 224)
+def bit(role, name, at=LINE): return pointat.Bag(el=Fake(GetCurrentPropertyValue=lambda n: 0), key=(role, name), role=role, name=name, at=at, value="", secret=False, can=True)
+
+
+def on(text, *chain, to=(), rows=(), kind="Notepad", app="notes.exe", tabs=None, shows=("", []), behind="", desk=(), front=True):
+    """He says this with the mouse on the first of the chain; the others are the boxes around it. to: the same for "there". rows: what the window has, (number, role, name, box[, value]).
+    tabs: it is a page, and these are the browser's own tabs. shows, behind: a folder window, what is in the tab he sees and in the one behind it. desk: the folders of his desktop. front: is any window in front?
+    Gives what was done, and what the brain would hear."""
+    import carry, native
+    was = native.kind, carry.folders, pointat.fresh, pointat.above, pointat.frame, getattr(carry, "shows", None), getattr(carry, "desk", None)
+    native.kind, carry.folders, pointat.fresh, pointat.above, pointat.frame, carry.shows, carry.desk = lambda h: "Notepad" if h == 5 else kind, lambda quick=False: [(77, behind, [])] * bool(behind), lambda t: t, lambda t, most=14: iter(to if to and t is to[0] else chain), lambda it: (0, 0, 1900, 1000), lambda h, name: shows, lambda: list(desk)
+    did, now, said, mid = [], clock(), text.split(), lambda b: ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+    window = Fake(at=dict(window_id=77), title="A window", app=app, text="", rows={r[0]: dict(id=r[0], role=r[1], label=r[2], at=r[3], frame=dict(x=r[3][0], y=r[3][1], w=r[3][2] - r[3][0], h=r[3][3] - r[3][1]), value="".join(r[4:]), web=tabs is not None and r[0] not in tabs) for r in rows}); window.read = lambda: window
+    if tabs is not None: every = window.rows.values(); window.tap, window.tabs, window.body, window.known_page = 1, [r for r in every if not r["web"]], [r for r in every if r["web"]], Fake(number=lambda key: next((r["id"] for r in every if (r["role"], r["label"]) == key), None))
+    system = Fake(selected=lambda w: "", found=[], copied=lambda t: did.append(("copied", t)), clip=Fake(files=lambda paths: did.append(("copied", *paths)))); system.do_file = lambda step, w: did.append((step["how"], *system.found))
+    hand = Fake(serve=lambda s, w: did.append((s["act"], s["at"])), filed=lambda paths, to, here: did.append(("put", *paths, to))); L = Fake(guest=None, check=lambda: None, touch=lambda r: None, act=lambda s, w: (did.append((s["do"], s["id"])), setattr(window, "text", "It is gone.")), serve=lambda s, w: did.append((s["do"], s["act"])))
+    host = Fake(live=True, s=Fake(ears=None), system=system, terppilot=L, addons=dict(system=system, strokes=1), desktop=Fake(known=lambda h: window if h == 77 and kind not in ("Progman", "WorkerW") else None), log=lambda *a, **k: print("     ", a, k), owner=lambda n: hand)
+    P, gap = pointat.Pointat(host, lambda: None), .8 if to else .3; P.show = lambda *a: None; P.trail.words.extend((x, now - .9 - gap * (len(said) - i), now - .65 - gap * (len(said) - i)) for i, x in enumerate(said)); (x, y), goes = mid(chain[0].at), now - 2
+    P.trail.path.extend((now - 20 + k * .03, *(mid(to[0].at) if to and now - 20 + k * .03 >= goes else (x - 9 * max(0, min(6, (16.9 - k * .03) / .03)), y))) for k in range(660)); P.trail.spots.append((now - 3, x, y, pointat.Bag(top=77, ours=[], leaf=chain[0])))
+    if to: P.trail.spots.append((goes, *mid(to[0].at), pointat.Bag(top=77, ours=[], leaf=to[0])))
+    try:
+        first = (Fake(at=dict(window_id=5), title="In front", app="a.exe", rows={}, read=lambda: None) if front else None) if kind in ("Progman", "WorkerW") else window
+        it = P.home(text, first); step = P.quick(text, it)
+        if isinstance(step, dict): P.serve(step, it)
+        elif step: did.append((step.kind, step.value["id"]))
+        return did, " ".join(P.tell(text, it) or ())
+    finally: native.kind, carry.folders, pointat.fresh, pointat.above, pointat.frame, carry.shows, carry.desk = was
+
+
+def right_one():
+    import carry, shutil, system
+    home = Path(tempfile.mkdtemp(prefix="pointat-", dir=os.environ.get("TERPPILOT_OUT") or None)); docs, down, desk, all_ = (home / n for n in ("Documents", "Downloads", "Desktop", "Everybody")); [p.mkdir() for p in (docs, down, desk, all_, desk / "Trips", docs / "Trips")]
+    good, old = docs / "report.docx", down / "report.docx"; [p.write_text("x", "utf-8") for p in (good, old, desk / "plan.txt", desk / "notes.txt", desk / "notes.md", all_ / "Atlas.lnk")]; good, old = str(good), str(old)
+    try:
+        # a folder window with two tabs: a file of the same name lies in the one behind
+        file, folder = bit("ListItem", "report.docx"), dict(kind="CabinetWClass", app="explorer.exe", rows=[(31, "ListItem", "report.docx", LINE), (32, "Button", "New", (20, 60, 80, 90)), (33, "TreeItem", "Downloads", (10, 300, 200, 324)), (34, "ListItem", "Data (D:)", (300, 400, 500, 440))])
+        for text in ("delete this", "copy this", "put this there"):
+            there = [bit("ListItem", "Trips", (300, 500, 500, 540))] * text.startswith("put"); got = on(text, file, to=there, behind=str(docs), **folder); check(f"{text}: search results in front, a file of that name in the tab behind: none is taken, and the brain hears which entry it was", got[0] == [] and '"report.docx". Which file' in got[1] and "not certain" in got[1], got)
+        got = on("delete this", file, behind=str(docs), shows=("", [old]), **folder); check("     Explorer says where that entry really is: that file", got[0] == [("delete", old)], got)
+        got = on("delete this", file, shows=(str(docs), []), **folder); check("     the tab he sees is a folder: the file in it", got[0] == [("delete", good)], got)
+        got = on("delete this", file, shows=("", [str(down)]), **folder); check("     a folder in Home, or a drive: not deleted", got[0] == [], got)
+        got = on("put this there", file, to=[bit("ListItem", "Downloads", (300, 500, 500, 540))], shows=(str(home), []), **folder); check("     no such file there: nothing is moved", got[0] == [], got)
+        class Entries(list): Count = property(len)
+        item = lambda name, path: Fake(Name=name, Path=path); real = lambda *x: carry.real(Entries(x), "report"); bin_ = home / "$Recycle.Bin"; bin_.mkdir(); (bin_ / "report.docx").write_text("x")
+        got = real(item("Report", old), item("plan", good)), real(item("report", old), item("report.docx", old)); check("     Explorer's list: one of that name counts, also when it stands there twice", got == ([old], [old]), got)
+        check("     two of that name, one that is gone, one in the Recycle Bin: none", [real(item("report", old), item("report", good)), real(item("report", str(home / "gone.docx"))), real(item("report", "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}")), real(item("report", str(bin_ / "report.docx")))] == [[]] * 4)
+        asked = []; S = system.System.__new__(system.System); S.host, S.found, S.every, S.fresh = Fake(approve=lambda what, *a: asked.append(what), media=None), [good], [good], 0
+        try: S.do_file(dict(n=1, how="delete"), None)
+        except system.Declined: pass
+        check("     the card says from which folder, and without a yes it stays", asked == ["Move report.docx from Documents to the Recycle Bin"] and os.path.exists(good), asked)
+        # what opens with one click, what with two, and what is no file
+        for text, want in (("open this", ("open", good)), ("select this", ("click", 31)), ("click this", ("click", 31))): got = on(text, file, shows=(str(docs), []), behind=str(docs), **folder); check(f"{text}, on a file: {want[0]}", got[0] == [want], got)
+        for name, role, at, want in (("Data (D:)", "ListItem", (300, 400, 500, 440), ("double", 34)), ("Downloads", "TreeItem", (10, 300, 200, 324), ("click", 33)), ("New", "Button", (20, 60, 80, 90), ("click", 32))): got = on("open this", bit(role, name, at), shows=("", []), **folder); check(f"open this, in File Explorer, on {name}: {want[0]}", got[0] == [want], got)
+        got = on("delete this", bit("TreeItem", "Downloads", (10, 300, 200, 324)), shows=(str(home), []), **folder); check("delete this, in the folder tree: not the folder of that name in the list beside it", got[0] == [] and 'TreeItem "Downloads"' in got[1], got)
+        # his desktop is no window that is read
+        icon, bare_, pc = (40, 40, 120, 130), bit("List", "Desktop", (0, 0, 1900, 1000)), dict(kind="Progman", desk=[str(desk), str(all_)])
+        for front in (True, False):
+            for text, name, want in (("open this", "plan.txt", ("open", str(desk / "plan.txt"))), ("delete this", "plan", ("delete", str(desk / "plan.txt"))), ("copy this", "plan.txt", ("copied", str(desk / "plan.txt"))), ("open this", "Atlas", ("open", str(all_ / "Atlas.lnk"))), ("select this", "plan.txt", None), ("delete this", "notes", None), ("open this", "Recycle Bin", None), ("close this", "plan.txt", None)):
+                got = on(text, bit("ListItem", name, icon), front=front, **pc); check(f"the desktop{'' if front else ', no window in front'}: {text}, on {name}{'' if want else ': nothing is done, and the brain hears its name'}", got[0] == [want] * bool(want) and (want or f'"{name}' in got[1] and "on his desktop" in got[1]), got)
+        got = on("put this there", bit("ListItem", "plan.txt", icon), to=[bit("ListItem", "Trips", (40, 200, 120, 290))], **pc); check("the desktop: into a folder on it", got[0] == [("put", str(desk / "plan.txt"), str(desk / "Trips"))], got)
+        got = on("delete this", bare_, **pc); check("the desktop, beside everything: nothing, and never the folder itself", got[0] == [] and "nothing that has a name" in got[1], got); got = on("delete this", bit("ListItem", "", icon), **pc); check("     nor for an icon without a name", got[0] == [], got)
+        # "delete this" on something whose own name has such a word in it
+        line, words = bit("Group", ""), "Remove old wallpaper"; page_ = dict(kind="Chrome_WidgetWin_1", app="chrome.exe", tabs=())
+        for name, chain, role in ((words, [bit("ListItem", words)], "ListItem"), (words, [bit("Text", words), bit("Hyperlink", words), line], "Hyperlink"), (words, [bit("Hyperlink", words), line], "Hyperlink"), ("Ada Berg Ich bin morgen nicht da 10:30", [bit("ListItem", "Ada Berg Ich bin morgen nicht da 10:30")], "ListItem"), ("Paint the fence", [bit("ListItem", "Paint the fence")], "ListItem")):
+            rows = [(8, role, name, LINE), (9, "Button", "Delete", DELETES_IT)]; got = on("delete this", *chain, rows=rows, **page_); check(f"delete this, on {chain[0].role} {name}: the Delete of its line", got[0] == [("click", 9)], got)
+            got = on("delete this", *chain, rows=rows[:1], **page_); check("     it has none: nothing is pressed", got[0] == [] and name in got[1], got)
+        for name, role, ok in (("Delete order", "Button", True), ("Move to bin", "Button", True), ("Bin", "Button", True), ("Bin dabei", "Button", False), ("Remove from cart", "Hyperlink", True), ("delete", "Hyperlink", True), ("Delete my account", "Hyperlink", False)): got = on("delete this", bit(role, name), rows=[(8, role, name, LINE)], **page_); check(f"delete this, on the {role} {name}: {'pressed' if ok else 'left to the brain'}", got[0] == [("click", 8)] * ok, got)
+        # "close this" on a box to share something: the X in it is the site
+        box, strip = bit("Group", "", (600, 200, 1000, 500)), bit("Group", "", (610, 290, 990, 360)); sites = [(n, "Button", name, (560 + 60 * n, 300, 610 + 60 * n, 350)) for n, name in enumerate(("WhatsApp", "Facebook", "X", "Email"), 1)]; corner = (960, 210, 990, 240)
+        for name, want in (("Close", 9), ("Cancel", 9), ("Schlie\u00dfen", 9), ("", None), ("Log out", None)):
+            for at, chain in (("its heading", [bit("Text", "Share", (620, 210, 700, 240)), box]), ("Facebook", [bit("Text", "Facebook", (680, 300, 730, 350)), strip, box]), ("the X of the site", [bit("Button", "X", (740, 300, 790, 350)), strip, box])):
+                got = on("close this", *chain, rows=[*sites, (9, "Button", name, corner)], **page_); check(f"close this, on {at} of a box to share, its corner button called {name.encode('ascii', 'replace').decode()!r}: {'that one' if want else 'the brain, and not the site'}", got[0] == [("click", want)] * bool(want), got)
+        got = on("close this", bit("Text", "Facebook", (680, 300, 730, 350)), strip, box, rows=sites, kind="Notepad"); check("     in a program that is no browser: nor is all of it closed", got[0] == [], got)
+        got = on("close this", bit("Text", "News", (620, 210, 700, 240)), box, rows=[(1, "Edit", "Email address", (620, 300, 900, 330)), (2, "Button", "Sign in with Facebook", (620, 400, 900, 430)), (3, "Button", "X", corner)], **page_); check("     an ordinary box: its X", got[0] == [("click", 3)], got)
+        got = on("close this", bit("Text", "News", (620, 210, 700, 240)), box, rows=[(1, "Hyperlink", "X", corner)], **page_); check("     an X that is a link: not pressed", got[0] == [], got)
+        got = on("close this", bit("Text", "Reply", (620, 210, 700, 240)), box, rows=[(1, "Edit", "Message", (620, 300, 900, 330), "Dear Ada"), (2, "Button", "Cancel", corner)], **page_); check("     Cancel, and he has written something in that box: the brain", got[0] == [], got)
+        # "close this" on a tab
+        tab, cross, two = (100, 0, 260, 32), (236, 8, 252, 24), [(4, "TabItem", "budget.txt", (100, 0, 260, 32)), (5, "TabItem", "notes.txt", (260, 0, 420, 32)), (7, "Button", "Close Tab", (396, 8, 412, 24))]
+        for how in (dict(), dict(kind="Chrome_WidgetWin_1", app="code.exe", tabs=())):
+            for name in ("Close Tab", "Close (Ctrl+F4)", "Tab schlie\u00dfen"): got = on("close this", bit("TabItem", "budget.txt", tab), rows=[*two, (6, "Button", name, cross)], **how); check(f"close this, on a tab of {how.get('app', 'a program')}: its own {name.encode('ascii', 'replace').decode()}", got[0] == [("click", 6)], got)
+            got = on("close this", bit("Button", "Close Tab", cross), bit("TabItem", "budget.txt", tab), rows=[*two, (6, "Button", "Close Tab", cross)], **how); check("     and with the mouse right on that", got[0] == [("click", 6)], got)
+            got = on("close this", bit("TabItem", "budget.txt", tab), rows=two, **how); check("     it has none: the tab is not clicked, and the brain hears which it was", got[0] == [] and 'TabItem "budget.txt"' in got[1], got)
+        got = on("close this", bit("TabItem", "budget.txt", tab), rows=two, **dict(page_, tabs=(4, 5))); check("     a tab of the browser itself is closed as before", got[0] == [("close tab", 4)], got)
+    finally: shutil.rmtree(home, ignore_errors=True)
 
 
 def drawings():
@@ -268,7 +356,7 @@ def whole_way():
 
 
 def plain():
-    words_(); arithmetic(); screens(); folders(); drawings(); watch(); cost(); whole_way()
+    words_(); arithmetic(); screens(); folders(); right_one(); drawings(); watch(); cost(); whole_way()
 
 
 # ---- the sentences -------------------------------------------------------------------------------

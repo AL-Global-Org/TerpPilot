@@ -64,7 +64,8 @@ def moves(server, js, push):
     n = len(went(server, t="answer")); js(f"on({hold});1"); x, y = js("(()=>{const n=$('yes').getBoundingClientRect();return [n.x+n.width/2,n.y+n.height/2]})()"); press(server, "capsule", x, y); time.sleep(.9); early = len(went(server, t="answer")) - n
     press(server, "capsule", x, y); time.sleep(.2); check("on Yes it does not, only when there was time to read", early == 0 and [m["yes"] for m in went(server, t="answer")[n:]] == [True], (early, went(server, t="answer")[n:])); push(t="held", yes=False)
     js(RESTS); ask(server, cursor=dict(x=5, y=5)); time.sleep(.4); ask(server, window="capsule", media=[dict(name="prefers-reduced-motion", value="reduce")]); one("less movement asked for in Windows: one step", "near_(true)", 0); ask(server, window="capsule", media=[]); js(RESTS); time.sleep(.4)
-    js("write(true);1"); time.sleep(.4); one("a second line typed", "$('box').value='one\\ntwo\\nthree';$('box').oninput()", 3); js("$('box').value='';write(false);1"); push(t="ready", learned=9); js(RESTS); time.sleep(.4)
+    js("write(true);1"); time.sleep(.4); one("a second line typed", "$('box').value='one\\ntwo\\nthree';$('box').oninput()", 3); on = [m["on"] for m in went(server, t="drafting")][-1:]; js("$('box').value='';write(false);1"); push(t="ready", learned=9); js(RESTS); time.sleep(.4); on += [m["on"] for m in went(server, t="drafting")][-1:]
+    check("  the app knows that words stand there unsent, so an update of itself waits, and that they are gone", on == [True, False], on)
 
 
 def went(server, **f): return [m for _, m in list(server.seen.queue) if all(m.get(k) == v for k, v in f.items())]
@@ -184,7 +185,8 @@ def main():
         check("the card: who, what he asked, all of the answer", js("$('card').innerText").split("\n")[0] == "Research" and "Hi, this is a test" in js("$('talk').innerText") and "<img src=x onerror=alert(1)> it came through." in js("$('talk').innerText"), js("$('card').innerText").replace("\n", " | "))
         check("what an agent writes stays text", js("document.querySelectorAll('#talk img').length") == 0 and js("document.querySelector('#talk b').textContent") == "Hi Rob"); shot("card")
         check("the app knows what he is reading", went(t="agent", do="card", id="g1", app="Grok Bot") != []); check("the cursor is in the answer line", focus[1] == "back", focus)
-        js("$('back').value='Nice, thanks';$('back').oninput();$('reply').requestSubmit();1"); time.sleep(.2)
+        js("$('back').value='Nice, thanks';$('back').oninput();1"); time.sleep(.5); on = [m["on"] for m in went(t="drafting")][-1:]; js("$('reply').requestSubmit();1"); time.sleep(.5); on += [m["on"] for m in went(t="drafting")][-1:]
+        check("a half-written answer is known to the app as well, until it is sent", on == [True, False], on)
         check("an answer goes to that agent", [m["text"] for m in went(t="agent", do="send", id="g1")] == ["Nice, thanks"]); push(t="agent", do="sent", app="Grok Bot", id="g1", name="Research", ok=True, why="", waiting=True, text="Nice, thanks")
         check("and is there once", js("document.querySelectorAll('#talk .me').length") == 2)
         push(t="agent", do="sent", app="Codex", id="x1", name="Fix flaky test", ok=True, why="", waiting=True, text="Did it pass?"); push(t="agent", do="answer", app="Codex", id="x1", name="Fix flaky test", text="It passed.")

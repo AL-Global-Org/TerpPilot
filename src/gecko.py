@@ -9,10 +9,12 @@ and WinMouseScrollHandler.cpp in github.com/mozilla-firefox/firefox, read on 23 
 - it says where the cursor is only while its window is the active one
 An older Firefox, or one that does not describe itself like this, is worked as any other program, through the driver. lab/gecko_test.py has the stand-in.
 """
+import contextlib
 import re
 import time
 
 import native
+import pc
 import privacy
 import reflex
 
@@ -69,6 +71,34 @@ def bar(a, root):
     """The address field."""
     box = called(a, root, "urlbar-input")
     return box or (up := called(a, root, "urlbar")) and up.FindFirst(4, a.edit)
+
+
+@contextlib.contextmanager
+def raised(host, window, asked=True):
+    """Around an address in a tab of its own: Firefox takes one only while it is in front. So its window comes up for that long, and then the one he had comes back, unless he went somewhere else himself.
+    Not over a game, not where others see his screen, and not for something he did not ask for (asked). Then that is said before a tab is opened."""
+    hwnd, his, desk = window.at["window_id"], native.u.GetForegroundWindow(), host.desktop
+    if not getattr(window, "fox", False) or his == hwnd:
+        yield
+        return
+    import gaming, habits, undo, veil                   # here, because page.py needs this file
+    from pilot import Stop
+    no = pc.Trouble("Firefox takes an address only while it is in front. Go to Firefox for a moment, then ask me again")
+    was, find = desk.front, lambda h: next((x for x in desk.windows() if x["window_id"] == h), None)
+    if not asked or gaming.games.at(his) or veil.why(host) or not (x := find(hwnd)):
+        raise no
+    undo.until(lambda: not habits.by_hand(his, 400), 2)             # what he types at this moment would go into Firefox
+    try:
+        with contextlib.suppress(Stop):
+            desk.front_of(x)
+        if not undo.until(lambda: native.u.GetForegroundWindow() == hwnd, 1):
+            raise no
+        yield
+    finally:
+        if native.u.GetForegroundWindow() in (hwnd, his) and (x := find(his) or was != hwnd and find(was)):
+            with contextlib.suppress(Stop):
+                desk.front_of(x)
+            desk.front = was                    # "this window" is still the one he worked in
 
 
 def turn(a, page, where, row=None):

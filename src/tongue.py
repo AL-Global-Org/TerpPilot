@@ -37,6 +37,7 @@ pick = "en"             # what he chose: one of them, or "any" for the one he sp
 asked = False           # a question of ours is open. The language stays what it is until it is answered
 SURE = .8               # how certain the ears have to be before the language changes
 ENDS = re.compile(r"(?<=[.!?\u2026])\s+")
+NAME = r"terp?[ -]?pilot|terp"          # its own name, however the ears write it
 
 
 def use(choice):
@@ -93,6 +94,12 @@ def either(phrases):
     return "|".join(re.escape(p) for p in sorted({plain(x) for x in phrases}, key=len, reverse=True)) or "(?!)"
 
 
+def row(phrases):
+    """The same for what can stand several times in a row. Without those that are only others of them in a row, "halt stopp" beside "halt" and "stopp": with each of these the time to find out that it is something else doubles."""
+    every = {plain(x) for x in phrases}
+    return either(p for p in every if not re.fullmatch(rf"(?:(?:{either(every - {p})})(?: |$))+", p))
+
+
 class Words:
     """One language, made ready for comparing."""
 
@@ -100,12 +107,18 @@ class Words:
         import reflex                           # not above: it needs words.py, and that needs this file
         d = ALL[of]
         self.says, self.cards, self.about, self.gaps = ([(re.compile(re.escape(k).replace(r"\{\}", "(.+?)"), re.S), v) for k, v in sorted(d.get(kind, {}).items(), key=lambda x: -len(x[0].replace("{}", "")))] for kind in ("says", "cards", "about", "gaps"))
-        polite, yes = either(d["please"]), either(d["yes"])
+        polite, yes = row(d["please"]), either(d["yes"])
         self.front, self.back = re.compile(rf"(?:(?:{polite}) )+(?=\S)"), re.compile(rf"(?: (?:{polite}))+$")
-        self.yes, self.no = re.compile(rf"(?=(?:.* )?(?:{yes})(?: |$))(?:(?:{yes}|{polite})(?: |$))+"), re.compile(rf"\b(?:{either(d['no'])})\b")
-        self.nay = re.compile(rf"(?:(?:{either(d['no'])}|{polite})(?: |$))+")
+        self.yes, self.no = re.compile(rf"(?=(?:.* )?(?:{yes})(?: |$))(?:(?:{row(d['yes'] + d['please'])})(?: |$))+"), re.compile(rf"\b(?:{either(d['no'])})\b")
+        self.nay = re.compile(rf"(?:(?:{row(d['no'] + d['stop'] + d['please'] + d.get('sounds', []) + [*CALLS])})(?: |$))+")
+        self.sounds = re.compile(rf"^(?:(?:{row(d.get('sounds', []))}) )+")
+        self.agrees = re.compile(rf"(?:^| )(?:{either(d.get('agrees', []))})$")
+        self.nope = re.compile(rf"(?:{re.escape(plain(d['no'][0]))} )+")
+        self.instead = re.compile(rf"(?:{either(d.get('instead', []))})(?: |$)")
+        self.hail = re.compile(rf"^(?:(?:{polite}) )*?(?P<hey>(?:{either(CALLS)}) )?(?P<name>{NAME})(?: |$)")
+        self.between = re.compile(rf"(?: (?:{row(d['please'] + d.get('amid', []))}))+(?= )")
         self.go = {plain(x) for x in d["go"]}
-        self.answer = re.compile(rf"(?:(?:{yes}|{polite}|{either(d['no'] + d['stop'])})(?: |$))+")
+        self.answer = re.compile(rf"(?:(?:{row(d['yes'] + d['please'] + d['no'] + d['stop'])})(?: |$))+")
         self.orders, self.tells = (re.compile(rf"(?:{either(d[k])})(?: |$)") for k in ("orders", "tells"))
         self.asks, self.points = (re.compile(rf"(?:^| )(?:{either(d[k])})(?: |$)") for k in ("asks", "points"))
         self.asking = re.compile(rf"(?:{either(d['asks'])})(?: |$)")
@@ -144,10 +157,26 @@ class Words:
         m = self.back.search(said, first)
         return said[first:m.start() if m and m.start() > first else None], first
 
+    def bare(self, said):
+        """Without the politeness, and without its name in front."""
+        return self.peel(self.hail.sub("", said))[0]
+
+    def uncalled(self, text):
+        """What he wants, without the name in front that he calls it by: "Hey TerpPilot, YouTube öffnen". Nothing if there is no such name, or if it may be the thing he talks about: "TerpPilot aktualisieren"."""
+        said, where = flat(text)
+        m = self.hail.match(said)
+        if not m or m.end() >= len(said):
+            return ""
+        a, b, left = *m.span("name"), where[m.end()]
+        marked, greeted = text[where[b - 1] + 1:left].strip(), m["hey"] and not text[where[a - 2] + 1:where[a]].strip()
+        return text[left:] if marked or greeted or self.orders.match(said, m.end()) else ""
+
     def command(self, text):
         """The English command for one of this language, or nothing. "Drück bitte auf Teilen" is one too: if the words are none as they stand, then perhaps without the politeness in the middle."""
         if len(text) > 1000:                    # a whole letter pasted in is no command, and looking at every part of it took seconds
             return None
+        if (left := self.uncalled(text)) and (done := self.command(left)):
+            return done
         done = self.exactly(text)
         if not done:
             said, where = flat(text)
@@ -217,7 +246,7 @@ class Words:
         out = []
         for part in ENDS.split(tidy(text).strip()):
             said, where = flat(part)
-            if not said or not self.front.sub("", said + " ").strip():
+            if not said or self.hail.fullmatch(said) or not self.front.sub("", said + " ").strip():
                 continue
             at = 0
             for m in self.then.finditer(said):
@@ -323,16 +352,23 @@ WENT_WRONG = re.compile(rf"\b(?:{either(p for d in ALL.values() for x in d.get('
 
 # ---- stop, yes and no ------------------------------------------------------
 STOPS = {plain(x) for d in ALL.values() for x in d["stop"]}
+CALLS = {plain(x) for d in ALL.values() for x in d.get("calls", [])}
 
 
 def stops(text):
-    """The stop of every language works in every language."""
-    said = plain(text)
-    if said in STOPS or code == "en":
+    """The stop of every language works in every language, with its name in front or behind as well."""
+    cut = re.sub(rf"(?i)\b(?:{NAME})\b", " , ", text)           # as good as a mark: "Hey TerpPilot stopp", "Não TerpPilot, para"
+    said = plain(cut)
+    if said in STOPS or code == "en" and cut == text:
         return said in STOPS
-    *front, last = [plain(p) for p in re.split(r"[,.;:!\u2026\u2014]+", text) if plain(p)] or [""]        # "Nein, stopp!". Without a mark "não para" is "don't stop"
+    *front, last = [plain(p) for p in re.split(r"[,.;:!\u2026\u2014]+", cut) if plain(p)] or [""]        # "Nein, stopp!". Without a mark "não para" is "don't stop"
+    if code == "en":
+        return last in STOPS and CALLS.issuperset(front)
     w = known(code)
-    return w.peel(said)[0] in STOPS or bool(front) and w.peel(last)[0] in STOPS and all(map(w.nay.fullmatch, front))
+    once = lambda x: re.sub(r"^(\S.*?)(?: \1)+$", r"\1", x)             # "para para para"
+    ends = lambda x: not STOPS.isdisjoint(map(once, (w.peel(x)[0], w.peel(w.between.sub("", x))[0])))         # "hör bitte auf"
+    said, last = w.sounds.sub("", said), w.sounds.sub("", last)         # "äh stopp"
+    return ends(said) or ends(last) and all(map(w.nay.fullmatch, front))
 
 
 def verdict(text):
@@ -340,7 +376,8 @@ def verdict(text):
     said = plain(text) if code != "en" else ""
     if not said or len(said.split()) > 8:
         return None
-    w = known(code)
+    w, text = known(code), spared(text)
+    said = plain(text)
     if w.no.search(said):
         return False
     return True if w.yes.fullmatch(said) and not w.join.fullmatch(said.split()[-1]) and "?" not in text else None      # "¿Sí?" is a question, and "sí, y" is not over
@@ -369,7 +406,7 @@ def puts(said, label, need, own="", question=""):
 def through(text):
     """Has he done his part, while a request waits for him? "Weiter" and "c'est bon" are that only then."""
     said = plain(text) if code != "en" else ""
-    return bool(said) and not {said, known(code).peel(said)[0]}.isdisjoint(known(code).through)
+    return bool(said) and not {said, known(code).bare(said)}.isdisjoint(known(code).through)
 
 
 def put(said, question, about):
@@ -379,7 +416,35 @@ def put(said, question, about):
 
 
 def only_answer(text):
-    return code != "en" and bool(known(code).answer.fullmatch(plain(text)))
+    return code != "en" and (bool(known(code).answer.fullmatch(plain(text))) or verdict(text) is True)
+
+
+def spared(text):
+    """Without what has a no in it and is none, at the end: "ja, warum nicht", "sí, ¿por qué no?". What is left says whether that is a yes."""
+    if code == "en":
+        return text
+    whole = tidy(text)
+    said, where = flat(whole)
+    m = known(code).agrees.search(said)
+    at = where[m.start() + said[m.start()].isspace()] if m else 0
+    return text if not m or re.search(r"[.?!]", whole[at:].rstrip(" .?!")) else whole[:at]
+
+
+def instead(part, begins=False):
+    """What he says behind a no, up to the next mark: does it name something else, or ask for it? "das andere", "ich meinte die andere", "an Anna", "öffne nur den Ordner". begins: its first word has a capital anyway."""
+    if code == "en":
+        return False
+    w, said = known(code), plain(part)
+    for front in (w.front, w.nope, w.sounds) * 2:
+        said = said[m.end():].strip() if (m := front.match(said)) else said
+    if not said or w.sounds.fullmatch(said + " ") or only_answer(part):
+        return False
+    m = w.instead.match(said)                   # "lieber die blaue", but not "lieber nicht"
+    if w.no.search(said[m.end():] if m else said):
+        return False
+    here = tidy(part).split()[-len(said.split()):]
+    name = len(here) < 4 and any(x[:1].isupper() for x in (here[1:] if begins else here[:2]))         # "ad Anna", "Freitag"
+    return bool(m or not w.tells.match(said) and (w.orders.match(said) or w.the.match(said) or name))
 
 
 # ---- how a sentence is meant -----------------------------------------------
@@ -389,7 +454,7 @@ def has(kind, text):
         return False
     w, said = known(code), plain(text)
     rule = getattr(w, kind)
-    return bool(rule.fullmatch(said) if kind == "nothing" else rule.match(w.peel(said)[0]) if kind in ("orders", "tells") else rule.search(said))
+    return bool(rule.fullmatch(said) if kind == "nothing" else rule.match(w.bare(said)) if kind in ("orders", "tells") else rule.search(said))
 
 
 def has_order(text):
@@ -401,7 +466,7 @@ def edits(text):
     if code == "en" or not ALL[code].get("edits"):
         return False
     w = known(code)
-    return bool(re.match(rf"(?:{either(x for p in ALL[code]['edits'] for x in spread(tidy(p)))})(?: |$)", w.peel(plain(text))[0]))
+    return bool(re.match(rf"(?:{either(x for p in ALL[code]['edits'] for x in spread(tidy(p)))})(?: |$)", w.bare(plain(text))))
 
 
 def wrong(text):
@@ -421,6 +486,41 @@ def brings(name, text):
     rule = known(code).brings.get(name) if code != "en" else None
     m = rule and rule.search(plain(text))
     return len(m[0]) if m else 0
+
+
+@functools.lru_cache(None)
+def wanting(of, kind):
+    """One list of [xx.wants] as a rule."""
+    bits = {"...": ".*", "*": r"\w*", "{n}": rf"(?:\d+|{either(w for w, n in known(of).numbers.items() if n != 1)})"}         # without "un" and "eine": those are articles as well
+    ways = (p for x in ALL[of].get("wants", {}).get(kind, ()) for p in spread(tidy(x)))
+    ways = ["".join(bits.get(b) or re.sub(r"\S+", lambda m: re.escape(fold(m[0])), b) for b in re.split(r"(\.\.\.|\*|\{n\})", p)) for p in ways]
+    return re.compile(rf"\b(?:{'|'.join(ways) or '(?!)'})\b")
+
+
+def wants(kind, text):
+    """Did he ask for a routine, a watcher or a schedule in the language in force? ASKED in habits.py is the English of it."""
+    return code != "en" and bool(wanting(code, kind).search(wanting(code, "not").sub(" ", plain(text))))
+
+
+def only_told(text):
+    """"Sag mir die Uhrzeit": the only word for a watcher in it is one that every question can have. "Sag mir, wenn ..." says what is to happen."""
+    if code == "en":
+        return False
+    left = wanting(code, "told").sub(" ", plain(text))
+    return left != plain(text) and not wants("watch", left) and not wanting(code, "event").search(left)
+
+
+@functools.lru_cache(None)
+def listed(of, table):
+    return {plain(p): name for name, ways in ALL[of].get(table, {}).items() for x in ways for p in spread(tidy(x))}
+
+
+def named(table, text):
+    """Which list of this table has these words, all of them: "noch ein Tipp" is "hint" in [de.quiz]."""
+    if code == "en":
+        return None
+    said = plain(text)
+    return listed(code, table).get(said) or listed(code, table).get(known(code).bare(said))
 
 
 # ---- what it says ----------------------------------------------------------
