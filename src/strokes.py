@@ -900,40 +900,45 @@ class Page(tuple):
             out[max(0, b - y0):max(0, y - y0), max(0, a - x0):max(0, x - x0)] = False
         return out
 
+    def across(self, image):
+        """The same height from one side of the window to the other: what Paint puts beside the page has to be noticed too."""
+        out = Page((0, self[1], image.shape[1], self[3]))
+        out.over = self.over
+        return out
+
 
 def sheet_of(image, box, over=()):
     """The page inside this part of the window. White says where it is, but not where it ends: a picture may fill it from edge to edge.
     So on each side it goes on until Paint's own surroundings begin, or the view ends. Those are flat and nearly white, but not quite; in a dark Paint nearly black.
-    over: where its sliders are. They can hide the side of the page, and then it shows above and below them. Whatever is pasted goes to the real corner."""
+    over: where its sliders are. They can lie on the side of the page, and what is behind them does not count. Whatever is pasted goes to the real corner."""
     a, b, x, y = (max(0, round(v)) for v in box)
     part = image[b:y, a:x]
     white = (part > 252).all(2)
     if not white.any():
         raise Trouble("I do not see a white page in Paint")
-    rows, beside = white.mean(1), np.ones(len(part), bool)
-    rows = np.flatnonzero(rows > .5 * rows.max())
-    for _, top, _, end in over:
-        beside[max(0, top - b):max(0, end - b)] = False
-    if np.count_nonzero(beside[rows[0]:rows[-1] + 1]) < 8:
-        beside[:] = True                        # they reach from top to bottom
-    columns = white[beside].mean(0)
-    columns = np.flatnonzero(columns > .5 * columns.max())
+    whole = Page((a, b, a + part.shape[1], b + part.shape[0]))
+    whole.over = tuple(over)
+    seen = whole.free()
+    rows, columns = white.mean(1), (white & seen).sum(0) / np.maximum(seen.sum(0), 1)
+    rows, columns = np.flatnonzero(rows > .5 * rows.max()), np.flatnonzero(columns > .5 * columns.max())
     x0, y0, x1, y1 = int(columns[0]), int(rows[0]), int(columns[-1]) + 1, int(rows[-1]) + 1
     rim = np.concatenate([lines.reshape(-1, 3) for lines in (part[3:4], part[-4:-3], part[:, 3:4], part[:, -4:-3])])
     tone, near = np.median(rim, 0), 8
     if tone.min() > 252 or (np.abs(rim - tone) <= near).all(1).mean() < .75:                    # it is not all around the page. But it looks much like Paint's toolbar
         tone, near = np.median((image[:b] if b else image)[::4, ::4], (0, 1)), 40
+    part = np.where(seen[..., None], part, np.nan).astype(np.float32) if over else part
 
     def edge(lines):
         """How many of these lines, from the edge of the view to where the white begins, are not the page."""
-        middle = np.median(lines, 1)
-        flat = (np.abs(lines - middle[:, None]) <= 8).all(2).mean(1) > .7
+        known = ~np.isnan(lines[..., 0])
+        middle = np.array([np.median(line[k], 0) if k.any() else (255, 255, 255) for line, k in zip(lines, known)]).reshape(-1, 3)         # nothing of it can be seen: that says nothing
+        flat = ((np.abs(lines - middle[:, None]) <= 8).all(2) & known).sum(1) > .7 * known.sum(1)
         around = np.flatnonzero(flat & (middle.min(1) <= 252) & (np.abs(middle - tone).max(1) <= near) & (np.ptp(middle - tone, 1) <= 30))
         out = int(around[-1]) + 1 if len(around) else 0
         return out if len(lines) - out > 8 else len(lines)                  # a thin rim is Paint's too, and nothing is ever drawn that near to it
-    side = part[y0:y1][beside[y0:y1]][::3 if beside.all() else 1]
-    page = Page((a + edge(side[:, :x0].swapaxes(0, 1)), b + edge(part[:y0, x0:x1:3]),
-                 a + part.shape[1] - edge(side[:, :x1 - 1:-1].swapaxes(0, 1)), b + part.shape[0] - edge(part[:y1 - 1:-1, x0:x1:3])))
+    left, right = edge(part[y0:y1:3, :x0].swapaxes(0, 1)), part.shape[1] - edge(part[y0:y1:3, :x1 - 1:-1].swapaxes(0, 1))
+    sure = np.flatnonzero((white & seen).sum(0) >= 8) if over else [left, right - 1]        # something light grey at the side looks like what is around the page. White above or below it settles that
+    page = Page((a + min(left, int(sure[0])), b + edge(part[:y0, x0:x1:3]), a + max(right, int(sure[-1]) + 1), b + part.shape[0] - edge(part[:y1 - 1:-1, x0:x1:3])))
     page.over = tuple(over)
     return page
 
@@ -1723,7 +1728,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             ask = scene.PICTURE % dict(what=json.dumps(what, ensure_ascii=False), W=units[0], H=units[1]) + PAPER
             self.writing = over
             threading.Thread(target=self.write_picture, args=(ask, coming, over), daemon=True).start()
-        first, drawn, home, ours = None, 0, True, None
+        first, drawn, home, ours, beside = None, 0, True, None, False
         try:
             while True:
                 try:
@@ -1750,6 +1755,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 if any(p["k"] in ("ink", "text") for g_ in groups for p in g_["parts"]):
                     png = painted(groups, size)
                     image, home = self.lay(h, png, image, page, much, ours if home else None)
+                    beside = beside or not home
                     drawn, ink_ = drawn + 1, self.shown(png, page, much)[..., 3]
                     ours = ink_ if ours is None else np.maximum(ours, ink_)
                     if not (home or bare):
@@ -1758,6 +1764,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             self.quiet()                        # whatever ended it, nobody reads on
             if drawn:                           # also when he said stop: what is there can still be taken back
                 self.let_go(window)
+                page = page.across(image) if beside else page
                 last = self.still(h, page)
                 among = ours if home and self.other(last, first, page, but=ours) > 40 else None            # he may have drawn too, in between
                 self.pages = self.pages[-9:] + [(window, drawn, page, first, last, among)]
@@ -1894,6 +1901,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         if not u.IsWindowEnabled(w.HWND(h)):
             raise Trouble("Paint is asking something right now; that has to be answered first")
         x0, y0, x1, y1 = page
+        across = page.across(before)
         pens = np.array([[int(v[n:n + 2], 16) for n in (5, 3, 1)] for v in INK.values()])
         inked = lambda some: (np.abs(some[:, None].astype(np.int16) - pens) <= 24).all(2).any(1)           # which of these pixels have the colour of a pen
         dark = lambda image: np.pad(image[y0:y1, x0:x1].min(2) < 200, 2)
@@ -1920,11 +1928,11 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                 now = picture(h)[0]
                 if now.shape != before.shape:
                     raise Trouble("Paint's window changed its size while I was drawing")
-                if self.other(now, before, page) > 40:          # not all that moves is the drawing, and his things may be back on the clipboard only when Paint has taken it
+                if self.other(now, before, across) > 40:          # not all that moves is the drawing, and his things may be back on the clipboard only when Paint has taken it
                     if home(now):
                         return now, True
-                    fresh = np.abs(now[y0:y1, x0:x1].astype(np.int16) - before[y0:y1, x0:x1]).max(2) > 60
-                    if inked(now[y0:y1, x0:x1][fresh]).sum() > .3 * len(ys):
+                    fresh = (np.abs(now[y0:y1].astype(np.int16) - before[y0:y1]).max(2) > 60) & across.free()
+                    if inked(now[y0:y1][fresh]).sum() > .3 * len(ys):
                         lost = lost or time.perf_counter()
                         if time.perf_counter() - lost > .3:
                             return now, False
