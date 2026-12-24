@@ -212,10 +212,19 @@ def second():
         got = looked(goal, click(i), put(i, "5"), window=SimpleWin(*what)); check(f"a table is still asked about when {why}: {goal}", got[1:] and str(got[1]).startswith("ask: "), got)
     got = looked("Set the stock to 5", click(8), put(8, "5"), window=SimpleWin(*shop)); check("and he is asked with the names that stand in the rows", got[1:] == ["ask: Which one: Honey, or Tea set, or Rice?"], got)
     got = looked("The rice is on shelf C2 now", click(10), put(10, "C2"), window=SimpleWin(*shop)); check("another row may have that already which is to be written", got == [click(10), put(10, "C2")], got)
-    w = SimpleWin(*shop); G = small.Guard(lambda: "Set the stock of the honey to 14", stop=pilot.Stop); G.step(dict(do="look"), w)
-    for n, line in enumerate((("Honey", "C2", "17"), ("Rice", "D1", "31"), ("Tea set", "B1", "24"))):
-        for k, v in enumerate(line): w.rows[list(w.rows)[3 + 3 * n + k]]["value"] = v
-    G.step(click(8), w); check("a table that was sorted meanwhile: the row that lies there now is not the honey, and he is asked", len(G.twins) == 3, G.twins)
+    ids, honey = list(SimpleWin(*shop).rows), "Set the stock of the honey to 14"; moved = {ids[3 + 3 * n + k]: dict(value=v) for n, line in enumerate((("Tea set", "B1", "24"), ("Rice", "D1", "31"), ("Honey", "C2", "17"))) for k, v in enumerate(line)}
+    got = looked(honey, click(8), put(8, "14"), window=SimpleWin(*shop)); check("a table that stays as it is: the honey is changed", got == [click(8), put(8, "14")], got)
+    got = looked(honey, click(8), put(8, "14"), window=SimpleWin(*shop), now=moved); check("  and one that was sorted meanwhile, which was not seen yet: another row lies there now, and he is asked", got[1:] == ["ask: Which one: Rice, or Tea set, or Honey?"], got)
+    w = SimpleWin(*shop); G = small.Guard(lambda: honey, stop=pilot.Stop); Win.now = {}; G.step(click(8), w); Win.now = moved
+    for step in (put(8, "14"), dict(do="type", text="14"), dict(do="key", keys="delete")):
+        try: got = G.step(dict(step), w)
+        except pilot.Stop as e: got = str(e)
+        check(f"  also when it is sorted between the click and this: {step['do']}", "have changed" in str(got), got)
+    w = SimpleWin(*shop); G = small.Guard(lambda: honey, stop=pilot.Stop); Win.now = {}; G.step(click(8), w); G.step(put(8, "14"), w); Win.now = moved; got = G.step(dict(do="key", keys="ctrl+s"), w); check("  but saving what was written goes on when that alone has sorted it", got is True, got); Win.now = {}
+    teas = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Tea", "B1", "24"), ("Tea set", "C2", "17"), ("Rice", "D1", "31")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
+    got = looked("Set the stock of the tea to 14", click(8), put(8, "14"), window=SimpleWin(*teas)); check('the word "set" does not make the tea a tea set', str(got[1]).startswith("ask: "), got)
+    for i in (5, 11):
+        got = looked(honey, click(i), put(i, "14"), window=SimpleWin(*table[:3], *[("DataItem", f"{x} Row {n}", v) for both in ((("Rice", "D1", "31"), ("Tea", "B1", "24")), (("Honey", "C2", "17"), ("Cocoa", "B1", "24"))) for n, line in enumerate(both, 1) for x, v in zip(("Item", "Shelf", "In stock"), line)])); check(f"two tables with the same headings are not mixed up: {i}", str(got[1]).startswith("ask: "), got)
     got = looked("Item 3 has honey and its stock is 14", click(8), window=SimpleWin(*shop)); check("a number behind another heading is a row, and it is told so", got[0].startswith("stop: ") and "Row 3" in got[0], got)
     twice = table[:3] + [("DataItem", f"{x} Row {n}", v) for n, line in enumerate((("Honey", "B1", "24"), ("Honey", "C2", "17")), 1) for x, v in zip(("Item", "Shelf", "In stock"), line)]
     got = looked("Set the stock of the honey to 5", click(8), put(8, "5"), window=SimpleWin(*twice)); check("  but with the names of the cells when the rows are called the same", got[1:] == ["ask: Which one: In stock Row 1, or In stock Row 2?"], got)

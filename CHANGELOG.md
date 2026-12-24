@@ -11,6 +11,7 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 ### Fixed
 
 - **With a model at home, a change in a table no longer ends in "Which one: In stock Row 1, or In stock Row 2?"** TerpPilot asks when what you said fits several rows. In a table it compared your words with the names of the cells, and those only say the column and the number of the row. So one word that is also a column, such as "take them off the stock", fitted every cell of it, and the job ended with that question, although the model had the right one. Now, when you call a row by its name in a plain sentence, it goes on. And when it does ask, it says what stands in the rows: "Which one: Honey, or Tea set?" Try "The rice is on shelf A3 now" with a table open.
+- **A cell of a table that is open for typing keeps what TerpPilot writes into it.** It wrote into the box that opens in the cell, and many tables keep that only after enter. So it could say "done" while the table still had the old number.
 
 ### Known gaps
 
