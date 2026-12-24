@@ -2971,11 +2971,11 @@ class TerpPilot:
                 getattr(self.brain, "drop", bool)()
             put(steps.add(text))
 
-        more, sheet = {}, self.sheet
-        if sheet and sheet != self.pictured:        # never the same picture twice
-            more = dict(picture=sheet[2].drawn(self.window.painted))
-        self.sent += len(prompt) + 6000 * bool(more)        # how much the brain has been told so far; long memories are slow
         try:
+            more, sheet = {}, self.sheet
+            if sheet and sheet != self.pictured:        # never the same picture twice
+                more = dict(picture=sheet[2].drawn(self.window.painted))
+            self.sent += len(prompt) + 6000 * bool(more)        # how much the brain has been told so far; long memories are slow
             with self.busy:             # one answer after the other: the old one ends first, and with some brains it runs on to its end
                 with self.posing:
                     if getattr(lines, "unwanted", False):
@@ -2990,7 +2990,8 @@ class TerpPilot:
                     getattr(self.brain, "wrote", str)("\n".join(self.written(s) for s in steps.all if not str(s.get("do")).startswith("unreadable")))
             lines.put(("end", len(steps.all)))
         except Exception as e:
-            self.shown = self.pictured = None       # a question that broke off is not in its memory
+            if self.posed is lines:
+                self.shown = self.pictured = None       # a question that broke off is not in its memory
             lines.put(("error", e))
         finally:
             steps.cut()
