@@ -2,7 +2,9 @@
 
 Everything here is done and then read back by this program, so "done" is a fact and not a guess.
 """
+import concurrent.futures
 import ctypes
+import itertools
 import json
 import os
 import queue
@@ -80,8 +82,35 @@ def aside(path):
 class Player:
     """A warm helper that talks to Windows' own media controls, so it works for Spotify, YouTube and anything else that plays."""
 
+    REST = 60                                   # seconds it is left alone after it gave no answer, by whoever only wants to know
+
     def __init__(self):
         self.p, self.lock, self.lines = None, threading.Lock(), None
+        self.silent, self.door, self.look = None, threading.Lock(), None         # when it last gave no answer; the look that is under way
+
+    def quiet(self):
+        """Did Windows not answer a moment ago? Then it is no use to wait for it again."""
+        return self.silent is not None and time.monotonic() - self.silent < self.REST
+
+    def glance(self, wait=.4):
+        """What is playing, for somebody who has better things to do than wait for it: nothing, if it is not there at once. The look goes on, and the next one is quick."""
+        if self.quiet():
+            return {}
+        with self.door:
+            if self.look is None or self.look.done():
+                self.look = look = concurrent.futures.Future()
+
+                def see():
+                    try:
+                        look.set_result(self.ask("now"))
+                    except Exception as e:
+                        look.set_exception(e)
+                threading.Thread(target=see, daemon=True).start()
+            look = self.look
+        try:
+            return dict(look.result(wait))
+        except Exception:                       # not there yet, or not at all
+            return {}
 
     def ask(self, what, wait=5):
         with self.lock:
@@ -91,15 +120,17 @@ class Player:
                                            str(Path(__file__).with_name("player.ps1"))], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                           stderr=subprocess.DEVNULL, creationflags=0x08000000)
                 self.lines = lines = queue.Queue()
-                threading.Thread(target=lambda out=self.p.stdout: [lines.put(x) for x in out], daemon=True).start()
+                threading.Thread(target=lambda out=self.p.stdout: [lines.put(x) for x in itertools.chain(iter(out.readline, b""), [None])], daemon=True).start()          # None: it has ended, and nobody has to wait for it
                 wait += 8
             try:
                 self.p.stdin.write(what.encode() + b"\n")
                 self.p.stdin.flush()
                 r = json.loads(self.lines.get(timeout=wait))
-            except (OSError, ValueError, queue.Empty):
+            except (OSError, ValueError, TypeError, queue.Empty):
                 self.p.kill()
+                self.silent = time.monotonic()
                 raise Trouble("Windows' media controls did not answer")
+            self.silent = time.monotonic() if r.get("why") == "no answer" else None
         if not r.pop("ok"):
             raise Trouble(r.get("why") or "that did not work")
         return r
@@ -115,7 +146,7 @@ player = Player()
 def playing():
     """What is playing: dict(title, by, playing), or nothing."""
     try:
-        return player.ask("now")
+        return {} if player.quiet() else player.ask("now")
     except Trouble:
         return {}
 

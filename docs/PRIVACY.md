@@ -84,6 +84,7 @@ Plain files in the `data` folder, for you to open, change or delete.
 | `media.json` | Names of the clips it made, and old names of files it renamed | deletes it, not the clips |
 | `papers.db` | A copy of the text of your documents, so that a question about them finds its page. Made the first time you ask one, from the usual folders. Card numbers and keys are left out, and files and folders called after passwords, or on your private list, are not read | deletes it, not the documents |
 | `system.json` | Your saved window layouts with the titles of the windows in them, and what was last moved, renamed or binned, so that it can be put back | deletes it |
+| `trouble.txt` | When the bar itself misbehaves, such as a click that does not reach it: the time, what it was, and where the mouse was from the bar. At most 200 lines, nothing about other windows | deletes it |
 | `winget.txt` | What Windows' package manager wrote while it installed, updated or removed the last program. The next one overwrites it | deletes it |
 | `weather.json` | Your town and its position, if you told it for the weather, and that you know where the weather comes from | deletes it |
 | `menus/` | What is in the menus of your apps, with the window's title as file name. **Deleted after 30 days** | deletes it |

@@ -4,15 +4,25 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.2
 
-One repair, for the first releases of Python 3.11.
+Repairs. The bar could stop taking clicks, and many requests waited 13 seconds for nothing.
 
 ### Fixed
 
-- **Your own papers work with the first releases of Python 3.11 as well.** They come with an older SQLite, and every question about your documents ended in an error. What is deleted or changed still leaves nothing in the copy. Try this: "What does my lease say about pets?"
+- **No more waiting for Windows to say what is playing.** Before every request that needs thought, TerpPilot asked Windows which song or video is on. On a PC where that part of Windows hangs, it waited 13 seconds, every time. Now it waits less than half a second, carries on without it, and leaves it alone for a minute.
+- **The bar takes your clicks again after a fault.** One error in the window of the bar could leave it frozen: you saw it, and mute and end did nothing. It now goes on after an error, notices a click that did not arrive, and repairs itself. What went wrong is written to `data/trouble.txt`, on your PC only.
+- **"Switched to it" is only said when you can see it.** Windows sometimes refuses to bring a window to the front. TerpPilot now lifts it over the others, and says so if that did not work either.
+- **Your own words are yours, also with Elgato's Wave Link.** Wave Link plays your microphone to a device that calls and recordings listen to. TerpPilot heard that as somebody else on this PC: a spoken yes needed a click, and some things you said were taken for a video and ignored. What only Wave Link plays now counts as you, and a video that plays as well is still known as one.
+- **Questions about your own documents work with the first releases of Python 3.11.** They come with an older SQLite, and every such question ended in an error. What you delete or change still leaves nothing in the copy.
 
 ### Known gaps
 
-- What earlier versions cannot do yet is listed below.
+- While Windows does not answer, TerpPilot does not know what is playing, and "pause" or "next song" can fail. Restarting the PC may help.
+- While another program records what the PC plays, like OBS, a spoken yes still needs a click with Wave Link.
+- Other mixers that play your microphone back, like Voicemeeter, have not been tried and are treated as before.
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) repaired Wave Link and the documents, and four of our tests that failed by chance.
 
 ## 0.4.1
 

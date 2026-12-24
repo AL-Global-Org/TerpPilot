@@ -33,7 +33,7 @@ addEventListener('DOMContentLoaded', () => {
   addEventListener('resize', look); addEventListener('transitionend', look); watch()
 
   let from = null, moving = false
-  const over = () => { if (moving) tell('drop'); if (from) tell('held', false); from = null; moving = false }
+  const over = () => { try { if (from && from.el && from.el.hasPointerCapture(from.id)) from.el.releasePointerCapture(from.id) } catch {} if (moving) tell('drop'); if (from) tell('held', false); from = null; moving = false }
   addEventListener('pointerdown', e => {
     if (e.button) return
     if (e.target.closest('input,textarea,[contenteditable]')) ipcRenderer.invoke('typing', true)        // he clicks back into a text box

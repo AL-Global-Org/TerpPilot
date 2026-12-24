@@ -159,7 +159,9 @@ class Desktop:
         return made
 
     def front_of(self, x):
-        self.hands.call("bring_to_front", pid=x["pid"], window_id=x["window_id"])
+        r = self.hands.call("bring_to_front", pid=x["pid"], window_id=x["window_id"]) or {}
+        if not r.get("ok", True) and not native.uncover(x["window_id"]):          # Windows may refuse, and then he sees nothing of it: that is not done
+            raise Stop(f"Windows kept another window in front of {x.get('app_name') or 'it'}")
         self.front = x["window_id"]
         return self.at(x)
 

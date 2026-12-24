@@ -379,7 +379,7 @@ class Session:
     # ---- the PC, timers, memory -------------------------------------------
     def around(self):
         """What the brain should know besides the windows."""
-        now, sound, lines = pc.playing(), pc.volume(), []
+        now, sound, lines = pc.player.glance(), pc.volume(), []            # every request waits for this, so never long
         now = {} if privacy.names.hides(title=now.get("title")) else now
         lines.append("Now: " + time.strftime(NOW))
         if now.get("title"):
@@ -2829,6 +2829,7 @@ class Server:
         self.window, self.wanted = None, None                  # the call window, and the size its page asks for
         self.others, self.latest = {}, {}                      # the other pages and what each is for; the newest state, for a page that opens late
         self.holds = None                       # the key for dictation, once it works
+        self.button = self.began = False         # the mouse: is it down, and did that begin over the bar
         self.shelled, self.signing, self.waits = False, set(), ""         # what it waits for, before there is a session
         self.first = {}                         # what the start has to know before it goes on, asked ahead: the question -> its answer on the way
         self.early = None                       # reminders that came while the session was still being made
@@ -3182,6 +3183,7 @@ class Server:
     async def other(self, ws, role):
         """The drawing windows, the panel and the Electron program itself."""
         self.others[ws] = role
+        beats = asyncio.create_task(self.beat(ws)) if role == "shell" else None         # kept in a name, or it might be cleared away while it runs
         if role == "panel":
             hears = await asyncio.get_running_loop().run_in_executor(None, self.other_ears)       # the first look loads the speech library, and that takes seconds
             await ws.send_json(dict(t="settings", **self.settings, tongues=tongue.choices(), wrong=tongue.WRONG, ears=hears, client=str(HERE / "terppilot.py")))
@@ -3205,13 +3207,50 @@ class Server:
             else:
                 self.asks(d)
         self.others.pop(ws, None)
+        beats and beats.cancel()
         if role == "shell":
             self.closed.set()
         return ws
 
+    def trouble(self, d):
+        """Something went wrong in the windows themselves. He only sees that a click does nothing, so what it was is written down: in the call that is open, and in a file that stays small."""
+        text = json.dumps({k: v for k, v in d.items() if k in ("t", "why", "window", "again", "state")}, ensure_ascii=False)[:600]
+        try:
+            if self.session:
+                self.session.log("note", text=text)
+            f = self.data / "trouble.txt"
+            old = f.read_text("utf-8").splitlines()[-199:] if f.exists() else []
+            f.write_text("\n".join([*old, time.strftime("%Y-%m-%d %H:%M:%S ") + text]) + "\n", "utf-8")
+        except (OSError, ValueError):
+            pass
+
+    async def beat(self, ws):
+        """The bar is reminded to look where the mouse is. It does that by itself all the time; should that ever stop, it goes on after three seconds and not never."""
+        while not ws.closed:
+            await asyncio.sleep(3)
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await ws.send_json(dict(t="shell", do="look"))
+
+    def pressed(self):
+        """Did a press of the mouse begin over the window of the bar? Then it is asked, once, whether it got there, and told when the button is up again. Holding is no new press: he may be dragging the bar.
+        Nothing is said or kept about clicks anywhere else."""
+        now, was = native.u.GetAsyncKeyState(1), self.button             # the highest bit: it is down; the lowest: it was pressed since the last look, so that a quick click counts as well
+        self.button = down = bool(now & 0x8000)
+        if was and not down and self.began:
+            self.began = False
+            self.push(t="shell", do="let-go")
+        h, r, p = (getattr(self, "windows", None) or {}).get("capsule"), native.w.RECT(), native.w.POINT()
+        if was or not now & 0x8001 or not h or not native.u.GetWindowRect(h, native.c.byref(r)) or not native.u.GetCursorPos(native.c.byref(p)):
+            return
+        if r.left <= p.x < r.right and r.top <= p.y < r.bottom:
+            self.began = down
+            self.push(t="shell", do="clicked", x=p.x, y=p.y)
+
     def asks(self, d):
         """What any page of the UI may ask for, besides the call."""
         s, kind = self.session, d["t"]
+        if kind in ("shell trouble", "shell crash"):
+            return self.trouble(d)
         if kind == "set":
             return self.set(**{k: v for k, v in d.items() if k != "t"})
         if kind == "panel":
@@ -3509,6 +3548,7 @@ def main(server=None, data=DATA, more=(), ready=None):
         def begin():
             try:
                 server.prepare(window.pid)
+                pc.player.glance(0)             # it takes a second to wake up, so now and not with his first request
                 server.push(t="key", **keys)
                 if ready:
                     threading.Thread(target=ready, args=(server,), daemon=True).start()
@@ -3518,7 +3558,9 @@ def main(server=None, data=DATA, more=(), ready=None):
         begin()
         full = None
         while window.poll() is None and not server.closed.is_set():
-            time.sleep(.2)
+            for _ in range(4):
+                time.sleep(.05)
+                server.shelled and server.pressed()
             if server.shelled and (now := film(full)) != full:       # over a film or a game the resting bar goes away
                 full = now
                 server.push(t="shell", do="full", box=now and now[1])

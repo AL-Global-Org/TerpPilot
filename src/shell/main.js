@@ -100,7 +100,7 @@ function corner(p) {
 }
 function put(a) {
   at = a
-  const b = { x: Math.round(a.x - STAGE.w / 2), y: Math.round(a.y + PAD - STAGE.h), width: STAGE.w, height: STAGE.h }, d = nearest(a)
+  const b = { x: Math.round(a.x - STAGE.w / 2) || 0, y: Math.round(a.y + PAD - STAGE.h) || 0, width: STAGE.w, height: STAGE.h }, d = nearest(a)
   if (screen.getDisplayMatching(b).id !== d.id) {           // most of the stage would hang over a screen above, and take on its scale
     const over = Math.max(0, d.bounds.y - PAD - b.y); b.y += over; b.height -= over
   }
@@ -140,22 +140,57 @@ function avoid(q) {
 }
 /* Clicks: Windows either gives the whole window the mouse or none of it. So the cursor is looked up, often when it is near and seldom when it is far:
    no mouse hook (that would sit in the path of every mouse move of every game), and a card that opens under a resting cursor works at once. */
-let looking = null
+let looking = null, looked = Date.now(), beat = 0, sure = 0, pressed = 0
 function look() {
   clearTimeout(looking)
   if (!capsule || capsule.isDestroyed()) return
+  let far = 960
+  try { far = feel() } catch (e) { odd('a look at the mouse failed: ' + (e.message || e)) } finally {       // whatever goes wrong in one look, the next one comes: without it every click would fall through the bar for good
+    looked = Date.now(); looking = setTimeout(look, clamp(far / 8 || 12, 12, 120))
+  }
+}
+/* What nobody can see from outside, for the log: once a minute for each kind */
+const told = {}
+function odd(why, times) {
+  const kind = why.slice(0, 24), c = screen.getCursorScreenPoint(), b = capsule && !capsule.isDestroyed() ? capsule.getBounds() : {}
+  if (Date.now() - (told[kind] || 0) < 60000) return
+  told[kind] = Date.now(); say({ t: 'shell trouble', why, again: times, state: { solid, held, drag: !!drag, force, parts: rects && rects.length, mouse: [c.x - b.x, c.y - b.y] } })
+}
+/* A press of the mouse began there, says Windows. If the page heard nothing of it, that is written down and the window told once more to take clicks. If the next one is lost as well, the window is taken away
+   and put back, which ends whatever still holds the mouse. Never while he holds or drags it: a press the page knows of is no lost one, however long it lasts. */
+let lost = 0
+function clicked(m) {
+  const at_ = Date.now(), p = screen.screenToDipPoint({ x: Math.round(m.x), y: Math.round(m.y) }), b = capsule.getBounds(), x = p.x - b.x, y = p.y - b.y
+  if (held || drag || !(rects || []).some(r => x > r.x + 3 && x < r.x + r.w - 3 && y > r.y + 3 && y < r.y + r.h - 3)) return
+  setTimeout(() => {
+    if (!capsule || capsule.isDestroyed()) return
+    if (held || drag || pressed > at_ - 700) { lost = 0; return }
+    odd('a click did not reach the bar', ++lost); force = null; sure = 0; capsule.setIgnoreMouseEvents(!solid)
+    if (lost > 1) { lost = 0; capsule.hide(); capsule.setIgnoreMouseEvents(true); solid = false; capsule.showInactive(); capsule.setAlwaysOnTop(true, 'screen-saver'); capsule.moveTop() }
+    look()
+  }, 350)
+}
+/* The button is up again, says Windows. The page tells it as well, and a little sooner; should it have missed that, the bar would hang on the mouse for good. */
+function letGo() {
+  setTimeout(() => {
+    if (!capsule || capsule.isDestroyed() || !held && !drag || Date.now() - pressed < 200) return
+    odd('the bar did not hear that the button was let go'); held = false; endDrag(); look()
+  }, 200)
+}
+function feel() {
   const c = cursor(), b = capsule.getBounds(), x = c.x - b.x, y = c.y - b.y
   let far = 0, want = force
   if (want === null) {
-    const parts = rects || [{ x: (b.width - box.w) / 2, y: b.height - PAD - box.h, w: box.w, h: box.h }]
+    const parts = rects ? rects.filter(r => r.w > 0 && r.h > 0) : [{ x: (b.width - box.w) / 2, y: b.height - PAD - box.h, w: box.w, h: box.h }]
     far = Math.min(...parts.map(r => Math.hypot(Math.max(r.x - x, 0, x - r.x - r.w), Math.max(r.y - y, 0, y - r.y - r.h))))
     want = far === 0 || held || !!drag
   }
+  if (want === solid && !held && !drag && Date.now() - sure > 700) { sure = Date.now(); capsule.setIgnoreMouseEvents(!want) }      // said again now and then: something else may have changed the window meanwhile
   if (want !== solid) {
-    solid = want; capsule.setIgnoreMouseEvents(!want)
+    solid = want; sure = Date.now(); capsule.setIgnoreMouseEvents(!want)
     capsule.webContents.sendInputEvent({ type: want ? 'mouseMove' : 'mouseLeave', x: Math.round(x), y: Math.round(y), globalX: Math.round(c.x), globalY: Math.round(c.y) })       // hover starts and ends with it, even when the mouse rests
   }
-  looking = setTimeout(look, clamp(far / 8, 12, 120))
+  return far
 }
 function endDrag() {
   if (!drag) return
@@ -265,7 +300,7 @@ const DO = {
     look()
   },
   solid: (w, m) => { if (w === capsule) { force = m; look() } },
-  held: (w, m) => { if (w === capsule) { held = m; look() } },
+  held: (w, m) => { if (w === capsule) { held = m; if (m) pressed = Date.now(); look() } },
   drag: w => {
     if (w !== capsule || drag) return
     clearInterval(glide); glide = null
@@ -289,6 +324,9 @@ const ORDER = {
  
   'open-panel': m => openPanel(m.page), 'close-panel': () => panel && panel.hide(),
   'capture': m => { captured = m.on !== false; for (const w of BrowserWindow.getAllWindows()) w.setContentProtection(!captured) },      // on: he can record it
+  'look': () => { if (looking && Date.now() - looked > 1500 && Date.now() - beat < 9000) odd('the bar had stopped looking for the mouse'); beat = Date.now(); if (looking) look() },           // from the program every few seconds, so that it cannot stay that way
+  'clicked': m => capsule && !capsule.isDestroyed() && clicked(m),
+  'let-go': letGo,
   'full': m => { film = m.box || null; full() },
   'reader': m => app.setAccessibilitySupportEnabled(!!m.on),        // beside a screen reader the pages tell Windows what is on them, without waiting to be found
   'avoid': m => avoid(m), 'avoid-end': () => avoid(null), 'quit': () => leave('asked')
@@ -346,6 +384,6 @@ Promise.all([secret, app.whenReady()]).then(([line]) => {
   let wait
   const changed = () => { clearTimeout(wait); wait = setTimeout(() => { if (leaving || !capsule) return; home = place(); block = null; settle(false); mend(); full() }, 300) }
   for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, changed)
-  if (TEST) require('./test/hooks.js')({ ORDER, DO, say, setCursor: f => { cursor = f }, win: n => n === 'capsule' ? capsule : n === 'panel' ? panel : overlays[+n.slice(8)]?.w, state: () => ({ solid, at, home, block, box, marks, menu: !!tray, silent: !!capsule?.webContents.isAudioMuted() }), changed })
+  if (TEST) require('./test/hooks.js')({ ORDER, DO, say, setCursor: f => { cursor = f }, stop: () => clearTimeout(looking), win: n => n === 'capsule' ? capsule : n === 'panel' ? panel : overlays[+n.slice(8)]?.w, state: () => ({ solid, held, drag: !!drag, at, home, block, box, marks, menu: !!tray, silent: !!capsule?.webContents.isAudioMuted() }), changed })
   setTimeout(openTray, 400)
 }).catch(e => { console.error(String(e)); app.exit(3) })

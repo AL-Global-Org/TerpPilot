@@ -34,6 +34,7 @@ FILES = [("calls", "call logs", True), ("agents.jsonl", "what other programs did
          ("learned", "how many of the first tips are done", False), ("hints.json", "which tips he has had", False), ("shell.json", "where the bar sits", False), ("port", "where other programs reach me on this PC, when the usual port was taken", False), ("shell-*", "the bar's own browser profile", False),
          ("window", "the same, without Electron", False), ("windows.json", "how your Windows settings were before I changed them", False), ("addons", "add-ons he put there", False)]
 FILES.append(("games.key", "the key with which your games tell me your numbers", True))
+FILES.append(("trouble.txt", "what went wrong in the window of the bar", True))
 
 # ---- secrets --------------------------------------------------------------
 BOX = re.compile(r"(?i)pass ?(?:word|code|phrase)|\bpin\b|\bcv[vc]2?\b|security code|card (?:number|no)|\botp\b|one[- ]time|verification code|(?:2fa|two[- ]factor|authenticat\w+|auth) code|"

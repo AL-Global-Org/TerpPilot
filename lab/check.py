@@ -85,6 +85,7 @@ TESTS.insert(20, "onair_test.py words")
 
 
 TESTS.append("ways_test.py")
+TESTS.append("player_test.py"); ELSEWHERE["pill"] = ELSEWHERE["front"] = "a hidden desktop"
 
 
 def files(top=TOP):

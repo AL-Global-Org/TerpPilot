@@ -27,6 +27,44 @@ def send(hwnd, message, a=0, b=0):
     return c.c_int(out.value & 0xFFFFFFFF).value
 
 
+def covered(hwnd):
+    """Is another window over a good part of this one? Not counted: what always stays on top, what the mouse goes through, and what Windows keeps but does not show."""
+    r, over, seen = w.RECT(), [], [False]
+    if not u.GetWindowRect(hwnd, c.byref(r)) or u.IsIconic(w.HWND(hwnd)) or not u.IsWindowVisible(w.HWND(hwnd)):
+        return True
+    size = max(1, (r.right - r.left) * (r.bottom - r.top))
+
+    def visit(h, _):                            # from the front to the back
+        if h == hwnd:
+            seen[0] = True
+            return False
+        q, hidden = w.RECT(), w.DWORD()
+        if u.IsWindowVisible(w.HWND(h)) and not u.IsIconic(w.HWND(h)) and not u.GetWindowLongW(w.HWND(h), -20) & 0x28 and u.GetWindowRect(h, c.byref(q)):
+            c.windll.dwmapi.DwmGetWindowAttribute(w.HWND(h), 14, c.byref(hidden), 4)
+            part = max(0, min(r.right, q.right) - max(r.left, q.left)) * max(0, min(r.bottom, q.bottom) - max(r.top, q.top))
+            if not hidden.value and part > .15 * size:
+                over.append(h)
+                return False
+        return True
+    u.EnumWindows(PROC(visit), 0)
+    return bool(over) or not seen[0]
+
+
+def uncover(hwnd):
+    """Windows did not let this window come to the front. Lift it over the others without the keyboard, and say whether he can see it now."""
+    end = time.perf_counter() + .6
+    if u.IsIconic(w.HWND(hwnd)):
+        u.ShowWindowAsync(w.HWND(hwnd), 9)
+    while covered(hwnd):
+        if time.perf_counter() > end:
+            return False
+        if not u.IsIconic(w.HWND(hwnd)) and not u.GetWindowLongW(w.HWND(hwnd), -20) & 8:
+            for where in (-1, -2):              # on top of all, and then an ordinary window again
+                u.SetWindowPos(w.HWND(hwnd), w.HWND(where), 0, 0, 0, 0, 0x4013)
+        time.sleep(.04)
+    return True
+
+
 def options(hwnd, rows):
     """Options of each native drop-down, read without opening it. Other kinds are left out."""
     boxes = {i: e["frame"] for i, e in rows.items() if e["role"] == "ComboBox" and e.get("frame")}

@@ -9,11 +9,13 @@ const pretend = some => {
   Object.assign(screen, { getAllDisplays: () => all, getPrimaryDisplay: () => all[0], dipToScreenRect: (_, r) => all.find(d => d.px && d.bounds === r)?.px || r, screenToDipRect: (_, r) => r,
     getDisplayNearestPoint: p => [...all].sort((a, b) => off(a, p) - off(b, p))[0], getDisplayMatching: r => [...all].sort((a, b) => shared(b, r) - shared(a, r))[0] })
 }
-module.exports = ({ ORDER, DO, say, setCursor, win, state, changed }) => {
+module.exports = ({ ORDER, DO, say, setCursor, stop, win, state, changed }) => {
   ORDER['test'] = async m => {
     let out = null
     try {
       if (m.cursor) setCursor(() => m.cursor)
+      if (m.fault) { let n = m.fault; setCursor(() => { if (n-- > 0) throw new Error('made for a test'); return m.then }) }
+      if (m.stop) stop()
       if (m.screens) pretend(m.screens)
       if (m.changed) changed()
       if (m.move) { setCursor(() => state().at); DO.drag(win('capsule')); setCursor(() => m.move); await new Promise(r => setTimeout(r, 60)); DO.drop(win('capsule')); setCursor(() => ({ x: -9999, y: -9999 })) }        // dragged there and let go
