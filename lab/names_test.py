@@ -1,69 +1,81 @@
-"""Is there really such a name? Every `file.name` and `Class.name` by which one part of the program uses another one. Python itself only notices when that line runs.
+"""Names, products and numbers, heard with and without knowing what is on the screen. Computer-made speech from files; no microphone.
 
-    python lab/names_test.py
+    python lab/names_test.py [large|small|tiny] [cpu] [show] [crowd] [tune|new|plain|other|newother]      the sentences are in lab/voice/names.txt
 """
-import ast, sys
+from here import LAB, ROOT, SCRATCH
+import re, statistics, subprocess, sys, time, wave
 from pathlib import Path
-sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import native
-DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+sys.path.insert(0, ROOT); sys.stdout.reconfigure(encoding="utf-8")
+import numpy as np
+import ears, likely, words
+OUT = Path(SCRATCH + "/names")
+SAME = [(r"\bdr\.? (?=\w)", "doctor "), (r"\$(\d+)(?!\d|\.\d)", r"\1 dollars"), (r"(\d):(\d\d)", r"\1 \2"), (r"(\d)(?:st|nd|rd|th)\b", r"\1"), (r"\bok\b", "okay"), (r"-", " "), (r"['’]s\b", "s"), (r"o'clock|:00\b", "")]
 
 
-def given(body):
-    """The names that these lines make."""
-    out = set()
-    for n in body:
-        for x in [n] if isinstance(n, DEFS) else ast.walk(n):
-            if isinstance(x, DEFS): out.add(x.name)
-            elif isinstance(x, (ast.Import, ast.ImportFrom)): out |= {(a.asname or a.name).split(".")[0] for a in x.names}
-            elif isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store): out.add(x.id)
+def sentences():
+    out, kind, seen = [], "", []
+    for line in Path(ROOT + "/lab/voice/names.txt").read_text("utf-8").splitlines():
+        if line.startswith("=="):
+            kind, *seen = [x.strip() for x in line[2:].split(" | ")]
+        elif line and line[0] != "#":
+            out.append((f"{kind}{len(out):03}", kind, line, seen))
     return out
 
 
-def missing(files):
-    """files: {name of the module: its text}. What is used and not there."""
-    trees, out = {m: ast.parse(t) for m, t in files.items()}, []
-    names = {m: given(t.body) | {"__file__", "__name__", "__doc__", "__dict__"} for m, t in trees.items()}
-    classes = {(m, n.name): n for m, t in trees.items() for n in t.body if isinstance(n, ast.ClassDef)}
-    own = {k: given(n.body) for k, n in classes.items()}
-    for m, t in trees.items():
-        for x in ast.walk(t):
-            if isinstance(x, ast.Global): names[m] |= set(x.names)
-            if isinstance(x, ast.Attribute) and isinstance(x.ctx, ast.Store) and isinstance(x.value, ast.Name) and x.value.id in names: names[x.value.id].add(x.attr)        # set from outside
-    for k, n in classes.items():
-        own[k] |= {x.attr for x in ast.walk(n) if isinstance(x, ast.Attribute) and isinstance(x.ctx, ast.Store) and isinstance(x.value, ast.Name) and x.value.id in ("self", "cls", n.name)}
-
-    def has(k, name):
-        if k not in classes or name in own[k] or name.startswith("__"):
-            return True
-        return any(not isinstance(b, ast.Name) or b.id != "object" and has(next((q for q in ((k[0], b.id), *classes) if q in classes and q[1] == b.id), None), name) for b in classes[k].bases)
-    for m, t in trees.items():
-        files_, parts = {}, {n.name: (m, n.name) for n in t.body if isinstance(n, ast.ClassDef)}
-        for x in ast.walk(t):
-            if isinstance(x, ast.Import): files_ |= {a.asname or a.name: a.name for a in x.names if a.name in trees}
-            if isinstance(x, ast.ImportFrom) and x.module in trees:
-                out += [f"{m}.py:{x.lineno} {x.module}.{a.name}" for a in x.names if a.name != "*" and a.name not in names[x.module]]
-                parts |= {a.asname or a.name: (x.module, a.name) for a in x.names if (x.module, a.name) in classes}
-
-        def look(n, hidden):
-            """hidden: what means something else in this function."""
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-                hidden = hidden | {a.arg for a in ast.walk(n.args) if isinstance(a, ast.arg)} | (set() if isinstance(n, ast.Lambda) else {y.id for y in ast.walk(n) if isinstance(y, ast.Name) and isinstance(y.ctx, ast.Store)})
-            elif isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-                hidden = hidden | {y.id for g in n.generators for y in ast.walk(g.target) if isinstance(y, ast.Name)}
-            if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load) and isinstance(n.value, ast.Name) and (v := n.value.id) not in hidden:
-                if not has(parts[v], n.attr) if v in parts else v in files_ and n.attr not in names[files_[v]]: out.append(f"{m}.py:{n.lineno} {v}.{n.attr}")
-            for x in ast.iter_child_nodes(n): look(x, hidden)
-        look(t, set())
-    return out
+def clips(all_):
+    """Two voices, each sentence once by each. Made again only when a sentence has changed."""
+    for voice in ("David", "Zira"):
+        at = OUT / voice; at.mkdir(parents=True, exist_ok=True); rows = "\n".join(f"{n}\t{t}" for n, _, t, _ in all_); listed = at / "lines.txt"
+        if not listed.exists() or listed.read_text("utf-8") != rows:
+            fresh = at / "new.txt"; fresh.write_text(rows, "utf-8")
+            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ROOT + "/lab/voice/say.ps1", "-Out", str(at), "-Lines", str(fresh), "-Voice", voice], check=True)
+            fresh.replace(listed)
+        for name, kind, text, seen in all_:
+            with wave.open(str(at / f"{name}.wav")) as f: a = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
+            loud = np.where(np.abs(a) > .01)[0]
+            yield voice, name, kind, text, seen, np.concatenate((np.zeros(4000, np.float32), a[loud[0]:loud[-1]], np.zeros(2000, np.float32)))
 
 
-made = dict(shop="PRICE = 3\nclass Till:\n    open = 1\n    def count(self): self.sum = 2\nclass Big(Till): pass\n",
-            street="import shop\nfrom shop import Till, Big\nshop.PRICE, Till.open, Big.sum, Big.count\ndef f(shop): return shop.colour\n")
-bad = [] if missing(made) == [] else ["it finds something where nothing is wrong"]
-made["street"] += "Big.QUIET\nshop.COST\nfrom shop import Bag\n"
-bad += [] if sorted(missing(made)) == ["street.py:5 Big.QUIET", "street.py:6 shop.COST", "street.py:7 shop.Bag"] else [f"it misses some: {missing(made)}"]
-ours = {p.stem: p.read_text("utf-8") for p in Path(native.__file__).resolve().parent.glob("*.py")}
-bad += missing(ours)
-for x in bad: print("FAIL", x)
-print(f"{len(ours)} files, " + (f"{len(bad)} names that are not there" if bad else "all good")); sys.exit(bool(bad))
+def even(text):
+    for wrong, right in SAME: text = re.sub(wrong, right, text.casefold().replace("’", "'"))
+    return words.numbers(text)
+
+
+def misses(said, got):
+    """How many words are wrong, left out or added. "Alphacalls" for "alpha calls" is right."""
+    a, b = even(said), even(got)
+    if "".join(a) == "".join(b): return 0
+    old = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        new = [i]
+        for j, y in enumerate(b, 1): new.append(min(old[j] + 1, new[j - 1] + 1, old[j - 1] + (x != y)))
+        old = new
+    return old[-1]
+
+
+def main():
+    use = next((a for a in sys.argv[1:] if a in ears.MODELS), "large"); device = "cpu" if "cpu" in sys.argv else "auto"; only = [a for a in sys.argv[1:] if a in ("tune", "new", "plain", "other", "newother")]
+    model, rng = ears.load(use, device), np.random.default_rng(7); print("model", use, model.model.device)
+    every = [x for x in clips(sentences()) if not only or x[2] in only]
+    if "crowd" in sys.argv:                     # everything that is on any of these screens, on one screen
+        every = [(*x[:4], [s for seen in dict.fromkeys(tuple(y[4]) for y in every) for s in seen], x[5]) for x in every]
+    ways = {"without": lambda a, seen: ears.read(model, a), "with": lambda a, seen: ears.read(model, a, likely.Likely(seen))}
+    total, alone, whole = {}, [], likely.Likely.mend
+
+    def timed(self, *what):                     # what the names cost, apart from the hearing itself
+        t = time.perf_counter(); got = whole(self, *what); alone.append(1000 * (time.perf_counter() - t)); return got
+    likely.Likely.mend = timed
+    for room, noise in (("quiet", .0005), ("fan", .006)):
+        for voice, name, kind, text, seen, a in every:
+            a = (a * .5 + rng.normal(0, noise, len(a))).astype(np.float32); row = {}
+            for way, hear in ways.items():
+                t = time.perf_counter(); got = hear(a, seen); took = 1000 * (time.perf_counter() - t); n = misses(text, got)
+                s = total.setdefault((kind, way), [0, 0, 0, 0, []]); s[0] += len(even(text)); s[1] += min(n, len(even(text))); s[2] += 1; s[3] += n == 0; s[4].append(took); row[way] = (n, got)
+            if "show" in sys.argv and any(n for n, _ in row.values()): print(f"  {room} {voice} | {text} -> " + " || ".join(f"{n} {g}" for n, g in row.values()))
+    for (kind, way), (n, bad, many, right, took) in sorted(total.items()):
+        print(f"{kind:6} {way:8} words right {100 * (n - bad) / n:5.1f}%  ({n - bad} of {n})   sentences {right} of {many}   middle {statistics.median(took):.0f} ms, slowest {max(took):.0f}")
+    alone.sort(); print(f"the names alone took {statistics.median(alone):.1f} ms in the middle, {alone[9 * len(alone) // 10]:.1f} ms or less in nine of ten")
+
+
+if __name__ == "__main__":
+    main()
