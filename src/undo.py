@@ -335,9 +335,10 @@ def on_pc(me, act, window, was):
         setting(me.host, "sound", "the volume", was, pc.volume, write, lambda a, b: a and b and abs(a[0] - b[0]) < 2 and a[1] == b[1])
     elif act in MEDIA:
         def play():
-            if act in ("play", "pause") and pc.playing().get("playing") not in (None, act == "play"):
+            import deck                         # here, because it needs the page, and the page needs this file
+            if act in ("play", "pause") and deck.playing(window) not in (None, act == "play"):
                 raise Gone("The music is as it was already.")
-            pc.media(MEDIA[act])
+            deck.media(MEDIA[act], window)
         past.add("sound", "the song before" if act in ("next", "previous") else "the music", play)
     elif window is None:
         pass

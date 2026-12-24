@@ -1,0 +1,136 @@
+"""Pause, play and next: which player they reach. First with stand-ins for the page and for Windows. Then, on a hidden desktop, on a page of its own in a Chrome of its own.
+
+    python lab/deck_test.py plain
+    python lab/aside.py lab/deck_test.py
+"""
+from here import LAB, ROOT, SCRATCH
+import os, sys
+sys.path.insert(0, str(ROOT)); sys.dont_write_bytecode = True; sys.stdout.reconfigure(encoding="utf-8")
+import deck, pc
+good, log, real = [], [], (deck.deck, deck.others, deck.skip, pc.media, pc.playing)
+SILENT = "Windows' media controls did not answer"
+
+
+def check(name, ok, why=""):
+    good.append(bool(ok)); print("PASS" if ok else "FAIL", name, "" if ok else why, flush=True)
+
+
+class Video:
+    """A video of a page. works: its button does something."""
+    def __init__(self, name, playing, works=True, there=True):
+        self.name, self.playing, self.works, self.there, self.window = name, playing, works, there, type("Window", (), dict(url=f"https://{name}.example/"))()
+    def look(self, fully=True): return self if self.there else None
+    def press(self, play):
+        log.append((self.name, "play" if play else "pause"))
+        if self.works: self.playing = play
+        return self.works
+
+
+class Music:
+    """What Windows knows: one player, or no answer at all."""
+    def __init__(self, playing=None): self.playing = playing
+    def media(self, act):
+        if self.playing is None: raise pc.Trouble(SILENT)
+        log.append(("music", act))
+        if act in ("play", "pause"): self.playing = act == "play"
+    def now(self): return {} if self.playing is None else dict(title="Slow river", by="Mara", playing=self.playing)
+
+
+def scene(front=None, far=(), music=None, skips=True):
+    """The windows as they are now. What was done before stays known."""
+    def skip(d, act):
+        if skips: log.append((d.name, act))
+        return skips
+    deck.deck, deck.others, deck.skip = lambda w: front, lambda w: iter(far), skip
+    m = Music(music); pc.media, pc.playing = m.media, m.now
+    return m
+
+
+def say(act):
+    log.clear()
+    try: deck.media(act, object()); return ""
+    except pc.Trouble as e: return str(e)
+
+
+def new(): deck.last = None, None
+
+
+def plain():
+    new(); v = Video("video", True); scene(v)
+    check("the video in front stops, although Windows does not answer", not say("pause") and log == [("video", "pause")], log)
+    check("it goes on", not say("play") and log == [("video", "play")] and v.playing, log)
+    check("play, while it plays: nothing is pressed", not say("play") and not log, log)
+    new(); v = Video("video", False); m = scene(v, music=True)
+    check("the video stands and music plays: the music stops", not say("pause") and log == [("music", "pause")], log)
+    check("and the music goes on, not the video", not say("play") and log == [("music", "play")] and not v.playing, log)
+    check("the next song is the music's", not say("next") and log == [("music", "next")], log)
+    v.playing = True; check("with the video playing, next is the video's", not say("next") and log == [("video", "next")], log)
+    new(); v = Video("video", True); scene(v, skips=False, music=True); check("a video that cannot skip leaves it to Windows", not say("next") and log == [("music", "next")], log)
+    new(); scene(Video("video", False)); check("next with the video standing and Windows silent: the video's", not say("next") and log == [("video", "next")], log)
+    new(); scene(); check("next with nothing there: it says so", say("next") == SILENT and not log, log)
+    new(); far = Video("far", True); scene(None, [far]); check("another window in front: the video that plays elsewhere stops", not say("pause") and log == [("far", "pause")], log)
+    check("and that one goes on", not say("play") and log == [("far", "play")] and far.playing, log)
+    new(); far = Video("far", True); scene(Video("video", False), [far]); check("the video in front stands already, another one plays: that one stops", not say("pause") and log == [("far", "pause")], log)
+    new(); some = [Video("one", True), Video("two", True), Video("three", False)]; scene(None, some); check("two play: both stop, the third is left alone", not say("pause") and log == [("one", "pause"), ("two", "pause")], log)
+    new(); far = Video("far", True); scene(None, [far]); say("pause"); far.there = False; check("its page is gone: play says that it cannot", say("play") == SILENT and not log, log)
+    new(); far = Video("far", True); scene(None, [far]); say("pause"); far.window.url = "https://other.example/"; check("another page is open there by now: nothing is pressed on it", say("play") == SILENT and not log, log)
+    new(); scene(Video("video", False)); check("it stands still already: no failure, nothing pressed", not say("pause") and not log, log)
+    new(); scene(); check("nothing plays anywhere: it says so", say("pause") == SILENT and say("play") == SILENT, log)
+    new(); scene(Video("video", True, works=False)); check("its button does nothing and Windows is silent: it says so", say("pause") == SILENT, log)
+    new(); scene(Video("video", True, works=False), music=True); check("its button does nothing: Windows does it", not say("pause") and log[-1] == ("music", "pause"), log)
+    # what "undo that" asks first: is it still as it was left
+    new(); v = Video("video", True); m = scene(v, music=True); say("pause"); check("undo looks at the video it stopped, not at the music", deck.playing(object()) is False)
+    v.playing = True; check("he let it go on himself: undo sees that", deck.playing(object()) is True)
+    new(); v = Video("video", False); m = scene(v, music=True); say("pause"); say("play"); check("after the music went on, undo looks at the music", deck.playing(object()) is True)
+    new(); scene(); check("nothing can be seen", deck.playing(object()) is None)
+
+
+PAGE = """<!doctype html><meta charset=utf-8><title>One - YouTube</title><input aria-label=Search><div id=p class="html5-video-player playing-mode"></div><p>text</p>
+<script>const $=i=>document.getElementById(i);let n=1,plays=true;window.S={log:[],keys:0};
+function draw(){$('p').innerHTML='<button id=play class="ytp-play-button ytp-button"></button>'+(location.search.includes('list')?'<a href="#n" id=next class="ytp-next-button ytp-button" aria-label="Next (SHIFT+n)">n</a>':'');name()}
+function name(){$('play').setAttribute('aria-label',(plays?'Pause':'Play')+' (k)');$('p').className='html5-video-player '+(plays?'playing-mode':'paused-mode')}
+function on(){n++;S.log.push('next');$('p').innerHTML='';setTimeout(()=>{document.title=['','One','Two','Three','Four','Five'][n]+' - YouTube';plays=true;draw()},400)}
+S.plays=()=>plays;S.set=x=>{plays=x;name()};S.away=ms=>{$('p').innerHTML='';setTimeout(draw,ms)};draw();
+document.onclick=e=>{const b=e.target.closest('#play,#next');if(!b)return;e.preventDefault();if(b.id=='next')return on();plays=!plays;S.log.push(plays?'play':'pause');name()};
+document.onkeydown=e=>{if(e.target.tagName!='INPUT'&&e.shiftKey&&e.key.toLowerCase()=='n')on();else if(e.target.tagName=='INPUT')S.keys++}</script>"""
+
+
+def on_a_page():
+    import http.server, shutil, threading, time
+    import guide_test as gt, lab_chrome as lc, page
+    from hands import Hands
+    deck.deck, deck.others, deck.skip, _, pc.playing = real; new()
+    def silent(act): raise pc.Trouble(SILENT)
+    pc.media = silent
+    class Web(http.server.BaseHTTPRequestHandler):
+        def do_GET(s):
+            body = PAGE.encode(); s.send_response(200); s.send_header("Content-Type", "text/html"); s.send_header("Content-Length", str(len(body))); s.end_headers(); s.wfile.write(body)
+        def log_message(s, *a): pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web); threading.Thread(target=server.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{server.server_port}"
+    deck.VIDEO = __import__("re").compile(r"127\.0\.0\.1:\d+/watch"); hands = Hands("decklab"); web = gt.Web(hands, base + "/watch?v=one"); js = web.js
+    def do(act, w):
+        t = time.perf_counter()
+        try: deck.media(act, w); why = ""
+        except pc.Trouble as e: why = str(e)
+        return why, f"{1000 * (time.perf_counter() - t):.0f} ms {why} {js('S.log')}"
+    try:
+        w = page.Page(hands, web.pid, web.hwnd, None, None); d = deck.deck(w); check("it sees the video and that it plays", d and d.playing)
+        others = deck.others; deck.others = lambda w: (x for x in others(w) if x.window.at["window_id"] == web.hwnd)
+        for act, plays in (("pause", False), ("play", True)) * 3:
+            why, note = do(act, w); check(f"{act}: the page did it", not why and js("S.plays()") is plays, note)
+        js("S.away(500)"); why, note = do("pause", w); check("while the player is drawn anew, it waits for it", not why and js("S.plays()") is False, note)
+        js("S.set(true);document.querySelector('input').focus()"); why, note = do("next", w); check("next by its key, with the cursor in the search box: no letter lands there", not why and js("document.title") == "Two - YouTube" and not js("S.keys"), note)
+        web.go(base + "/watch?v=one&list=1", 1); why, note = do("next", w); check("next by its link, once", not why and js("document.title") == "Two - YouTube" and js("S.log.filter(x=>x=='next').length") == 1, note)
+        deck.others = lambda w: iter(others(w)) if w else (x for x in others(w) if x.window.at["window_id"] == web.hwnd)
+        new(); why, note = do("pause", None); check("another window in front: found and stopped", not why and js("S.plays()") is False, note)
+        why, note = do("play", None); check("and it goes on", not why and js("S.plays()") is True, note)
+    except Exception:
+        import traceback; traceback.print_exc(); check("ran to the end", False)
+    finally:
+        lc.stop(); hands.close(); server.shutdown(); time.sleep(1); shutil.rmtree(lc.HOME, ignore_errors=True)
+
+
+plain()
+if "plain" not in sys.argv and os.environ.get("TERPPILOT_LAB"): on_a_page()
+elif "plain" not in sys.argv: print("The rest needs: python lab/aside.py lab/deck_test.py")
+print(f"{sum(good)} of {len(good)}" + ("" if all(good) else ", NOT GOOD")); sys.stdout.flush(); os._exit(not all(good))

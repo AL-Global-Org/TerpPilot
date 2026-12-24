@@ -2,6 +2,21 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.4
+
+Two things that went wrong in real use: a search that looked for the wrong words, and a pause that did nothing.
+
+### Fixed
+
+- **"Search rainy piano in the search bar and pick a song" searches for rainy piano.** The second "search", in "search bar", was taken for a new start, so it searched for "bar and pick a song". "Pick", "choose" and "select" now begin a second step like "play" and "open", and an "um" is no longer searched for.
+- **"Pause the video" works when Windows' media controls do not answer.** They stop on some PCs, and then nothing could be paused. Now the button of the video in front is pressed, and seen to have worked. With another window in front, it looks for the video that plays. "Play" works the same way, and going to the next video on YouTube does too.
+- **"Play" goes on with what "pause" stopped.** When the music was paused while a video stood still in front, the music goes on, and "next song" is the music's.
+
+### Known gaps
+
+- "Play" and "next song" for a player that is no web page, Spotify's own program for example, still need Windows' media controls.
+- Without them, a pause for a video in another window works on YouTube only.
+
 ## 0.4.3
 
 Written mostly by people who use it: better voices from your own graphics card, folders that open without a question, and both halves of a request get done.

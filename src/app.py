@@ -60,6 +60,7 @@ import page             # first: it sets up Windows' accessibility before anythi
 import access
 import chatgpt
 import choices
+import deck
 import dictate
 import effects
 import held
@@ -406,7 +407,7 @@ class Session:
         if act.replace("_", " ") in ("keep scrolling", "close tab", "back", "forward", "reload") and window is not None and (shut := gaming.closed(window.at["window_id"])):
             raise pc.Trouble(shut)
         if act in pc.MEDIA:
-            pc.media(act)
+            deck.media(act, window)
         elif act in pc.SOUND:
             slider = window.player() if step.get("of") != "pc" and hasattr(window, "player") else None
             window.loud(slider, act, step.get("to")) if slider else pc.sound(act, step.get("to"))     # with a video in front he means that one
