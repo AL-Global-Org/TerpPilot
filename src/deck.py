@@ -2,7 +2,9 @@
 
 Windows' controls know every player, but on some PCs they stop answering. A video that shows needs none of that: its own button is pressed, and seen to have worked.
 """
+import os
 import re
+import sys
 import threading
 import time
 
@@ -17,6 +19,7 @@ VIDEO = re.compile(r"youtube\.com/(?:watch|shorts/|live/)")
 TITLE = re.compile(r".\s-\sYouTube(?:\s-\s|$)")            # while a page is drawn anew its address can be missing
 PLAIN = re.compile(r"(?i)(play|pause)(?: video| \(k\)| \(space\))?")       # a site's own button, when it has just the one
 WINDOWS = "windows"
+TEST = os.path.basename(os.path.dirname(os.path.abspath(sys.argv[0]))) == "lab"      # a test never presses anything in a browser window that is not its own
 last = None, None                               # what was done last, play or pause, and by whom: Windows, or these videos. "Play" goes on with what "pause" stopped
 
 
@@ -76,7 +79,7 @@ def deck(window):
 
 def others(window):
     """The videos in the other browser windows, as far as they show."""
-    for hwnd, _, _ in native.titles():
+    for hwnd, _, _ in [] if TEST else native.titles():
         if window is not None and hwnd == window.at["window_id"] or not page.modern(hwnd) or native.u.IsIconic(hwnd) or page.privacy.names.shut(hwnd):
             continue
         try:

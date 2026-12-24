@@ -99,7 +99,7 @@ def on_a_page():
     import http.server, shutil, threading, time
     import guide_test as gt, lab_chrome as lc, page
     from hands import Hands
-    deck.deck, deck.others, deck.skip, _, pc.playing = real; new()
+    deck.deck, deck.others, deck.skip, _, pc.playing = real; new(); deck.TEST = False           # below it only gets this test's own window
     def silent(act): raise pc.Trouble(SILENT)
     pc.media = silent
     class Web(http.server.BaseHTTPRequestHandler):
