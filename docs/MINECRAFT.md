@@ -21,7 +21,7 @@ It joins a **private server on your own PC**, never one on the internet. It has 
 {"port": 25571, "version": "26.1.2", "parts": "C:/where/you/put/it/node_modules"}
 ```
 
-Start the server, join it yourself with Multiplayer, Direct Connection, `127.0.0.1:25571`, and say "have my teammate get ten iron".
+Start the server, join it yourself with Multiplayer, Direct Connection, `127.0.0.1:25571`, and say "have my teammate get ten iron". If it is still in the practice world, send it away first: "my teammate should leave".
 
 ## What it does and does not
 

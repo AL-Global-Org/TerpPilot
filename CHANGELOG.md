@@ -4,25 +4,76 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.11
 
-Small things that a first setup, a few calls and a slow local model turned up.
+Two careful looks at everything: one by a contributor who set TerpPilot up from scratch, and one by us through all of the code. More than thirty faults came out of it.
 
 ### Fixed
 
+What you ask for:
+
 - **Programs start by their name when their folder has a space in it**, as everything in `C:\Program Files` has. "Open Firefox" could end with "code 2", and nothing opened. Try this: "Open" and the name of a program you installed yourself.
+- **"Print this" and "find that word" go through in ordinary programs.** TerpPilot took the windows Print, Find, Replace, Font and Run for windows in which a file is chosen, and could get stuck there.
+- **"Install VLC" works on a new PC as well.** Windows' own package manager stumbles there for some seconds, and TerpPilot gave up at once with "the program did not take it". Now it tries again for up to ten seconds, and if there is an error, you hear which. The same goes for updating and removing programs.
+- **Alarms and reminders ring even when TerpPilot cannot start its brain,** for example because your plan is used up. Before, neither TerpPilot nor Windows rang. Now Windows does it until TerpPilot is up again.
+- **"Set a timer for five minutes and open YouTube" does both.** It set the timer and forgot the rest.
+- **"Nein, stopp!", "No, para", "Non, arrête !", "Não, para!" and "No, ferma" stop a job that is running.** They did not. What you say behind it is done next.
+- **A muted call stays muted when it reconnects.** After "forget the last ten minutes", or when a connection took too long, the microphone was open again although you had muted it.
+- **"Forget the last ten minutes" and "delete everything you have on me" now include your background agents.** What you had asked them, and their answers, stayed in a file on your PC. It works while agents are switched off, too, and you are told when one of those files could not be deleted. The files they made for you stay.
+- **"What's chat saying?" works when a lot is written.** With more than six messages in the chat it always ended in an error.
+- **"Tell me when the terminal has been quiet" no longer goes off when the PC wakes up.** The time it slept counted as quiet.
+- **A form that refuses a name because it is taken is noticed.** When the message began with the name you had just given, such as "Weekend in Barcelona already exists", TerpPilot took it for your own words and could tell you that it was saved.
+
+Agents and the terminal:
+
+- **A background agent no longer deletes files from a USB stick, a memory card or a network drive.** Those have no Recycle Bin, so the files were gone for good although TerpPilot said they were in it. Now it leaves them there and tells you.
+- **When an agent wants to move or delete your files, the question names them and all their folders,** and it asks each time. One yes used to cover every later file between the same folders.
+- **Your yes to a script that a background agent wrote counts for one run.** The agent could change the script afterwards and run it again without asking.
+- **A question about a command says every Enter that goes with it.** You said yes to "npm init", and more presses of Enter could go in behind it and answer whatever it asked next.
+
+In the browser:
+
+- **In Firefox, adding a line to a mail no longer wipes out its links, pictures and bold words.** Such a box is not overwritten any more. TerpPilot types behind what is there, or tells you that it could not.
+- **In Firefox it no longer says that it went down to the end of a page that loads more further down.** It says that it looked through what is loaded so far.
+- **In Vivaldi, going to another tab while your mouse moves no longer pulls that tab out into a window of its own.**
+
+Counting and lists:
+
+- **Two counts said in one breath are kept apart.** "Blue mugs five, and two more" wrote 52. Now it writes 7, and after "five, six" it asks at the end which one you meant.
+- **"No, change nothing" leaves your number alone.** It put a 0 over it, and "No, don't touch that one" a 1.
+- **"Flour 500 grams, twelve" writes 12.** It took the 500 for the count. Grams, kilos, liters, meters, feet, pounds and watts belong to the name now.
+- **Going on with a list that is partly filled stays in its column.** The numbers could land in an empty Notes, Email or Shelf column beside it.
+- **A form that answers "already registered" or "already exists" counts as not saved** when a whole list is filled in, and you hear why.
+
+Settings and models:
+
 - **The model you pick in the settings is the one that is used.** With several models on a server, or a name typed for a service with a key, the choice jumped back to the old one, and "Try" asked that. Try this: Settings, Planning, Change, and pick another model.
+- **"Try" in the settings says "Works." when it did**, and has a button "Use it" beside the answer.
 - **A sentence from your own speech server stays whole when the server does not say how sure it is of every part.** Such parts were dropped, and "Do not send" could arrive as "send". They count now, as unsure as the weakest part.
-- **"Try" in the settings says "Works." when it did**, and has a button "Use it" beside the answer. Before, the answer was there but nothing told you that the model was fine, or that it was not in use yet. It goes away when you pick another model.
-- **`install.cmd -Gpu on` and `-Gpu off` do what they say.** The setup stopped at the speech models instead.
+- **With the voice on your own PC and another language than English, sentences that begin with "Untertitel", "Subtítulos", "Sous-titres", "Legendas" or "Sottotitoli" are heard.** All of them were thrown away without an answer. Now that only happens to the credits that the speech model makes up out of silence.
 - **A request no longer hangs for ever when the picture of a window cannot be made.** It ends and asks you to say it once more.
 - **A local model with a small context (about 16K) still knows your window after a few requests.** It was told only what had changed in a window that it had forgotten by then.
 - **Programs that paint themselves are looked at faster on wide screens.** With 60 things in the window, each look took two thirds of a second longer than it had to.
 - **The settings name LibreOffice instead of Outlook** where they say which office programs it works in.
 
+Setting up and taking away:
+
+- **`install.cmd -Gpu on` and `-Gpu off` do what they say.** The setup stopped at the speech models instead.
+- **"Remove TerpPilot" takes all of it away.** One folder of the program, `mac`, stayed behind even after yes to everything, and got in the way of a new installation in the same place.
+
+And in Minecraft:
+
+- **Your teammate does nothing in the wrong world.** If it was still in the practice world and you asked for something in your own, it did it in the practice world without saying so, and the same the other way round. Now it says that it has to leave the one it is in first.
+
 ### Known gaps
 
 - When dictation breaks off in the middle of a text, the last words can be missing, although it says that what is typed stays. Look at the end of it before you go on.
 - A speech server that is unsure of a part of a sentence can still make it lose that part.
-- Firefox is still worked like an ordinary program, which is slower and finds less.
+- Firefox is still worked like an ordinary program, which is slower and finds less. "Undo that" there puts the text back without its links.
+- Not tried in Brave, Opera and Vivaldi: tabs in groups, pinned tabs and a split view.
+- "Remind me at 9 to call Ana in the evening", said early in the morning, is set for 9 in the morning. Say "at 9 in the evening".
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) sent in nine of these, each with its test, after setting TerpPilot up from scratch and running it with four different models.
 
 ## 0.4.10
 

@@ -1,6 +1,6 @@
 """Alarms and reminders at clock times: what he says, when it rings, and what he answers. No model, no window, no sound, and nothing on Windows' list.
 
-    python lab/alarms_test.py [part ...]      parts: words clock ringing answers habits planner
+    python lab/alarms_test.py [part ...]      parts: words clock ringing answers habits planner down
 """
 from here import LAB, ROOT, SCRATCH
 import datetime as dt, json, os, shutil, subprocess, sys, threading, time
@@ -57,7 +57,7 @@ SAID = {
     "remind me at 1 in the morning to check the upload": ("12-24 01:00", "reminder", "to check the upload"), "remind me tomorrow night at 12 to go to bed": ("12-25 00:00", "reminder", "to go to bed"),
     "remind me at 5 to be home at 6": ("12-23 17:00", "reminder", "to be home at 6"), "remind me to buy a ticket for Friday at five": ("12-23 17:00", "reminder", "to buy a ticket for Friday"), "remind me on Wednesday at 1 pm to call": ("12-30 13:00", "reminder", "to call"),
 }
-BRAIN = ["remind me in the morning to check the page and tell me what it says", "Remind me at nine to check the page and tell me what it says", "remind me tomorrow to call", "remind me to send the video to Sam in the morning", "remind me at five to call mom and buy milk",
+BRAIN = ["remind me at nine to call Ana in the evening", "remind me at 9 to water the plants at night", "remind me in the morning to check the page and tell me what it says", "Remind me at nine to check the page and tell me what it says", "remind me tomorrow to call", "remind me to send the video to Sam in the morning", "remind me at five to call mom and buy milk",
          "remind me every day to take my pills", "set an alarm", "wake me up", "remind me next Friday at 3 to call", "remind me every month on the 3rd to pay rent", "remind me to pay rent every 1st at nine", "remind me about this at five", "remind me at 25:00 to call",
          "remind me on February 30 at 9 to call", "wake me at 7 and play music", "remind me at five to turn off the alarm", "remind me tomorrow morning at 7 pm to call", "set the alarm on the page to seven", "play the alarm song at 7", "remind me when the download is done",
          "remind me at five", "remind me to buy four tickets", "remind me at five to call mom tomorrow", "remind me on Friday at midnight to post", "remind me every other day at nine to run", "set the time to 7", "wake me when it is done", "what is a wake word"]
@@ -226,8 +226,22 @@ def planner_():
     finally: pc.volume = loud; s.timers.close()
 
 
+def down_():
+    """The brain does not come up: Windows has to ring instead. The last part, because a session sets a few things for the whole program."""
+    import parts
+    home = HOME / "down"; home.mkdir(parents=True, exist_ok=True); (home / "timers.json").write_text(json.dumps([dict(at=time.time() + 1, what="to call mum", kind="reminder")]), "utf-8"); held, made, why = [], [], ""
+    hosts = Fake(close=lambda: None, addons={}); nothing = lambda *a, **k: Fake(start=lambda *a, **k: None, call=lambda *a, **k: None, close=lambda *a: None, load=lambda: hosts, connect=lambda: None, up=threading.Event(), addons={})
+    def gone(self, *a, **k): made.append(self); until(lambda: held); raise RuntimeError("the plan is used up")
+    class Down(app.Session): new_ears = new_thinker = nothing; new_brain = gone; rehearse = voiced = lambda self: None; bell = lambda self, kind: Fake(keep=lambda rows: held.append(sorted(r[1] for r in rows.values())) or True, shown=lambda: set())
+    names = ("Hands", "Speakers", "Desktop", "Host"); was, now, make = [getattr(app, k) for k in names], parts.NOW, app.speech.make; app.speech.make, parts.NOW = nothing, parts.read("none"); [setattr(app, k, nothing) for k in names]
+    try: Down(lambda **m: None, None, home / "calls")
+    except RuntimeError as e: why = str(e)
+    finally: app.speech.make, parts.NOW = make, now; [setattr(app, k, v) for k, v in zip(names, was)]
+    time.sleep(1.5); ok("the brain does not come up: the reminder stays on Windows' list, so Windows rings", why and held and held[-1] == ["Time to call mum"], (why, held)); made[0].timers.close()
+
+
 if __name__ == "__main__":
     shutil.rmtree(HOME, ignore_errors=True); HOME.mkdir(parents=True)
-    for part in ("words", "clock", "ringing", "answers", "habits", "planner"):
+    for part in ("words", "clock", "ringing", "answers", "habits", "planner", "down"):
         if not PARTS or part in PARTS: globals()[part + "_"]()
     print(f"{count[0]}/{count[1]}", flush=True); os._exit(count[0] != count[1])

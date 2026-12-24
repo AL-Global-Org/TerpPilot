@@ -70,9 +70,12 @@ class Addon:
             return "Your teammate has left."
         if act not in GOALS:
             raise RuntimeError(f"your teammate does not know how to {state.name(act)}")
-        practice = str(step.get("world")).casefold() == "practice"
+        world = str(step.get("world")).casefold()
+        practice = world == "practice"
         if not here:
             self.link.extra = [] if practice else self.mine()
+        elif practice and self.link.extra or world == "mine" and not self.link.extra and (self.host.data / "world.json").is_file():       # without that file there is only the one world he can mean
+            raise RuntimeError(f"your teammate is still in {'your own Minecraft' if practice else 'the practice'} world, so it did nothing. If you mean {'the practice world' if practice else 'your own'}, it has to leave there first")
         if self.link.can and act not in self.link.can:
             raise RuntimeError(f"your teammate cannot {act} yet")
         if act in THING and not what:

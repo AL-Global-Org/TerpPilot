@@ -424,11 +424,19 @@ class Privacy:
         if stream := self.host.addons.get("onair"):
             stream.state, stream.on = {}, None
         left = [name for name, _, goes in FILES if goes and not self.gone(data / name)]
+        left += self.notes(0)
         if left:
             raise Trouble(f"most of it is deleted, but another program is holding {', '.join(left)}")
         if memory := self.host.addons.get("memory"):
             memory.show()                       # an open panel is empty now, too
         return "Done, everything I had on you is deleted." + lost + self.elsewhere()
+
+    def notes(self, since):
+        """What he asked the background agents. Their notes are there also while they are switched off."""
+        if agents := self.host.addons.get("workers"):
+            return agents.forget(since)
+        import workers                          # here, because it needs more than this file does
+        return workers.clear(str(self.host.data), since)
 
     def agents(self, since):
         """What was said to the other AI apps from then on, and what is on its way there."""
@@ -540,6 +548,7 @@ class Privacy:
                 a.draft = a.fresh = None        # what he showed and has not kept
             elif name == "servers":
                 a.forget()
+        held += self.notes(since)
         out = s.outside                         # what other programs asked for, and what they saw
         if not out.now:
             old, out.brain = out.brain, None

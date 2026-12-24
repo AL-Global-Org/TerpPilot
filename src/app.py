@@ -294,7 +294,8 @@ class Session:
         if self.alone:
             self.ears.up.wait(90)               # nobody else listens, so there is no Talk without them
         if "brain" not in up:
-            self.desktop.watching, self.timers.list = False, []
+            self.desktop.watching = False
+            self.timers.close()                 # Windows rings meanwhile, and the next start reads them from the file
             for x in (self.voice, self.host, self.ears, self.hands, up.get("thinker")):         # he can choose another brain now, and then all of this starts anew
                 x and x.close()
             raise RuntimeError(brains.plainly(broke["brain"]) if "brain" in broke else "The brain took too long to start.")

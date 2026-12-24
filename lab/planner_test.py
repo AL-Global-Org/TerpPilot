@@ -75,6 +75,28 @@ def halfway(first, second):
         if len(out) == 2: l.past.add("went", "Went back to where you were.", lambda: None); out.append(l.midway()[0])
     return out
 got = halfway(dict(do="click", id=5), dict(do="click", id=6)); check("stopped in the middle of a step: that is known, and after a finished one it is not", got == [False, (1, False), False, (1, True)], got)
+
+
+def adding(kids, value="Hi Theo"):
+    """Words are to be added to a box of a Firefox that is worked through the driver, which only takes all of a text anew. What was put in, and why not."""
+    import page
+    w, done = window(), []; w.rows[1].update(value=value); box = Fake(kids=kids)
+    for n, x in enumerate(kids): x.next = kids[n + 1] if n + 1 < len(kids) else None
+    real = page.client, pilot.knobs.element, pilot.native.kind; pilot.knobs.element, pilot.native.kind = lambda *_: box, lambda *_: "MozillaWindowClass"
+    page.client = lambda: Fake(RawViewWalker=Fake(GetFirstChildElement=lambda e: next(iter(e.kids), None), GetNextSiblingElement=lambda e: e.next))
+    l = pilot.TerpPilot(Fake(call=lambda tool, **k: done.append((tool, k.get("value"))) or dict(ok=True, ms=1, text="", data={})), Fake(), lambda *a: True); l.steps, l.waited, l.typed, l.prior, l.meant, l.served = [], 0.0, None, {}, None, 0
+    try: l.act(dict(do="set", id=1, value="see you", add=True), w); return done, ""
+    except pilot.Stop as e: return done, str(e)
+    finally: page.client, pilot.knobs.element, pilot.native.kind = real
+part = lambda kind, *kids: Fake(CurrentControlType=kind, kids=kids)
+got = adding([part(50020), part(50005, part(50020))]); check("Firefox: a box with a link in it is not written anew to add a few words", got[0] == [] and "links" in got[1], got)
+got = adding([part(50020)]); check("  one with bare text in it is", got == ([("set_value", "Hi Theo see you")], ""), got)
+w = window(); w.hands = Fake(call=lambda tool, **k: dict(ok=True, ms=1, text="", data={}))
+for name, says in (("MozillaWindowClass", "Firefox holds"), ("Notepad", "to the end")):
+    pilot.native.kind = lambda *_: name
+    try: pilot.knobs.seek(w, "Theo's invoice"); got = ""
+    except ValueError as e: got = str(e)
+    check(f"words that are not there, in a {name}: it says how far it looked", says in got, got)
 pilot.native.kind = kind
 
 
@@ -155,6 +177,16 @@ def page(*rows, url="https://example.com/a", title="A", text=()):
     body += [dict(id=900 + n, role="Text", label=t, value="", selected=None, enabled=True, at=(0, 600, 90, 620)) for n, t in enumerate(text)]
     w = pilot.Window(None, 1, 1); w.tap, w.body, w.url, w.title = True, body, url, title; w.rows = {r["id"]: r for r in body if r["role"] != "Text"}
     w.labels = []; w.text = "\n".join([title, url] + [r["label"] for r in body]); return w
+
+
+def refused(says, *typed):
+    """What a form with these words in its boxes is taken to say against them once Save was pressed."""
+    had = [(n, "Edit", f"Box {n}") for n in range(2, 2 + len(typed))] + [(1, "Button", "Save")]
+    return proof.Press(dict(do="click", id=1), "Save", page(*had), [dict(do="set", id=n, value=t) for n, t in enumerate(typed, 2)]).complaint(page(*had, text=(says,)))
+trip = "Weekend in Barcelona"
+check("a no that begins with his own words is a no", refused(trip + " already exists.", trip) and refused(trip + " is already taken", trip) and refused("The wrong trousers already exists", "The wrong trousers"), refused(trip + " already exists.", trip))
+check("and his own words are none, also with a name before them or two of them in one line", not refused("The wrong trousers", "The wrong trousers") and not refused("Ada: I was wrong about this film", "I was wrong about this film")
+      and not refused("Something went wrong cannot come", "Something went wrong", "cannot come"), refused("Something went wrong cannot come", "Something went wrong", "cannot come"))
 
 
 def meant(was, now, check, id=1, goal="", steps=()): return proof.Press(dict(do="click", id=id), was.rows[id]["label"], was, steps).meant(check, now, goal)

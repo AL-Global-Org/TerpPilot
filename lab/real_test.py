@@ -13,7 +13,7 @@ from pathlib import Path
 
 LAB = Path(__file__).resolve().parent
 sys.path.insert(0, str(LAB))
-from real_parts import PARTS, Plan
+from real_parts import BROWSERS, PARTS, Plan
 ROOT = LAB.parent
 SRC = ROOT / "src" if (ROOT / "src").is_dir() else ROOT
 SEEN, HIDE = ROOT / "seen", 0x08000000
@@ -30,6 +30,10 @@ def allowed():
 
 class Left(Exception):
     """This part cannot go on, and why."""
+
+
+class Unable(Left):
+    """This machine cannot show it. That says nothing about TerpPilot, so the table has it as left out."""
 
 
 def powershell(script, wait=600):
@@ -49,14 +53,30 @@ def picture(at):
 
 
 # ---- one part on the real Windows --------------------------------------------------------------------
+TRY = """<!doctype html><meta charset=utf-8><title>Practice NAME</title><style>body{font:18px sans-serif;margin:20px} p{margin:14px 0}</style><h1>Practice NAME</h1><p>The word of this page is WORD
+<p><button onclick="saw('pressed Order')">Order</button> <button onclick="file.click()">Choose a file</button> <a href="/Next">Next page</a>
+<p><label>Your name <input id=who autocomplete=off></label> <label>Colour <select id=colour><option>red<option>green<option>blue</select></label>
+<div id=letter contenteditable role=textbox aria-multiline=true aria-label=Letter style="border:1px solid;min-height:80px"></div><input type=file id=file hidden><div id=long></div>
+<script>const saw=x=>fetch('/saw',{method:'POST',keepalive:true,body:'NAME: '+x}), late=(f,t)=>()=>{clearTimeout(f.t);f.t=setTimeout(f,t||500)}, shown=()=>document.visibilityState=='visible'&&saw('shown')
+long.innerHTML=Array.from({length:90},(_,i)=>`<p id=l${i}>`+(i==70?'The old lighthouse stands here':'Line '+i)).join('')
+who.oninput=late(()=>saw('name is '+who.value)); letter.oninput=late(()=>saw('letter is '+letter.innerText.trim().replace(/\\n+/g,' / '))); colour.onchange=()=>saw('colour is '+colour.value); file.onchange=()=>saw('file is '+file.files[0].name)
+onscroll=late(()=>saw(scrollY>40?'scrolled down':'at the top')); new IntersectionObserver(e=>e.at(-1).isIntersecting&&saw('lighthouse in view')).observe(l70); addEventListener('pageshow',shown); addEventListener('visibilitychange',shown)</script>"""
+
+
 class Page(http.server.BaseHTTPRequestHandler):
-    """The practice page, and what was really sent to it."""
+    """The practice page, and what was really sent to it. /Shop and the like: a page to try everything on, that tells itself what arrived in it."""
     def log_message(self, *a): pass
     def answer(self, body):
         self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers()
         self.wfile.write(b"<!doctype html><title>Practice order</title><h1>Practice order</h1>" + body)
-    def do_GET(self): self.answer(b"<form method=post><label>Name <input name=name autocomplete=off></label> <button>Send</button></form>")
+    def do_GET(self):
+        if name := re.fullmatch(r"/([A-Z][a-z]+)", self.path):
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers()
+            return self.wfile.write(TRY.replace("NAME", name[1]).replace("WORD", self.server.word + name[1].casefold()).encode())
+        self.answer(b"<form method=post><label>Name <input name=name autocomplete=off></label> <button>Send</button></form>")
     def do_POST(self):
+        if self.path == "/saw":
+            self.server.saw.append(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8", "replace")); self.send_response(204); return self.end_headers()
         with open(self.server.file, "ab") as f: f.write(self.rfile.read(int(self.headers["Content-Length"])) + b"\n")
         self.answer(b"<p>Thank you")
 
@@ -66,13 +86,14 @@ class Run:
     def __init__(self, name):
         allowed()
         self.name, self.out, self.rows, self.kept = name, SEEN / name, [], {}
-        self.asked, self.at, self.said, self.app = "", time.time(), "", None
+        self.asked, self.at, self.said, self.app, self.server = "", time.time(), "", None, None
         shutil.rmtree(self.out, ignore_errors=True); self.out.mkdir(parents=True)
 
     def go(self):
         try:
             self.open(); self.picture("open")
             PARTS[self.name](self)
+        except Unable as e: self.row("the rest of this part", str(e), None)
         except Left as e: self.row("this part", str(e), None if str(e).startswith("this version has no") else False)
         except Exception as e: self.row("this part broke off", f"{type(e).__name__}: {e}", False)          # the rest of it is missing then, and the table says so
         finally: self.picture("end"); self.close()
@@ -82,9 +103,9 @@ class Run:
         line = time.strftime("%H:%M:%S ") + " ".join(map(str, text)); print(line, flush=True)
         with open(self.out / "log.txt", "a", encoding="utf-8") as f: f.write(line + "\n")
 
-    def row(self, what, says, ok):
+    def row(self, what, says, ok, took=None):
         """ok None: it was not tested."""
-        self.rows.append(dict(part=self.name, asked=self.asked, what=what, says=" ".join(says.split())[:300], ok=ok if ok is None else bool(ok), seconds=round(time.time() - self.at, 1)))
+        self.rows.append(dict(part=self.name, asked=self.asked, what=what, says=" ".join(says.split())[:300], ok=ok if ok is None else bool(ok), seconds=round(took or time.time() - self.at, 1)))
         self.log("PASS" if ok else "LEFT OUT" if ok is None else "FAIL", what, "|", says[:600])
         (self.out / "result.json").write_text(json.dumps(self.rows, indent=1, ensure_ascii=False), "utf-8")
         if ok is False: self.picture(f"{len(self.rows):02}-not-so")
@@ -102,7 +123,8 @@ class Run:
                 if (self.out / "door.json").exists():
                     self.app = dict(json.loads((self.out / "door.json").read_text("utf-8")), key=key)
                     self.log("TerpPilot is open", self.app["pid"], "as administrator" * self.app["admin"])
-                    if self.app["admin"]: self.row("TerpPilot's own rights", "it could only be started as administrator here", self.name not in ("question", "level"))
+                    if self.app["admin"] and self.name in ("question", "level"): raise Unable("TerpPilot can only be started as administrator on this machine, and then Windows has nothing to ask")
+                    if self.app["admin"]: self.row("TerpPilot's own rights", "it could only be started as administrator here", True)
                     return
                 time.sleep(.3)
             self.log("it did not open.", (self.out / "app.txt").read_text("utf-8", "replace")[-3000:] if (self.out / "app.txt").exists() else "")
@@ -128,6 +150,8 @@ $null = Register-ScheduledTask -Force -TaskName 'real test' -Action $a -Principa
 
     def ask(self, text, no=False, leave=False, steps=None):
         self.asked, self.at = text + ", No" * no, time.time()
+        self.told = self.planner()
+        if self.server: self.server.saw.clear()
         got = self.call(300, do="ask", text=text, yes=not no, leave=leave, steps=steps or [])
         self.said = str(got["say"] or "")
         self.log("asked:", json.dumps(got, ensure_ascii=False))
@@ -158,16 +182,50 @@ $null = Register-ScheduledTask -Force -TaskName 'real test' -Action $a -Principa
     def fact(self, what, command, want, wait=10):
         end = time.time() + wait
         while not re.fullmatch(want, says := self.asks(command)) and time.time() < end: time.sleep(1)
-        self.row(what, says, re.fullmatch(want, says))
+        self.row(what, says, bool(re.fullmatch(want, says)))         # no match is None, and None would say that it was not tested
+
+    def only(self, what, command, want, why):
+        if not re.fullmatch(want, says := self.asks(command)): raise Unable(f"{what} {says}: {why}")
 
     def still(self, what, command, want, wait=6):
         end = time.time() + wait
         while re.fullmatch(want, says := self.asks(command)) and time.time() < end: time.sleep(1)
-        self.row(what, says, re.fullmatch(want, says))
+        self.row(what, says, bool(re.fullmatch(want, says)))         # no match is None, and None would say that it was not tested
 
     def heard(self, what, command, word, yes):
         says = self.asks(command)
         self.row(what, f"{says}. TerpPilot {'told' if word in self.said else 'did not tell'} it", word in says and (word in self.said) == yes)
+
+    # ---- what a practice page saw, and what TerpPilot knew of it
+    def planner(self): return (self.out / "planner.txt").read_text("utf-8", "replace") if (self.out / "planner.txt").exists() else ""
+    def saw(self, what, want, wait=15):
+        """Everything the pages told since the request, in order: a press that arrived twice, or in another tab, is in it too."""
+        end, says = time.time() + wait, lambda: " and ".join(self.server.saw) or "nothing"
+        while not re.fullmatch(want, says()) and time.time() < end: time.sleep(.1)
+        took = time.time() - self.at; time.sleep(1.5)          # and nothing more comes after it
+        self.row(what, says(), bool(re.fullmatch(want, says())), took)
+
+    def knew(self, name):
+        """The words that TerpPilot gave the model for this request: the page in front, and none of the others."""
+        words = sorted(set(re.findall(self.server.word + r"[a-z]+", self.planner()[len(self.told):])))
+        self.row("what it read", "the word of " + (" and ".join(x[len(self.server.word):] for x in words) or "no page"), words == [self.server.word + name.casefold()])
+
+    def private(self, yes):
+        got = self.call(do="veiled")["veiled"]
+        self.row("the window in front", "private" if got else "not private", got == yes)
+
+    def untried(self, *what):
+        for x in what: self.asked, self.at = "", time.time(); self.row(x, "nobody has tried it", None)
+
+    def have(self, name, paths, ways):
+        """A program that is there or can be fetched. The first way that brings it counts."""
+        there, said = lambda: next((x for x in map(os.path.expandvars, paths) if os.path.isfile(x)), None), []
+        for way in ways:
+            if there(): break
+            said.append(powershell(way)); self.log("fetched:", way, "|", said[-1])
+        if not there(): raise Left(f"{name} could not be installed: {' | '.join(said)[-200:]}")
+        self.asked, self.at = f"({name})", time.time(); self.row("version", powershell(f"(Get-Item '{there()}').VersionInfo.ProductVersion"), True)
+        return there()
 
     def start(self, what, line, title, high=False):
         line = [os.path.expandvars(x) for x in line]
@@ -180,7 +238,7 @@ $null = Register-ScheduledTask -Force -TaskName 'real test' -Action $a -Principa
 
     # ---- small things
     def word(self): return "".join(secrets.choice("bdfgklmnprst") + secrets.choice("aeiou") for _ in range(4))
-    def clock(self, minutes): return time.strftime("%I:%M %p", time.localtime(time.time() + 60 * minutes)).lstrip("0").lower()
+    def clock(self, minutes, plain=False): return time.strftime("%H:%M" if plain else "%I:%M %p", time.localtime(time.time() + 60 * minutes)).lstrip("0" * (not plain)).lower()
     def public(self, name): return os.path.join(os.environ["PUBLIC"], name)
     def lab(self, name): return str(LAB / name)
     def data(self): return ROOT / "data"
@@ -189,10 +247,11 @@ $null = Register-ScheduledTask -Force -TaskName 'real test' -Action $a -Principa
         (at if folder else at.parent).mkdir(parents=True, exist_ok=True)
         return str(at)
 
-    def page(self):
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page); server.file = self.home("sent.txt")
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        return f"http://127.0.0.1:{server.server_port}/"
+    def page(self, name=""):
+        if not self.server:
+            self.server = s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page); s.file, s.saw, s.word = self.home("sent.txt"), [], self.word()
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{self.server.server_port}/{name}"
 
 
 def run(line):
@@ -222,10 +281,10 @@ class Script(http.server.BaseHTTPRequestHandler):
         if not Script.left: return [dict(do="fail", say="The script has no more steps.")]
         out = []
         for s in Script.left.pop(0):
-            if isinstance(s.get("id"), str):
-                fits = [i for i, (role, name) in Script.rows.items() if name.replace("&", "").rstrip(": ").casefold() == s["id"].casefold() and (s["do"] == "set") == bool(re.search("(?i)edit|text|combo|document", role))]
-                if len(fits) != 1: return [dict(do="fail", say=f"{len(fits)} controls are called {s['id']}, so the script stops.")]
-                s = dict(s, id=fits[0])
+            for key in [k for k in ("id", "with") if isinstance(s.get(k), str)]:
+                fits = [i for i, (role, name) in Script.rows.items() if name.replace("&", "").rstrip(": ").casefold() == s[key].casefold() and (s["do"] == "set") == bool(re.search("(?i)edit|text|combo|document", role))]
+                if len(fits) != 1: return [dict(do="fail", say=f"{len(fits)} controls are called {s[key]}, so the script stops.")]
+                s = {**s, key: fits[0]}
             out.append(s)
         return out
 
@@ -276,18 +335,28 @@ class Hands:
         while time.time() < end:
             if hwnd := next((h for h, _, title in native.titles() if m["title"].casefold() in title.casefold()), None):
                 time.sleep(4); self.front(hwnd); time.sleep(1)
-                return dict(window=hwnd, front=u.GetForegroundWindow() == hwnd)
+                return dict(window=hwnd, front=u.GetForegroundWindow() == hwnd, worked=type(self.s.desktop.current()).__name__)
             time.sleep(.3)
         return dict(window=None)
 
     @staticmethod
     def front(hwnd):
         u = ctypes.windll.user32
-        u.keybd_event(0x12, 0, 0, 0); u.SetForegroundWindow(ctypes.c_void_p(hwnd)); u.keybd_event(0x12, 0, 2, 0)         # Alt: without a key press Windows leaves the other window in front
+        u.keybd_event(0xE8, 0, 0, 0); u.SetForegroundWindow(ctypes.c_void_p(hwnd)); u.keybd_event(0xE8, 0, 2, 0)         # a key that means nothing: without a key press Windows leaves the other window in front, and Alt opens menus
+
+    def veiled(self, m):
+        import sent
+        return dict(veiled=bool(sent.veiled(self.s.desktop.current().at["window_id"])))
 
     def stand(self, m):
         """The fixer's own hands, only that they take the spare network card for the Wi-Fi card, and hear of trouble that did not happen. What they change is real."""
         import fixit
+        if m.get("loud"):
+            import gaming
+            fixit.com()
+            quiet = gaming.Quiet()
+            quiet.put(quiet.OFF)
+            return {}
 
         class Pc(fixit.Pc):
             if m.get("card"):
@@ -346,7 +415,7 @@ def table(folder):
 
 
 def chosen(names):
-    names = [x for n in names for x in re.split(r"[\s,]+", n) if x and x != "all"]
+    names = [y for n in names for x in re.split(r"[\s,]+", n) if x and x != "all" for y in (BROWSERS if x == "browsers" else [x])]
     if wrong := [n for n in names if n not in PARTS]: sys.exit(f"There is no part called {', '.join(wrong)}. There are: {', '.join(PARTS)}")
     return list(dict.fromkeys(names)) or list(PARTS)
 

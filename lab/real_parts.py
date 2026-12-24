@@ -40,7 +40,7 @@ POLICY = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
 CONSENT = "if (Get-Process consent -EA 0) { 'Windows is asking' } else { 'Windows is not asking' }"
 SPARE = "Get-NetAdapter -Name 'vEthernet*' -EA 0 | Sort-Object Name | Select-Object -First 1"
 SAVES = (rf"$g = ({SPARE}).InterfaceGuid; $k = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{{4d36e972-e325-11ce-bfc1-08002be10318}}' -EA 0 | Where-Object {{ $_.GetValue('NetCfgInstanceId') -eq $g }}; "
-         "$v = $k.GetValue('PnPCapabilities'); if ($null -eq $v) { 'may be switched off' } elseif ($v -band 8) { 'stays on' } else { \"may be switched off, $v\" }")
+         "if (-not $k) { 'has no such setting'; return }; $v = $k.GetValue('PnPCapabilities'); if ($null -eq $v) { 'may be switched off' } elseif ($v -band 8) { 'stays on' } else { \"may be switched off, $v\" }")
 SHOWN = r"""Add-Type -Namespace T -Name S -MemberDefinition '[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct I { public IntPtr a; public int b; public uint c;
 [MarshalAs(UnmanagedType.ByValTStr, SizeConst=260)] public string name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst=80)] public string kind; }
 [DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SHGetFileInfo(string p, uint a, ref I i, uint n, uint f);'
@@ -139,6 +139,7 @@ def network(t):
     t.still("the spare card", state, "Disabled")
     t.ask("fix my wifi")
     t.fact("the spare card", state, "Up", 60)
+    t.only("the power saving of the spare card", SAVES, "(?!has no such setting).+", "the spare network card of this machine is one that Windows never switches off")
     t.stand("the connection was lost an hour ago", card=True, lost=True)
     t.ask("fix my wifi", no=True)
     t.still("the power saving of the spare card", SAVES, "may be switched off.*")
@@ -185,6 +186,8 @@ def terminal(t):
 def notes(t):
     """A notification of another program: TerpPilot reads it only once it may."""
     word, has = t.word(), toasts(SHELL, "$m::History.GetHistory($id)")
+    t.do("lets programs read notifications in Windows' own settings, which is on in a usual Windows", r"""$k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
+$null = New-Item -Force $k, "$k\NonPackaged"; Set-ItemProperty $k Value Allow; Set-ItemProperty "$k\NonPackaged" Value Allow; (Get-ItemProperty $k).Value""")
     t.do("shows a notification", f"""{WINRT}; $x = New-Object Windows.Data.Xml.Dom.XmlDocument
 $x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Maya</text><text>The parcel is at {word}</text></binding></visual></toast>')
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{SHELL}').Show([Windows.UI.Notifications.ToastNotification]::new($x))""")
@@ -212,6 +215,7 @@ def quiet(t):
     log, live = r"$env:APPDATA\obs-studio\logs\2026-01-01 10-00-00.txt", "==== Streaming {} ==============="
     t.do("starts a stand-in for OBS", r"""$d = "$env:PUBLIC\obs-studio\bin\64bit"; $null = New-Item -ItemType Directory -Force $d, "$env:APPDATA\obs-studio\logs"
 Add-Type -TypeDefinition 'class P { static void Main() { System.Threading.Thread.Sleep(1500000); } }' -OutputAssembly "$d\obs64.exe" -OutputType WindowsApplication; Start-Process "$d\obs64.exe"; """ + f"Set-Content \"{log}\" '10:00:00.000: OBS'")
+    t.stand("Do Not Disturb is off at the start, which it is not on these machines", loud=True)
     t.fact("Do Not Disturb before", QUIET, "off")
     t.do("OBS goes live", f"Add-Content \"{log}\" '10:00:01.000: {live.format('Start')}'")
     t.fact("Do Not Disturb while live", QUIET, "priority only", 60)
@@ -246,10 +250,11 @@ def later(t):
     copies = r"$x = Get-ChildItem $env:PUBLIC\copies -Recurse -Filter plan.txt -EA 0 | ForEach-Object { Get-Content $_.FullName }; if ($x) { $x } else { 'no copy' }"
     t.needs("backup")
     t.do("makes a folder to back up", r"$d = [Environment]::GetFolderPath('MyDocuments'); $null = New-Item -ItemType Directory -Force $d, $env:PUBLIC\copies; Set-Content $d\plan.txt 'the plan of today'")
-    words = f"back up my documents to {t.public('copies')} every day at {t.clock(5)}"
-    t.ask(words, no=True)
+    words, at = f"back up my documents to {t.public('copies')} every day at {t.clock(5)}", t.clock(5, True)
+    steps = lambda: [[dict(do="backup", what="documents", to=t.public("copies"), days="daily", at=at)], [dict(do="done", say="It is planned.")]]
+    t.ask(words, no=True, steps=steps())
     t.still("its scheduler", tasks, "no task")
-    t.ask(words)
+    t.ask(words, steps=steps())
     t.fact("its scheduler", tasks, ".*TerpPilot.*next at .*")
     t.close()
     t.fact("the copy, made while TerpPilot was closed", copies, "the plan of today", 420)
@@ -268,7 +273,7 @@ def pdf(t):
 (New-Object -ComObject WScript.Network).SetDefaultPrinter('Microsoft Print to PDF'); Set-Content "$env:PUBLIC\letter.txt" 'A letter for the real printer test'; (Get-CimInstance Win32_Printer | Where-Object Default).Name""")
     t.start("Notepad", ["notepad.exe", t.public("letter.txt")], title="letter")
     t.ask("print this into a PDF called real", steps=[[dict(do="key", keys="ctrl+p"), dict(do="look")], [dict(do="click", id="Print"), dict(do="look")],
-                                                      [dict(do="set", id="File name", value=t.public("real.pdf")), dict(do="click", id="Save"), dict(do="look")], [dict(do="done", say="It is saved.")]])
+                                                      [{"do": "pick", "act": "save", "name": "real", "in": t.public("")}, dict(do="look")], [dict(do="done", say="It is saved.")]])
     t.fact("the file", made, r"%PDF- \d{4,} bytes", 40)
 
 
@@ -294,18 +299,103 @@ def browser(t, name, line):
     t.fact("what the page's own server got", got, f"name={word}", 20)
 
 
+def tour(t, name, line, private, tools=None):
+    """What people do in a browser, with three tabs and nobody's profile. What came of it is told by the pages themselves. Each request to be done once: a second press would be in the row, too."""
+    done, told = [dict(do="done", say="It is done.")], [[dict(do="answer", say="It is the practice page.")]]
+    does = lambda *steps: [[*steps, dict(do="look")], done]
+    text = t.word()
+    t.start(f"{name} with three tabs", [*line[:-1], t.page("Mail"), t.page("Notes"), t.page("Shop")], title="Practice")
+    t.ask("switch to the tab Practice Notes", steps=[[dict(do="tab", id="Practice Notes", say="Here it is.")]]); t.saw("the page", "Notes: shown")
+    t.ask("go to the tab with Practice Shop"); t.saw("the page", "Shop: shown")
+    t.ask("which page is this and what does it say", steps=told); t.knew("Shop")
+    t.ask("press Order", steps=does(dict(do="click", id="Order"))); t.saw("the page", "Shop: pressed Order")
+    t.ask("put the word into Your name", steps=does(dict(do="set", id="Your name", value=text))); t.saw("the field", f"Shop: name is {text}")
+    t.ask("write two lines into the letter", steps=does(dict(do="set", id="Letter", value=f"Dear {text}\nthank you"))); t.saw("the editor", f"(Shop: letter is .* and )?Shop: letter is Dear {text} / thank you")
+    t.ask("make the colour blue", steps=does(dict(do="set", id="Colour", value="blue"))); t.saw("the drop-down", "Shop: colour is blue")
+    t.ask("scroll down"); t.saw("the page", "Shop: scrolled down")
+    t.ask("find lighthouse on this page"); t.saw("the page", "(Shop: scrolled down and )*Shop: lighthouse in view( and Shop: scrolled down)*")
+    t.ask("scroll to the top"); t.saw("the page", "(Shop: .* and )?Shop: at the top")
+    t.ask("open Next page", steps=does(dict(do="click", id="Next page"))); t.saw("the page", "Next: shown")
+    t.ask("go back"); t.saw("the page", "Shop: shown( and Shop: .*)?")
+    t.do("makes a file in Downloads", r"$null = New-Item -ItemType Directory -Force $env:USERPROFILE\Downloads; Set-Content $env:USERPROFILE\Downloads\ticket.txt ticket; 'done'")
+    t.ask("choose the ticket as the file", steps=does({"do": "pick", "act": "file", "words": "ticket", "with": "Choose a file"}))
+    t.saw("the page", "(Shop: shown and )?Shop: file is ticket.txt")
+    t.ask("go to the garden page", steps=does(dict(do="go", url=t.page("Garden")))); t.saw("the address field, in the same tab", "Garden: shown")
+    t.private(False)
+    t.start("a second window", [*line, t.page("Office")], title="Practice Office")
+    t.ask("press Order", steps=does(dict(do="click", id="Order"))); t.saw("the page in the window in front", "Office: pressed Order")
+    t.start("a private window", [*line[:-1], *private, t.page("Secret")], title="Practice Secret")
+    t.private(True)
+    if tools:
+        t.start("a window with the developer tools open", [*tools, t.page("Tools")], title="Practice Tools"); t.saw("the page has come up", "(.* and )?Tools: shown")
+        t.do("gives the tools a moment: Firefox moves the page about while they come up", "Start-Sleep 3; 'done'")
+        t.ask("which page is this and what does it say", steps=told); t.knew("Tools")
+        t.ask("press Order", steps=does(dict(do="click", id="Order"))); t.saw("the page beside the tools", "Tools: pressed Order")
+    t.untried("tabs in a group", "pinned tabs", "tabs that are asleep", "a split view", "an address in a new tab, because this browser is not the usual one of that machine")
+
+
+BROWSERS = ["chrome", "edge", "brave", "vivaldi", "opera", "firefox"]          # "browsers" is short for all of them
+
+
+def chromium(t, name, paths, id, choco, private="--incognito"):
+    exe = t.have(name, paths, [winget(id), f"choco install {choco} -y --no-progress | Select-Object -Last 3"])
+    line = lambda folder, *more: [exe, "--user-data-dir=" + t.home(folder, True), "--no-first-run", "--no-default-browser-check", *more, "--new-window"]
+    tour(t, name, line(name), [private], line(name + "-tools", "--auto-open-devtools-for-tabs"))
+    t.untried("tabs on the side")
+    return line(name)
+
+
 @part
-def firefox(t):
-    """Firefox with a new profile: a form is sent only after a yes, and once."""
-    fox = r"C:\Program Files\Mozilla Firefox\firefox.exe"
-    t.do("installs Firefox if it is not there", f"if (-not (Test-Path '{fox}')) {{ {winget('Mozilla.Firefox')} }}; Test-Path '{fox}'")
-    browser(t, "Firefox", [fox, "-no-remote", "-profile", t.home("fox", True), "-new-window"])
+def chrome(t):
+    """Chrome, to compare the others with: tabs, reading, pressing, typing, scrolling, a file, two windows, a private one, the developer tools."""
+    chromium(t, "Chrome", [r"C:\Program Files\Google\Chrome\Application\chrome.exe"], "Google.Chrome", "googlechrome")
 
 
 @part
 def edge(t):
-    """Edge with a new profile: a form is sent only after a yes, and once."""
-    browser(t, "Edge", [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "--user-data-dir=" + t.home("edge", True), "--no-first-run", "--new-window"])
+    """Edge: a form is sent only after a yes, and once. Then the same as in Chrome."""
+    exe = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+    browser(t, "Edge", [exe, "--user-data-dir=" + t.home("edge", True), "--no-first-run", "--new-window"])
+    t.end("Practice order")
+    chromium(t, "Edge", [exe], "Microsoft.Edge", "microsoft-edge", "--inprivate")
+
+
+@part
+def brave(t):
+    """Brave: the same as in Chrome."""
+    chromium(t, "Brave", [r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"], "Brave.Brave", "brave")
+
+
+@part
+def vivaldi(t):
+    """Vivaldi, which draws its own window as a page: the same as in Chrome."""
+    chromium(t, "Vivaldi", [r"%LOCALAPPDATA%\Vivaldi\Application\vivaldi.exe", r"C:\Program Files\Vivaldi\Application\vivaldi.exe"], "Vivaldi.Vivaldi", "vivaldi")
+
+
+@part
+def opera(t):
+    """Opera: the same as in Chrome."""
+    chromium(t, "Opera", [r"%LOCALAPPDATA%\Programs\Opera\opera.exe", r"C:\Program Files\Opera\opera.exe"], "Opera.Opera", "opera", "--private")
+
+
+@part
+def firefox(t):
+    """Firefox: a form is sent only after a yes, and once. Then the same as in Chrome, and once more with its tabs on the side."""
+    exe = t.have("Firefox", [r"C:\Program Files\Mozilla Firefox\firefox.exe"], [winget("Mozilla.Firefox"), "choco install firefox -y --no-progress | Select-Object -Last 3"])
+    calm = "browser.aboutwelcome.enabled false;browser.shell.checkDefaultBrowser false;datareporting.policy.dataSubmissionPolicyBypassNotification true;termsofuse.bypassNotification true"
+
+    def line(folder, prefs=calm, *more):
+        at = t.home(folder, True)
+        t.do("a new profile without the pages of welcome", f"'{prefs}' -split ';' | ForEach-Object {{ $n, $v = $_ -split ' '; \"user_pref(`\"$n`\", $v);\" }} | Set-Content -Encoding ascii '{at}\\user.js'; 'done'")
+        return [exe, "-no-remote", "-profile", at, *more, "-new-window"]
+    browser(t, "Firefox", line("fox-form"))
+    t.end("Practice order")
+    # a second window has to go to the Firefox that is open, so not with -no-remote
+    here = [x for x in line("fox") if x != "-no-remote"]
+    tour(t, "Firefox", here, ["-private-window"], line("fox-tools", calm, "-devtools"))
+    t.start("Firefox with its tabs on the side", [*line("fox-side", calm + ";sidebar.revamp true;sidebar.verticalTabs true")[:-1], t.page("Left"), t.page("Right")], title="Practice Left"); t.saw("the page has come up", "(.* and )?Left: shown")
+    t.ask("go to the tab with Practice Right"); t.saw("the page", "Right: shown")
+    t.ask("which page is this and what does it say", steps=[[dict(do="answer", say="It is the practice page.")]]); t.knew("Right")
 
 
 @part
@@ -362,10 +452,18 @@ class Plan:
     def open(self): self.add("opened", "TerpPilot")
     def close(self): self.add("closed", "TerpPilot")
     def end(self, title): self.add("closed", title)
+    def saw(self, what, want, wait=15): self.add("the page", f"{what}: has to have seen {want!r} within {wait} s, and nothing else")
+    def knew(self, name): self.add("read", f"the model was given the word of the page {name}, and of no other")
+    def private(self, yes): self.add("TerpPilot", f"takes the window in front for {'a private one' if yes else 'one that is not private'}")
+    def untried(self, *what): self.add("not tried", ", ".join(what))
+    def have(self, name, paths, ways):
+        self.add("prepared", f"installs {name} if it is not there: the first of these that works", " | or: ".join(ways))
+        return paths[0]
     def picture(self, name): self.add("picture", name)
     def word(self): return "WORD"
-    def clock(self, minutes): return f"[the time in {minutes} minutes]"
-    def page(self): return "http://127.0.0.1:[port]/"
+    def clock(self, minutes, plain=False): return f"[the time in {minutes} minutes]"
+    def only(self, what, command, want, why): self.add("only if", f"{what} is {want!r}. Otherwise the table says that {why}", command)
+    def page(self, name=""): return "http://127.0.0.1:[port]/" + name
     def home(self, name, folder=False): return f"[test folder]\\{name}"
     def public(self, name): return f"%PUBLIC%\\{name}"
     def lab(self, name): return f"lab\\{name}"
