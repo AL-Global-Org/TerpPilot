@@ -579,6 +579,11 @@ def hunt(text, page, look, tabs, recent, desktop):
         return None
     what, site = next(g for g in (m[2], m[4], m[6], m[9]) if g), next((g for g in (m[1], m[3], m[5], m[7], m[8]) if g), None)
     what = re.sub(r"^(?:(?:um|uh|uhm) )+(?=\w)", "", what)
+    wiki = lambda: re.match(r"https://[\w-]+\.(?:m\.)?wikipedia\.org/", getattr(page, "url", "") or "")       # only right once the page has been read
+    if not site and (named := re.fullmatch(r"(.+) (?:on|in|from) (?:the )?wikipedia", what)):
+        if not tabs or look() is None or not wiki():
+            return None                             # it is not in front, and it is none of the sites that are known here
+        what = named[1]
     if exact and HELD in what:
         what = what.replace(HELD, exact)
     elif re.fullmatch(r"(?:(?:the|this|that) )?search (?:bar|box|field)", what) or words.QUESTION.match(what) or len(what.split()) > 12 or NO_SEARCH.fullmatch(what) or words.trails(what) or words.trails(text):
@@ -592,8 +597,8 @@ def hunt(text, page, look, tabs, recent, desktop):
         at = (urlsplit(getattr(page, "url", "") or "").hostname or "").split(".")
         here = next((s for s in ENGINES if s in SITES and re.search(SITES[s], showing["label"]) and (at == [""] or urlsplit(ENGINES[s]).hostname.split(".")[-2] in at)), None)
         address = here and ENGINES[here] + quote_plus(what)     # an article about GitHub is not GitHub, so its address has to say so too
-    if not box and not site and (wiki := re.match(r"https://[\w-]+\.(?:m\.)?wikipedia\.org/", getattr(page, "url", "") or "")):
-        address = f"{wiki[0]}w/index.php?search={quote_plus(what)}"      # further down an article its search box is out of sight
+    if tabs and not site and (at := wiki()):
+        box, address = None, f"{at[0]}w/index.php?search={quote_plus(what)}"      # further down an article its search box is out of sight, and it is drawn anew when it is clicked
     return Reflex("search", (box, what, address), f"results for {what}") if box or address else None
 
 

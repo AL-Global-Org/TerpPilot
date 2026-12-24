@@ -140,12 +140,14 @@ class Tunes:
         new = own and self.host.terppilot.carries(PLACES[on or "youtube"].search + quote(own), self.host.terppilot.spoken, getattr(window, "text", "") or "")
         if new and not self.host.approve(f'Look for "{words.shown(what)}" on {PLACES[on or "youtube"].name}'):
             raise No(f"look for music on {PLACES[on or 'youtube'].name}")
-        spot, quiet = Spot(self.host.desktop, lambda: self.host.terppilot.halted), None
+        spot, quiet, self.stilled, self.old = Spot(self.host.desktop, lambda: self.host.terppilot.halted), None, None, None
+        fine = False
         try:
             with native.lit():
                 for name, get in self.places(on, spot):
                     try:
                         self.start(name, get, what, some, had, spot)
+                        fine = True
                         return None
                     except Miss as e:
                         quiet = e
@@ -153,7 +155,14 @@ class Tunes:
         except (comtypes.COMError, ValueError):     # nobody knows how far it got, so it is not tried anywhere else
             raise Trouble("the player went away in the middle")
         finally:
+            if not fine and self.old:           # nothing came of it, so his video is in front again and goes on
+                spot.tabs[self.old[0]] = self.old[1]
             spot.back()
+            if not fine and self.stilled:
+                try:
+                    self.stilled.press(True)
+                except (Stop, comtypes.COMError, OSError):
+                    pass
 
     # ---- where ----------------------------------------------------------------
     def places(self, on, spot):
@@ -187,7 +196,15 @@ class Tunes:
         x, t = tab
         page = spot.show(x, t)
         mine = self.last and self.last.tab == (x["window_id"], t["id"])
-        if not self.until(lambda: host(page.steady().url) == host(address), 1) or "/watch" in page.url and not mine:
+        if not self.until(lambda: host(page.steady().url) == host(address), 1):
+            return None
+        if "/watch" in page.url and not mine and not self.until(lambda: "/watch" not in page.steady().url, .8):      # a "back" from a moment ago may still be under way
+            if x["window_id"] == spot.front and t["selected"]:
+                self.old, spot.tabs[x["window_id"]] = (x["window_id"], spot.tabs.get(x["window_id"])), None        # he is looking at YouTube, so he gets to see the new one
+            import deck
+            his = deck.deck(page)
+            if his and his.playing and his.press(False):        # two songs at once are none, and Windows' media controls do not always answer
+                self.stilled = his
             return None
         return page if tail(page.url) == tail(address) else spot.visit(page, address)      # the same page again does not count as loaded
 
@@ -330,7 +347,8 @@ class Tunes:
         if key and not self.until(lambda: key in page.steady().url, 1.5):
             page.visit(link)                    # the press went astray, but the link says where it leads
         if self.until(now, 3):
-            if not key or not self.until(lambda: key not in page.steady().url, .4):
+            named = lambda: like(pages.native.title(page.at["window_id"]), title)       # YouTube names the tab last, so then it is there to stay
+            if not key or not self.until(lambda: key not in page.steady().url or named(), 2) or key in page.url:
                 return True
             page.visit(link)                    # a "back" from a moment ago was still under way and took the page away again
             return self.until(now, 4)

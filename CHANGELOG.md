@@ -4,11 +4,23 @@ Every release, the newest first. To get it, say "update yourself", or close Terp
 
 ## 0.5.0
 
-It puts captions on whatever plays, backs up your folders while it is closed, updates itself when you say so, and turns round when you change your mind.
+The biggest step so far. It understands what you point at, speaks five more languages at once, works in Firefox and in your terminals, puts captions on whatever plays, and tells you more often what it saw instead of what it hoped.
 
 ### New
 
+- **Point while you talk.** "This", "these three" and "there" mean what your mouse was on at that word. It outlines what it understood first, and asks when two things are equally near. Try this: "Put this there."
+- **Everyday requests in five more languages, at once.** German, Spanish, French, Portuguese and Italian need no model for them any more, and what it asks you a yes for is in your language. Choose it in Settings, Language. Try this: "Weck mich morgen um halb acht."
 - **Captions on anything that plays.** Small white lines at the bottom of the screen, made on your PC, also translated into English. They stay until you stop them or it goes quiet. "Hear what the PC plays" has to be on in Settings. Try this: "Put captions on this video."
+- **It presses what moves.** One target after another as they appear, without a model. Try this: "Press the green ones, not the red ones."
+- **Firefox, and browsers made from it.** From about version 143 on. Tabs, pages and scrolling work as they do in Chrome. Try this: "Go to the tab with my mail."
+- **Your terminals.** It types into Git Bash and into the Windows Terminal tab you see while you work in another window, and shows you the text first. Never into vim, less or a question for a password. Try this: "Paste that into the terminal."
+- **Drag and drop that arrives.** It holds on until the page shows the thing over its target, also when that is far down the list, and tells you where it really ended up. Try this: "Put the film card under Doing."
+- **Count into a Google sheet.** Every number is said back. A name you said without its number is asked for at the end. Try this: "Let me count into this sheet."
+- **One form, everybody in the sheet.** Fill it in for the first person by hand. You see the others before anything is saved. Try this: "Do this for everybody in that sheet."
+- **Skills.** It uses those of your Claude Code plugins and of the project you have open, and writes a new one from what you just did together. You see it before it is saved. Try this: "Make a skill out of what we just did, and call it weekly report."
+- **A history for every agent.** What you asked, exactly what was sent to it, what came back, and what it asked you. In the panel, under Agents. Try this: "What did you tell Codex?"
+- **The Minecraft teammate gets through a night and builds.** It makes iron tools and food, guards you, smelts, fills your chest, and builds where you look. For more than 100 blocks it shows the corners and asks first. Try this: "Build a wall from here to there, three high."
+- **Silent.** The microphone stays shut, nothing makes a sound, and you type. Alarms then only show on the bar, so they cannot wake you. Try this: "Be silent from now on."
 - **Backups on a schedule.** Also while TerpPilot is closed. It never deletes a file in the backup, and it tells you when one failed. Try this: "Back up my documents to the external drive every Sunday at 8 pm."
 - **Update by voice.** After your yes it gets the release, checks its checksum, tries it beside the old one and switches. If the new one does not start, the old one comes back by itself. Try this: "Update yourself."
 - **Change your mind in the middle.** The old steps are dropped, and it goes on with what you meant. Try this: "No, the other one."
@@ -17,9 +29,21 @@ It puts captions on whatever plays, backs up your folders while it is closed, up
 
 ### Fixed
 
+- **"Saved" is only said when it is true.** It looks at the file on the disk or at what the window itself says. If it cannot tell, or the program refused, it says that and why.
+- **What it did is compared with what you said before "done".** Half of it done, Friday chosen when you said Monday, or a field changed that you never mentioned: it looks once more and puts it right, or tells you what is missing.
+- **A video, a stream or another PC in the room cannot say yes for you.** When TerpPilot is not sure that it was you, it asks you to say it again or to click. A "stop" that a stream alert reads out stops nothing, and yours still does.
+- **While you are live in OBS or share your screen, notes, lists, your day and your notifications are hidden,** and it asks before it reads any of them out. Anything that cannot be taken back needs a click or a key then, not a spoken yes. You can switch that off in Settings.
+- **What you had copied is still there** after it draws or pastes for you: text, pictures, files and Excel cells, also when you stop it halfway.
+- **Short commands start sooner,** "set the copies to twelve" and "check the gift wrap box" need no model any more, and the bar says at once what it is opening.
+- **Its name can stand in front of anything, and an "uh" in the middle does no harm.** "Hey TerpPilot, uh, next song."
+- **Programs that ignore keys sent in the background now hear many of them.** The others come to the front for a moment. You are told why the first time, and you are put back where you were.
+- **It uses what stands anywhere on a long page,** not only the part you see, and finds something far up in a long chat several times faster. If it runs out of time, it says how far back it looked.
+- **With a model on your own PC the first answer after a start comes in about half the time.**
+- **It can stay open for days.** After your PC slept it comes back by itself, and a question that was open is asked again.
+- Undo brings back deleted files also when you have deleted a lot since, and while another program is using the Recycle Bin.
+- The e-mail address of your Claude account is only typed or passed on after your yes.
 - Jobs that need several looks at a web page go on sooner. It notices when a page has stopped changing instead of waiting a fixed time, and when the page changes while it is thinking, it looks again instead of pressing on the old one.
 - On a busy PC the second half of a sentence could be put aside and never come back.
-- Undoing a delete works while another program is using the Recycle Bin.
 - "Hello? Are you still on it?" while it works is answered at once with how far it is. It was taken for a new request before, and waited in line.
 - Asked for something that was so already, like a window that is on that monitor, it now tells you. Before, nothing moved and nothing was said.
 - "Pause the music", "next song" and "louder" work at once while something else is being done, instead of after it.
@@ -27,12 +51,37 @@ It puts captions on whatever plays, backs up your folders while it is closed, up
 
 ### Known gaps
 
+- It asks a little more often than before, above all while something else is speaking on the PC. A voice much like yours, as loud as you, can still pass for you.
+- No native speaker has checked the five languages yet, and most words on the bar and in Settings stay English.
+- Firefox was tried in a practice window built after its source, not in a real one. Please [tell us](https://github.com/OnlyTerp/TerpPilot/issues) how it does in yours. The same goes for Brave, Vivaldi, Opera, Zen and Arc.
+- Windows Terminal was tried with a stand-in. Git Bash is read from its picture, so a letter can be wrong.
+- Screen sharing was tried for real in Chrome only. Zoom, Teams, Discord and Firefox are recognised by their windows, and it takes about two seconds.
+- Counting cannot tell voices apart: what somebody else in the room says clearly is counted too.
+- The Minecraft teammate can lose you, and a hard fight at night can kill it. The newest way it takes cover was tried in a made-up world only.
 - Captions were tried with computer-made speech. English came out right, Spanish into English about four words in five, and when you do not name the language it often guesses wrong: so name it, as in "translate this Spanish stream into English". It only translates into English.
 - Updating itself was tried with a stand-in for GitHub. This is the first version that can do it, so the next release will be its first real one.
 - Backups were tried on folders of one drive, not on a real external one. Windows runs them only while you are signed in. One earlier version of each file is kept.
 - "Test me" leaves out words that stand in more than 8 places on the page, and on long pages the first question can take several seconds.
 - A change of mind is noticed between steps, not in the middle of a long one such as a drawing.
-- Missed plans were tried with a made-up clock, not with a PC that really slept.
+- Missed plans and long sleeps were tried with a made-up clock and Windows' own messages, not with a PC that really slept.
+
+## 0.4.9
+
+What more rounds of a long spoken demo turned up on the real YouTube and Wikipedia.
+
+### Fixed
+
+- **"Pause" right after a song has started holds.** YouTube starts a video that has only just begun once more by itself, and the song went on. TerpPilot now watches it for a moment longer and stops it again.
+- **"Go back" and then "Play Moonrise" no longer leaves the old video playing under the new song.** When you are looking at a video, it stops before the song starts. If no song is found, your video goes on.
+- **"Look up Alan Turing on Wikipedia" opens the article** when Wikipedia is in front. It searched for "Alan Turing on Wikipedia" before. From any other page it goes to Wikipedia first.
+- **A search that leads to the page you are on already is done as soon as it has loaded.** It waited ten seconds and then said that the page was taking too long.
+- **"Go back up and play it" also plays when the page is at the top already.**
+- **It doubts itself less.** "The window does not show it, though" is no longer added after "close this tab and go back", or when the names and numbers it tells you all stand on the page.
+
+### Known gaps
+
+- An ad that YouTube does not let anybody skip has to run to its end. The video cannot be moved until then, and TerpPilot says so.
+- Now and then it still adds that doubt to something that is right.
 
 ## 0.4.8
 

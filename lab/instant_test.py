@@ -79,6 +79,14 @@ class Fan(Results):
 for page_ in (Results, Fan): check("a tab that only has the word in its name is not that site: " + page_.tabs[0]["label"], at_once("Look up Alan Turing.", page_) == [None], at_once("Look up Alan Turing.", page_))
 class Low(Wiki): body = [row(2, "Hyperlink", "Purring", "https://en.wikipedia.org/wiki/Purr")]
 got = reflex.find("Look up Alan Turing.", Low(), desktop=Desktop()); check("far down an article, where its search box is out of sight", got and got.kind == "search" and got.value == (None, "alan turing", "https://en.wikipedia.org/w/index.php?search=alan+turing"), got)
+class Boxed(Wiki): body = [row(1, "Edit", "Search Wikipedia"), row(2, "Hyperlink", "Purring", "https://en.wikipedia.org/wiki/Purr")]
+for text in ("Look up Alan Turing on Wikipedia.", "search for Alan Turing on Wikipedia", "Search Alan Turing in Wikipedia"):
+    for page_ in (Low, Boxed): got = reflex.find(text, page_(), desktop=Desktop()); check("on Wikipedia already, so it is searched there and only for the name: " + text, got and got.kind == "search" and got.value == (None, "alan turing", "https://en.wikipedia.org/w/index.php?search=alan+turing"), got)
+    check("anywhere else the model goes there first: " + text, at_once(text, Elsewhere) == [None], at_once(text, Elsewhere))
+class Unread(Wiki):                             # which page it is, is only known once it has been read
+    def __init__(s): s.url = "https://x.com/home"
+    def look(s): s.url = Wiki.url; return s.body
+p = Unread(); got = reflex.find("search for Alan Turing on Wikipedia", p, p.look, Desktop()); check("the page is read before its address is believed", got and got.value and got.value[2] == "https://en.wikipedia.org/w/index.php?search=alan+turing", got)
 for text in ("Scroll to the comments.", "scroll down so I can see the comments", "Show me the comments", "go down to the comment section"): check("the comments of a video: " + text, at_once(text) == [("down to", "Comments")], at_once(text))
 check("elsewhere the model looks for them", at_once("Scroll to the comments.", Elsewhere) == [None], at_once("Scroll to the comments.", Elsewhere))
 class Hub(Wiki): url, tabs, body = "https://fr.wikipedia.org/wiki/GitHub", [tab(1, "GitHub \u2014 Wikip\u00e9dia", True)], [row(2, "Hyperlink", "Git", "https://fr.wikipedia.org/wiki/Git")]

@@ -44,6 +44,12 @@ DO = ("open his channel and subscribe", "open the settings and turn on dark mode
       "open the first video and leave a like", "turn on dark mode", "go to settings and switch it off", "open the group and join", "open the form and fill it in")
 for goal in GO: check(f"an address can prove it: {goal}", L.only_goes(goal))
 for goal in DO: check(f"an address cannot: {goal}", not L.only_goes(goal))
+SHUT = ("close this tab and go back to YouTube", "Close that tab.", "okay close it and open the next one", "get rid of this page")
+L.steps = [dict(do="pc", act="close tab", ms=1)]
+for goal in SHUT: check(f"a tab was closed, and that is what he wanted: {goal}", L.only_goes(goal))
+for goal in ("close my account", "close the deal with Sam", "close this tab and delete the file"): check(f"a closed tab does not prove it: {goal}", not L.only_goes(goal))
+L.steps = []
+for goal in SHUT: check(f"no tab was closed: {goal}", not L.only_goes(goal))
 
 
 # ---- "I'm back, open the calculator": on hold only this PC hears him, so the rest of the sentence has to come from here
@@ -81,15 +87,46 @@ import tunes
 SONG = "https://www.youtube.com/watch?v=abcDEF12_-9"
 class Site:
     """A page that is on the song. leaves: when an earlier "back" takes it away again, in seconds."""
+    at = dict(window_id=1)
     def __init__(s, leaves=None, returns=True): s.tabs, s.body, s.visits, s.until_, s.returns = [1], [], [], leaves is not None and time.perf_counter() + leaves, returns
     def steady(s): return s
     def sounding(s): return "watch" in s.url
     def visit(s, link): s.visits.append(link); s.until_ = False if s.returns else 0
     url = property(lambda s: SONG if s.until_ is False or time.perf_counter() < s.until_ else "https://www.youtube.com/results?search_query=x")
 class Player(tunes.Tunes): check = lambda s: None
-def plays(site): return Player.__new__(Player).plays(site, dict(role="Hyperlink", value=SONG), "Kubek", {}, False, False)
+named, title = [0], tunes.pages.native.title; tunes.pages.native.title = lambda h: "Kubek - YouTube" if time.perf_counter() > named[0] else "YouTube"       # the tab gets the song's name last
+def plays(site, late=.02): named[0] = time.perf_counter() + late; return Player.__new__(Player).plays(site, dict(role="Hyperlink", value=SONG), "Kubek", {}, False, False)
 quiet = Site(); check("a song that stays is playing, and nothing is opened twice", plays(quiet) and not quiet.visits)
-back = Site(.15); check("taken away again by a late \"back\": it is opened again, and then it plays", plays(back) and back.visits == [SONG], back.visits)
+back = Site(.15); check("taken away again by a late \"back\": it is opened again, and then it plays", plays(back, 9) and back.visits == [SONG], back.visits)
+back = Site(1); check("also when the \"back\" took a whole second", plays(back, 9) and back.visits == [SONG], back.visits)
+slow = Site(); t = time.perf_counter(); check("a tab that never gets the name: it plays all the same", plays(slow, 9) and not slow.visits and time.perf_counter() - t < 3); tunes.pages.native.title = title
+
+
+# ---- he is looking at a video and asks for a song: his video stops first, and goes on if no song came of it
+import contextlib, deck
+class Mine:
+    playing = True
+    def press(s, play): s.playing = play; return True
+class Tabs:
+    front, tabs, up = 1, {}, False
+    def show(s, x, t): return NS(url=SONG, steady=lambda: NS(url=SONG), tap=None)
+    def fresh(s, address): return "a new tab"
+    def back(s): pass
+def asks_for(comes, mine=None):
+    """Gives whether his video plays afterwards, and what was said to have happened."""
+    his, spot, box = Mine(), Tabs(), Player.__new__(Player); spot.tabs = {}; kept = deck.deck, tunes.Spot, native.lit; deck.deck, tunes.Spot, native.lit = lambda w: his, lambda *a: spot, contextlib.nullcontext
+    box.last, box.host = mine, NS(desktop=None, asked="", approve=lambda *a: True, terppilot=NS(halted=False, spoken="", carries=lambda *a: ""))
+    box.places = lambda on, sp: iter([("youtube", lambda address: box.goes((dict(window_id=1), dict(id=5, selected=True)), address, sp) or sp.fresh(address))])
+    def start(name, get, *a): said.append((get("https://www.youtube.com/results?search_query=x"), his.playing)); comes or miss()
+    def miss(): raise tunes.Miss("nothing there")
+    said, box.start = [], start
+    try: box.serve(dict(what="Moonrise"), None); how = "plays"
+    except tunes.Trouble as e: how = str(e)
+    finally: deck.deck, tunes.Spot, native.lit = kept
+    return his.playing, how, said
+import native
+check("his video stops before the song starts in a tab of its own", asks_for(True) == (False, "plays", [("a new tab", False)]), asks_for(True))
+check("no song was found: his video goes on", asks_for(False) == (True, "nothing there", [("a new tab", False)]), asks_for(False))
 
 
 # ---- "Scroll to the comments" under a video whose name has that word in it
@@ -106,7 +143,7 @@ check("their heading is", (Under("Reading Your Comments", "1,204 Comments").find
 
 
 # ---- Notepad++ is not Notepad: with both open, "close Notepad++" closed the other one
-import desktop, native, reflex
+import desktop, reflex
 D = desktop.Desktop.__new__(desktop.Desktop); both = [dict(window_id=1, app_name="Notepad.exe", title="Untitled - Notepad"), dict(window_id=2, app_name="notepad++.exe", title="new 1 - Notepad++")]; now = list(both)
 D.windows, D.apps, titles, native.titles = lambda: now, {desktop.plain(n): dict(name=n) for n in ("Notepad", "Notepad++", "7-Zip File Manager")}, native.titles, lambda: []
 closes = lambda said: (r := reflex.find(said, NS(at=dict(window_id=9), url="", tabs=[], body=[], tap=lambda: None), desktop=D)) and r.kind == "close" and r.value["window_id"]
@@ -122,21 +159,24 @@ check("both are apps of their own", len(D.apps) == 3 and D.has("Notepad++") and 
 
 # ---- whole requests, with a model that says "done" and never what one should see
 A, B, SIGN_IN = "https://a.example/1", "https://a.example/2", "https://a.example/login?next=2"
-def run(goal, steps, say, quick=0):
-    """steps: where each press leads to, or None. Gives how it came out."""
+def run(goal, steps, say, quick=0, slow=False):
+    """steps: where each press leads to, or None. slow: the address changes only when the page is read once more. Gives how it came out."""
+    steps = [x for x in steps if x] if slow else steps
     first = [f'{{"do":"go","url":"{to[1]}"}}\n' if isinstance(to, tuple) else f'{{"do":"click","id":{1 if to is None else 2}}}\n' for to in steps]; leads, asked = [to for to in steps if not isinstance(to, tuple)], []
     def ask(text, on_text=None, picture=None):
         for line in (first if not asked else []) + [f'{{"do":"done","say":"{say}"}}\n']: on_text(line)
         asked.append(text); return dict(final="", text="")
     brain = NS(long=10 ** 9, name="b", drop=lambda: True, gone=lambda: False, ask=ask)
-    win = NS(at=dict(window_id=1), read=lambda: None, rows={1: dict(id=1, role="Button", label="Like"), 2: dict(id=2, role="Hyperlink", label="Next")}, text="", body=[1] * 40, describe=lambda: "A window.", title="A page", app="chrome.exe", url=A)
+    win = NS(at=dict(window_id=1), read=lambda: None, rows={1: dict(id=1, role="Button", label="Like"), 2: dict(id=2, role="Hyperlink", label="Next")}, text="The town of Rivertown, 48,210 people, lies in the county of Marlow." if "live there" in goal else "", body=[1] * 40, describe=lambda: "A window.", title="A page", app="chrome.exe", url=A)
     M = pilot.TerpPilot(NS(call=lambda *a, **k: dict(ok=True, data={}, image=None)), brain, lambda *a: False); M.host = NS(owner=lambda do: None, quick=lambda *a: None); M.pointed = lambda g: ""; left = [quick]
     def reflex(piece, start, desktop):
         if not left[0]: return None
         left[0] -= 1; M.steps.append(dict(do="go", ms=1)); return dict(status="done", quick=True, say="")
     def act(step, w, meant=None):               # what the real one keeps of a press
         M.landed(); M.leads = object.__new__(proof.Press); M.leads.url = w.url
-        w.url = leads.pop(0) or w.url; M.steps.append(dict(step, ms=1))
+        to = leads.pop(0) or w.url; M.steps.append(dict(step, ms=1))
+        if slow: w.steady = lambda: setattr(w, "url", to)
+        else: w.url = to
     M.reflex, M.act = reflex, act
     r = M.run(goal, win, 6, NS(describe=lambda w: "", current=lambda: None, go=lambda url, front, w: setattr(win, "url", url) or win), []); return r["status"], r["say"]
 for name, want, *how in (
@@ -150,6 +190,34 @@ for name, want, *how in (
     ("a link that led there, and then a page of its own", "done", "open the next one and go to a.example/1", [B, ("go", A)], "I did both."),
     ("the settings are open, and nothing in them was touched", "unproven", "open the settings and turn on dark mode", [B], "Dark mode is on."),
     ("it wanted a sign-in", "unproven", "open my feed", [SIGN_IN], "Your feed is open."),
-    ("a thing no address tells", "unproven", "follow this channel", [B], "You follow it now.")):
+    ("a thing no address tells", "unproven", "follow this channel", [B], "You follow it now."),
+    ("what he wanted to know stands there", "done", "open the next one and tell me how many people live there", [B], "Rivertown has 48,210 people in the county of Marlow."),
+    ("a number that does not stand there", "unproven", "open the next one and tell me how many people live there", [B], "Rivertown has 84,210 people in the county of Marlow."),
+    ("nothing that could be compared", "unproven", "open the next one and tell me how many people live there", [B], "Quite a lot."),
+    ("he also wanted something done", "unproven", "open the next one, tell me how many people live there and save the page", [B], "Rivertown has 48,210 people in the county of Marlow."),
+    ("the page was read before it had changed", "done", "open the next one", [B, None], "Here it is.", 0, True)):
     got = run(*how); check(f"{name}: {want}", got[0] == want, got)
+
+
+# ---- an address that leads to the page he is on already. It came, and nothing looks different: that was "the page is taking too long to load", 10 to 25 seconds later
+class Bar:
+    CurrentClassName, CurrentBoundingRectangle = "OmniboxViewViews", NS(left=0, right=9, top=0, bottom=9); text = ""
+    def GetCurrentPropertyValue(s, what): return s.text
+def visits(url, loads=(), after=None, title_after=None):
+    """loads: is it loading, look after look. Gives how it ended and how long it took."""
+    bar, left = Bar(), list(loads); p = pages.Page.__new__(pages.Page); p.__dict__.update(at=dict(window_id=1), url="https://en.wiki.example/wiki/Cat", title="Cat", asks="", tap=lambda *a: None, chord=lambda *a: None, quit=lambda: False, fox=False, which=lambda: None)
+    p.chars = lambda t, *a: setattr(bar, "text", t); p.loading = lambda: left.pop(0) if left else False
+    def key(k):
+        if k == "enter": bar.text = "en.wiki.example/wiki/Cat"; after and p.__dict__.update(url=after, title=title_after)
+    p.key, p.steady = key, lambda: p
+    kept, pages.client = pages.client, lambda: NS(edit=1, ElementFromHandle=lambda h: NS(FindAll=lambda *a: NS(Length=1, GetElement=lambda i: bar))); t = time.perf_counter()
+    try: p.visit(url); how = "there"
+    except pages.Stop as e: how = str(e)
+    finally: pages.client = kept
+    return how, time.perf_counter() - t
+again = "https://en.wiki.example/w/index.php?search=cat"
+how, took = visits(again, [False, True, True]); check("a search that leads to the page he is on: done as soon as it has loaded", how == "there" and took < 1, (how, took))
+how, took = visits(again); check("the same, so fast that nobody saw it load", how == "there" and took < 2.5, (how, took))
+how, took = visits(again, after="https://en.wiki.example/wiki/Catfish", title_after="Catfish"); check("another page: done at once", how == "there" and took < 1, (how, took))
+how, took = visits("https://other.example/", [True, True]); check("another site that does not come is still told", "too long" in how, (how, took))
 print(f"{good} of {good + bad}"); sys.exit(bool(bad))
