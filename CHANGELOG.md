@@ -2,6 +2,20 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.16
+
+One more service you can pick by name.
+
+### New
+
+- **MartLLM as a service with a name.** Put your key in `MARTLLM_API_KEY`: the settings then list MartLLM beside OpenRouter and AI/ML API, with its chat models. `configure.py` fills in the address, `https://api.martllm.com/v1`, by itself. A key is made at [martllm.com](https://martllm.com). Pick a model under MartLLM on the settings page. Try this: "Open the calculator."
+- **The settings say who may read what you ask through MartLLM.** MartLLM does not run the models itself. It passes each request on to an independent seller or provider, who gets what is on your screen and may be able to read it, and by default that can be one MartLLM has not verified. The settings say so, and say how to allow only verified providers: turn on "Verified providers only" for the key in Keys at martllm.com. Try this: "Open your settings"
+
+### Known gaps
+
+- "Verified providers only" is a setting of the key at martllm.com. A request cannot ask for it, so TerpPilot cannot turn it on for you, and a new key has it off.
+- MartLLM's list of models is long, and the settings show all of them. Which ones work well with TerpPilot's rules has not been measured.
+
 ## 0.4.15
 
 Deleting never goes past the Recycle Bin any more, and right-click menus work again with the newest Cua Driver, the program that does TerpPilot's clicking and typing. And there are scores for one more model at home, Inkling 2 Mini, and for Muse-Glimmer 1.5 on the 48 jobs, in [docs/MODELS.md](docs/MODELS.md).
