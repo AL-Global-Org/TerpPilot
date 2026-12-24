@@ -51,6 +51,7 @@ Settings and models:
 - **A request no longer hangs for ever when the picture of a window cannot be made.** It ends and asks you to say it once more.
 - **A local model with a small context (about 16K) still knows your window after a few requests.** It was told only what had changed in a window that it had forgotten by then.
 - **Programs that paint themselves are looked at faster on wide screens.** With 60 things in the window, each look took two thirds of a second longer than it had to.
+- **"Update Notepad++" goes through while Windows is just renewing its list of programs.** It gave up with "the program did not take it". Now it waits a moment, and if Windows has an error to tell, you hear which.
 - **The settings name LibreOffice instead of Outlook** where they say which office programs it works in.
 
 Setting up and taking away:

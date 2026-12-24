@@ -90,13 +90,14 @@ def ask(*args, wait=60):
         except OSError as e:
             raise Trouble(f"winget does not start: {e.strerror or e}")
         code = r.returncode & 0xFFFFFFFF
-        if code not in (0x8A150001, 0x8A150002):
+        if code == 0 or code & 0xFFF in WHY and code & 0xFFF not in (0x45, 0x4B):
             break
+        time.sleep(1.5 * (code not in (0x8A150001, 0x8A150002)))         # its list is just being renewed, for example, and is there again in a moment
     return code, r.stdout.decode("utf-8", "replace")
 
 
 def reason(code):
-    return WHY.get(code & 0xFFF if code >> 16 == 0x8A15 else {1602: 0x10C, 1223: 0x10C, 1618: 0x102}.get(code)) or f"winget ended with code {code if code < 0x80000000 else hex(code)}"
+    return WHY.get(code & 0xFFF if code >> 16 == 0x8A15 else {1602: 0x10C, 1223: 0x10C, 1618: 0x102}.get(code)) or f"winget ended with code {code if code < 0x80000000 else f'{code:X}'}"
 
 
 def spots(text):
