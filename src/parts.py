@@ -218,7 +218,7 @@ def told(setup=None, whose="your"):
         where = dict(claude=f"on {whose} Claude plan", chatgpt=f"on {whose} ChatGPT plan", api=f"with {whose} own key").get(m["use"]) or (
             "in Ollama's cloud" if cloud(m) else f"on {whose} own PC" if at_home(m) else f"on {whose} own network")
         return f"{called(m['model'])}, {where}"
-    server = lambda m: f"{whose} speech server, {'on this PC' if at_home(m) else urlsplit(m['address']).hostname}" + (f": {m['model']}" if m.get("model") else "")
+    server = lambda m: f"{whose} speech server, {'on this PC' if at_home(m) else 'on another PC'}" + (f": {m['model']}" if m.get("model") else "")
     return dict(brain=one(s["brain"]), thinker=one(s["thinker"]),
                 voice=dict(chatgpt=f"ChatGPT live voice, on {whose} plan", local=server(s["voice"]) if s["voice"].get("engine") == "server" else f"speech on {whose} own PC", none="off, typing only")[s["voice"]["use"]],
                 ears=server(s["ears"]) if s["ears"]["use"] == "server" else dict(auto="the best this PC can run", large="the large model", small="the small model", tiny="the smallest model", off="off")[s["ears"]["use"]])

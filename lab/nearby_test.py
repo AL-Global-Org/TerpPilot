@@ -278,7 +278,9 @@ def setup():
     check("and so when he asks aloud", "nas" in privacy.leaves(s(ears_far)) and "Nothing" not in privacy.leaves(s(ears_far)), privacy.leaves(s(ears_far)))
     check("one that talks as well", not parts.stays(s(voice_far)) and "Your voice stays on this PC. What it says aloud goes to your speech server, nas, to be spoken." in parts.leaves(s(voice_far)), parts.leaves(s(voice_far)))
     check("with the live voice both hear him", "goes to OpenAI" in parts.leaves(s('[ears]\nuse = "server"' + far)) and "speech server, nas, as well" in parts.leaves(s('[ears]\nuse = "server"' + far))); check("typing only: what he dictates", "What you dictate goes to your speech server, nas" in parts.leaves(s(home + '[voice]\nuse = "none"\n[ears]\nuse = "server"' + far)))
-    check("a voice that is not in use sends nothing", parts.stays(s(home + '[voice]\nuse = "none"\nengine = "server"' + far))); t = parts.told(s(voice_far + 'model = "kokoro"\n[ears]\nuse = "server"' + here)); check("what it runs on", (t["voice"], t["ears"]) == ("your speech server, nas: kokoro", "your speech server, on this PC"), t)
+    check("a voice that is not in use sends nothing", parts.stays(s(home + '[voice]\nuse = "none"\nengine = "server"' + far))); t = parts.told(s(voice_far + 'model = "kokoro"\n[ears]\nuse = "server"' + here)); check("what it runs on", (t["voice"], t["ears"]) == ("your speech server, on another PC: kokoro", "your speech server, on this PC"), t)
+    import doctor; t = parts.about(s(voice_far + 'model = "kokoro"\n[ears]\nuse = "server"' + far)); check("the model that plans does not get the name of his other PC", "on another PC: kokoro" in t and "nas" not in t.rpartition("This copy")[2], t[-200:])
+    t = [doctor.clean(x) for x in (f"voice: {parts.told(s(voice_far))['voice']}", speech.Server(dict(address="http://nas:9080/v1", speaker="anna")).title, "Your speech server nas:9080 does not work: no", "nothing at http://nas:9080/v1 writes down")]; check("nor does the report for a public issue", not any("nas" in x for x in t) and "127.0.0.1:9080" in doctor.clean("anna on the speech server 127.0.0.1:9080"), t)
 
 
 class Quiet:
