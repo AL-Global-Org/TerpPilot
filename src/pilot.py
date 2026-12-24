@@ -710,7 +710,7 @@ class TerpPilot:
         self.past = undo.Past()             # what he can take back
         self.host = None                    # the add-ons, if there are any
         self.unfolded, self.served = "", 0  # the menu that was clicked open since the brain last looked; how many of the steps the host itself saw to have worked
-        self.filled, self.agreed, self.looked = {}, set(), {}      # what it put into which box, what of that he has agreed to and where, and the windows of this job as they were at first
+        self.filled, self.hidden, self.agreed, self.looked = {}, set(), set(), {}      # what it put into which box, what of that he has agreed to and where, and the windows of this job as they were at first
         self.memory = None                  # what he told it and what it learned, see memory.py
         self.said_more = bool       # did he go on, or did the other listener hear something else? See run
         self.trail, self.goal, self.taken, self.ahead = [], "", None, []         # for it: every control pressed for this request, his words, the way it tried, and how far that got if it did not work
@@ -1397,6 +1397,8 @@ class TerpPilot:
             at, text = (window.at["window_id"], step.get("id") or (row or {}).get("id") or sum(s["do"] != "type" for s in self.steps)), str(step.get("value", step.get("text")))      # without a box: until something else was pressed
             had = self.filled.get(at, ("", ""))[1] if do == "type" or step.get("add") else ""
             self.filled[at] = do, had if had.endswith(text) and not r["ok"] else had + text, (row or {}).get("label") or name or ""
+            if (row or {}).get("is_password") or privacy.BOX.search(self.filled[at][2]):
+                self.hidden.add(at)             # said aloud after a no, but without what is in it
         if do == "click" and row["role"] == "MenuItem" and not page:
             self.unfolded = name or "you clicked"
         done(step if r["ok"] else None)
@@ -2364,7 +2366,7 @@ class TerpPilot:
         if isinstance(e.__cause__, pc.Declined) and not plain.refused(e):       # it says itself what became of it
             return "declined", f"Okay, {str(e).rstrip('.')}."
         if isinstance(e, PermissionError) and not e.errno and not plain.refused(e):        # what he was asked
-            return "declined", "Nobody answered, so " * isinstance(e, Unheard) + plain.declined(e, self.before or any(s["do"] not in GOING | {"look", "scroll"} for s in self.steps), [(label, text) for _, text, label in self.filled.values()],
+            return "declined", "Nobody answered, so " * isinstance(e, Unheard) + plain.declined(e, self.before or any(s["do"] not in GOING | {"look", "scroll"} for s in self.steps), [(label, None if at in self.hidden else text) for at, (_, text, label) in self.filled.items()],
                                                                                                           self.before or any(s["do"] not in GOING | {"look", "scroll", "set", "type"} for s in self.steps))
         return "declined" if plain.refused(e) else "fail", plain.failed(e)
 

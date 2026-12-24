@@ -192,7 +192,7 @@ def a_no_tells_what_was_done_already():
     """After a no to Submit it said "Nothing was sent or changed", with the name filled in already."""
     import json, pilot as L
     def ends(*steps, goal="fill in the form and submit it"):
-        rows = {1: dict(role="Edit", label="Name", value=""), 3: dict(role="Edit", label="City", value=""), 4: dict(role="Button", label="Next"), 9: dict(role="Button", label="Submit")}
+        rows = {1: dict(role="Edit", label="Name", value=""), 3: dict(role="Edit", label="City", value=""), 5: dict(role="Edit", label="Card number", value=""), 4: dict(role="Button", label="Next"), 9: dict(role="Button", label="Submit")}
         class Win(L.Window):
             def __init__(w): L.Window.__init__(w, None, 1, 7); w.app, w.title, w.rows, w.text, w.snapshot, w.options = "x.exe", "Form", rows, "Form", "s", {}
             def read(w): return w
@@ -207,9 +207,10 @@ def a_no_tells_what_was_done_already():
         one = L.TerpPilot(Fake(call=press), Brain(), lambda *a: False); one.touch = lambda *a, **k: None; one.reflex = lambda *a, **k: None; one.pointed = lambda g: ""; one.risk = lambda step, w: "Submit: x" if step.get("id") == 9 else None
         return one.run(goal, Win(), 4, Fake(describe=lambda w: "", current=lambda: None), [])["say"]
     put = lambda i, v: dict(do="set", id=i, value=v)
-    none, one, two, more = ends(), ends(put(1, "Sam")), ends(put(1, "Sma"), put(1, "Sam"), put(3, "Leeds")), ends(put(1, "Sam"), dict(do="click", id=4))
+    none, one, two, more = ends(), ends(put(1, "Sam")), ends(put(1, "Sma"), put(1, "Sam"), put(3, "Leeds")), ends(put(1, "Sam"), dict(do="click", id=4)); card = ends(put(1, "Sam"), put(5, "4111 1111"))
     return (none == "I did not do it: Submit. Nothing was sent or changed." and one == 'I did not do it: Submit. Nothing was sent, but it still has what I filled in: Name: "Sam".'
-            and "changed" not in two and 'Name: "Sam", City: "Leeds"' in two and "Sma" not in two and "Nothing was sent" not in more and 'Name: "Sam"' in more and "had done before that stays" in more or print("   ", none, one, two, more))
+            and "changed" not in two and 'Name: "Sam", City: "Leeds"' in two and "Sma" not in two and "Nothing was sent" not in more and 'Name: "Sam"' in more and "had done before that stays" in more
+            and 'Name: "Sam", Card number' in card and "4111" not in card or print("   ", none, one, two, more, card))
 def no_guessing_in_a_menu():
     """"Save it" pressed File, and then a number made up before the menu was open. That was the window's System button, and it said "saved"."""
     import pilot as L

@@ -4,7 +4,7 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.3
 
-Better voices from your own graphics card, and ears that run somewhere else.
+Written mostly by people who use it: better voices from your own graphics card, folders that open without a question, and both halves of a request get done.
 
 ### New
 
@@ -12,12 +12,23 @@ Better voices from your own graphics card, and ears that run somewhere else.
 
 ### Fixed
 
+- **Folders open without asking.** Opening a folder needed your yes, as if it were a program. It does not any more. Programs and files still ask. "The harbor folder" opens Harbor and not a newer harbor_old, you need not say that it is a folder, and in File Explorer it opens one with a double click.
+- **A no is a no.** After a "no" the same question could come back up to three times. Now it ends the request, and "No, just open the folder" is taken as what you want instead. If something was filled in by then, it says which fields and with what.
+- **"Open Paint and draw a mouse" draws the mouse.** A request with two parts could end after the first one. Opening a window no longer counts as all of it, and when only one of two parts was done, the model is asked once about the other.
+- **No guessing in a menu.** "Save it" could open the File menu and then press something chosen before the menu was open. It now looks at the open menu first.
+- **"Close this window" ends with done.** The window was closed, and it still said that the window shows no confirmation. "Open that file" no longer presses the File menu.
+- **Models on your own PC draw at once.** They thought first, sometimes until there was no room left for the drawing. Now the first line comes right away. The drawings are plainer. An `effort` under `[thinker]` in the setup file brings the thinking back.
 - **Another Windows voice, chosen in the settings, talks from the next call on.** Until now the old one went on until TerpPilot was started again, and the list showed the first voice whichever was chosen.
 
 ### Known gaps
 
 - The names on the screen, which help this PC's own ears with unusual words, do not go to a speech server.
 - A speech server with a password does not work yet, and without https the way to another PC is not encrypted. Use it at home.
+
+### Thanks
+
+- [Blackwellboy](https://github.com/Blackwellboy) tried it with a model on his own PC, 50 kinds of requests, and repaired what went wrong: folders, the no, requests with two parts, menus, and drawing.
+- [giBiLatoR](https://github.com/giBiLatoR) built the speech servers.
 
 ## 0.4.2
 
