@@ -94,7 +94,7 @@ class Wake:
         self.s, self.sound, self.phrase, self.told = session, queue.Queue(), "", None
         self.mode = ""                          # "said": the phrase was heard, "held": the key is down. Until that is over, no other ears get the sound
         self.judge, self.spare, self.looked, self.renewed = None, 1.0, time.monotonic(), -999
-        self.at = self.began = 0.0              # when the newest sound came in, and the first of what was read last
+        self.at = self.began = self.pressed = 0.0          # when the newest sound came in, the first of what was read last, and when the key went down
         self.fresh()
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -127,6 +127,7 @@ class Wake:
     def press(self):
         """The key went down. Without a call his words are kept here until he lets go, because the call needs a second or two to come up."""
         if self.s.state != "live" and getattr(self.s.ears, "model", None) and not self.mode:
+            self.pressed = time.perf_counter()
             self.catch("held", "Let go when done")
             self.sound.put("press")
             self.s.names.look()
@@ -186,6 +187,8 @@ class Wake:
                 self.over()
             return
         self.at, x = x
+        if self.mode == "held" and self.at < self.pressed:      # from before the key, and still here because this PC's own model took long to load. Read in one go, it would reach his speech server
+            return
         self.rest = np.concatenate((self.rest, np.frombuffer(x, np.int16).astype(np.float32) / 32768))
         while len(self.rest) >= FRAME:
             frame, self.rest = self.rest[:FRAME], self.rest[FRAME:]

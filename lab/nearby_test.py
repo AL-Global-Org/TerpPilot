@@ -187,6 +187,10 @@ def always():
     def hear(level, seconds): [w.takes(np.full(ears.FRAME, level * 32767, np.int16).tobytes()) for _ in range(int(seconds * 16000 / ears.FRAME))]; until(lambda: w.sound.empty()); time.sleep(.05)
     for _ in range(2): hear(0, .6); hear(.2, 1); hear(0, .6)
     check("waiting for the start phrase: this PC looks, and nothing goes to the server", looks == [mine] * 2 and sent() == n, (len(looks), sent() - n)); hear(.2, 1); hear(0, 1.2); check("     after the phrase it does", until(lambda: sent() == n + 1) and until(lambda: len(asks) == 1), (sent() - n, asks, pushed)); w.close()
+    # the model here loads for long, somebody talks in the room, and only then he presses the key
+    load, long, wake.LONG, slow = threading.Event(), wake.LONG, 60, nearby.Hears(dict(address=A.at), lambda: load.wait(5) and mine); s.ears.model, s.names = slow, Fake(look=lambda: None, mend=lambda said, *_: said); w = wake.Wake(s); w.use(True, "Hey Terp"); time.sleep(.1); n = sent()
+    [w.takes(np.full(ears.FRAME, 3000, np.int16).tobytes()) for _ in range(90)]; w.press(); [w.takes(np.full(ears.FRAME, 9000, np.int16).tobytes()) for _ in range(20)]; load.set(); w.release(True); until(lambda: w.mode == "" and w.sound.empty()); loud = [np.abs(np.frombuffer(g[1]["file"][44:], "<i2")).min() for g in A.got[n:]]
+    check("what was said before the key went down reaches nobody, however long the model here takes to load", len(loud) == 1 and loud[0] > 8000, loud); w.close(); slow.close(); s.ears.model, s.names, wake.LONG = far, None, long
     h = hearsay.Hearsay.__new__(hearsay.Hearsay); h.host = Fake(s=s); n = sent(); check("a name in what the PC plays: found here as well", h.read(SOUND, Fake(likely=None)) == "heard on this PC" and sent() == n, sent() - n)
     A.plan.update(status=500); check("the server fails: the same model stands in", ears.read(far, SOUND) == "heard on this PC" and Whisper.made == 1); A.plan.clear(); until(lambda: not far.watch.why, 5); far.close()
     # there is no model on this PC
