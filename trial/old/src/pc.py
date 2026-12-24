@@ -1,0 +1,558 @@
+"""The PC itself: sound, whatever is playing, the window in front, timers, and what TerpPilot remembers.
+
+Everything here is done and then read back by this program, so "done" is a fact and not a guess.
+"""
+import concurrent.futures
+import ctypes
+import itertools
+import json
+import os
+import queue
+import re
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import monitors
+import native
+import when
+import words
+from native import u, w
+from when import clock
+
+MEDIA = {"play", "pause", "next", "previous"}
+SOUND = {"volume", "louder", "quieter", "mute", "unmute"}
+FRAME = {"minimize": 6, "maximize": 3, "restore": 9}
+
+
+class Trouble(Exception):
+    pass
+
+
+class Declined(Trouble):
+    """He was asked and said no. That ends the request: the brain does not get to try the same thing again."""
+
+
+def keep(path, text):
+    """Writes a small file as a whole or not at all: the old one stays until the new one is complete."""
+    new = path.with_name(path.name + ".new")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new.write_bytes(text) if isinstance(text, bytes) else new.write_text(text, "utf-8")
+        for left in range(9, -1, -1):
+            try:
+                return new.replace(path)
+            except PermissionError:             # a virus scanner or an editor is looking at it
+                if not left:
+                    raise
+                time.sleep(.03)
+    except OSError as e:
+        raise Trouble("the disk is full" if e.errno == 28 or getattr(e, "winerror", 0) in (39, 112) else f"{path.name} cannot be written")
+
+
+def news(host, text, exact=False, of=None):
+    """Says what he did not ask for just now. While others would hear it, meetings.py writes it instead and keeps it. exact: somebody else's words; "secret": and they may stand in no log. of: as in host.say."""
+    if not held(host, text, exact, of):
+        host.quote(text) if exact else host.say(text, of=of) if of else host.say(text)
+
+
+def held(host, text, exact=False, of=None):
+    him = getattr(host, "addons", {}).get("meetings")
+    return him.hold(text, exact, of) if him else None
+
+
+def others(host):
+    """Whether others would hear it now if something is said."""
+    him = getattr(host, "addons", {}).get("meetings")
+    return him.others() if him else None
+
+
+def later(host, text, still):
+    """Before work in the background asks him something: not into his call. It waits until he is done, or asks what came in."""
+    item = held(host, text)
+    while item and still() and host.meetings.keeps(item):
+        time.sleep(.5)
+
+
+def aside(path):
+    """A file that makes no sense is kept beside the new one, in case he wants to repair it."""
+    try:
+        path.replace(path.with_name(f"{path.stem}.unreadable{path.suffix}"))
+    except OSError:
+        pass
+
+
+class Player:
+    """A warm helper that talks to Windows' own media controls, so it works for Spotify, YouTube and anything else that plays."""
+
+    REST = 60                                   # seconds it is left alone after it gave no answer, by whoever only wants to know
+    GOOD = 30                                   # seconds an answer that came too late for one request is still good enough for the next
+
+    def __init__(self):
+        self.p, self.lock, self.lines = None, threading.Lock(), None
+        self.silent, self.door, self.look = None, threading.Lock(), None         # when it last gave no answer; the look that is under way
+        self.last = None                        # when it last told what is playing, and what that was
+
+    def quiet(self):
+        """Did Windows not answer a moment ago? Then it is no use to wait for it again."""
+        return self.silent is not None and time.monotonic() - self.silent < self.REST
+
+    def glance(self, wait=.4):
+        """What is playing, for somebody who has better things to do than wait for it: nothing, if it is not there at once. The look goes on, and the next one is quick."""
+        if self.quiet():
+            return {}
+        with self.door:
+            if self.look is None or self.look.done():
+                self.look = look = concurrent.futures.Future()
+
+                def see():
+                    try:
+                        got = self.ask("now")
+                        self.last = time.monotonic(), got
+                        look.set_result(got)
+                    except Exception as e:
+                        look.set_exception(e)
+                threading.Thread(target=see, daemon=True).start()
+            look = self.look
+        try:
+            return dict(look.result(wait))
+        except concurrent.futures.TimeoutError:  # not there yet. On a slow PC it never would be, but the last request's answer is
+            last = self.last
+            return dict(last[1]) if last and time.monotonic() - last[0] < self.GOOD else {}
+        except Exception:                       # nothing is playing, or no answer at all
+            return {}
+
+    def ask(self, what, wait=5):
+        with self.lock:
+            if self.p is None or self.p.poll() is not None:
+                exe = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+                self.p = subprocess.Popen([str(exe), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                                           str(Path(__file__).with_name("player.ps1"))], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                          stderr=subprocess.DEVNULL, creationflags=0x08000000)
+                self.lines = lines = queue.Queue()
+                threading.Thread(target=lambda out=self.p.stdout: [lines.put(x) for x in itertools.chain(iter(out.readline, b""), [None])], daemon=True).start()          # None: it has ended, and nobody has to wait for it
+                wait += 8
+            try:
+                self.p.stdin.write(what.encode() + b"\n")
+                self.p.stdin.flush()
+                r = json.loads(self.lines.get(timeout=wait))
+            except (OSError, ValueError, TypeError, queue.Empty):
+                self.p.kill()
+                self.silent = time.monotonic()
+                raise Trouble("Windows' media controls did not answer")
+            self.silent = time.monotonic() if r.get("why") == "no answer" else None
+        if not r.pop("ok"):
+            raise Trouble(r.get("why") or "that did not work")
+        return r
+
+    def close(self):
+        if self.p:
+            self.p.kill()
+
+
+player = Player()
+
+
+def playing():
+    """What is playing: dict(title, by, playing), or nothing."""
+    try:
+        return {} if player.quiet() else player.ask("now")
+    except Trouble:
+        return {}
+
+
+def media(act):
+    player.ask(act)
+
+
+def speaker():
+    import page                                 # sets up COM for this thread the same way everywhere
+    page.client()
+    from comtypes import COMError
+    from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
+    try:
+        d = AudioUtilities.GetSpeakers()
+    except COMError:
+        d = None
+    if d is None:                               # the headphones were the only one, and they are unplugged
+        raise Trouble("this PC has nothing to play sound on right now")
+    if hasattr(d, "EndpointVolume"):
+        return d.EndpointVolume
+    return d.Activate(IAudioEndpointVolume._iid_, 23, None).QueryInterface(IAudioEndpointVolume)
+
+
+def volume():
+    try:
+        s = speaker()
+        return round(100 * s.GetMasterVolumeLevelScalar()), bool(s.GetMute())
+    except Exception:
+        return None
+
+
+def sound(act, to=None):
+    s = speaker()
+    if act in ("mute", "unmute"):
+        s.SetMute(act == "mute", None)
+        if bool(s.GetMute()) != (act == "mute"):
+            raise Trouble("the sound did not change")
+        return
+    now = round(100 * s.GetMasterVolumeLevelScalar())
+    want = now + 10 if act == "louder" else now - 10 if act == "quieter" else int(float(to))
+    want = max(0, min(100, want))
+    s.SetMasterVolumeLevelScalar(want / 100, None)
+    if want:
+        s.SetMute(False, None)
+    if abs(round(100 * s.GetMasterVolumeLevelScalar()) - want) > 1:
+        raise Trouble("the volume did not change")
+
+
+def frame(act, window_id):
+    if act == "close":
+        u.PostMessageW(w.HWND(window_id), 0x10, 0, 0)       # asks the app to close, so it can still offer to save
+        end = time.time() + 2.5
+        while time.time() < end:
+            if not u.IsWindow(w.HWND(window_id)) or not u.IsWindowVisible(w.HWND(window_id)):
+                return
+            if boxes := native.popups(window_id):
+                raise Trouble(f"it asks something first: {(native.message(boxes[0])[0] or native.title(boxes[0]))[:200]!r}")
+            time.sleep(.05)
+        raise Trouble("the window is still open; it may be asking something first")
+    u.ShowWindowAsync(w.HWND(window_id), FRAME[act])
+    end = time.time() + 1.5
+    while time.time() < end:
+        small, big = bool(u.IsIconic(w.HWND(window_id))), bool(u.IsZoomed(w.HWND(window_id)))
+        if small if act == "minimize" else big if act == "maximize" else not small and not big:
+            return
+        time.sleep(.04)
+    raise Trouble("the window did not change")
+
+
+def screens():
+    """Every monitor: (handle, whole area, area without the taskbar, is it the main one), from left to right."""
+    found = []
+
+    class Info(native.c.Structure):
+        _fields_ = [("size", w.DWORD), ("all", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
+
+    def visit(handle, *_):
+        i = Info(size=native.c.sizeof(Info))
+        u.GetMonitorInfoW(w.HMONITOR(handle), native.c.byref(i))
+        found.append((handle, i.all, i.work, bool(i.flags & 1)))
+        return True
+    u.EnumDisplayMonitors(None, None, native.c.WINFUNCTYPE(w.BOOL, w.HMONITOR, w.HDC, native.c.POINTER(w.RECT), w.LPARAM)(visit), 0)
+    return sorted(found, key=lambda s: (s[1].left, s[1].top))
+
+
+def edges(r):
+    return r.left, r.top, r.right, r.bottom
+
+
+def screen_at(box, all_=None):
+    """The monitor that has the middle of this box, or most of it, or is nearest."""
+    all_ = all_ or screens()
+    return all_[monitors.on([edges(s[1]) for s in all_], box)]
+
+
+def screen_of(window_id):
+    u.MonitorFromWindow.restype = w.HMONITOR
+    return u.MonitorFromWindow(w.HWND(window_id), 2)
+
+
+def scale_of(screen):
+    x, y = w.UINT(), w.UINT()
+    native.c.windll.shcore.GetDpiForMonitor(w.HMONITOR(screen[0]), 0, native.c.byref(x), native.c.byref(y))
+    return (x.value or 96) / 96
+
+
+def frame_of(window_id):
+    r = w.RECT()
+    u.GetWindowRect(w.HWND(window_id), native.c.byref(r))
+    return edges(r)
+
+
+def covers(window_id):
+    """Is this window on its whole screen, taskbar and all?"""
+    now = next((s for s in screens() if s[0] == screen_of(window_id)), None)
+    return bool(now) and frame_of(window_id) == edges(now[1])
+
+
+def pick_screen(all_, now, where):
+    """Which monitor he means. "Over" is to the main one, or away from it if the window is already there."""
+    if len(all_) < 2:
+        if monitors.word(where) in ("main", "first", "here"):
+            return all_[0]
+        raise Trouble("there is only one screen")
+    main = next((i for i, s in enumerate(all_) if s[3]), 0)
+    try:
+        return all_[monitors.which([edges(s[1]) for s in all_], main, next((i for i, s in enumerate(all_) if s[0] == now), main), where)]
+    except ValueError as e:
+        raise Trouble(str(e))
+
+
+def shift(window_id, where):
+    """Put a window on another monitor: in the same half or corner if it was in one, full size if it was that. The keyboard stays where it is."""
+    import system                               # here, because it needs this file
+    h, all_ = w.HWND(window_id), screens()
+    old = next((s for s in all_ if s[0] == screen_of(window_id)), None) or screen_at(frame_of(window_id), all_)
+    to = pick_screen(all_, old[0], where)
+    if old[0] == to[0] and not u.IsIconic(h):
+        return
+    full, whole = bool(u.IsZoomed(h)), covers(window_id) and not u.IsZoomed(h)
+    if full or u.IsIconic(h):
+        u.ShowWindowAsync(h, 4)                 # to its normal size, without making it the active one
+        system.until(lambda: not u.IsZoomed(h) and not u.IsIconic(h), .6)
+    if old[0] != to[0]:
+        k, fixed = scale_of(to) / scale_of(old), not u.GetWindowLongW(h, -16) & 0x40000        # no edge to pull: its size is its own
+        try:
+            system.put(window_id, edges(to[1]) if whole else monitors.land(system.rect(window_id, True), edges(old[2]), edges(to[2]), k, fixed), to)
+        except Trouble:
+            if screen_of(window_id) != to[0]:
+                full and u.ShowWindowAsync(h, 3)
+                raise
+    if full:
+        u.ShowWindowAsync(h, 3)
+    if not system.until(lambda: screen_of(window_id) == to[0] and bool(u.IsZoomed(h)) == full, 1.5, .03):
+        raise Trouble("the window did not move")
+
+
+class Notes:
+    """Short facts, one per line, in a plain file the user can read and edit."""
+
+    def __init__(self, path):
+        self.path, self.new = Path(path), {}        # new: what was noted since the start, and when, for "forget the last ten minutes"
+
+    def all(self):
+        try:
+            raw = self.path.read_bytes()
+        except OSError:
+            return []
+        try:                                    # he may write in it himself: with any editor, and without the dash
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", "replace")
+        return [x for x in (re.sub(r"^\s*[-*]\s+", "", line).strip() for line in text.splitlines() if not line.startswith("# ")) if x and x != "-"]
+
+    def fit(self, room=1500, text=""):
+        """As many as there is room for, in letters, so that a long memory never makes a request slower: first what the text is about, then the newest."""
+        notes, want, out = self.all(), words.about(text), []
+        for n, note in sorted(enumerate(notes), key=lambda x: (len(want & words.about(x[1])) if want else 0, x[0]), reverse=True):
+            room -= len(note) + 3
+            if room < 0:
+                break
+            out.append(n)
+        return [notes[n] for n in sorted(out)]
+
+    def save(self, notes):
+        import privacy                          # here, because it needs this file
+        old = self.all()
+        fresh = [n for n in notes if n not in old]
+        if any(map(privacy.secret, fresh)):
+            raise Trouble("that looks like a password, a key or a card number, and I never keep those")
+        keep(self.path, "".join(f"- {n}\n" for n in notes))
+        self.new = {**{n: at for n, at in self.new.items() if n in notes}, **dict.fromkeys(fresh, time.time())}
+
+    def add(self, note):
+        note = re.sub(r"\s+", " ", str(note)).strip()[:400]
+        if not note:
+            raise Trouble("there was nothing to remember")
+        old = self.all()
+        new = note.casefold() not in [n.casefold() for n in old]
+        if new:
+            self.save(old + [note])
+        return note if new else None
+
+    def drop(self, note):
+        """Forget one note, given word for word."""
+        old = self.all()
+        left = [n for n in old if n.casefold() != str(note).strip().casefold()]
+        if len(left) == len(old):
+            raise Trouble(f"there is no note {str(note)[:80]!r}")
+        self.save(left)
+        return next(n for n in old if n not in left)
+
+
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+for f, args, out in ((k.CreateWaitableTimerW, [ctypes.c_void_p, w.BOOL, w.LPCWSTR], w.HANDLE), (k.CreateEventW, [ctypes.c_void_p, w.BOOL, w.BOOL, w.LPCWSTR], w.HANDLE), (k.SetEvent, [w.HANDLE], w.BOOL),
+                     (k.SetWaitableTimer, [w.HANDLE, ctypes.POINTER(ctypes.c_int64), w.LONG, ctypes.c_void_p, ctypes.c_void_p, w.BOOL], w.BOOL), (k.CancelWaitableTimer, [w.HANDLE], w.BOOL),
+                     (k.WaitForMultipleObjects, [w.DWORD, ctypes.POINTER(w.HANDLE), w.BOOL, w.DWORD], w.DWORD), (k.CloseHandle, [w.HANDLE], w.BOOL)):
+    f.argtypes, f.restype = args, out
+
+
+class Alarm:
+    """A moment on the clock that Windows wakes us at. Waiting for it costs nothing, and it also holds when the PC slept meanwhile or its clock was set."""
+
+    def __init__(self, wake=False):
+        self.handle, self.wake = k.CreateWaitableTimerW(None, False, None), wake        # wake: also out of sleep, where Windows' power settings allow it
+
+    def set(self, at=None):
+        k.SetWaitableTimer(self.handle, ctypes.byref(ctypes.c_int64(int((at + 11644473600) * 10 ** 7))), 0, None, None, self.wake) if at else k.CancelWaitableTimer(self.handle)
+
+    def close(self):
+        k.CloseHandle(self.handle)
+
+
+def lasting(seconds):
+    """Roughly, as one says it: "50 seconds", "7 minutes", "1 hour 20 minutes"."""
+    m = round(seconds / 60)
+    some = lambda n, one: f"{n} {one}{'s' * (n != 1)}"
+    return some(max(1, round(seconds)), "second") if seconds < 90 else some(m, "minute") if m < 90 else some(round(m / 1440), "day") if m >= 2880 else some(m // 60, "hour") + (" " + some(m % 60, "minute") if m % 60 else "")
+
+
+class Timers:
+    """Timers and reminders. Kept in a file, so closing this program does not lose them. While it is closed Windows rings instead, see bell.py."""
+    AFTER = 5       # seconds Windows waits longer than we do: it only rings if nobody took the timer off its list by then
+    LONG = 600      # seconds something rings aloud, and an alarm keeps the PC awake for it
+
+    def __init__(self, path, ring, bell=None, waits=False):
+        self.path, self.ring, self.bell, self.lock, self.up = Path(path), ring, bell, threading.RLock(), time.time()
+        self.list, self.closed, self.changed, self.trouble = [], False, lambda: None, None          # trouble: what he should know about the last change
+        self.waits, self.ringing = waits, []        # waits: what has rung stays in ringing, and in the file, until he answers it
+        try:
+            rows = [when.sound(t) for t in json.loads(self.path.read_text("utf-8"))]
+            self.list, self.ringing = [t for t in rows if "rang" not in t], [t for t in rows if "rang" in t] if waits else []
+        except OSError:
+            pass
+        except (ValueError, TypeError, KeyError, LookupError, AttributeError, OverflowError, StopIteration):
+            aside(self.path)
+        self.poke, self.alarm, self.waker = k.CreateEventW(None, False, False, None), Alarm(), Alarm(True) if bell else None
+        self.thread = threading.Thread(target=self.watch, daemon=True, name="timers")
+        if not waits:                           # else whoever waits for answers starts it
+            self.thread.start()
+
+    def save(self):
+        """Gives what he should know, if anything: a timer runs and rings whether or not it can be written down."""
+        try:
+            keep(self.path, json.dumps(self.list + self.ringing, ensure_ascii=False))
+        except Trouble as e:
+            return f"The timer runs, but {e}, so it is lost if I am closed before it rings."
+
+    def put(self, new):
+        """The new list."""
+        with self.lock:
+            new = self.apart(new)
+            more, self.list = len(new) > len(self.list), new
+            said = self.save()
+            self.trouble = said if more else None
+        k.SetEvent(self.poke)
+        self.changed()
+
+    @staticmethod
+    def apart(rows):
+        """Two at the same minute are a thousandth of a second apart, because Windows' list and the panel tell them apart by their moment."""
+        out, seen = [], set()
+        for t in rows:
+            while round(1000 * t["at"]) in seen:
+                t = dict(t, at=t["at"] + .001)
+            seen.add(round(1000 * t["at"]))
+            out.append(t)
+        return out
+
+    def add(self, seconds, what, kind=None):
+        seconds = float(seconds)
+        if not 1 <= seconds <= 30 * 86400:
+            raise Trouble("that is not a time I can set")
+        return self.again(dict(at=time.time() + seconds, what=str(what or kind or "Timer")[:120].encode("utf-8", "ignore").decode(), **({"kind": kind} if kind else {})))
+
+    def set(self, step):
+        """At a time on the clock, once or again and again, see when.py. The same one twice is still one."""
+        try:
+            new = when.row(step, time.time())
+        except (ValueError, TypeError, OverflowError) as e:
+            raise Trouble(str(e))
+        with self.lock:
+            return next((t for t in self.list if dict(t, at=int(t["at"])) == dict(new, at=int(new["at"]))), None) or self.again(new)
+
+    def answer(self, snooze=0):
+        """He has heard it: what rang. snooze: in so many seconds it rings once more."""
+        with self.lock:
+            rang, self.ringing = self.ringing, []
+            if rang:
+                self.put(self.list + [dict(at=time.time() + snooze, what=t["what"], **({"kind": t["kind"]} if t.get("kind") else {})) for t in rang if snooze])
+        return rang
+
+    def again(self, t):
+        """One more, or one that was taken off comes back, for its next time if that is over by now."""
+        if when.often(t) and t["at"] <= time.time():
+            t = dict(t, at=when.following(t, time.time()))
+        with self.lock:
+            self.put(self.list + [t])
+            return self.list[-1]
+
+    def drop(self, t):
+        """This very one, whatever it is called. False if it has rung already."""
+        same = lambda x: x == t or when.often(t) and dict(x, at=0) == dict(t, at=0)         # one that comes back has another moment by now
+        with self.lock:
+            had = any(same(x) for x in self.list)
+            if had:
+                self.put([x for x in self.list if not same(x)])
+        return had
+
+    def cancel(self, what, sure=lambda t: True):
+        """sure: asks him first, for one that comes back."""
+        with self.lock:
+            hit = [t for t in self.list if str(what).casefold() in t["what"].casefold()] or [t for t in self.list if when.called(t, " ".join(words.clean(str(what))))] \
+                or (self.list if len(self.list) == 1 and ("alarm" not in str(what).casefold() or self.list[0].get("kind") == "alarm") else [])
+            if len(hit) != 1:
+                raise Trouble("I could not tell which timer you mean" if self.list else "no timer is running")
+        if when.often(hit[0]) and not sure(hit[0]):
+            raise Trouble("he wants to keep it")
+        if not self.drop(hit[0]):
+            raise Trouble("it has rung already")
+        return hit[0]
+
+    def describe(self):
+        return [f"{t['what']} at {clock(t['at'])}, in {lasting(t['at'] - time.time())}" + self.often(t) for t in sorted(self.list, key=lambda t: t["at"])]
+
+    @staticmethod
+    def often(t):
+        return ", " + when.often(t) if when.often(t) else ""
+
+    def said(self, some=None):
+        """How long is left, for the ear."""
+        rows = sorted(self.list if some is None else some, key=lambda t: t["at"])
+        name = lambda t: f"The reminder {t['what']}" if t["what"].startswith("to ") else f"The {t['what'].lower()}" if t["what"] in ("Timer", "Alarm", "Reminder") else t["what"][:1].upper() + t["what"][1:]
+        return ". ".join(f"{name(t)} rings in {lasting(t['at'] - time.time())}, at {clock(t['at'])}" + self.often(t) for t in rows) + "." if rows else "No timer is running."
+
+    @staticmethod
+    def name(t):
+        """What it is called on Windows' list. 16 letters is the most an older Windows takes."""
+        return f"{round(1000 * t['at'])}"[-16:]
+
+    def watch(self):
+        due = list(self.ringing)                # these rang, and nobody answered before this program was closed
+        while not self.closed:
+            now = time.time()
+            with self.lock:
+                new = [(t, *when.catch_up(t, now)) for t in self.list if t["at"] <= now]
+                if new:
+                    shown = self.bell.shown() if self.bell and any(now - last > self.AFTER for _, last, _ in new) else ()
+                    rung = [dict(t, at=last, rang=now) for t, last, _ in new if self.name(dict(at=last)) not in shown]        # otherwise Windows rang, while this program was closed or the PC asleep
+                    self.list = self.apart([t for t in self.list if t["at"] > now] + [dict(t, at=next_) for t, _, next_ in new if next_])
+                    if self.waits:
+                        same = lambda t: (t["what"], t.get("days"), t.get("every"), t.get("clock"))
+                        self.ringing = [t for t in self.ringing if not when.often(t) or same(t) not in map(same, rung)] + rung
+                    due += rung
+                    self.save()                 # first, so that a crash can never make it ring twice
+                left, loud = list(self.list), [t["rang"] + self.LONG for t in self.ringing if t.get("kind") == "alarm" and now - t["rang"] < self.LONG]
+            for t in due:
+                try:
+                    self.ring(t["what"], now - t["at"], *[t][:self.waits])
+                except Exception:               # the timers after this one still have to ring
+                    pass
+            due = []
+            if self.bell:
+                self.bell.keep({self.name(dict(at=at)): (at + self.AFTER, "Time " + t["what"] if t["what"].startswith("to ") else t["what"][:1].upper() + t["what"][1:],
+                                                         clock(at, False) if t.get("kind") else f"Time's up. It was set for {clock(at, False)}.", "alarm" if t.get("kind") == "alarm" else True) for t in left for at in when.ahead(t)})
+                self.waker.set(min([t["at"] for t in left if t.get("kind") == "alarm"], default=None))
+                k.SetThreadExecutionState(0x80000003 if loud else 0x80000000)       # the PC and its screen stay on while an alarm rings
+            if new:
+                self.changed()
+            self.alarm.set(min([t["at"] for t in left] + loud, default=None))
+            k.WaitForMultipleObjects(2, (w.HANDLE * 2)(self.poke, self.alarm.handle), False, 0xFFFFFFFF)
+
+    def close(self):
+        self.closed = True
+        k.SetEvent(self.poke)
+        if self.thread.is_alive():
+            self.thread.join(2)

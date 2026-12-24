@@ -1,0 +1,351 @@
+"""Other languages than English. What it knows of each one is in languages.toml, and nothing of any language is in here.
+
+A short command becomes the English one: "abre YouTube" is "open YouTube", and from there on everything works as it always did. What is
+not in the file stays as it was said, and the brain understands it anyway. Stop, yes and no are never translated and never guessed:
+only the words in the file count. While the language is English every function here is over at once.
+"""
+import functools
+import re
+import tomllib
+import unicodedata
+from pathlib import Path
+
+LISTS = "please yes no stop go risky first link and the orders asks tells points more nothing line paragraph".split()
+WRONG = []              # what is the matter with the file, for the settings page and the test
+
+
+def read():
+    """The languages of the file. One that is not whole is left out, and without the file there is English."""
+    try:
+        found = tomllib.loads(Path(__file__).with_name("languages.toml").read_text("utf-8"))
+    except (OSError, ValueError) as e:
+        WRONG.append(f"languages.toml cannot be read: {str(e)[:120]}")
+        return {}
+    for c, d in list(found.items()):
+        d = d if isinstance(d, dict) else {}
+        lacks = [k for k in LISTS if not (isinstance(d.get(k), list) and d[k] and all(isinstance(x, str) and x.strip() for x in d[k]))]
+        lacks += [k for k, kind in dict(name=str, english=str, windows=int, numbers=dict, do=dict, says=dict).items() if not isinstance(d.get(k), kind)]
+        if lacks:
+            WRONG.append(f"languages.toml: [{c}] is left out, because of {', '.join(lacks)}")
+            del found[c]
+    return found
+
+
+ALL = read()
+code = "en"             # the language in force
+pick = "en"             # what he chose: one of them, or "any" for the one he speaks
+asked = False           # a question of ours is open. The language stays what it is until it is answered
+SURE = .8               # how certain the ears have to be before the language changes
+ENDS = re.compile(r"(?<=[.!?\u2026])\s+")
+
+
+def use(choice):
+    """His choice on the settings page. Anything unknown is English."""
+    global code, pick
+    for c in [c for c in ALL if choice in (c, "any")]:             # made ready now, not with the first command
+        try:
+            known(c)
+        except Exception as e:
+            WRONG.append(f"languages.toml: [{c}] is left out, because of {e!r}"[:200])
+            del ALL[c]
+    pick = choice if choice in (*ALL, "any") else "en"
+    code = "en" if pick == "any" else pick
+
+
+def heard(chances):
+    """The language of what was just said, by what the ears think of it. Another one than before only if they are sure."""
+    global code
+    best = max((p, c) for c, p in chances if c in ALL or c == "en")
+    if best[0] >= SURE and pick == "any" and not asked:
+        code = best[1]
+    return code
+
+
+# ---- how words are compared ------------------------------------------------
+def fold(word):
+    """Without capitals and accents, letter by letter, so that it stays as long as it was. Short words keep their accents: "sí" is a yes, "si" is an if."""
+    word = "".join(c.casefold() if len(c.casefold()) == 1 else c for c in word)
+    return word if len(word) < 4 else "".join(unicodedata.normalize("NFD", c)[0] for c in word)
+
+
+def flat(text):
+    """The words as they are compared, one space between them, and where in the text each letter of that stands."""
+    out, where = [], []
+    for m in re.finditer(r"[^\W_]+(?:'[^\W_]*)*", text):
+        if out:
+            out.append(" ")
+            where.append(m.start())
+        out.append(fold(m[0]))
+        where += range(m.start(), m.end())
+    return "".join(out), where
+
+
+def tidy(text):
+    return unicodedata.normalize("NFC", text).replace("\u2019", "'").replace("\u02bc", "'")
+
+
+def plain(text):
+    return flat(tidy(text))[0]
+
+
+def either(phrases):
+    """One of these, the longest first. None at all matches nothing."""
+    return "|".join(re.escape(p) for p in sorted({plain(x) for x in phrases}, key=len, reverse=True)) or "(?!)"
+
+
+class Words:
+    """One language, made ready for comparing."""
+
+    def __init__(self, of):
+        import reflex                           # not above: it needs words.py, and that needs this file
+        d = ALL[of]
+        self.says = [(re.compile(re.escape(k).replace(r"\{\}", "(.+?)"), re.S), v) for k, v in sorted(d["says"].items(), key=lambda x: -len(x[0].replace("{}", "")))]
+        polite, yes = either(d["please"]), either(d["yes"])
+        self.front, self.back = re.compile(rf"(?:(?:{polite}) )+(?=\S)"), re.compile(rf"(?: (?:{polite}))+$")
+        self.yes, self.no = re.compile(rf"(?=(?:.* )?(?:{yes})(?: |$))(?:(?:{yes}|{polite})(?: |$))+"), re.compile(rf"\b(?:{either(d['no'])})\b")
+        self.go = {plain(x) for x in d["go"]}
+        self.answer = re.compile(rf"(?:(?:{yes}|{polite}|{either(d['no'] + d['stop'])})(?: |$))+")
+        self.orders, self.tells = (re.compile(rf"(?:{either(d[k])})(?: |$)") for k in ("orders", "tells"))
+        self.asks, self.points = (re.compile(rf"(?:^| )(?:{either(d[k])})(?: |$)") for k in ("asks", "points"))
+        self.asking = re.compile(rf"(?:{either(d['asks'])})(?: |$)")
+        self.more = re.compile(rf"(?:^| )(?:{either(d['more'])})$")
+        self.nothing = re.compile("|".join(re.escape(plain(x)) + (".*" if x.endswith("*") else "") for x in d["nothing"]))
+        self.the = re.compile("(?:" + "|".join(re.escape(plain(x)) + ("" if x.endswith("'") else " ") for x in d["the"]) + ")")
+        self.then = re.compile(rf" (?:{either(d['and'])}) (?=(?:(?:{polite}) )*(?:{either(d['orders'] + d['asks'])})(?: |$))")
+        self.join = re.compile(rf"\b(?:{either(d['and'])})\b")
+        self.numbers = {plain(w): n for n, w in enumerate(d["numbers"]["words"])} | {plain(w): n for w, n in d["numbers"]["more"].items()}
+        self.breaks = [(re.compile(rf"[ ,.]*\b(?:{'|'.join(re.escape(x) for x in d[k])})\b[,.]? *", re.I), mark) for k, mark in (("paragraph", "\n\n"), ("line", "\n"))]
+        slots = dict(n=rf"(?P<n>\d+|{either(self.numbers)})", x=r"(?P<x>\S+(?: \S+){0,4})", words=r"(?P<words>\S.*)", site=rf"(?P<site>{reflex.WHERE})")
+        self.fixed, self.open = {}, []          # whole sentences, and those with something in them to fill in
+        for english, patterns in d["do"].items():
+            for p in sorted((p for pattern in patterns for p in spread(tidy(pattern))), key=len, reverse=True):         # "press the button {x}" before "press {x}"
+                bits = [slots[b[1:-1]] if b[:1] == "{" else re.sub(r"\S+", lambda m: re.escape(fold(m[0])), b.replace("-", " ")) for b in re.split(r"(\{\w+\})", " ".join(p.split()))]
+                if len(bits) == 1:
+                    self.fixed.setdefault(plain(p), english)
+                else:
+                    self.open.append((re.compile("".join(bits)), english))
+
+    def peel(self, said):
+        """Without the politeness around it, and how much of that was in front."""
+        m = self.front.match(said)
+        first = m.end() if m else 0
+        m = self.back.search(said, first)
+        return said[first:m.start() if m and m.start() > first else None], first
+
+    def command(self, text):
+        """The English command for one of this language, or nothing."""
+        whole, where = flat(text)
+        said, first = self.peel(whole)
+        if whole in self.fixed or said in self.fixed:           # "ya está" as well, though "ya" is only polite elsewhere
+            return self.fixed.get(whole) or self.fixed[said]
+        for rule, english in self.open:
+            m = rule.fullmatch(said)
+            if not m:
+                continue
+            fill = {}
+            for slot, got in m.groupdict().items():
+                a, b = (first + i for i in m.span(slot))
+                if slot in ("n", "site"):
+                    fill[slot] = self.numbers.get(got, got)
+                    continue
+                if slot == "x":                 # "the browser" is the browser
+                    skip = re.match(rf"(?:{self.front.pattern}|{self.the.pattern})*", got).end()
+                    a, got = a + skip, got[skip:]
+                    if self.no.search(got) or self.join.search(got) or self.points.search(got):
+                        return None             # more than a name, or a name that is none
+                elif self.asking.match(got) or english == "search for {words}" and self.the.match(got):
+                    return None                 # he wants an answer or a thing of his, not a page of results
+                if not got or self.more.search(got):
+                    return None                 # he is not done
+                fill[slot] = text[where[a]:where[b] if b < len(where) else None].rstrip(" .,!?;:\u2026\"")      # as he wrote it: "C++" stays that
+            return english.format(**fill)
+        return None
+
+    def pieces(self, text):
+        """One request after the other, each in English if it is a command here, and whether it is."""
+        out = []
+        for part in ENDS.split(tidy(text).strip()):
+            said, where = flat(part)
+            if not said or not self.front.sub("", said + " ").strip():
+                continue
+            at = 0
+            for m in self.then.finditer(said):
+                out.append(part[where[at]:where[m.start()]])
+                at = m.end()
+            left = part[where[at]:]
+            # "YouTube öffnen und nach unten scrollen": where the verb comes last, both halves have to be commands
+            halves = next(((x, y) for m in self.join.finditer(said, at) if at < m.start() and m.end() < len(said)
+                           for x, y in [(part[where[at]:where[m.start()]], part[where[m.end()]:])] if self.command(x) and self.command(y)), None) if not self.command(left) else None
+            out += halves or [left]
+        done = [self.command(p) for p in out]
+        return [(d or p.strip(" ,;"), bool(d)) for d, p in zip(done, out)]
+
+
+def spread(pattern):
+    """All the sentences a pattern stands for."""
+    m = re.search(r"\[([^][()]*)\]|\(([^][()]*)\)", pattern)
+    if not m:
+        return [pattern]
+    return [p for x in (m[1] if m[1] is not None else m[2]).split("|") + [""] * (m[1] is not None) for p in spread(pattern[:m.start()] + x + pattern[m.end():])]
+
+
+known = functools.lru_cache(None)(Words)
+
+
+# ---- short commands --------------------------------------------------------
+@functools.lru_cache(200)
+def turned(of, text):
+    return known(of).pieces(text)
+
+
+def en(text):
+    """The English command for these words, or the words as they are."""
+    if code == "en":
+        return text
+    got = turned(code, text)
+    return " and ".join(p for p, _ in got) if got and all(ok for _, ok in got) else text
+
+
+def parts(text):
+    """What was asked for, one thing after the other. In another language only if the first one is a command; what comes behind a search has to be one too."""
+    import reflex
+    if code != "en":
+        got = turned(code, text)
+        if got and got[0][1] and (all(ok for _, ok in got) or not reflex.HUNT.match(got[0][0])):
+            return [p for p, _ in got]
+    return reflex.parts(reflex.gist(text)) or [text]
+
+
+# ---- stop, yes and no ------------------------------------------------------
+STOPS = {plain(x) for d in ALL.values() for x in d["stop"]}
+
+
+def stops(text):
+    """The stop of every language works in every language."""
+    said = plain(text)
+    return said in STOPS or code != "en" and known(code).peel(said)[0] in STOPS
+
+
+def verdict(text):
+    """True and False for a yes and a no of the language in force, None for everything else."""
+    said = plain(text) if code != "en" else ""
+    if not said or len(said.split()) > 8:
+        return None
+    w = known(code)
+    if w.no.search(said):
+        return False
+    return True if w.yes.fullmatch(said) and not w.join.fullmatch(said.split()[-1]) and "?" not in text else None      # "¿Sí?" is a question, and "sí, y" is not over
+
+
+def asks(text):
+    """Does it end with our own question before something risky?"""
+    return code != "en" and any(p.rstrip().endswith("?") and plain(p) in known(code).go for p in ENDS.split(text))
+
+
+def puts(said, label, need):
+    """Was this our own question, word for word, about the button with this label, or with most of the words that it has to be about?"""
+    if not asks(said):
+        return False
+    label, need, named = {fold(w) for w in label}, {fold(w) for w in need}, set(plain(said).split())
+    return bool(label) and label <= named or 2 * len(need & named) >= len(need) > 0
+
+
+def only_answer(text):
+    return code != "en" and bool(known(code).answer.fullmatch(plain(text)))
+
+
+# ---- how a sentence is meant -----------------------------------------------
+def has(kind, text):
+    """asks, points, more, orders, tells, no, nothing: what these words of the file say about a sentence."""
+    if code == "en":
+        return False
+    w, said = known(code), plain(text)
+    rule = getattr(w, kind)
+    return bool(rule.fullmatch(said) if kind == "nothing" else rule.match(w.peel(said)[0]) if kind in ("orders", "tells") else rule.search(said))
+
+
+def has_order(text):
+    return code != "en" and (en(text) != text or any(has("orders", p) for p in ENDS.split(text)))
+
+
+def edits(text):
+    """Do these words begin like an order about marked text? A language without such a list has none."""
+    if code == "en" or not ALL[code].get("edits"):
+        return False
+    w = known(code)
+    return bool(re.match(rf"(?:{either(x for p in ALL[code]['edits'] for x in spread(tidy(p)))})(?: |$)", w.peel(plain(text))[0]))
+
+
+def breaks(text):
+    """"Neue Zeile" while he dictates."""
+    for rule, mark in known(code).breaks if code != "en" else ():
+        text = rule.sub(mark, text)
+    return text
+
+
+# ---- what it says ----------------------------------------------------------
+def say(text):
+    """One of the program's own lines, in his language. Anything else is the brain's, and that answers in his language by itself."""
+    for rule, line in known(code).says if code != "en" else ():
+        m = rule.fullmatch(text)
+        if m:
+            return line.format(*m.groups())
+    return text
+
+
+def note():
+    """What the brain is told with a request. Nothing for English, so nothing gets longer there."""
+    return "" if code == "en" else f"\n(The user speaks {ALL[code]['english']}. Write everything meant for them in {ALL[code]['english']}. Names on the screen stay as they are.)"
+
+
+def voice():
+    """What the live voice is told."""
+    return f"The user speaks {'English' if code == 'en' else ALL[code]['english']} with you, so speak that too, whatever language you are given something in." + (
+        "" if code == "en" else f" A question before something risky you ask word for word, up to its last words \"{next(iter(ALL[code]['go']))}\".")
+
+
+# ---- what waits for a yes --------------------------------------------------
+class Risky:
+    """A rule about the words on a button, with those of the other languages. They always hold: it only ever asks more."""
+
+    def __init__(self, english, *kinds):
+        self.english = english
+        lists = {k: [x for d in ALL.values() for x in d[k]] for k in kinds}
+        rules = [rf"\b(?:{either(lists['risky'])})\b"] if "risky" in kinds else []
+        rules += [rf"\b(?:{either(lists['link'])})\b"] if "link" in kinds else []
+        rules += [rf"(?:{either(x for x in lists['first'] if x[0] != '=')})\b|(?:{either(x for x in lists['first'] if x[0] == '=')})$"] if "first" in kinds else []
+        self.start = re.compile("|".join(rules))
+        self.anywhere = re.compile(("^(?:%s)" if kinds == ("first",) else "%s") % "|".join(rules))
+
+    def search(self, name):
+        return self.english.search(name) or self.anywhere.search(plain(name))
+
+    def match(self, name):
+        return self.english.match(name) or self.start.match(plain(name))
+
+
+# ---- Windows ---------------------------------------------------------------
+def spoken(token):
+    """The language of an installed voice, by the number Windows gives it: "C0A;40A" is Spanish."""
+    return {int(x, 16) & 0x3FF for x in re.findall(r"[0-9A-Fa-f]+", token or "")}
+
+
+def voiced():
+    """Which of the languages have a voice on this PC."""
+    import winreg
+    have = set()
+    for place in ("Speech_OneCore", "Speech"):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\Microsoft\{place}\Voices\Tokens") as all_:
+                for i in range(winreg.QueryInfoKey(all_)[0]):
+                    with winreg.OpenKey(all_, winreg.EnumKey(all_, i) + r"\Attributes") as one:
+                        have |= spoken(winreg.QueryValueEx(one, "Language")[0])
+        except OSError:
+            pass
+    return {c for c, d in ALL.items() if d["windows"] in have} | {"en"}
+
+
+def choices():
+    """For the settings page: the letters of a language, its name, and whether Windows has a voice for it."""
+    have = voiced()
+    return [["en", "English", True], *([c, d["name"], c in have] for c, d in ALL.items())]

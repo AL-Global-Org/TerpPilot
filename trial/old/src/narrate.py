@@ -1,0 +1,270 @@
+"""What it said, what it did and what is in front of him, told again on request. All of it is known here already, so no model is asked.
+
+"Say that again", "go on" after he cut in, "what did you just do", "what is on the screen", "where is the cursor". And for whoever does not
+look at the screen: with "Say every step out loud" on, each step is said when it is done, and a question that waits for his yes is read in full.
+"""
+import json
+import re
+import threading
+import time
+from collections import deque
+
+import access
+import gaming
+import privacy
+import reflex
+import tongue
+import words
+from pilot import CAPTION, Private
+
+KEEPS = 180                 # seconds in which "go on" means what he cut off
+NOW = r"(?: (?:right now|now|please|again|for me|exactly|bro|man))*"
+AGAIN = re.compile(r"(?:say|repeat) (?:that|it) (?:again|once more|one more time)|repeat (?:that|yourself|what you (?:just )?said|(?:the|your) (?:last )?(?:answer|sentence|question))|say again|come again|pardon(?: me)?|"
+                   r"what (?:did you|was it you) (?:just )?(?:say|said)(?: again| just now)?|what was that(?: again)?|i (?:didn't|did not|couldn't) (?:quite )?(?:catch|hear) (?:that|you|it|what you said)|"
+                   r"read (?:me )?(?:the|your) last (?:answer|message)(?: again)?")
+BARE = r"go on|continue|carry on|keep going"
+ON = re.compile(rf"{BARE}|keep talking|go on with (?:that|it|what you were saying)|finish (?:that|what you were saying|your (?:sentence|answer))|(?:what was|tell me|say|give me|and) the rest(?: of (?:it|that|your answer))?|"
+                r"what were you (?:saying|going to say|about to say)|(?:so )?you were saying|where were we|what was the last part")
+DID = re.compile(r"what (?:did you|have you) (?:just )?(?:do|done|change|changed)(?: just now| there| last)?|what was the last thing (?:that )?you did|what just happened")
+BEFORE = re.compile(r"(?:and )?(?:what (?:did you do|was) )?before that")
+SCREEN = re.compile(r"(?:tell me |read me )?what(?:'s| is) (?:open )?on (?:the|my|this) screen|describe (?:the|my|this) (?:screen|window)|(?:what|which) window (?:is this|am i in)")
+FOCUS = re.compile(r"where(?:'s| is) (?:the|my) (?:focus|cursor|caret|keyboard)|what(?:'s| is) (?:focused|in focus)|what has (?:the )?(?:focus|keyboard)|(?:what|which) (?:box|field|control) am i in|where am i typing")
+LOUD, STEP = r"(?: (?:out loud|aloud))*", r"(?: (?:step|thing|move)s?(?: (?:that )?you (?:do|take|make))?)"
+START = re.compile(rf"(?!read (?:every|each) \w+$)(?:say|speak|announce|read|tell me){LOUD} (?:every|each){STEP}{LOUD}")       # "read each step": that is the recipe on the screen
+END = re.compile(rf"(?:stop|quit|don't|do not|no more) (?:say|saying|speak|speaking|announce|announcing|read|reading|telling me|tell me){LOUD} (?:every|each|the|your|all the){STEP}{LOUD}")
+KINDS = dict(Edit="box", ComboBox="list", Button="button", Hyperlink="link", CheckBox="check box", RadioButton="option", TabItem="tab", ListItem="row", DataItem="row", TreeItem="row", MenuItem="menu item", Slider="slider", Document="text")
+USES = ("Edit", "ComboBox", "Button", "SplitButton", "CheckBox", "RadioButton", "TabItem", "Hyperlink")          # in this order they are told
+
+
+def short(text, most):
+    text = words.shown(text)
+    return text if len(text) <= most else text[:most].rsplit(" ", 1)[0].rstrip(".,;: ") + " and so on"
+
+
+def small(text):
+    """In the middle of a sentence: "clicked Save"."""
+    return text[:1].lower() + text[1:]
+
+
+def stop(text):
+    return text if text[-1:] in tuple(".!?\u2026") else text + "."
+
+
+class Narrate:
+    DO, PROMPT, WHOLE = {"narrate"}, "", True       # WHOLE: "what is on the screen" is only "what is" once the usual endings are gone
+
+    def __init__(self, host):
+        self.host, self.done, self.steps = host, deque(maxlen=12), []      # done: the last requests that did something; steps: of the one that is running
+        self.back, self.asked = 0, 0.0          # how many requests ago he is asking about, and when he did
+        self.waiting, self.said, self.busy_, self.lock, self.quiet = [], deque(maxlen=8), False, threading.Lock(), 0.0       # steps still to be said, and what was
+
+    def on(self):
+        """The switch in the settings."""
+        try:
+            return json.loads((self.host.data / "settings.json").read_text("utf-8")).get("steps") is True
+        except (OSError, ValueError, AttributeError):
+            return False
+
+    # ---- his words --------------------------------------------------------
+    @staticmethod
+    def plain(text, ends=NOW):
+        return re.sub(ends + "$", "", reflex.START.sub("", " ".join(words.clean(tongue.en(text))) + " ").strip()) if text else ""
+
+    def again(self, text):
+        return bool(AGAIN.fullmatch(self.plain(text, NOW.replace("again|", ""))))       # here "again" is part of it
+
+    def rest(self, text):
+        """What he has not heard yet, if these words ask for that."""
+        s, said = self.host.s, self.plain(text)
+        r = s.rest
+        if not r or not ON.fullmatch(said) or time.time() - r["at"] > KEEPS:
+            return ""
+        return "" if s.saying != r["after"] and re.fullmatch(BARE, said) else r["text"]       # something else was said since, "Want me to open it?" or "Stopped.": then a bare "go on" is about that
+
+    def quick(self, text, window):
+        s, said, act = self.host.s, self.plain(text), lambda act, **more: dict(do="narrate", act=act, aloud=True, **more)
+        if getattr(s.terppilot, "guest", None):    # another program asks. What was said and done here is between the two of us
+            return None
+        if START.fullmatch(said) or END.fullmatch(said):
+            return act("steps", on=bool(START.fullmatch(said)))
+        if tongue.code == "en":                 # the answers to these are put together here, in English. In another language the brain gives them
+            if SCREEN.fullmatch(said) or FOCUS.fullmatch(said):
+                return act("focus" if FOCUS.fullmatch(said) else "screen") if self.reads(window) else None
+            if DID.fullmatch(said) and (said != "what just happened" or self.done and time.time() - self.done[-1]["at"] < 60):         # else it is about the video
+                return act("did")
+            if BEFORE.fullmatch(said) and time.time() - self.asked < 40:
+                return act("did", before=True)
+        if s.state == "live" and s.voice.kind == "chatgpt" or self.host.busy():     # that voice says these itself, and a guide or a reading has an "again" of its own
+            return None
+        if self.again(text) and s.lastly:
+            return act("again")
+        if self.rest(text) and not (re.fullmatch(BARE, said) and any(self.plain(r.get("label") or "") == said for r in (getattr(window, "rows", None) or {}).values())):        # a button with that name
+            return act("on")
+
+    @staticmethod
+    def reads(window):
+        """Is there anything to read in it? In a game nothing is read, and some programs only show a picture: then the brain looks at that."""
+        if window is None or getattr(window, "hasty", False):
+            return True
+        if gaming.closed(window.at["window_id"]) == gaming.GAME:
+            return False
+        try:
+            getattr(window, "recent", window.read)()
+        except Private:
+            return True                         # serve() says so
+        return not window.blind
+
+    def serve(self, step, window):
+        s, act = self.host.s, step.get("act")
+        if getattr(s.terppilot, "guest", None) or act not in ("again", "on", "steps", "did", "screen", "focus"):
+            raise RuntimeError("Only the user can ask for that.")
+        if act in ("again", "on"):
+            text = s.lastly if act == "again" else s.rest["text"] if s.rest else "That was all."
+            s.rest = s.rest if act == "again" else None
+            if s.secret(text, 1e9):             # his notifications: no log may have them the second time either
+                self.host.private()
+                s.secrets = [*s.secrets, (time.time(), set(words.clean(text)))][-4:]
+            return text
+        if act == "steps":
+            self.host.push(t="say steps", on=step["on"])
+            if self.on() != step["on"]:
+                raise RuntimeError("the setting could not be written")
+            return "Okay, I say every step." if step["on"] else "Okay, I only tell you what came of it."
+        if act == "did":
+            return self.did(step.get("before"))
+        if window is None:
+            return "No window is open in front."
+        try:
+            getattr(window, "recent", window.read)()
+        except Private:
+            return "The window in front is one you keep private, so I do not read it."
+        return self.focus(window) if act == "focus" else self.screen(window)
+
+    def told(self, step):
+        return dict(again="Said it again", on="Went on", did="Told you what I did", screen="Told you what is there", focus="Told you where the keyboard is").get(step["act"], "Steps out loud: " + ("on" if step.get("on") else "off"))
+
+    # ---- what it did ------------------------------------------------------
+    def stepped(self, text, ok):
+        """A step is done. More about both in app.py: this is what the bar shows."""
+        s = self.host.s
+        if getattr(s.terppilot, "guest", None):        # another program's
+            return
+        self.steps.append((text, ok))
+        if self.on() and s.state == "live" and not s.mode and (tongue.code == "en" or tongue.say(text) != text) and text not in ("Said it again", "Went on", "Looked at your notifications") and not text.startswith(("Told you ", "Steps out loud")):
+            with self.lock:
+                self.waiting.append((text, ok))
+                begins, self.busy_ = not self.busy_, True
+            if begins:
+                threading.Thread(target=self.talk, daemon=True).start()
+
+    def noted(self, goal, r):
+        steps, self.steps = self.steps, []
+        if steps and not any(x.get("do") == "narrate" for x in r.get("steps") or []):
+            self.done.append(dict(at=time.time(), goal=goal, steps=steps, status=r["status"], say="" if self.host.s.hush else r.get("say") or ""))
+            self.back = 0
+
+    def did(self, before=False):
+        self.back, self.asked = self.back + 1 if before else 0, time.time()
+        if self.back >= len(self.done):
+            return "Nothing before that." if self.done else "I have not done anything yet."
+        d = self.done[-1 - self.back]
+        n, last = len(d["steps"]), [stop(short(tongue.say(t), 90) + ("" if ok else ", which did not work")) for t, ok in d["steps"][-3:]]
+        end = "Then you stopped it." if d["status"] == "stopped" else "" if d["say"].startswith("Done: ") else stop(short(d["say"], 110)) if d["say"] else ""
+        return f"You asked: \u201c{short(d['goal'], 90)}\u201d. {f'That took {n} steps. The last three: ' if n > 3 else ''}{' '.join(last)} {end}".strip()
+
+    def forget(self, since):
+        self.done = deque((d for d in self.done if d["at"] < since), maxlen=12)
+        self.steps, self.waiting = [], []
+        self.said.clear()
+
+    # ---- what is there ----------------------------------------------------
+    def focus(self, window):
+        r = next((r for r in window.rows.values() if r.get("focused")), None)
+        if r is None:
+            return "Nothing in this window has the keyboard."
+        kind, name = KINDS.get(r["role"], "part"), short(r.get("label") or r.get("hint") or "", 50)
+        has = f"The keyboard is in the {name} {kind}." if name else f"The keyboard is in a {kind} without a name."
+        if r.get("is_password") or privacy.BOX.search(name):
+            return has + " What is in it I do not read out."
+        value = short(r.get("value") or "", 100) if r["role"] in ("Edit", "ComboBox") else ""
+        return has + (f" It says: {stop(value)}" if value else " It is empty." if r["role"] == "Edit" else "")
+
+    def screen(self, window):
+        """The app, the title, what it asks, where the keyboard is, how it begins, and six things to use."""
+        app, title = re.sub(r"(?i)\.exe$", "", window.app or "").capitalize(), short(window.title, 70)
+        out = [f"{app}: {title}." if app and app.casefold() not in title.casefold() else f"{title or app or 'A window without a name'}."]
+        if window.blind:
+            return out[0] + " I cannot read what is in it. Ask what am I looking at, and I look at its picture."
+        if getattr(window, "asks", ""):
+            out.append(f"It asks: {stop(short(window.asks, 130))}")
+        if any(r.get("focused") for r in window.rows.values()):
+            out.append(self.focus(window))
+        first = next((t for t in window.labels if len(words.clean(t)) > 3), "")
+        if first and not getattr(window, "asks", ""):
+            out.append(f"It begins: {stop(short(re.split(r'(?<=[.!?]) ', words.shown(first))[0], 110))}")
+        names = []
+        spare = getattr(window, "spare", lambda r: False) if not hasattr(window, "tap") else lambda r: False
+        for role in USES:
+            names += [short(r["label"], 28) for r in window.rows.values() if r["role"] == role and r.get("label") and r.get("enabled") is not False and r["label"] not in CAPTION and not spare(r) and r not in (getattr(window, "tabs", None) or ())]
+        names = list(dict.fromkeys(names))
+        some = names[:6]
+        while sum(len(x.split()) for x in some) > 18:           # nobody keeps a longer list in his head
+            some.pop()
+        if some:
+            more = len(names) - len(some)
+            out.append(f"You can use: {', '.join(some)}{f', and {more} more' if more else ''}.")
+        return " ".join(out)
+
+    # ---- every step out loud ----------------------------------------------
+    def talk(self):
+        """Steps are quicker than words. What has piled up while it talks is said in one go, so it never falls behind."""
+        s = self.host.s
+        while True:
+            with self.lock:
+                if not self.waiting or s.state != "live":
+                    self.waiting, self.busy_ = [], False
+                    return
+            if s.speaking or s.pending or time.perf_counter() < self.quiet:
+                time.sleep(.03)
+            else:
+                self.catch_up()
+
+    def catch_up(self):
+        """Says what is still to be said about the steps, before anything else is."""
+        if not self.waiting or not self.lock.acquire(timeout=.3):
+            return
+        try:
+            some, self.waiting = self.waiting, []
+            s = self.host.s
+            if not some or s.mode or s.terppilot.halted or getattr(s, "aside", bool)():       # the last: it began by itself, and he is in a video call
+                return
+            n, last = len(some), [small(short(tongue.say(t), 50)) + ("" if ok else ", which did not work") for t, ok in some[-2:]]
+            text = f"{n} steps, the last two: " * (n > 2) + ", ".join(last) + "."
+            text = text[:1].upper() + text[1:]
+            self.said.append(text)
+            self.quiet = time.perf_counter() + (.8 if s.alone else 2)        # until it has begun
+            s.log("tell", text=text)
+            (s.give if access.reads() else s.voice.say)("[read] " + text)
+        except RuntimeError as e:
+            self.host.log("note", text=str(e))
+        finally:
+            self.lock.release()
+
+    def without(self, text):
+        """What was said, without the steps: they would push the talk itself out of what the brain is told."""
+        for line in self.said:
+            text = text.replace(line, "")
+        return " ".join(text.split())
+
+    def result(self, say):
+        """What came of something he could see. The step has named it already."""
+        return "Done." if say.startswith("Done: ") else "" if say == "Read out your notifications." else say
+
+    def around(self):
+        return ""
+
+    def stop(self):
+        self.waiting = []
+
+    def close(self):
+        self.stop()

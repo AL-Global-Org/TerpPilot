@@ -1,0 +1,17 @@
+name: bin trial
+on: { push: { branches: [try-bin] } }
+permissions: { contents: read }
+jobs:
+  bin:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.11', cache: pip }
+      - run: pip install -r lab/requirements.txt
+      - shell: pwsh
+        run: |
+          foreach ($i in 1..5) { "old: $(python trial/loop.py trial/old/src 5)"; "new: $(python trial/loop.py src 5)" }
+          foreach ($i in 1..4) { $o = python lab/space_test.py; "space test: $($o | Select-String 'FAIL|all good')" }

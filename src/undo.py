@@ -775,15 +775,15 @@ def recycled(host, paths, **more):
         his_order(host, f"Take {said} out of the Recycle Bin")
         bad = []
         for path in paths:
-            info, name = system.binned(path, notes.get(path), at), os.path.basename(path)
-            if not info:
-                bad.append(f"{name} is not in the Recycle Bin any more.")
-            elif os.path.exists(path):
-                bad.append(f"There is another {name} there now. The old one is still in the Recycle Bin.")
-            else:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                os.rename(os.path.join(os.path.dirname(info), "$R" + os.path.basename(info)[2:]), path)
-                os.remove(info)
+            name = os.path.basename(path)
+            try:
+                info = system.binned(path, notes.get(path), at)
+                if info and os.path.lexists(path):
+                    bad.append(f"There is another {name} there now. The old one is still in the Recycle Bin.")
+                elif not system.unbin(path, info):
+                    bad.append(f"{name} is not in the Recycle Bin any more.")
+            except OSError:                         # the others come back all the same
+                bad.append(f"{name} is still in the Recycle Bin. Windows did not let me take it out.")
         known(host, {}, {os.path.dirname(p) for p in paths})
         if len(bad) == len(paths):
             raise Left(" ".join(bad[:3]))

@@ -1,0 +1,393 @@
+"""Hears short commands on this PC, because the voice service needs about a second to send back the words.
+
+The microphone's sound comes in while a call is open, stays in memory, and is never written down or sent anywhere. A phrase is over after
+a quarter of a second of quiet. The model starts reading halfway through that quarter, so the words are there when it ends.
+"""
+import collections
+import ctypes
+import importlib.util
+import os
+from pathlib import Path
+import queue
+import re
+import threading
+import time
+
+import numpy as np
+
+from likely import Judge
+import light
+import nearby
+import parts
+import scribe
+import tongue
+import words
+
+RATE, FRAME = 16000, 512                # 32 ms at a time
+READ, OVER = 4, 8                       # quiet frames until the model starts, and until the phrase is over
+SURE = 9                                # loud frames until it is somebody talking and not a click
+SO_FAR = 14, 26, 44, 66                 # after so many loud frames the first words are looked at, if somebody wants them
+LONGEST = 7 * RATE                      # longer than this is not a short command
+
+
+# What this model writes down for breathing, music and keyboard noise. None of it asks for anything.
+NOTHING = re.compile(r"(?i)(?:(?:thank you|thanks)(?: (?:so|very) much)?(?: for watching)?|you|i'll see you (?:next time|in the next one)|please subscribe|\W*)[.!]*")
+
+
+MODELS = dict(large="distil-large-v3", small="small.en", tiny="tiny.en")
+# Those above know English only, and are quicker at it. These know every language; the first one that is on this PC is used.
+MANY = dict(large=("large-v3-turbo", "large-v3", "small", "base"), small=("small", "base", "tiny"), tiny=("tiny", "base"))
+
+
+def many(use="auto", device="auto"):
+    """Where the model for other languages is on this PC, or nothing."""
+    download_model = light.whisper().download_model
+    for name in MANY.get(use, MANY["small" if device == "cpu" else "large"]):
+        try:
+            return download_model(name, local_files_only=True)
+        except Exception:                   # not here
+            pass
+
+
+def whisper(use, device):
+    """The model for English: the one asked for. For "auto" the best one on this PC: with ElevenLabs, or after another choice, that need not be the usual one."""
+    if use in MODELS:
+        return MODELS[use]
+    usual = ("base.en", "small.en", "tiny.en") if device == "cpu" else ("distil-large-v3", "small.en", "base.en", "tiny.en")
+    for name in usual:
+        try:
+            light.whisper().download_model(name, local_files_only=True)
+            return name
+        except Exception:                   # not here
+            pass
+    return usual[0]
+
+
+def load(use="auto", device="auto", other=False, want=None, tell=None):
+    """auto: the large model on a graphics card, a small one without. Only models that are already on this PC are used; nothing is downloaded here.
+    other: he does not speak English, or not only.
+    server: the one that want, or else the setup, names. It is asked once, so that it is ready, or this PC's own model is."""
+    if use == "server":
+        far = nearby.Hears(want or parts.now()["ears"], lambda: load("auto", device, other), tell)
+        far.write(np.zeros(RATE, np.float32), "", lambda mine: ([], ""))
+        return far
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")            # only models that are already here
+    with light.LOCK:                                        # not while it is hidden
+        found = importlib.util.find_spec("torch")
+    lib = Path(found.submodule_search_locations[0]) / "lib" if found else None
+    if lib and lib.is_dir():                                # the graphics card's libraries, without starting torch itself
+        os.add_dll_directory(str(lib))
+        for name in ("cudnn64_9.dll", "cublasLt64_12.dll", "cublas64_12.dll"):
+            if (lib / name).is_file():
+                ctypes.CDLL(str(lib / name))
+    else:                                                   # or NVIDIA's own small packages, which install.cmd offers
+        found = importlib.util.find_spec("nvidia")
+        for place in found.submodule_search_locations if found else ():
+            for lib in Path(place).glob("*/bin"):
+                os.add_dll_directory(str(lib))
+                os.environ["PATH"] = str(lib) + os.pathsep + os.environ["PATH"]
+    WhisperModel = light.whisper().WhisperModel
+    if other and not many(use, device):
+        raise RuntimeError("the speech model for other languages is not on this PC")
+    try:
+        if device == "cpu":
+            raise RuntimeError("not on the graphics card")
+        model = WhisperModel(many(use) if other else whisper(use, "gpu"), device="cuda", compute_type="float16")
+        model.many = other
+        read(model, np.zeros(RATE, np.float32))
+    except Exception:
+        if device == "gpu":
+            raise
+        model = WhisperModel((many(use, "cpu") or many(use)) if other else whisper(use, "cpu"), device="cpu", compute_type="int8", cpu_threads=6)
+        model.many = other
+    try:
+        model.judge = Judge(model)
+    except Exception:                           # another version of the speech model's program: he is heard all the same, only without the names
+        pass
+    return model
+
+
+def take(model, sound):
+    """What the model writes down, in the language he speaks, and which one that is."""
+    if isinstance(model, nearby.Hears):
+        return there(model, sound)
+    write = lambda language: model.transcribe(sound, language=language, beam_size=1, without_timestamps=True, condition_on_previous_text=False, temperature=0)
+    if not getattr(model, "many", False):
+        return list(write("en")[0]), "en"
+    if tongue.pick == "any" and not tongue.asked and len(sound) > 1.2 * RATE:       # which language that is; a word or two are too little to tell
+        found, about = write(None)
+        if tongue.heard(about.all_language_probs) == about.language:
+            return list(found), about.language
+    return list(write(tongue.code)[0]), tongue.code
+
+
+def there(model, sound):
+    """The same, written down by a server. It may not say how sure it is of the language, so there has to be more of it before that changes."""
+    free = tongue.pick == "any" and not tongue.asked and len(sound) > 2.4 * RATE
+    found, about = model.write(sound, "" if free else tongue.code, lambda mine: take(mine, sound))
+    if free and about:
+        code = next((c for c, name in (("en", "english"), *((c, t["english"].casefold()) for c, t in tongue.ALL.items())) if about in (c, name)), "")
+        if not code or tongue.heard([(code, 1.0)]) != code:         # one that is not known here: once more, in the one that is in force
+            found, _ = model.write(sound, tongue.code, lambda mine: take(mine, sound))
+    return found, tongue.code
+
+
+def own(model):
+    """The model for what listens all the time, like the start phrase: the one on this PC, also when a server is his ears. None: there is none."""
+    return model.own(stays=True) if isinstance(model, nearby.Hears) else model
+
+
+def read(model, sound, likely=None):
+    """What was said. likely: the names on the screen, for words the model is not sure of. How they sound is only known for English."""
+    start = time.perf_counter()
+    parts, language = take(model, sound)
+    if not parts or parts[0].no_speech_prob > .6 or min(p.avg_logprob for p in parts) < -.8:
+        return ""
+    said = " ".join(p.text.strip() for p in parts)
+    if likely and said and language == "en":
+        sure = sum(p.avg_logprob * (len(p.tokens) + 1) for p in parts) > -.69      # the whole sentence is more likely right than not: no name needed, and no time spent
+        try:
+            said = likely.mend(said, model.judge, 0 if sure else max(.06, .2 * (time.perf_counter() - start)))
+        except Exception:                       # what was heard still counts
+            pass
+    said = words.names(re.sub(r"\bOpen(X|Twitter|YouTube|Discord|Spotify|Chrome|Twitch)\b", r"Open \1", said))
+    return "" if NOTHING.fullmatch(said.strip()) or tongue.has("nothing", said) else said
+
+
+def clean(said):
+    """The same care for words that ElevenLabs wrote down."""
+    said = words.names(said)
+    return "" if NOTHING.fullmatch(said.strip()) or tongue.has("nothing", said) else said
+
+
+def usual(levels):
+    return sorted(levels)[len(levels) // 2]
+
+
+def voices():
+    """Tells a person talking from a cough, a door, a keyboard and music, for 32 ms of sound at a time. It is a small model that comes along
+    with faster-whisper and needs a tenth of a millisecond. Without it there is nothing here, and loudness alone has to do."""
+    try:
+        run, new = light.whisper(".vad").get_vad_model().session.run, lambda: np.zeros((2, 1, 1, 128), np.float32)
+        (h, c), last, calm = new(), np.zeros(64, np.float32), 0
+
+        def talks(frame):
+            nonlocal h, c, last, calm
+            out, h, c = run(None, dict(input=np.concatenate((last, frame))[None], h=h, c=c))
+            last, sure = frame[-64:], float(out.ravel()[0])
+            calm = calm + 1 if sure < .2 else 0
+            if calm > 30:                       # it remembers a long quiet, and then needs up to 0.8 s to believe that somebody talks: "Delete" was gone from the front
+                (h, c), calm = new(), 0
+            return sure
+        talks(np.zeros(FRAME, np.float32))
+        return talks
+    except Exception:
+        return None
+
+
+class Ears:
+    def __init__(self, heard, model=None, whole=False, begins=lambda: None, nothing=lambda: None, watch=lambda: False, partly=lambda text: None, want=None, ending=None, tell=None, waited=None):
+        """want: another [ears] table than the one in force. tell(text, bad): how a speech server is doing, if he has one. whole: there is nobody else to listen, so long sentences count as well. begins: somebody is really talking now. nothing: there were no words in it.
+        watch: is it worth knowing what he says before he has said it all? Then partly gets the words so far, a few times in the first two seconds.
+        ending: the place for a small model that hears whether a sentence is over. It gets the phrase so far, 16,000 numbers a second, and gives 0 to 1; words.patience() makes the wait of it.
+        There is none yet: the pitch and loudness of the last word did not tell an end from a pause in computer-made speech."""
+        self.heard, self.model, self.sound, self.failed = heard, model, queue.Queue(), None
+        self.begins, self.nothing, self.watch, self.partly = begins, nothing, watch, partly
+        self.ending, self.sure = ending, None   # sure: what it said about the latest phrase
+        self.far, self.best = None, False       # ElevenLabs, if he chose it, and whether the latest words are from there
+        self.here = lambda: False               # are his words for nobody now, as after "hold on a second"? Then only this PC listens
+        self.names = None                       # what is on the screen, see likely.Around
+        self.apart = lambda: False              # is only the far louder part of a phrase wanted, and not the voice's own words before it? See count.py
+        self.whole, self.longest = whole, 28 * RATE if whole else LONGEST
+        self.waited = waited or (lambda: None)  # gives a test for how a sentence begins that is wanted whole, however long it is. Else nothing
+        self.want, self.tell = want or parts.now()["ears"], tell
+        self.up = threading.Event()             # set once it listens, or cannot
+        self.talking, self.since = False, 0.0   # is somebody speaking right now, and since when
+        self.level, self.peak = 1.0, 0.0        # how loud the phrase is, or was, and the loudest moment in it; 1 while it is too early to say
+        self.other = tongue.pick != "en"
+        threading.Thread(target=self.listen, daemon=True).start()
+
+    def change(self):
+        """He chose another language. English has a model of its own, all others share one."""
+        if self.far and self.far.language != (tongue.code or "en"):
+            self.far.speaks(tongue.code or "en")
+        if self.other == (tongue.pick != "en"):
+            return
+        self.other = not self.other
+        self.anew()
+
+    def anew(self):
+        """The model is loaded again."""
+        old, self.sound, self.model, self.failed = self.sound, queue.Queue(), None, None
+        self.up.clear()
+        old.put(None)
+        threading.Thread(target=self.listen, daemon=True).start()
+
+    def feed(self, data):
+        if self.model:
+            self.sound.put((time.perf_counter(), np.frombuffer(data, np.int16).astype(np.float32) / 32768))
+
+    def close(self):
+        """Other ears take over. The model goes, and gives back its memory on the graphics card."""
+        self.sound.put((0.0, None))
+
+    def listen(self):
+        want, sound, model, failed = self.want, self.sound, self.model, None
+        kind = "auto" if want["use"] == "elevenlabs" else want["use"]        # the model on this PC, for when that one does not answer
+        try:
+            if want["use"] != "off":
+                if want["use"] == "elevenlabs" and not (self.far and self.far.language == (tongue.code or "en")):
+                    try:
+                        if self.far:            # he speaks another language now
+                            self.far.close()
+                        self.far = scribe.Scribe(language=tongue.code or "en")
+                    except Exception as e:
+                        failed = repr(e)[:300]          # the model on this PC does it alone
+                        try:
+                            self.tell(f"{str(e)[:1].upper()}{str(e)[1:]}. This PC listens by itself", "ElevenLabs")
+                        except Exception:       # nobody to tell: that is no reason to be without ears
+                            pass
+                model = model or load(kind, want["device"], self.other, want, self.tell)
+        except Exception as e:                  # then everything goes through the voice, as before
+            failed = repr(e)[:300]
+        if self.sound is not sound:             # another language again, meanwhile
+            return nearby.shut(model)
+        self.model, self.failed = model, failed
+        self.up.set()
+        if not model:
+            return
+        again = 3                               # how often the model may be loaded anew: after a sleep the graphics card may have forgotten it
+
+        def words_in(what, names=None):
+            nonlocal again, model
+            while model:
+                try:
+                    return read(model, what, names)
+                except Exception as e:
+                    self.failed, again = repr(e)[:300], again - 1
+                    nearby.shut(model)
+                    try:
+                        model = load(kind, want["device"], self.other, want, self.tell) if again >= 0 else None
+                    except Exception:
+                        model = None            # then everything goes through the voice
+                    if self.sound is sound:
+                        self.model = model
+            return ""
+        before, phrase, rest = collections.deque(maxlen=16 if self.far else 8), [], np.zeros(0, np.float32)
+        missing = ""                            # what is wrong with ElevenLabs, as he was told
+        lately, loud, quiet, began, text = collections.deque(maxlen=110), 0, 0, 0.0, ""     # how loud the last 3.5 s were
+        talks, top, levels, closer, first, burst, near_at = voices(), 0.0, [], 0, 0, 0, -99
+
+        def tell(who, *what):
+            try:
+                who(*what)
+            except Exception as e:
+                self.failed = repr(e)[:300]
+
+        def ask_far():
+            if self.here():
+                self.far.drop()
+            else:
+                self.far.begin(phrase, self.names.hints if self.names else lambda: ())
+        while model:
+            got = sound.get()
+            if got is None or got[1] is None:
+                self.talking = False
+                nearby.shut(model)
+                if got is not None:             # close(): the memory on the graphics card goes back
+                    if self.far:
+                        self.far.close()
+                        self.far = None
+                    self.model = model = None
+                return
+            at, new = got
+            rest = np.concatenate((rest, new))
+            while len(rest) >= FRAME:
+                frame, rest = rest[:FRAME], rest[FRAME:]
+                level = float(np.sqrt(np.mean(frame * frame)))
+                lately.append(level)
+                near, held = sum(list(lately)[-3:]) / 3, min(list(lately)[-4:])     # held: loud for an eighth of a second, as a voice is and a bump on the desk is not
+                if talks:                       # far behind the voice of this phrase somebody else goes on, or a television: that does not keep it open
+                    talking = talks(frame) > (.35 if phrase else .5) and level > max(.002, .25 * top if phrase else 0)
+                else:
+                    floor = sorted(lately)[len(lately) // 8]    # even while somebody talks there are gaps, so this is the room
+                    talking = level > max(.006, 2.5 * floor)
+                if not phrase:
+                    before.append(frame)
+                    loud = loud + 1 if talking else 0
+                    if loud >= 2:
+                        self.talking, self.since = True, time.perf_counter()
+                        self.peak = near
+                        phrase, quiet, text, began, top, self.level, levels, closer = list(before), 0, "", at - 2 * FRAME / RATE, held, 1.0, [], 0
+                        burst, near_at = 0, -99
+                        if self.names:
+                            self.names.far = bool(self.far)
+                            self.names.look()
+                        if self.far:
+                            ask_far()
+                    continue
+                phrase.append(frame)
+                if self.far and talking and quiet >= READ:      # "Open Ku-bek": he had only paused, so all of it is sent anew. Before, the small gap handed it to the other model
+                    ask_far()
+                elif self.far:
+                    self.far.more(frame)
+                if talks and talking and len(levels) > 8 and level > 3.5 * usual(levels):
+                    first = first if closer or len(phrase) - near_at < 12 else len(phrase)          # "four-teen" has a gap in it, and he is no other one after that
+                    near_at, closer = len(phrase), closer + 1
+                    burst = first if closer == 4 else burst
+                else:
+                    closer = max(0, closer - 2)
+                if closer > 8:                  # somebody much closer talks now, longer than a cough: that one counts, not what was going on behind
+                    phrase = phrase[max(0, first - 5):]
+                    loud, text, began, top, levels, closer = closer, "", at - (len(phrase) - 4) * FRAME / RATE, 0.0, [], 0
+                    burst, near_at = 0, -99
+                    if self.far:
+                        ask_far()
+                top, self.peak = max(top, held), max(self.peak, near)
+                if talking and not closer:
+                    levels.append(level)
+                quiet = 0 if talking else quiet + 1
+                loud += talking
+                if talking and loud >= SURE and levels:
+                    self.level = usual(levels)
+                if talking and loud == SURE:
+                    tell(self.begins)
+                if talking and loud in SO_FAR and self.watch() and not getattr(model, "slow", False):
+                    tell(self.partly, words_in(np.concatenate(phrase)))
+                full = self.whole and len(phrase) * FRAME > self.longest        # he talks and talks: what there is goes on its way, and the rest follows
+                if full or quiet == READ:       # too long for a short command: nothing, and not just its first half
+                    self.sure = None
+                    if self.ending and not full:
+                        tell(lambda: setattr(self, "sure", float(self.ending(np.concatenate(phrase)))))
+                    fits = self.whole or len(phrase) * FRAME <= self.longest
+                    said = self.far.end() if self.far else None       # that one is good at long sentences as well
+                    if not fits and said is None and (test := self.waited()) and test(words_in(np.concatenate(phrase)[:4 * RATE])):
+                        fits = True                                   # "I'm back, can you ...": nobody else hears him now
+                    mine = None
+                    if self.far and tongue.pick == "any":             # only this PC tells which language that was
+                        mine = words_in(np.concatenate(phrase)[:None if fits else self.longest], self.names)
+                        mine = mine if fits else ""
+                        if tongue.code != self.far.language:
+                            self.far.speaks(tongue.code)
+                            said = None                               # it was written down in the wrong one
+                    self.best = said is not None
+                    if self.far and self.far.trouble() != missing:
+                        missing = self.far.trouble()
+                        if self.tell:
+                            tell(self.tell, f"{missing}. This PC listens by itself meanwhile" if missing else "ElevenLabs listens again", missing and "ElevenLabs")
+                    text = clean(said) if self.best else mine if mine is not None else words_in(np.concatenate(phrase), self.names) if fits else ""
+                    if text and burst and quiet == READ and len(phrase) - burst < 48:     # a short "stop" right on top of its own voice: read by itself as well
+                        last = words_in(np.concatenate(phrase[max(0, burst - 5):]))
+                        if words.quiets(last):
+                            text += " " + last
+                        elif last and self.apart():
+                            text = last
+                if full or quiet >= OVER:
+                    before.clear()
+                    before.extend(phrase[-(OVER - READ):] if quiet >= OVER else ())     # not in what was read: if he goes on softly, his next word began here
+                    said, phrase, loud, self.level = text, [], 0, usual(levels) if levels else top
+                    tell(*(self.heard, said, began, at - quiet * FRAME / RATE) if said else (self.nothing,))
+                    self.talking = False                    # only now, so nobody finds him quiet and his words not there yet
+                elif len(phrase) * FRAME > 30 * RATE:       # a steady noise, not a phrase
+                    phrase, loud, self.talking = [], 0, False
+                    tell(self.nothing)

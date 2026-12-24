@@ -1,0 +1,345 @@
+"""Claude adapter — Claude Code sessions (desktop Code tab / remote-control workers).
+
+Surface (surveyed + live-verified 2026-12-08, Claude Code 2.1.280):
+- discovery: ~/.claude/sessions/<pid>.json registry (status, messagingSocketPath,
+  sessionId, cwd, procStart); validate the pid is a live claude.exe process.
+- write: the session's cross-session messaging named pipe; auth frame carries the
+  peerToken from ~/.claude/sessions/<pid>.<sha256(lowercased pipe path)>.key.
+- read: transcript ~/.claude/projects/<cwd with non-alnum -> '-'>/<sessionId>.jsonl.
+- busy: the registry `status` field (idle / busy / ...), live-updated.
+- titles, and whether a finished session waits for its human: the desktop app's own record of each
+  session, %APPDATA%/Claude/claude-code-sessions/**/local_<id>.json (title, postTurnSummary).
+"""
+from __future__ import annotations
+
+import ctypes
+import ctypes.wintypes
+import glob
+import hashlib
+import json
+import os
+import re
+import time
+import uuid
+from typing import List, Optional
+
+from .. import procs
+from ..core import (IDLE, NEEDS_YOU, WORKING, Adapter, ConnectError, NotOpen, frame_text, parse_frame, receipt_for,
+                    rest_state, strip_frame)
+
+_TAIL_BYTES = 1_500_000
+_ENVELOPE = re.compile(r'^<cross-session-message([^>]*)>\n(.*)\n</cross-session-message>\s*$', re.S)
+_SLEEPS = 14 * 86400        # closed sessions older than this are not listed
+
+
+def _config_dir() -> str:
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
+def _sessions_dir() -> str:
+    return os.path.join(_config_dir(), "sessions")
+
+
+def _projects_dir() -> str:
+    return os.path.join(_config_dir(), "projects")
+
+
+def _encode_cwd(cwd: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "-", cwd)
+
+
+def _desktop_dir() -> str:
+    return os.environ.get("CLAUDE_DESKTOP_SESSIONS") or os.path.join(
+        os.environ.get("APPDATA") or os.path.expanduser("~"), "Claude", "claude-code-sessions")
+
+
+def _live_claude_pids(among) -> set:
+    return {p for p in among if procs.is_running(p, "claude.exe")}
+
+
+def _open_envelope(text: str):
+    """(sender, body) of a cross-session message, else (None, text)."""
+    m = _ENVELOPE.match(text)
+    if not m:
+        return None, text
+    who = re.search(r'from-name="([^"]*)"', m.group(1)) or re.search(r'from="([^"]*)"', m.group(1))
+    return who.group(1) if who else "another session", m.group(2)
+
+
+def _tail_lines(path: str, max_bytes: int = _TAIL_BYTES) -> List[str]:
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - max_bytes))
+        data = f.read().decode("utf-8", "replace")
+    lines = data.splitlines()
+    if size > max_bytes and lines:
+        lines = lines[1:]  # first line may be partial
+    return lines
+
+
+class ClaudeAdapter(Adapter):
+    name = "claude"
+    verbs = ("ls", "read", "status", "send", "ask", "watch")
+
+    def __init__(self):
+        self._seen: dict = {}           # the desktop app's session files -> (mtime, record, read at)
+
+    def available(self) -> bool:
+        return os.path.isdir(_sessions_dir())
+
+    def _records(self) -> dict:
+        """What the desktop app knows about each session, by its own id. A file is read again only when it changed."""
+        out, now = {}, time.time()
+        for f in (e for d in glob.glob(os.path.join(_desktop_dir(), "*", "*")) if os.path.isdir(d) for e in os.scandir(d)
+                  if e.name.startswith("local_") and e.name.endswith(".json")):
+            try:
+                m, f = f.stat().st_mtime, f.path        # Windows hands the time over with the folder listing: no call per file
+                old = self._seen.get(f)
+                # They can be close to 1 MB and a working session rewrites its own all the time: every 5 s is enough.
+                if not old or old[0] != m and now - old[2] > 5:
+                    d = {}
+                    if now - m < _SLEEPS:
+                        with open(f, encoding="utf-8") as fh:
+                            d = json.load(fh)
+                    self._seen[f] = (m, {k: d.get(k) for k in ("sessionId", "cliSessionId", "cwd", "title", "isArchived",
+                                                              "lastActivityAt", "postTurnSummary")}, now)
+            except (OSError, ValueError):
+                continue
+            r = self._seen[f][1]
+            if r.get("sessionId") and not r["isArchived"]:
+                out[r["sessionId"]] = r
+        return out
+
+    def doctor(self) -> dict:
+        entries = self._entries(alive_only=False)
+        live = self._entries(alive_only=True)
+        return {"app": "claude", "running": bool(live), "config_dir": _config_dir(),
+                "sessions_live": len(live), "sessions_total": len(entries)}
+
+    # ------------------------------------------------------------------ registry
+
+    def _entries(self, alive_only: bool = True) -> List[dict]:
+        out = []
+        for f in glob.glob(os.path.join(_sessions_dir(), "*.json")):
+            stem = os.path.basename(f)[:-5]
+            if not stem.isdigit():
+                continue
+            try:
+                with open(f, encoding="utf-8") as fh:
+                    reg = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            reg["_pid"] = int(stem)
+            reg["_regfile"] = f
+            out.append(reg)
+        if alive_only:
+            pids = _live_claude_pids([r["_pid"] for r in out])
+            out = [r for r in out if r["_pid"] in pids]
+        out.sort(key=lambda r: str(r.get("updatedAt") or ""), reverse=True)
+        return out
+
+    def _transcript_path(self, reg: dict) -> str:
+        return os.path.join(_projects_dir(), _encode_cwd(reg.get("cwd") or ""),
+                            (reg.get("sessionId") or "") + ".jsonl")
+
+    def _conv(self, reg: dict, rec: Optional[dict] = None) -> dict:
+        cwd, status, rec = reg.get("cwd") or "", reg.get("status") or "?", rec or {}
+        changed = reg.get("statusUpdatedAt") or reg.get("updatedAt") or ""
+        state = WORKING if status not in ("idle", "?", "blocked", "waiting") else \
+            NEEDS_YOU if status in ("blocked", "waiting") else self._rest(rec, changed)
+        return {"app": "claude", "id": reg.get("sessionId") or str(reg["_pid"]),
+                "title": rec.get("title") or reg.get("name") or os.path.basename(cwd.rstrip("\\/")) or "(unnamed)",
+                "status": status, "state": state, "updated": reg.get("updatedAt") or "", "steps": 0, "extra": cwd,
+                "kind": reg.get("entrypoint") or "", "_pid": reg["_pid"], "_regfile": reg["_regfile"]}
+
+    @staticmethod
+    def _rest(rec: dict, changed) -> str:
+        """Not working. The app's own summary of the last turn says whether it stopped because it needs its human."""
+        last = rec.get("postTurnSummary") or {}
+        if last.get("status_category") == "blocked" or last.get("needs_action") or last.get("asks_user"):
+            return NEEDS_YOU
+        return rest_state(changed)
+
+    def _all(self) -> List[dict]:
+        recs = self._records()
+        live = self._entries()
+        rows = [self._conv(r, recs.get(r.get("hostSessionId"))) for r in live]
+        open_ = {r.get("hostSessionId") for r in live} | {r.get("sessionId") for r in live}
+        for k, r in recs.items():                   # in the app's list, but closed: readable, not reachable
+            if k in open_ or r.get("cliSessionId") in open_ or not r.get("cliSessionId") \
+                    or time.time() - (r.get("lastActivityAt") or 0) / 1000 > _SLEEPS:
+                continue
+            rows.append({"app": "claude", "id": r["cliSessionId"], "title": r.get("title") or "(unnamed)", "status": "closed",
+                         "state": self._rest(r, r["lastActivityAt"]) if time.time() - r["lastActivityAt"] / 1000 < 86400 else IDLE,
+                         "updated": r["lastActivityAt"], "steps": 0, "extra": r.get("cwd") or "", "kind": "claude-desktop",
+                         "_pid": 0, "_regfile": ""})
+        return rows
+
+    def list(self, limit: int = 20) -> List[dict]:
+        return self._all()[:limit]
+
+    def resolve(self, ident: str) -> dict:
+        try:
+            return super().resolve(ident)
+        except ConnectError:
+            hit = [r for r in self._all() if ident.isdigit() and str(r["_pid"]) == ident
+                   or len(ident) > 3 and ident.lower() in (r.get("extra") or "").lower()]
+            if len(hit) != 1:
+                raise
+            return hit[0]
+
+    def _reg(self, conv: dict) -> dict:
+        if not conv.get("_pid"):
+            return {"cwd": conv.get("extra"), "sessionId": conv["id"], "status": "idle", "_pid": 0}
+        try:
+            with open(conv["_regfile"], encoding="utf-8") as fh:
+                reg = json.load(fh)
+            reg["_pid"] = conv["_pid"]
+            return reg
+        except (OSError, ValueError) as e:
+            raise NotOpen(f"claude: that session is closed now ({e.__class__.__name__})")
+
+    # ------------------------------------------------------------------ read / status
+
+    def read(self, conv: dict, last: int = 20, full: bool = False) -> List[dict]:
+        reg = self._reg(conv)
+        path = self._transcript_path(reg)
+        if not os.path.isfile(path):
+            raise ConnectError(f"claude: transcript missing: {path}")
+        out: List[dict] = []
+        for line in _tail_lines(path):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            t = d.get("type")
+            if t == "user":
+                msg = d.get("message") or {}
+                content = msg.get("content")
+                if isinstance(content, list):
+                    kinds = {b.get("type") for b in content if isinstance(b, dict)}
+                    if kinds and kinds <= {"tool_result"}:
+                        continue  # tool results are noise here
+                    text = " ".join(b.get("text", "") for b in content
+                                    if isinstance(b, dict) and b.get("type") == "text").strip()
+                else:
+                    text = (content or "").strip() if isinstance(content, str) else ""
+                if not text:
+                    continue
+                origin = d.get("origin") or {}
+                kind = origin.get("kind")
+                # Claude wraps peer mail in a note of its own to the agent; `origin.body` is the bare message.
+                who, body = _open_envelope(origin.get("body") or text)
+                if kind == "peer" or who:
+                    role, sender, text = "inbox", origin.get("name") or who or origin.get("from"), strip_frame(body)
+                elif kind == "task-notification":
+                    role, sender = "system", None
+                else:
+                    role, sender = "user", None
+                out.append({"role": role, "text": text, "at": d.get("timestamp") or "",
+                            "sender": sender, "client": origin.get("msg_id")})
+            elif t == "assistant":
+                msg = d.get("message") or {}
+                texts, tools = [], []
+                for b in msg.get("content") or []:
+                    if not isinstance(b, dict):
+                        continue
+                    if b.get("type") == "text":
+                        texts.append(b.get("text", ""))
+                    elif b.get("type") == "tool_use":
+                        tools.append(b.get("name") or "?")
+                text = "\n".join(x for x in texts if x).strip()
+                if not text and not tools:
+                    continue
+                if not full and len(text) > 1500:
+                    text = text[:1500] + " …"
+                role = "agent" if text else "tools"
+                if tools:
+                    text = (text + "  " if text else "") + "(" + ", ".join(tools) + ")"
+                out.append({"role": role, "text": text, "at": d.get("timestamp") or "",
+                            "sender": None})
+        return out[-last:]
+
+    def marker(self, conv: dict):
+        reg = self._reg(conv)
+        path = self._transcript_path(reg)
+        try:
+            st = os.stat(path)
+            size, mtime = st.st_size, st.st_mtime
+        except OSError:
+            size, mtime = 0, 0
+        return (reg.get("status"), size, mtime)
+
+    def busy(self, conv: dict) -> bool:
+        return (self._reg(conv).get("status") or "idle") != "idle"
+
+    # ------------------------------------------------------------------ write
+
+    def landed(self, conv: dict, receipt: dict) -> str:
+        """A session that skips its permission prompts keeps mail from a sender that has none of its own
+        until its human lets it in. That is Claude's safeguard: report it, never talk round it."""
+        return super().landed(conv, receipt) or ("held" if time.time() - receipt["at"] > 8 else "")
+
+    def send(self, conv: dict, text: str, sender: Optional[str] = None, note: str = "", wait: bool = True) -> dict:
+        if not conv.get("_pid"):
+            raise NotOpen("claude: that session is closed. Open it in Claude once, then it can be reached")
+        reg = self._reg(conv)
+        pipe = reg.get("messagingSocketPath")
+        if not pipe:
+            raise ConnectError("claude: session has no messagingSocketPath (old CLI version?)")
+        key_name = f"{conv['_pid']}.{hashlib.sha256(pipe.lower().encode()).hexdigest()}.key"
+        key_path = os.path.join(_sessions_dir(), key_name)
+        try:
+            with open(key_path, encoding="utf-8") as fh:
+                token = json.load(fh)["peerToken"]
+        except (OSError, ValueError, KeyError) as e:
+            raise ConnectError(f"claude: cannot read pipe auth key ({key_name}): {e}")
+        # Claude's own envelope. `from` must be an address it can reply to, and this program has none, so it
+        # gives only its name. It asserts no permission mode either, because it has none.
+        name = re.sub(r'["<>\r\n]+', "", sender or "agent-connect")
+        body = (frame_text(text, name, note) if note else text).replace("</cross-session-message", "<\\/cross-session-message")
+        receipt = receipt_for(text, id=str(uuid.uuid4()))
+        frames = [
+            json.dumps({"type": "auth", "token": token}),
+            json.dumps({"msgV": 1, "msg_id": receipt["id"], "type": "user", "priority": "next",
+                        "message": {"role": "user", "content":
+                                    f'<cross-session-message from-name="{name}">\n{body}\n</cross-session-message>'}}),
+        ]
+        # CRT file objects can't do concurrent read+write on a pipe handle
+        # (errno 22) and close() hangs while a read is blocked — so use raw Win32:
+        # WriteFile for the frames, then non-blocking PeekNamedPipe to detect the
+        # fast close a bad auth frame triggers (~50 ms). No ack bytes ever arrive
+        # on success, so absence of a fast close = accepted.
+        k32 = ctypes.windll.kernel32
+        INVALID = ctypes.c_void_p(-1).value
+        k32.CreateFileW.restype = ctypes.c_void_p
+        h = k32.CreateFileW(pipe, 0xC0000000, 0, None, 3, 0, None)  # GENERIC_READ|WRITE, OPEN_EXISTING
+        if h in (None, INVALID):
+            raise ConnectError(f"claude: cannot open session pipe: "
+                               f"GetLastError={k32.GetLastError()}")
+        try:
+            for line in frames:
+                data = line.encode() + b"\n"
+                off = 0
+                while off < len(data):
+                    written = ctypes.wintypes.DWORD()
+                    if not k32.WriteFile(ctypes.c_void_p(h), data[off:], len(data) - off,
+                                         ctypes.byref(written), None):
+                        raise ConnectError(f"claude: pipe write failed: "
+                                           f"GetLastError={k32.GetLastError()}")
+                    off += written.value
+            deadline = time.time() + .25         # a refused token closes the pipe within about 50 ms
+            while time.time() < deadline:
+                avail = ctypes.wintypes.DWORD()
+                if not k32.PeekNamedPipe(ctypes.c_void_p(h), None, 0, None,
+                                         ctypes.byref(avail), None):
+                    err = k32.GetLastError()
+                    if err in (109, 232):  # ERROR_BROKEN_PIPE / ERROR_NO_DATA
+                        raise ConnectError("claude: pipe closed immediately — auth token "
+                                           "rejected (session restarted?)")
+                    break
+                time.sleep(.02)
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(h))
+        return receipt

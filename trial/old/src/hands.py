@@ -1,0 +1,127 @@
+"""Hands: a persistent connection to the installed Cua Driver.
+
+One private runtime per process (cua-driver mcp), so this never touches the
+shared daemon. Delivery stays in the background: no focus change, no real pointer.
+"""
+import json
+import os
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import gaming
+import java
+import parts
+import terminal
+import tk
+from native import kind
+
+LOOKS = {"list_windows", "list_apps", "get_window_state", "set_agent_cursor_enabled"}       # these change nothing, so they can simply be asked again
+STUCK = 60              # seconds after which it is not slow any more but stuck. The longest real call takes ten
+DRIVER = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/Cua/cua-driver/bin/cua-driver.exe"
+
+
+class Hands:
+    def __init__(self, session="terppilot", driver=DRIVER):
+        self.session, self.driver, self.lock, self.n = session, driver, threading.Lock(), 0
+        self.begun, self.closed, self.started, self.cursor = None, False, 0.0, None        # begun: since when a call is running
+        self.start()
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def start(self):
+        self.started = time.monotonic()
+        self.p = subprocess.Popen([str(self.driver), "mcp", "--legacy-mcp"], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  creationflags=0x08000000,
+                                  env=dict(os.environ, CUA_DRIVER_RS_TELEMETRY_ENABLED="false", CUA_TELEMETRY_ENABLED="false"))    # it reports usage unless told not to
+        self.trade("initialize", dict(protocolVersion="2025-06-18", capabilities={},
+                                    clientInfo=dict(name="terppilot", version=parts.version())))
+        self.send(dict(jsonrpc="2.0", method="notifications/initialized"))
+
+    def watch(self):
+        """A driver that hangs would hold up everything for good. It is ended, and the next call starts a new one."""
+        while not self.closed:
+            time.sleep(2)
+            begun = self.begun
+            if begun and time.monotonic() - begun > STUCK:
+                self.p.kill()
+
+    def again(self):
+        """It ended: a crash, an update, the PC was asleep. A new one takes a tenth of a second, but not over and over."""
+        if self.closed:
+            raise RuntimeError("driver exited")
+        time.sleep(max(0, self.started + 1 - time.monotonic()))
+        try:
+            self.start()
+            if self.cursor:
+                self.trade("tools/call", self.cursor)
+        except (EOFError, OSError) as e:
+            raise RuntimeError(f"the driver does not start: {e}")
+
+    def send(self, message):
+        self.p.stdin.write(json.dumps(message).encode() + b"\n")
+        self.p.stdin.flush()
+
+    def rpc(self, method, params):
+        with self.lock:
+            if self.p.poll() is not None:
+                self.again()
+            try:
+                return self.trade(method, params)
+            except (EOFError, OSError):
+                self.again()
+                if params.get("name") in LOOKS:
+                    try:
+                        return self.trade(method, params)
+                    except (EOFError, OSError):
+                        raise RuntimeError("driver exited")
+                return dict(isError=True, content=[dict(type="text", text="the driver had to be started again just now, so nobody knows whether this step still ran. Look at the window before doing it again")])
+
+    def trade(self, method, params):
+        self.n += 1
+        self.begun = time.monotonic() + len(str(params)) / 40       # a long text takes a while to type
+        try:
+            self.send(dict(jsonrpc="2.0", id=self.n, method=method, params=params))
+            while True:
+                line = self.p.stdout.readline()
+                if not line:
+                    raise EOFError("driver exited")
+                reply = json.loads(line)
+                if reply.get("id") == self.n:
+                    if "error" in reply:
+                        raise RuntimeError(str(reply["error"])[:400])
+                    return reply["result"]
+        finally:
+            self.begun = None
+
+    def call(self, tool, **args):
+        at = args.get("window_id") or (args.get("target") or {}).get("window_id")
+        shut = tool not in ("bring_to_front", "list_windows") and gaming.closed(at, look=tool == "get_window_state" and args.get("include_accessibility_tree") is False)
+        if shut:                                # not read, not pictured, not touched
+            return dict(ok=False, text=shut, data={}, ms=0, image=None, private=True)
+        if tool in ("type_text", "press_key", "hotkey") and terminal.WINDOW.match(kind(at)):
+            return terminal.hands(self.pass_on, tool, args)
+        if java.WINDOW.match(kind(at)):
+            return java.hands(self.pass_on, tool, args)
+        if kind(at) == tk.KIND:
+            return tk.hands(self.pass_on, tool, args)
+        return self.pass_on(tool, **args)
+
+    def pass_on(self, tool, **args):
+        start, params = time.perf_counter(), dict(name=tool, arguments=dict(args, session=self.session))
+        if tool == "set_agent_cursor_enabled":
+            self.cursor = params                # a new driver has to be told this again
+        result = self.rpc("tools/call", params)
+        ms = round(1000 * (time.perf_counter() - start), 1)
+        text = "\n".join(p.get("text", "") for p in result.get("content", []) if p.get("type") == "text")
+        image = next((p["data"] for p in result.get("content", []) if p.get("type") == "image"), None)
+        return dict(ok=not result.get("isError"), text=text, data=result.get("structuredContent") or {}, ms=ms, image=image)
+
+    def close(self):
+        self.closed = True
+        try:
+            self.p.stdin.close()
+            self.p.wait(5)
+        except Exception:
+            self.p.kill()

@@ -1,0 +1,445 @@
+"""What the models were sent and what they answered, for the last few requests. He reads it on the page "Last request" of the panel.
+
+brain.make() hands every brain through watch(), so nothing can be asked without standing here. All of it is only in memory: never in a file, gone with the
+program, and "forget the last ten minutes" takes it as well. It is kept as it was, and what is nobody's business is taken out each time it is shown, because he
+may have made a site private since. The version for a bug report is built the other way round: only words from the lists below can get into it.
+"""
+import json
+import queue
+import re
+import threading
+import time
+
+import parts
+import privacy
+import reflex
+from steps import FORMS, Steps
+
+KEEP, CALLS, MOST = 10, 60, 24_000_000          # requests; questions and other lines in one of them; characters of pictures and text in all
+LATER = 120                                     # seconds after which a question no longer belongs to the request before it
+HIDDEN = "(private)"
+HEADS = [(re.compile(r), title) for r, title in (
+    (r"Goal: |Now he said it\. Goal: |The goal was misheard|He has just begun|He went on talking", "What you asked"), (r"Recent talk:", "What was said before"), (r"Problem: ", "What had not worked"),
+    (r"What came back|What they brought back|What was looked up", "What its steps brought back"), (r"Steps that already ran", "What was done already"), (r"The picture shows", "The picture"),
+    (r"Window: |The window (?:now:|is as|in front|cannot)", "The window"), (r"Window \d+ was read|Read just now|This goal reaches", "Another window"), (r"Open windows:", "What else is open"),
+    (r"Now: ", "The time, the PC and what it remembers"), (r"What you know about", "What it remembers about you"), (r"What they want now: ", "What you asked"))]
+SIGN = re.compile(r'^[-+ ] (?=[\[{"])')           # what is new and what is gone, where only the changes were told
+CONTROL = re.compile(r'^\[(\d+)\] (\w+)(?: ("(?:[^"\\]|\\.)*"))?')
+# ---- all that may stand in a report ------------------------------------------
+ROLES = set("button checkbox combobox edit hyperlink image listitem menuitem radiobutton slider spinner tabitem treeitem group dataitem splitbutton tab document pane text icon".split())
+DID = set("clicked set erased searched chose pressed opened typed found scrolled scrolling switched wrote put cancelled looked".split())
+ENDS = {"done", "unproven", "unverified", "answer", "ask", "fail", "error", "stopped", "declined", "think"}
+MODELS = set("claude gpt sonnet opus haiku fable sol astra terra luna mini nano codex qwen llama gemma mistral ministral devstral phi deepseek glm gemini kimi minimax granite coder instruct".split())
+APPS = set("chrome msedge firefox brave opera vivaldi explorer notepad winword excel powerpnt outlook code discord slack spotify steam obs64 word edge soffice windowsterminal mspaint calculatorapp".split())
+SLIPS = [(re.compile(r), say) for r, say in ((r"these checks do not hold", "its proof did not hold"), (r"nothing in the window changed", "nothing changed after the press"), (r"this came up", "something came up after the press"),
+         (r"already held before", "its proof held before it began"), (r"no step in your answer", "there was no step in its answer"), (r"unknown step|unreadable", "a step could not be read"))]
+
+
+class Call:
+    """One question to a model."""
+
+    def __init__(self, what, text, picture, known, windows):
+        self.at, self.wall, self.what, self.text, self.picture, self.known, self.windows = time.perf_counter(), time.time(), what, text, picture, known, windows
+        self.seen, self.out, self.first, self.end, self.wrong, self.dropped = bool(picture), [], None, None, None, False
+
+    size = property(lambda self: len(self.text) + len(self.picture or ""))
+
+
+class Request:
+    def __init__(self, goal, who=""):
+        self.at, self.wall, self.goal, self.who = time.perf_counter(), time.time(), goal, who
+        self.calls, self.marks, self.over, self.status, self.say, self.ms, self.left, self.windows = [], [], None, "", "", None, 0, ({}, {})
+
+
+def named(m, system, web):
+    """Who is asked, for the page."""
+    return dict(use=m["use"], model=m["model"], to=parts.goes(m), role="plan" if "⟦" in system else "web" if web else "other", rules=len(system))
+
+
+def watch(brain, m, system, web=False):
+    """The same brain. What it is asked and what it answers stands in BOOK from now on."""
+    ask, what, known = brain.ask, named(m, system, web), [0]           # known: how many questions of this conversation came before
+
+    def asked(text, on_text=None, picture=None):
+        if text.startswith("Warm up"):                  # the same words every time, before he has asked for anything
+            return ask(text, on_text, picture)
+        c = BOOK.ask(what, text, picture if getattr(brain, "sees", True) else None, known[0])
+
+        def heard(piece):
+            c.first = c.first or time.perf_counter()
+            c.out.append(piece)
+            if on_text:
+                on_text(piece)
+        try:
+            r = ask(text, heard, picture)
+            c.dropped = bool(getattr(brain, "dropped", False))
+            c.out = c.out or [r.get("text") or ""]
+            return r
+        except BaseException as e:
+            c.wrong = e
+            raise
+        finally:
+            c.end = time.perf_counter()
+            known[0] += 1
+    brain.ask = asked
+    return brain
+
+
+class Book:
+    def __init__(self):
+        self.lock, self.list, self.session = threading.RLock(), [], None
+        self.veiled, self.news = {}, queue.Queue()      # window -> is it a private window of a browser; the ones nobody has looked at yet
+        self.looking = None
+
+    # ---- writing it down: this runs while he waits, so it only puts things on a list
+    def begin(self, goal, who=""):
+        with self.lock:
+            new, last = Request(goal, who), self.list[-1] if self.list else None
+            if last and not last.over and not last.goal and new.at - last.at < 60:      # it read ahead while he began to speak, and this is what he said
+                new.calls = self.list.pop().calls
+            elif last and not (last.over or last.calls or last.marks):      # a short command that was tried here and turned out to be none
+                self.list.pop()
+            elif last:
+                last.over = last.over or new.at
+            self.list = self.list[1 - KEEP:] + [new]
+
+    def over(self, goal, status, say, ms, start=None):
+        """start: when he had said it. The window may have been read, and the model asked, before that."""
+        with self.lock:
+            if self.list and not self.list[-1].over:
+                r = self.list[-1]
+                r.at, r.over, r.goal, r.status, r.say, r.ms, r.windows = start or r.at, time.perf_counter(), goal or r.goal, status, str(say or ""), ms, self.windows()
+
+    def ask(self, what, text, picture, known):
+        c = Call(what, text, picture, known, self.windows())
+        with self.lock:
+            r = self.list[-1] if self.list else None
+            if r is None or r.over and c.at - r.over > LATER:           # nothing he asked for: dictation being tidied, a lesson that goes on
+                r = Request("")
+                r.over = r.at
+                self.list = self.list[1 - KEEP:] + [r]
+            if len(r.calls) < CALLS:
+                r.calls.append(c)
+            else:
+                r.left += 1
+            rest = sum(x.size for q in self.list for x in q.calls) - MOST
+            for x in (x for q in self.list for x in q.calls if x is not c):         # the oldest pictures go first
+                if rest <= 0:
+                    break
+                if x.picture:
+                    rest, x.picture = rest - len(x.picture), None
+            while rest > 0 and len(self.list) > 1:                                  # and then the oldest requests
+                rest -= sum(x.size for x in self.list.pop(0).calls)
+        return c
+
+    def note(self, kind, f):
+        """A line of the call log that belongs on the page as well."""
+        if kind not in ("step", "hold", "answer", "away"):
+            return
+        with self.lock:
+            r = self.list[-1] if self.list else None
+            if r and (not r.over or time.perf_counter() - r.over < LATER) and len(r.marks) < CALLS:
+                r.marks.append((time.perf_counter(), kind, dict(f), None))
+
+    def told(self, text):
+        """What the live voice was told, which is a model too."""
+        with self.lock:
+            r = self.list[-1] if self.list else None
+            if r and (not r.over or time.perf_counter() - r.over < 10) and len(r.marks) < CALLS:
+                r.marks.append((time.perf_counter(), "voice", dict(text=text), self.windows()))
+
+    def windows(self):
+        """({window: (app, title, address)} that this can be about, {number: window} of all that are listed)."""
+        try:
+            return self.seen()
+        except Exception:                               # whatever a window does in this moment, his request goes on, and what it was about counts as private
+            self.veiled[0] = True
+            return {0: ("", "", "")}, {}
+
+    def seen(self):
+        s = self.session
+        l, d = getattr(s, "terppilot", None), getattr(s, "desktop", None)
+        about = {}
+        for w in [getattr(l, "window", None), *dict(getattr(l, "near", None) or {}).values()]:
+            if w is not None and (at := (getattr(w, "at", None) or {}).get("window_id")):
+                about[at] = getattr(w, "app", ""), getattr(w, "title", ""), getattr(w, "url", "")
+        if front := getattr(d, "front", None):
+            about.setdefault(front, ("", "", ""))
+        numbers = {n: h for h, n in dict(getattr(d, "numbers", None) or {}).items()}
+        for h in {*about, *numbers.values()} - self.veiled.keys():
+            self.veiled[h] = None
+            self.news.put(h)
+            if self.looking is None:
+                self.looking = threading.Thread(target=self.look, daemon=True, name="private windows")
+                self.looking.start()
+        return about, numbers
+
+    def look(self):
+        while True:
+            h = self.news.get()
+            self.veiled[h] = veiled(h)
+
+    def forget(self, since=0):
+        """Everything from then on. The request that is running now stays, without what it was asked."""
+        with self.lock:
+            for r in self.list:
+                r.calls = [c for c in r.calls if c.wall < since]
+                r.marks = [] if r.wall >= since else r.marks
+            self.list = [r for r in self.list if r.wall < since or not r.over]
+
+    # ---- reading it
+    def view(self, n=0, when=None):
+        """The n-th request from the end, or the one from that moment, ready for the page."""
+        with self.lock:
+            rows = [r for r in self.list if r.over or r.calls or r.marks or r.goal][::-1]
+            n = next((i for i, r in enumerate(rows) if r.wall == when), max(0, min(int(n), len(rows) - 1)))
+            r = rows[n] if rows else None
+            calls, marks = (sorted(r.calls, key=lambda c: c.at), list(r.marks)) if r else ((), ())
+        if r is None:
+            return dict(n=0, of=0)
+        end = time.time() + 1
+        while time.time() < end and None in list(self.veiled.values()):         # it is being looked at right now
+            time.sleep(.02)
+        cover = Cover(r, calls, self.veiled, rows[n + 1:])
+        out, names, shut, ms = [], {}, False, lambda t: round(1000 * (t - r.at))
+        for c in (c for q in rows[:n:-1] for c in q.calls if not cover.shuts(c.windows)):           # a number can be one it was told in an earlier request
+            names.update(controls(c.text))
+        for c in calls:
+            names.update(controls(c.text))
+            shut = shut or cover.shuts(c.windows)           # the questions after it tell what was read and done there
+            answer, to = "".join(c.out), c.what["to"]
+            out.append(dict(kind="call", at=ms(c.at), first=c.first and round(1000 * (c.first - c.at)), ms=c.end and round(1000 * (c.end - c.at)), role=c.what["role"], model=cover(parts.called(c.what["model"])), to=to, after=bool(r.over and c.at > r.over),
+                            ahead=c.at < r.at, chars=len(c.text), known=c.known, rules=c.what["rules"], dropped=c.dropped, wrong=wrong(c.wrong), shut=shut,
+                            picture=not shut and c.picture or "", pictured=c.seen, sent=[] if shut else [dict(p, lines=[cover(x) for x in p["lines"]]) for p in pieces(c.text)],
+                            got=[] if shut else [cover(x) for x in (sentences(answer, names) if c.what["role"] == "plan" else answer.strip().split("\n"))]))
+        shut = shut or cover.shuts(r.windows)
+        for at, kind, f, windows in marks:
+            if kind == "step":
+                out.append(dict(kind=kind, at=ms(at), text=(kind_of(f.get("text")) or "Something") + " in a private window" if shut else cover(f.get("text")), ok=bool(f.get("ok")), ms=f.get("ms")))
+            elif kind == "hold":
+                out.append(dict(kind=kind, at=ms(at), text=HIDDEN if shut else cover(f.get("what"))))
+            elif kind == "answer":
+                out.append(dict(kind=kind, at=ms(at), text="You said yes" if f.get("yes") else "You said no"))
+            elif kind == "away":
+                out.append(dict(kind=kind, at=ms(at), text=cover(f.get("why"))))
+            elif kind == "voice":
+                out.append(dict(kind=kind, at=ms(at), text=HIDDEN if shut or cover.shuts(windows) else cover(f["text"])))
+        out.sort(key=lambda x: x["at"])
+        return dict(n=n, of=len(rows), live=not r.over, goal=cover(r.goal), who=cover(r.who), when=r.wall, status=r.status, say=HIDDEN if shut and r.say else cover(r.say), ms=r.ms, left=r.left, parts=out, report=report(r, calls, marks))
+
+
+# ---- what must not be seen ----------------------------------------------------
+def veiled(hwnd):
+    """Is this a private window of a browser? Chrome says so only in the name of the part that holds its whole content, Firefox in the title. One that is gone before anybody looked counts as private."""
+    import page                                         # here, because it needs brain.py by way of others
+    from reader import PRIVATE
+    try:
+        pid, h = page.native.w.DWORD(), page.native.w.HWND(hwnd)
+        if not page.native.u.GetWindowThreadProcessId(h, page.native.c.byref(pid)):
+            return True
+        a, fox = page.client(), page.native.kind(hwnd) == "MozillaWindowClass"
+        if not fox and not (page.modern(hwnd) and privacy.program(pid.value).casefold() in reflex.BROWSERS):
+            return False
+        root = a.ElementFromHandle(hwnd)
+        name = (root if fox else root.FindFirst(4, a.CreatePropertyCondition(30012, "BrowserRootView"))).CurrentName or ""         # 30012: the name of its class
+        return marked(name, PRIVATE)
+    except Exception:
+        return True
+
+
+def marked(name, words):
+    """Does a browser's window say that it is private? In a language nobody listed here it still says something behind its own name: "Google Chrome (...)", "Mozilla Firefox ..."."""
+    end = re.split(r" [-\u2013\u2014] ", name)[-1]
+    return not name.strip() or "[InPrivate" in name or bool(words.search(end) or re.search(r"[(\uff08]", end) or re.match(r"Mozilla Firefox\W+\w", end))
+
+
+class Cover:
+    """Takes out of a line what nobody should find there: secrets, and whatever belongs to an app or a site that is private by now."""
+
+    def __init__(self, r, calls, veils, before=()):
+        self.veils, self.gone, self.titles = veils, set(), set()
+        for line in (r.goal, *(line for c in calls for line in c.text.split("\n"))):            # "my password is ...": that word is not shown in the model's answer either
+            lost = {w.strip("\"'.,;:!?[]{}") for w in set(line.split()) - set(privacy.scrub(line).split())}
+            self.gone |= {w for w in lost if len(w) > 3 and (line is r.goal or re.search(r"\d", w))}      # on a page also ordinary words stand beside "password"
+        privacy.names.all()
+        self.names = [(words, home) for _, _, words, home, joined in privacy.names.tests if len(joined) > 2]
+        for q in before:                                # what was done in a private window comes back in the next request, as what was said and done before
+            if any(self.shuts(c.windows) for c in q.calls) or self.shuts(q.windows):
+                self.titles |= {q.say, *(m[2].get("text") for m in q.marks if m[1] == "step")}
+        for h, (_, title, _) in (x for c in calls for x in c.windows[0].items()):
+            if self.veils.get(h, True) is not False:
+                self.titles.add(title)
+        for c in (*calls, *(c for q in before for c in q.calls)):          # of a large window the model may have got only the changes this time, and know a title from before
+            for line in c.text.split("\n"):
+                if row := listed(line):
+                    if self.veils.get(c.windows[1].get(row["window"]), False) is not False:
+                        self.titles |= {row.get("title"), *(row.get("tabs") or {}).values()}
+        self.titles = {x for t in self.titles if t and str(t).strip(" .") and t != HIDDEN for x in (str(t), json.dumps(str(t), ensure_ascii=False)[1:-1])}
+
+    def shuts(self, windows):
+        """Was one of these windows a private one?"""
+        return any(self.veils.get(h, True) is not False or privacy.names.hides(*x) for h, x in (windows or ({}, {}))[0].items())
+
+    def __call__(self, line):
+        line = str(line or "")
+        for title in sorted(self.titles, key=len, reverse=True):
+            line = line.replace(title, HIDDEN) if len(title) > 7 else re.sub(rf"(?<!\w){re.escape(title)}(?!\w)", HIDDEN, line)
+        if self.names and any(words.search(privacy.flat(line)) or home and home in line.casefold() for words, home in self.names):
+            return HIDDEN
+        for w in self.gone:
+            line = line.replace(w, privacy.GONE)
+        return privacy.scrub(line)
+
+
+# ---- for people ----------------------------------------------------------------
+def listed(line):
+    """A window in the list of open ones, or nothing."""
+    line = SIGN.sub("", line)
+    try:
+        row = json.loads(line) if line.startswith('{"window":') else None
+    except ValueError:
+        return None
+    return row if isinstance(row, dict) and "app" in row else None
+
+
+def pieces(text):
+    """What a model was sent, taken apart: [{title, size, lines}]."""
+    out = []
+    for line in text.split("\n"):
+        title = next((t for head, t in HEADS if head.match(line)), None)
+        if title and not (out and out[-1]["title"] == title) or not out:
+            out.append(dict(title=title or "The question", size=0, lines=[]))
+        out[-1]["size"] += len(line) + 1
+        out[-1]["lines"] += readable(line)
+    for p in out:
+        while p["lines"] and not p["lines"][-1].strip():
+            p["lines"].pop()
+    return [p for p in out if p["lines"]]
+
+
+def readable(line):
+    if sign := SIGN.match(line):
+        first, *more = readable(line[2:])
+        return [sign[0] + first, *more]
+    if row := listed(line):
+        return [f"{row['window']}: {row['app']}, {row.get('title', '')}" + (" (this one)" if row.get("current") else ""), *(f"    tab {i}: {t}" for i, t in (row.get("tabs") or {}).items())]
+    try:
+        if line.startswith('{"id":'):
+            row = json.loads(line)
+            return [f'[{row.pop("id")}] {str(row.pop("role", "")).lower()} {json.dumps(row.pop("name", ""), ensure_ascii=False)}' + "".join(f", {k} {json.dumps(v, ensure_ascii=False)}" for k, v in row.items())]
+        if line.startswith("Recent talk: "):
+            return [str(x) for x in json.loads(line[13:])]
+        if m := re.match(r'(.*?Goal: )("(?:[^"\\]|\\.)*")(.*)', line):
+            return [x for x in (json.loads(m[2]), m[3].strip()) if x]
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return [line]
+
+
+def controls(text):
+    """{number: what it is called} in a window as a model got it."""
+    out = {}
+    for line in (SIGN.sub("", x) for x in text.split("\n") if not x.startswith("- ")):
+        try:
+            if m := CONTROL.match(line):
+                out[int(m[1])] = m[2], json.loads(m[3] or '""')
+            elif line.startswith('{"id":'):
+                row = json.loads(line)
+                out[int(row["id"])] = str(row.get("role", "")).lower(), str(row.get("name", ""))
+        except (ValueError, KeyError, TypeError):
+            pass
+    return out
+
+
+def understood(answer):
+    steps = Steps()
+    try:
+        return steps.add(answer) + steps.end()
+    except Exception:                                   # whatever a model wrote, the page has to come up
+        return []
+
+
+def sentences(answer, names):
+    """The steps a model wrote, in words. An answer without any stands as it is."""
+    q = lambda x: json.dumps(str(x), ensure_ascii=False)
+
+    def it(step):
+        role, name = names.get(step.get("id"), ("", ""))
+        return f"{role} {q(name)}" if name else f"{role or 'control'} {step.get('id')}"
+
+    def one(s):
+        do = str(s.get("do"))
+        told = {"click": lambda: f"Click {it(s)}", "set": lambda: f"{'Add' if s.get('add') else 'Write'} {q(s['value'])} {'to' if s.get('add') else 'in'} {it(s)}", "type": lambda: f"Type {q(s['text'])}", "key": lambda: f"Press {s['keys']}",
+                "menu": lambda: "Choose " + " > ".join(map(str, s["path"])), "point": lambda: f"Press {q(s['target'])} in the picture", "scroll": lambda: f"Scroll to {q(s['to'])}" if s.get("to") else f"Scroll {s.get('way', 'down')}",
+                "go": lambda: f"Go to {s['url']}", "open": lambda: f"Open {s['app']}", "tab": lambda: f"Go to tab {s['id']}" + (f" of window {s['window']}" if s.get("window") else ""), "window": lambda: f"Go to window {s['window']}",
+                "look": lambda: "Look again", "think": lambda: "Leave it to the model for hard questions", "ask": lambda: f"Ask you: {s['say']}", "answer": lambda: f"Say: {s['say']}", "fail": lambda: f"Give up: {s['say']}",
+                "done": lambda: "Done" + (f": {s['say']}" if s.get("say") else "") + (f" (to be proved by {json.dumps(s['expect'], ensure_ascii=False)})" if s.get("expect") else "")}.get(do)
+        try:
+            return told()
+        except (KeyError, TypeError):
+            return f"Not readable: {do.removeprefix('unreadable ')}" if do.startswith("unreadable") else json.dumps(s, ensure_ascii=False)
+    return [one(s) for s in understood(answer)] or [x for x in answer.strip().split("\n") if x]
+
+
+def wrong(e):
+    """What came instead of an answer, in one of a few sentences."""
+    if e is None:
+        return ""
+    kind = type(e).__name__
+    return dict(Away="It could not be reached", Refused="It turned the question down").get(kind) or ("It ran out" if re.search(r"(?i)usage limit|limit reached|hit your limit|too much", str(e)) else "It is signed out" if re.search(r"(?i)/login|oauth|authenticat|sign(?:ed)? (?:in|out)", str(e)) else
+           "It took too long" if "too long" in str(e) else "It broke off")
+
+
+# ---- for a report --------------------------------------------------------------
+def model(m):
+    """A model's name without what somebody may have called it. A local one is often the name of a file."""
+    family, before = [], ""
+    for word in re.findall(r"[a-z]+|\d+(?:\.\d+)*b?", m["model"].replace("\\", "/").rsplit("/", 1)[-1].casefold()):
+        if word in MODELS or re.fullmatch(r"\d+b", word) or family and before == family[-1] and re.fullmatch(r"\d(?:\.\d+)?", word):       # a number only behind a family's name
+            family.append(word)
+        before = word
+    return " ".join([dict(claude="Claude plan", chatgpt="ChatGPT plan", api="API key", local="local model").get(m["use"], "model"), *family[:5]])
+
+
+def kind_of(text):
+    word = str(text or "").split(" ", 1)[0]
+    return word if word.casefold() in DID else ""
+
+
+def tally(words):
+    counts = {}
+    for x in words:
+        counts[x] = counts.get(x, 0) + 1
+    return ", ".join(f"{n} {x}" for x, n in sorted(counts.items(), key=lambda x: (-x[1], x[0])))
+
+
+def report(r, calls, marks):
+    """The same request for somebody who has to find the fault. Every word in it is written here or comes from the lists at the top: nothing of his can be left in by mistake."""
+    s, at = parts.shown(), lambda t: f"{t - r.at:+7.2f} s  "
+    known = {*FORMS.split("|"), "undo", "pc", "timer", "remember", "forget", "feedback", "sys", "draw", "agent", "page", "list", "habit"}
+    apps = [re.sub(r"\.exe$", "", str(app or "").casefold()) for about in (*(c.windows[0] for c in calls), r.windows[0]) for app, _, _ in about.values()]
+    app = next(filter(None, apps), "")
+    rows = [(r.at, "began")]
+    for c in calls:
+        text, answer = c.text, "".join(c.out)
+        size = ", ".join(f"{p['title'].lower()} {p['size']}" for p in pieces(text))
+        roles = tally(role if role in ROLES else "other" for role, _ in controls(text).values())
+        slip = [say for rule, say in SLIPS if text.startswith("Problem") and rule.search(text.split("\n", 1)[0])] or (["something did not work"] if text.startswith("Problem") else [])
+        rows.append((c.at, f"asked {model(c.what)} ({dict(plan='planning', web='with web search').get(c.what['role'], 'a side question')}), {c.known} questions before it, {len(text)} characters: {size}"
+                     + (f"; controls: {roles}" if roles else "") + ("; with a picture" if c.seen else "") + "".join(f"; it was told that {x}" for x in slip)))
+        if c.first:
+            rows.append((c.first, "its first word"))
+        steps = understood(answer) if c.what["role"] == "plan" else []
+        rows.append((c.end or time.perf_counter(), "no answer yet" if not c.end else wrong(c.wrong).lower() if c.wrong else f"its answer is complete, {len(answer)} characters" + (", cut off" if c.dropped else "")
+                     + (": " + ", ".join(f"{do}" if (do := str(x.get("do"))) in known else "a step that cannot be read" if do.startswith("unreadable") else "another step" for x in steps[:30]) if steps else ": no step in it" if c.what["role"] == "plan" else "")))
+    for t, kind, f, _ in marks:
+        rows.append((t, dict(step=f"step: {(kind_of(f.get('text')) or 'another kind').lower()}, {'worked' if f.get('ok') else 'did not work'}, {int(f.get('ms') or 0)} ms", hold="waits for a yes", answer="yes" if f.get("yes") else "no", away="the model cannot be reached", voice="the voice was told something")[kind]))
+    if r.over:
+        rows.append((r.over, "ended: " + (r.status if r.status in ENDS else "another way")))
+    return "\n".join(["What I asked for (please write it here): ", "What went wrong (please write it here): ", "", "TerpPilot, one request. No names, addresses or typed text in here.",
+                      f"Planning: {model(s['brain'])}. Hard questions: {model(s['thinker'])}. Voice: {s['voice']['use']}. Ears: {s['ears']['use']}.",
+                      f"{len(r.goal.split())} words{', from another program' if r.who else ''}. App: {app if app in APPS else 'another one' if app else 'none'}."
+                      + ("" if calls else " No model was asked."), *(at(t) + text for t, text in sorted(rows, key=lambda x: x[0]))])
+
+
+BOOK = Book()

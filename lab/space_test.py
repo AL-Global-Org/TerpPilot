@@ -112,12 +112,19 @@ try:
         if p == which: raise PermissionError(13, "in use", str(p))
         return real(p)
     Path.read_bytes = held; x_ = system.binned(str(twice)); y_ = F.returned(row_); Path.read_bytes = real
-    check("while the newer one is held, the older does not come back instead of it", x_ is None and y_[0] == [str(twice)] and not twice.exists(), (x_, y_))
+    check("while the newer one is held, the older does not come back instead of it", x_ is None and y_[0] == [str(twice)] and not twice.exists() and "still in the Recycle Bin" in y_[1][0], (x_, y_))
     thing = which.with_name("$R" + which.name[2:]); aside = [p.with_name("x" + p.name) for p in (which, thing)]; os.rename(which, aside[0]); os.rename(thing, aside[1])
     y_ = F.returned(row_); check("the newer one is gone from the bin: the draft does not come back instead of it", y_[0] == [str(twice)] and not twice.exists(), y_)
     legacy = dict(row_, at=then_ + 100, did=[["bin", str(twice)]]); y_ = F.returned(legacy); check("written down by an earlier version, without its note: one that lay there before is not it", y_[0] == [str(twice)] and not twice.exists(), y_)
     os.rename(aside[0], which); os.rename(aside[1], thing); y_ = F.returned(row_); check("there again: it is the good one that comes back", not y_[0] and twice.read_bytes() == b"the good one", y_); twice.unlink()
-    which = system.binned(str(twice), first_[str(twice)]); check("and the draft is still in there", which is not None); which.with_name("$R" + which.name[2:]).unlink(True); which.unlink(True)
+    which = system.binned(str(twice), first_[str(twice)]); check("and the draft is still in there", which is not None)
+    seen_, move = [], os.rename
+    def moment(do, *a):                     # File Explorer or a virus scanner looks into it for a moment
+        if str(which.name)[2:] in str(a[0]) and len(seen_) < 6: seen_.append(a); raise PermissionError(13, "in use", str(a[0]))
+        return do(*a)
+    Path.read_bytes, os.rename = lambda p: (len(seen_) < 3 and moment(real, p)) or real(p), lambda *a: moment(move, *a); y_ = F.returned(dict(row_, did=[["bin", str(twice), which.name]])); Path.read_bytes, os.rename = real, move
+    check("one that is held only for a moment comes back all the same", not y_[0] and len(seen_) == 6 and twice.read_bytes() == b"the draft", (y_, len(seen_))); twice.unlink(True)
+    which.with_name("$R" + which.name[2:]).unlink(True); which.unlink(True)
     check("the words are told as they are, by voice as well", H.terppilot.report == said and step["aloud"] and step.get("book"))
     back(); check("one undo: 40 of 40 are back, byte for byte", tree() == was)
     check("the second look says there is nothing", (ask("find duplicate pictures"), "none is there twice" in ask("find duplicate pictures")[0])[1]); back(); check("and that comes back as well", tree() == was)

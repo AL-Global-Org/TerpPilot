@@ -1,0 +1,453 @@
+"""Real drag and drop, the kind Windows carries: cards on a board, sortable lists, links and pictures, files onto a page or an app.
+
+Here the app that is dragged from stops listening to the mouse and asks Windows where the pointer is, and Windows drops at his pointer.
+So the carrying is done twice. A window nobody can see lies under his pointer for that moment and takes what the app thinks it is dragging
+there. The same thing is then carried a second time, by this program and to the place that was meant. The app sees one normal drag and
+drop with its own data. His mouse is never moved, and nothing can land in the window he happens to point at.
+
+The second time Windows must believe that the pointer is somewhere else. It asks for that through a few functions of ole32.dll, and in
+this program's own copy of it those answer with the place that is meant, for the one thread that is carrying and only while it is.
+"""
+import ctypes as c
+import os
+import threading
+import time
+from collections import deque
+from ctypes import wintypes as w
+
+import page as pages                                                     # noqa: F401  before comtypes: it sets how that starts
+import comtypes
+from comtypes import COMMETHOD, COMObject, GUID, HRESULT, IUnknown
+from native import k, kind
+from pc import Trouble
+
+# Handles of its own: the types set here change nothing elsewhere.
+u, ole, shell, reg = c.WinDLL("user32", use_last_error=True), c.OleDLL("ole32"), c.WinDLL("shell32"), c.WinDLL("advapi32")
+COPY, MOVE, LINK = 1, 2, 4
+DROP, CANCEL = 0x40100, 0x40101
+KEYS = (1, 16, 17, 18, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)              # the left button, shift, ctrl and alt
+WAY = dict(shift=4, ctrl=8, control=8, alt=32)
+PROC = c.WINFUNCTYPE(c.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+
+
+class Msg(c.Structure):
+    _fields_ = [("hwnd", w.HWND), ("message", w.UINT), ("wide", w.WPARAM), ("long", w.LPARAM), ("time", w.DWORD), ("x", c.c_long), ("y", c.c_long)]
+
+
+class Class(c.Structure):
+    _fields_ = [("style", w.UINT), ("proc", PROC), ("a", c.c_int), ("b", c.c_int), ("inst", w.HINSTANCE), ("icon", w.HICON), ("cursor", w.HANDLE), ("brush", w.HBRUSH), ("menu", w.LPCWSTR), ("name", w.LPCWSTR)]
+
+
+class Input(c.Structure):
+    _fields_ = [("size", w.DWORD), ("flags", w.DWORD), ("active", w.HWND), ("focus", w.HWND), ("capture", w.HWND), ("menu", w.HWND), ("moving", w.HWND), ("caret", w.HWND), ("box", w.RECT)]
+
+
+for f, args, back in ((u.CreateWindowExW, [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, c.c_int, c.c_int, c.c_int, c.c_int, w.HWND, w.HMENU, w.HINSTANCE, c.c_void_p], w.HWND), (u.DefWindowProcW, [w.HWND, w.UINT, w.WPARAM, w.LPARAM], c.c_ssize_t),
+                      (u.PeekMessageW, [c.POINTER(Msg), w.HWND, w.UINT, w.UINT, w.UINT], w.BOOL), (u.DispatchMessageW, [c.POINTER(Msg)], c.c_ssize_t), (u.SetLayeredWindowAttributes, [w.HWND, w.DWORD, w.BYTE, w.DWORD], w.BOOL),
+                      (u.SetWindowPos, [w.HWND, w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.UINT], w.BOOL), (u.DestroyWindow, [w.HWND], w.BOOL), (u.WindowFromPoint, [w.POINT], w.HWND), (u.GetCursorPos, [c.POINTER(w.POINT)], w.BOOL),
+                      (u.PostMessageW, [w.HWND, w.UINT, w.WPARAM, w.LPARAM], w.BOOL), (u.GetGUIThreadInfo, [w.DWORD, c.POINTER(Input)], w.BOOL), (u.GetWindowThreadProcessId, [w.HWND, c.POINTER(w.DWORD)], w.DWORD),
+                      (u.RealChildWindowFromPoint, [w.HWND, w.POINT], w.HWND), (u.ScreenToClient, [w.HWND, c.POINTER(w.POINT)], w.BOOL), (k.GetModuleHandleW, [w.LPCWSTR], c.c_void_p), (reg.RegOpenKeyExW, [c.c_void_p, w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p], c.c_long), (k.CreateEventExW, [c.c_void_p, w.LPCWSTR, w.DWORD, w.DWORD], w.HANDLE),
+                      (k.VirtualProtect, [c.c_void_p, c.c_size_t, w.DWORD, c.POINTER(w.DWORD)], w.BOOL)):
+    f.argtypes, f.restype = args, back
+
+
+class Source(IUnknown):                         # IDropSource
+    _iid_ = GUID("{00000121-0000-0000-C000-000000000046}")
+    _methods_ = [COMMETHOD([], HRESULT, "QueryContinueDrag", (["in"], w.BOOL, "esc"), (["in"], w.DWORD, "keys")), COMMETHOD([], HRESULT, "GiveFeedback", (["in"], w.DWORD, "effect"))]
+
+
+class Target(IUnknown):                         # IDropTarget
+    _iid_ = GUID("{00000122-0000-0000-C000-000000000046}")
+    _methods_ = [COMMETHOD([], HRESULT, "DragEnter", (["in"], c.c_void_p, "data"), (["in"], w.DWORD, "keys"), (["in"], c.c_longlong, "at"), (["in"], c.POINTER(w.DWORD), "effect")),
+                 COMMETHOD([], HRESULT, "DragOver", (["in"], w.DWORD, "keys"), (["in"], c.c_longlong, "at"), (["in"], c.POINTER(w.DWORD), "effect")), COMMETHOD([], HRESULT, "DragLeave"),
+                 COMMETHOD([], HRESULT, "Drop", (["in"], c.c_void_p, "data"), (["in"], w.DWORD, "keys"), (["in"], c.c_longlong, "at"), (["in"], c.POINTER(w.DWORD), "effect"))]
+
+
+def carried(hwnd):
+    """Is Windows carrying something for this window's app right now? Then a hidden window of OLE holds the mouse of that thread."""
+    i, thread = Input(c.sizeof(Input)), u.GetWindowThreadProcessId(hwnd, None)      # no thread: the window is gone, and 0 would mean the one in front
+    return bool(thread and u.GetGUIThreadInfo(thread, c.byref(i)) and i.capture and kind(i.capture) == "CLIPBRDWNDCLASS")
+
+
+class Held:
+    """For as long as this lasts the app believes that the left button is held, and of shift, ctrl and alt only `keys`. Browsers ask for that before they let anything be carried,
+    and Windows puts it into every movement it makes up by itself. It takes a thread that does nothing else: the moment it lets go of the app, all is as before."""
+
+    def __init__(self, hwnd, keys=()):
+        self.hwnd, self.down, self.ready, self.end = hwnd, {1, *keys}, threading.Event(), threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+        self.ready.wait(1)
+
+    def run(self):
+        me, them, keys = k.GetCurrentThreadId(), u.GetWindowThreadProcessId(self.hwnd, None), (c.c_ubyte * 256)()
+        joined = u.AttachThreadInput(me, them, True)
+
+        def put(down):
+            u.GetKeyboardState(keys)
+            if any((keys[x] & 0x80 > 0) != down(x) for x in KEYS):
+                for x in KEYS:
+                    keys[x] = 0x80 if down(x) else 0
+                u.SetKeyboardState(keys)
+        try:
+            end = time.perf_counter() + 15
+            while time.perf_counter() < end:
+                if joined:
+                    put(lambda x: x in self.down)           # again and again: it is lost when another thread lets go of the app
+                self.ready.set()
+                if self.end.wait(.004):
+                    break
+        finally:
+            if joined:
+                put(lambda x: u.GetAsyncKeyState(x) & 0x8000 > 0)           # as his own hands have it
+                u.AttachThreadInput(me, them, False)
+
+    def stop(self):
+        self.end.set()
+        self.thread.join(1)
+
+
+def slots():
+    """Where this program's copy of ole32 keeps the addresses of the functions it asks: name or number -> place."""
+    base = k.GetModuleHandleW("ole32.dll")
+    at = lambda t, x: t.from_address(base + x).value
+    head, out = at(c.c_uint32, 0x3C) + 24, {}
+    d = at(c.c_uint32, head + 120)              # the import list of a 64 bit program
+    while at(c.c_uint32, d + 12):
+        names, place, user = at(c.c_uint32, d), at(c.c_uint32, d + 16), c.string_at(base + at(c.c_uint32, d + 12)).lower() == b"user32.dll"
+        while v := at(c.c_uint64, names):
+            if user or not v >> 63:
+                out[v & 0xFFFF if v >> 63 else c.string_at(base + v + 2).decode()] = base + place
+            names, place = names + 8, place + 8
+        d += 20
+    return out
+
+
+class Elsewhere:
+    """While this lasts, ole32 is told on this thread that the pointer is where `where()` says, over the window `hwnd`."""
+    LOCK, KEEP = threading.Lock(), deque(maxlen=4)      # another thread can still be inside one of the answers when it is over: they stay for a while
+
+    def __init__(self, hwnd, where, keys, second):
+        self.hwnd, self.where, self.keys, self.second, self.tid = hwnd, where, keys, second, threading.get_ident()
+
+    def __enter__(self):
+        mine = lambda: threading.get_ident() == self.tid
+
+        def peek(m, hwnd, low, high, how):
+            if mine() and low == 0x200:         # the pointer: one move at a time, when it is due
+                at = self.where() if high > 0x200 else None
+                if at:
+                    m[0] = Msg(self.hwnd, 0x200, self.keys, 0, k.GetTickCount(), *at)
+                return bool(at)
+            return u.PeekMessageW(m, hwnd, low, high, how)
+
+        def over(p):
+            return top(self.hwnd, p) if mine() else u.WindowFromPoint(p)
+
+        def wait():
+            return u.MsgWaitForMultipleObjects(0, None, False, 4, 0x4FF) >= 0 if mine() else u.WaitMessage()
+        # Windows lets one thing be carried at a time, and counts that in two places: an event with a name, and a helper listed in the registry that OLE can do
+        # without. The second time here belongs to the first, so for that one neither is asked. When he is carrying something himself, the first already fails.
+        def event(safety, name, flags, rights):
+            made = k.CreateEventExW(safety, None if mine() else name, flags, rights)
+            if mine():
+                c.set_last_error(0)             # the caller looks at this next: 0 is "there was none yet"
+            return made
+
+        def key(root, name, options, rights, out):
+            return 2 if mine() and name == r"SOFTWARE\Microsoft\Ole\Extensions" else reg.RegOpenKeyExW(root, name, options, rights, out)
+        want = dict(PeekMessageW=c.WINFUNCTYPE(w.BOOL, c.POINTER(Msg), w.HWND, w.UINT, w.UINT, w.UINT)(peek), WindowFromPoint=c.WINFUNCTYPE(w.HWND, w.POINT)(over), WaitMessage=c.WINFUNCTYPE(w.BOOL)(wait))
+        if self.second:
+            want.update(CreateEventExW=c.WINFUNCTYPE(w.HANDLE, c.c_void_p, w.LPCWSTR, w.DWORD, w.DWORD, use_last_error=True)(event), RegOpenKeyExW=c.WINFUNCTYPE(c.c_long, c.c_void_p, w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p)(key))
+        self.LOCK.acquire()
+        self.kept = []
+        try:
+            there = slots()
+            if 2550 in there:                   # a function without a name that is asked before WindowFromPoint; nothing means: ask that
+                old = c.WINFUNCTYPE(c.c_int, c.c_int, *[c.c_void_p] * 4)(c.c_uint64.from_address(there[2550]).value)
+                want[2550] = c.WINFUNCTYPE(c.c_int, c.c_int, *[c.c_void_p] * 4)(lambda *a: 0 if mine() else old(*a))
+            if set(want) - set(there):
+                raise Trouble("this Windows carries things in a way I do not know")
+            self.kept = [(there[n], c.c_uint64.from_address(there[n]).value) for n in want]
+            self.KEEP.append(want)
+            for n, f in want.items():
+                self.put(there[n], c.cast(f, c.c_void_p).value)
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    @staticmethod
+    def put(place, value):
+        was = w.DWORD()
+        if not k.VirtualProtect(place, 8, 4, c.byref(was)):
+            raise Trouble("Windows did not let me carry that")
+        c.c_uint64.from_address(place).value = value
+        k.VirtualProtect(place, 8, was.value, c.byref(was))
+
+    def __exit__(self, *_):
+        for place, value in self.kept:
+            self.put(place, value)
+        self.LOCK.release()
+
+
+def top(hwnd, p):
+    """The innermost window at this point inside `hwnd`, whatever lies in front of it."""
+    while True:
+        q = w.POINT(p.x, p.y)
+        u.ScreenToClient(hwnd, c.byref(q))
+        x = u.RealChildWindowFromPoint(hwnd, q)
+        if not x or x == hwnd:
+            return hwnd
+        hwnd = x
+
+
+class Bring(COMObject):
+    """The one who carries: says to Windows whether to go on, let go or give up."""
+    _com_interfaces_ = [Source]
+
+    def __init__(self, trip):
+        super().__init__()
+        self.trip = trip
+
+    def QueryContinueDrag(self, this, esc, keys):
+        return self.trip.next()
+
+    def GiveFeedback(self, this, effect):
+        self.trip.takes = effect & 7
+        return 0                                # no pointer of Windows' own is shown for it
+
+
+class Under(COMObject):
+    """What lies under his pointer meanwhile and catches what the app lets go of."""
+    _com_interfaces_ = [Target]
+
+    def __init__(self, trip):
+        super().__init__()
+        self.trip = trip
+
+    def DragEnter(self, this, data, keys, at, effect):
+        if not carried(self.trip.hwnd):         # something he is dragging himself: not ours to take, and never to be dropped on that window
+            effect[0] = 0
+            return 0
+        held = c.cast(data, c.POINTER(IUnknown))
+        held.AddRef()                           # comtypes lets go of it when nobody here needs it any more
+        self.trip.data, self.trip.may = held, effect[0]
+        return self.DragOver(this, keys, at, effect)
+
+    def DragOver(self, this, keys, at, effect):
+        self.trip.follow()
+        effect[0] = 0 if self.trip.data is None else self.trip.came or next((x for x in (COPY, MOVE, LINK) if effect[0] & x), 0)
+        return 0
+
+    def DragLeave(self, this):
+        return 0
+
+    def Drop(self, this, data, keys, at, effect):
+        effect[0] = self.trip.came              # the app hears what became of it where it was meant to go
+        self.trip.caught = self.trip.data is not None
+        return 0
+
+
+class Trip:
+    """One carrying, on a thread of its own, because OLE wants one with a message loop. With `files` they are what is carried, else what the app itself begins to carry."""
+    SIZE = 260                                  # of the window under his pointer: he cannot leave it between two looks
+
+    def __init__(self, hwnd, going=lambda: None, show=lambda x, y, down: None, files=None, held=()):
+        self.hwnd, self.going, self.show, self.files, self.held = hwnd, going, show, files, held
+        self.data, self.may, self.came, self.takes, self.trouble, self.under, self.mid = None, 0, 0, 0, None, None, None
+        self.began = self.caught = self.dropped = False
+        self.path, self.keys, self.ready, self.go, self.over = [], 1, threading.Event(), threading.Event(), threading.Event()
+        threading.Thread(target=self.run, daemon=True).start()
+
+    # ---- from the outside
+    def set(self):
+        """Is everything in place? Before that nothing may be moved."""
+        if not self.ready.wait(3) or self.trouble:
+            self.end()
+            raise self.trouble or Trouble("Windows is too busy to carry anything right now")
+
+    def on(self):
+        """Has the app begun to carry? Asked while its pointer is being moved."""
+        return self.data is not None or carried(self.hwnd)
+
+    def carry(self, path, hold=(), rest=.09):
+        """On along these places, 12 ms each, and let go at the last. Gives what was done with it there: 1 copied, 2 moved, 4 linked, None when it was not taken."""
+        self.path, self.keys, self.rest, self.due, self.there = [(round(x), round(y)) for x, y in path], 1 | sum(WAY.get(h, 0) for h in hold), rest, 0.0, None
+        self.began = True
+        self.go.set()
+        if not self.over.wait(12):
+            self.end()
+            raise Trouble("the window did not answer while I was carrying that")
+        if self.trouble:
+            raise self.trouble
+        return self.came if self.dropped else None
+
+    def end(self):
+        """Nothing is to be carried after all: take the window under his pointer away."""
+        self.path = []
+        self.go.set()
+        self.over.wait(2)
+
+    # ---- on the thread
+    def run(self):
+        held = None
+        try:
+            ole.OleInitialize(None)
+            try:
+                if self.files is None:
+                    self.lay()
+                    held = Held(self.hwnd, self.held)
+                self.ready.set()
+                self.pump(self.go.is_set, 10)
+                if self.path:
+                    self.bring()
+                elif self.under and carried(self.hwnd):     # stopped just as the app began: without this it would let go over whatever he points at
+                    self.release()
+            finally:
+                if held:
+                    held.stop()
+                if self.under:
+                    ole.RevokeDragDrop(self.under)
+                    u.DestroyWindow(self.under)
+                self.data = None
+                ole.OleUninitialize()
+        except Trouble as e:
+            self.trouble = e
+        except (OSError, comtypes.COMError) as e:
+            code = (getattr(e, "winerror", None) or getattr(e, "hresult", 0) or 0) & 0xFFFFFFFF
+            self.trouble = Trouble("something else is being dragged right now" if code == 0x80040103 else f"Windows could not carry that ({code:#x})")
+        finally:
+            self.ready.set()
+            self.over.set()
+
+    def pump(self, until, wait):
+        m, end = Msg(), time.perf_counter() + wait
+        while not until():
+            if time.perf_counter() > end:
+                return False
+            u.MsgWaitForMultipleObjects(0, None, False, 3, 0x4FF)
+            while u.PeekMessageW(c.byref(m), None, 0, 0, 1):
+                u.DispatchMessageW(c.byref(m))
+        return True
+
+    def lay(self):
+        """The window under his pointer: all but invisible, never active, in front of everything."""
+        inst = k.GetModuleHandleW(None)
+        LOOK.inst = inst
+        u.RegisterClassW(c.byref(LOOK))         # the second time it only says that it is there
+        self.under = u.CreateWindowExW(0x08080088, LOOK.name, "", 0x80000000, 0, 0, 1, 1, None, None, inst, None)
+        u.SetLayeredWindowAttributes(self.under, 0, 1, 2)
+        self.catch = Under(self)
+        ole.RegisterDragDrop(self.under, self.catch.QueryInterface(Target))
+        self.follow()
+
+    def follow(self):
+        p, half = w.POINT(), self.SIZE // 2
+        u.GetCursorPos(c.byref(p))
+        if self.mid is None or max(abs(p.x - self.mid[0]), abs(p.y - self.mid[1])) > half // 3:
+            self.mid = (p.x, p.y)
+            u.SetWindowPos(self.under, -1, p.x - half, p.y - half, self.SIZE, self.SIZE, 0x50)
+
+    def safe(self):
+        p = w.POINT()
+        u.GetCursorPos(c.byref(p))
+        return u.WindowFromPoint(p) == self.under
+
+    def bring(self):
+        if self.files:
+            data, may = wrapped(self.files), COPY
+        else:
+            u.PostMessageW(self.hwnd, 0x200, 1, 0)                          # OLE begins with the first movement it sees
+            if not self.pump(lambda: self.data is not None, 1):
+                self.release()
+                raise Trouble("the page began to carry that, but did not say what")
+            data, may = self.data, self.may
+        effect, who = w.DWORD(), Bring(self)
+        try:
+            with Elsewhere(self.hwnd, self.where, self.keys, not self.files):
+                got = ole.DoDragDrop(data, who.QueryInterface(Source), may, c.byref(effect))
+            self.dropped = got & 0xFFFFFFFF == DROP
+            self.came = effect.value & 7 if self.dropped else 0
+        finally:
+            if not self.files:
+                self.release()
+
+    def release(self):
+        """The app's own carrying ends: over our window if it was taken, else given up as with the escape key."""
+        self.follow()
+        taken = self.came and self.pump(self.safe, .3)
+        u.PostMessageW(self.hwnd, *((0x202, 0, 0) if taken else (0x100, 27, 1)))
+        self.pump(lambda: not carried(self.hwnd), 1.5)
+
+    def where(self):
+        """The next place of the pointer, when it is time for it."""
+        now = time.perf_counter()
+        if now < self.due or not self.path:
+            return None
+        self.due = now + .012
+        if self.under:
+            self.follow()
+        at = self.path.pop(0) if len(self.path) > 1 else self.path[0]
+        self.show(*at, True)
+        return at
+
+    def next(self):
+        """Go on, let go or give up."""
+        now = time.perf_counter()
+        try:
+            self.going()
+            if self.caught:
+                raise Trouble("you clicked while I was carrying that, so I left it")
+        except Trouble as e:
+            self.trouble = e
+            return CANCEL
+        if not self.path:
+            return CANCEL
+        if len(self.path) > 1:
+            return 0
+        self.there = self.there or now
+        if now - self.there < self.rest:
+            return 0
+        return DROP if self.takes else 0 if now - self.there < .7 else CANCEL       # only a place that says it takes it gets it
+
+
+LOOK = Class(proc=PROC(lambda h, m, a, b: 3 if m == 0x21 else 1 if m == 0x20 else u.DefWindowProcW(h, m, a, b)), name="TerpPilotCarry")       # a click does not make it active, and his pointer looks as it did
+
+
+def wrapped(paths):
+    """Files the way Explorer hands them over."""
+    lists = (c.c_void_p * len(paths))()
+    try:
+        for n, p in enumerate(paths):
+            lists[n] = shell.ILCreateFromPathW(os.path.normpath(p))
+            if not lists[n]:
+                raise Trouble(f"{os.path.basename(p)} is not there any more")
+        items, data = c.POINTER(IUnknown)(), c.POINTER(IUnknown)()
+        bind = GUID("{B8C0BD9F-ED24-455c-83E6-D5390C4FE8C4}")
+        c.oledll.shell32.SHCreateShellItemArrayFromIDLists(len(paths), lists, c.byref(items))
+        call = c.WINFUNCTYPE(HRESULT, c.c_void_p, c.c_void_p, c.POINTER(GUID), c.POINTER(GUID), c.c_void_p)
+        raw = c.cast(items, c.c_void_p).value
+        call(c.cast(c.c_void_p.from_address(raw).value + 24, c.POINTER(c.c_void_p))[0])(raw, None, c.byref(bind), c.byref(GUID("{0000010e-0000-0000-C000-000000000046}")), c.byref(data))
+        return data
+    finally:
+        for x in lists:
+            shell.ILFree(c.c_void_p(x))
+
+
+shell.ILCreateFromPathW.restype, shell.ILCreateFromPathW.argtypes, shell.ILFree.argtypes = c.c_void_p, [w.LPCWSTR], [c.c_void_p]
+
+
+def folders():
+    """The folder windows that are open, every tab: the window, the folder it shows, and the things picked out in it, by path."""
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    out = []
+    for x in win32com.client.Dispatch("Shell.Application").Windows():
+        try:
+            if os.path.isdir(path := x.Document.Folder.Self.Path):
+                out.append((x.HWND, path, [i.Path for i in x.Document.SelectedItems()]))
+        except Exception:                       # a tab that shows no folder, or one that is just closing
+            pass
+    return out
