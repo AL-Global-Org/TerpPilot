@@ -6,6 +6,7 @@ goes to the service it belongs to and is never shown or kept.
 """
 import base64
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -19,6 +20,7 @@ import wave
 from urllib.parse import urlsplit
 
 import numpy as np
+import psutil
 
 import accounts
 import brain as brains
@@ -103,13 +105,20 @@ class No(RuntimeError):
 
 
 # ---- what is there ----------------------------------------------------------
+class Stay(urllib.request.HTTPRedirectHandler):
+    """A server on this PC cannot send what it is asked on to another one."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, code, msg, headers, newurl) if parts.at_home(dict(address=newurl)) else None
+
+
 def get(url, send=None, wait=2, key=""):
     ask = urllib.request.Request(url, json.dumps(send).encode() if send is not None else None, {"Content-Type": "application/json"})
     if key:
         ask.add_unredirected_header("Authorization", "Bearer " + os.environ[key])          # a redirect to somewhere else does not take the key along
     way = [urllib.request.ProxyHandler({})] if not key or parts.at_home(dict(address=url)) else []       # what is on this PC or one nearby never goes through a proxy
+    way += [Stay()] if parts.at_home(dict(address=url)) else []
     with urllib.request.build_opener(*way).open(ask, timeout=wait) as r:
-        return json.loads(r.read() or b"{}")
+        return json.loads(r.read(1 << 24) or b"{}")         # a list never is that long. What never ends does, in the middle
 
 
 def models(address, key="", wait=2):
@@ -118,10 +127,50 @@ def models(address, key="", wait=2):
         u = urlsplit(address)
         if not line.reaches(u.hostname, u.port or (443 if u.scheme == "https" else 80), .7 if not key else 4):        # Windows itself waits two seconds for a port where nobody is
             return None
-        return list(dict.fromkeys(m["id"] for m in get(address + "/models", wait=wait, key=key).get("data") or [] if not re.search(r"(?i)embed|rerank|whisper|moderation|dall-e|tts|image|sora", m["id"])
-                                  and not ("/" in str(m.get("type") or "") and m["type"] != CHAT)))      # the same model can stand there once for each protocol
+        return chats(get(address + "/models", wait=wait, key=key))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def chats(said):
+    """The chat models in what a service says it has."""
+    return list(dict.fromkeys(m["id"] for m in said.get("data") or [] if not re.search(r"(?i)embed|rerank|whisper|moderation|dall-e|tts|image|sora", m["id"])
+                              and not ("/" in str(m.get("type") or "") and m["type"] != CHAT)))      # the same model can stand there once for each protocol
+
+
+def strangers(known):
+    """Model servers on this PC at a port nobody named: {address: its chat models}. Every program of his that listens is asked the one question such a server answers, and little of what comes back
+    is read, for a short time: behind a port can be anything. Windows' own programs are left alone."""
+    ours, ports = os.environ.get("SystemRoot", r"C:\Windows").lower() + "\\", set()
+    try:
+        open_ = psutil.net_connections("tcp")
+    except (psutil.Error, OSError):
+        return {}
+    for c in open_:
+        if c.status != psutil.CONN_LISTEN or c.laddr.port < 1024 or str(c.laddr.port) in known or c.laddr.ip not in ("127.0.0.1", "0.0.0.0", "::") or c.pid in (None, 0, os.getpid()):
+            continue
+        try:
+            path = psutil.Process(c.pid).exe().lower()
+            if path and not path.startswith(ours):          # Windows itself has none
+                ports.add(c.laddr.port)
+        except psutil.Error:                    # gone again, or not for us to see
+            pass
+
+    def ask(port):
+        way = http.client.HTTPConnection("127.0.0.1", port, timeout=1.5)          # by itself this goes through no proxy and follows no redirect
+        try:
+            way.request("GET", "/v1/models")
+            r, said, end = way.getresponse(), b"", time.monotonic() + 3
+            if r.status != 200 or not (r.getheader("Content-Type") or "").startswith("application/json"):
+                return None
+            while len(said) < 1 << 20 and time.monotonic() < end and (more := r.read1(1 << 16)):
+                said += more
+            said = json.loads(said)
+            return chats(said) if isinstance(said.get("data"), list) else None
+        finally:
+            way.close()
+    found = together(**{str(p): lambda p=p: ask(p) for p in sorted(ports)})
+    return {f"http://127.0.0.1:{p}/v1": have for p, have in found.items() if have is not None}
 
 
 def base(address):
@@ -497,7 +546,7 @@ class Choices:
         self.server, self.one, self.looks = server, threading.Lock(), threading.Lock()
         self.starts, self.halt = threading.Lock(), threading.Event()        # starts: held while the session is built, see app.py
         self.found, self.tried, self.doing, self.wish, self.lists = None, {}, None, {}, {}
-        self.at, self.offers, self.engine = dict(ears=[], voice=[]), {}, None       # speech servers: the addresses he typed, what is at each, and which engine talked on this PC before one did
+        self.at, self.near, self.offers, self.engine = dict(ears=[], voice=[]), [], {}, None       # speech servers: the addresses he typed, those found at a port of their own, what is at each, and which engine talked on this PC before one did
         self.good = raw() or {}
         self.file = parts.FILE.with_name("choices.json")            # what each source was set to when he last used it, so going back is one click too
         try:
@@ -515,7 +564,7 @@ class Choices:
         do = d.get("do")
         try:
             if do == "look":
-                self.look()
+                self.look(d.get("wide") is True)
             elif do == "models":
                 self.list(str(d.get("id")))
             elif do == "hear":
@@ -528,19 +577,27 @@ class Choices:
             self.show(note=why(e))
 
     # ---- the page ---------------------------------------------------------
-    def look(self):
+    def look(self, wide=False):
+        """What is there. `wide`, when he asks for it himself: also at ports where nobody expects a model server."""
         self.show()                             # at once what is known, then what is found
-        if not self.looks.acquire(blocking=False):
+        if not (self.looks.acquire(timeout=30) if wide else self.looks.acquire(blocking=False)):          # he pressed the button while it was looking by itself: then his look comes behind that
             return
         try:
             s, had = parts.shown(), self.found or {}
             places = {**SERVERS, **had.get("places", {}), **{m["address"]: "" for m in (*self.known.values(), s["brain"], s["thinker"]) if m.get("use") == "local" and m.get("address") and m["address"] not in SERVERS}}
-            theirs = {*SPEECH, *self.at["ears"], *self.at["voice"], s["ears"].get("address"), s["voice"].get("address")} - {None}
+            theirs = {*SPEECH, *self.near, *self.at["ears"], *self.at["voice"], s["ears"].get("address"), s["voice"].get("address")} - {None}
+            new = {}
+            if wide:
+                new = strangers({urlsplit(a).netloc.rpartition(":")[2] for a in places if parts.at_home(dict(address=a))})          # one that hears or talks at a usual port may have a chat model as well, such as KoboldCpp
+                self.near = [*dict.fromkeys((*self.near, *new))]
+                theirs |= {*new}
+                new = {a: have for a, have in new.items() if have}          # one that only hears or talks is no brain
+                places.update(dict.fromkeys(new, ""))
             heard = threading.Thread(target=lambda: self.offers.update(together(**{a: lambda a=a: nearby.offers(a) for a in theirs})), daemon=True)
             heard.start()
-            got = together(claude=lambda: accounts.state("claude"), chatgpt=lambda: accounts.state("chatgpt"), **{a: lambda a=a: models(a) for a in places})
+            got = together(claude=lambda: accounts.state("claude"), chatgpt=lambda: accounts.state("chatgpt"), **{a: lambda a=a: models(a) for a in places if a not in new})
             heard.join(25)
-            self.found = dict({k: had[k] for k in ("ears", "voices") if had.get(k)}, **got, places=places, card=card())
+            self.found = dict({k: had[k] for k in ("ears", "voices") if had.get(k)}, **got, **new, places=places, card=card())
             if "ears" not in self.found or "voices" not in self.found:         # those do not change while it runs, and the first time they take seconds
                 self.show()
                 self.found.update(together(ears=lambda: {n: heard_by(n) for n, _, _ in EARS if n != "off"}, voices=lambda: speech.Engine().names))
@@ -557,13 +614,13 @@ class Choices:
                 how = f and f[who]
                 out.append(dict(id=who, name=f"{accounts.NAMES[who]} plan", about=sub if who != "claude" or not accounts.billed(s) else accounts.BILLED, usual=usual(who, who), fix=accounts.words(who, how)[0] if how in ("out", "key") else ""))
         for address, name in (f["places"] if f else {}).items():
-            have, id = f[address], "at " + address
+            have, id, u = f[address], "at " + address, urlsplit(address)
             if have is None and id not in self.known and id not in (source(s["brain"]), source(s["thinker"])):
                 continue                        # not there, and never was
             mine = self.model(s, id)
             shown = [m for m in have or [] if not m.startswith(OWN)] or have or sorted({m for m in mine.values() if m})
             at = {r: next((m for m in shown if had in (m, copy_of(m), m + ":latest")), (shown or [""])[0]) for r, had in mine.items()}
-            out.append(dict(id=id, name=name or urlsplit(address).hostname, about=("Stays on this PC" if parts.at_home(dict(address=address)) else "Goes to another PC of yours") + ". Models with cloud in their name run at Ollama" * any(parts.cloud(dict(use="local", model=m)) for m in shown), models=shown, model=at,
+            out.append(dict(id=id, name=name or (f"Model server on port {(re.findall(r':([0-9]+)$', u.netloc) or [80])[0]}" if parts.at_home(dict(address=address)) else u.hostname), about=("Stays on this PC" + ", unless that program passes it on" * (not name) if parts.at_home(dict(address=address)) else "Goes to another PC of yours") + ". Models with cloud in their name run at Ollama" * any(parts.cloud(dict(use="local", model=m)) for m in shown), models=shown, model=at,
                             fix="" if have else "Not running" if have is None else "Has no model yet"))
         for key in dict.fromkeys([*KEYS, *(m["key"] for m in (s["brain"], s["thinker"]) if m["use"] == "api")]):
             there, now = bool(os.environ.get(key)), next((m for m in (s["brain"], s["thinker"]) if m.get("key") == key), None)
@@ -579,7 +636,7 @@ class Choices:
         for what, lists in (("ears", "hears"), ("voice", "says")):
             named = [a for a in (s[what].get("address"), *self.at[what]) if a and parts.web(a)]        # one that is not in use may be half written
             out[what], here = [], [a.replace("//localhost:", "//127.0.0.1:") for a in named]
-            for at in dict.fromkeys(named + [a for a in SPEECH if a not in here and (self.offers.get(a) or {}).get(what)]):
+            for at in dict.fromkeys(named + [a for a in (*SPEECH, *self.near) if a not in here and (self.offers.get(a) or {}).get(what)]):
                 mine, has = s[what] if s[what].get("address") == at else {}, self.offers.get(at, {})
                 fix = "Not running" if has is None else "" if (has or {}).get(what) is not False else "It runs without a model that hears" if what == "ears" else "It runs without a voice"
                 out[what].append(dict(id="at " + at, name=f"Speech server {nearby.name(at)}", about="Stays on this PC" if parts.at_home(dict(address=at)) else "Your voice goes to that PC, and what it writes down counts as your words, also a yes" if what == "ears" else "What it says goes to that PC",

@@ -213,10 +213,10 @@ def agents():
 
 def words():
     q = lambda text: meter.Meter(Fake()).quick(reflex.plain(text), None)
-    for text, act in (("How much have I used today?", "used"), ("how long is this call", "used"), ("how much of my plan is left", "used"), ("How much of my Claude plan is left?", "used"), ("What exactly did you send to the cloud?", None), ("Show me exactly what you sent to Anthropic in this call", "last"), ("open the usage page", "usage"),
+    for text, act in (("How much have I used today?", "used"), ("how long is this call", "used"), ("how much of my plan is left", "used"), ("How much of my Claude plan is left?", "used"), ("What exactly did you send to the cloud?", None), ("Show me exactly what you sent to Anthropic in this call", "last"), ("open the usage page", "usage"), ("Open your settings.", "settings"), ("show me TerpPilot's settings", "settings"),
                       ("ask me again after thirty minutes of a call", ("longest", 30)), ("limit calls to an hour", ("longest", 60)), ("remove the limit on calls", ("longest", 0)), ("don't limit my calls", ("longest", 0)), ("stop listening after two minutes of quiet", ("silence", 2)), ("limit my agents to 20 minutes", ("agent_minutes", 20)), ("limit agents to 100 steps", ("agent_steps", 100))):
         r = q(text) or {}; got = (r["what"], r["to"]) if r.get("act") == "limit" else r.get("page") or r.get("act"); check(f"{text!r}", got == act, r)
-    for text in ("show me what you sent", "how much have I used my bike", "how much is my plan at Vodafone", "what did you send to Anna", "show me what Anna sent", "hang up", "how long is this video", "limit the volume to 20", "how much disk space have I used", "send my usage report to Sam", "remind me after two minutes of calling Sam to hang up", "hang up after five seconds of quiet", "how much have I spent today", "what went out", "remind me after ten minutes of the call"):
+    for text in ("open the settings", "open my settings", "open the bluetooth settings", "show me what you sent", "how much have I used my bike", "how much is my plan at Vodafone", "what did you send to Anna", "show me what Anna sent", "hang up", "how long is this video", "limit the volume to 20", "how much disk space have I used", "send my usage report to Sam", "remind me after two minutes of calling Sam to hang up", "hang up after five seconds of quiet", "how much have I spent today", "what went out", "remind me after ten minutes of the call"):
         check(f"not for it: {text!r}", q(text) is None, q(text))
 
 

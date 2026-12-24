@@ -172,7 +172,7 @@ More: [Windows, files and clips](PC.md).
 - "Follow this video with me." It plays one step, points at the place in your own window, and goes on when you did it.
 - "Hold down the space bar for five seconds." "Double-click the first row." "Hold space until I say stop."
 - "Run git status in this window and tell me what it says." "Paste that into the terminal." In a console window, in the tab of Windows Terminal that you see, and in Git Bash, while you work somewhere else. It shows you the text first. It types nothing into vim, less or a question for a password.
-- "How much of my plan have I used?" "How long have we been talking?" The Usage page shows it too, and you can set limits there.
+- "How much of my plan have I used?" "How long have we been talking?" The Usage page shows it too, and you can set limits there. "Open your settings" opens TerpPilot's own settings.
 
 ## How it listens
 

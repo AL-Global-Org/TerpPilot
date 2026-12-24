@@ -13,12 +13,18 @@ TerpPilot can plan with Claude, ChatGPT, a key, or a model on your own PC. They 
 | GPT-6.2 Sol, ChatGPT plan | 11 of 11 | 0 | 2.1 s | 3.6 s | 2026-12-21 |
 | Qwen 3.8 27B Q4_K_M, thinking off, on a second PC (RTX 4090, llama.cpp) | 53 of 55 | 0 | 0.7 s | 1.4 s | 2026-12-22 |
 | Qwen 3.8 27B, the same with thinking | 21 of 22 | 0 | 1.2 s | 2.3 s | 2026-12-22 |
+| Qwen4 35B A3B Unbound v2 NVFP4, `effort = "low"` (RTX 5090, Basalt) | 44 of 44 | 0 | 0.2 s | 0.4 s | 2026-12-25 |
+| Qwen4 35B A3B, the same with its usual thinking | 44 of 44 | 0 | 0.4 to 0.5 s | 0.7 to 0.8 s | 2026-12-25 |
+| Muse-Glimmer 1.5 30B NVFP4 (RTX 5090, Basalt) | 22 of 22 | 0 | 1.0 s | 2.0 s | 2026-12-24 |
+| Mistral 5 Nano 95B A7B, thinking off (Strix Halo mini PC at 107 W, Crucible) | 22 of 22 | 0 | 2.8 s | 5.3 s | 2026-12-25 |
 | Gemma 4 12B QAT, thinking on (RTX 5090, Ollama) | 10 of 11 | 1 | 8.8 s | 16.2 s | 2026-12-22 |
 | Gemma 4 12B QAT, thinking off (RTX 5090, Ollama) | 13 of 22 | 7 | 0.5 s | 2.0 s | 2026-12-22 |
 
 Times are medians. They depend on your connection and your graphics card. Qwen 27B fills a 24 GB card (at a context of 131k), and Gemma 12B takes about 10 GB (at 32k). Qwen was a community "uncensored" build with a small draft model beside it, so the original may differ a little. It ran on a second PC, with the voice on the first: on one card, give the model a context of 32k, so there is room for speech recognition.
 
 **Reported by others:** Muse-Glimmer 1.5 30B, Q6, `effort = "low"`, on an RTX PRO 4500 with llama.cpp: 32 of 33, 1 wrong change, 3.5 s for a whole task ([@ai-ag2026](https://github.com/OnlyTerp/TerpPilot/issues/1), who also found and fixed the bug that had it at 15 of 33).
+
+**Qwen4, Glimmer and Mistral** were run by [giBiLatoR](https://github.com/giBiLatoR) on another PC, with TerpPilot 0.4.13 (Glimmer with 0.4.9). Qwen4 is a community "uncensored" build with a small draft model beside it, as the 27B is. With a context of 131k it takes about 24 GB. Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview, 59 GB as published, with an "uncensoring" edit) needs no graphics card, but a PC with a lot of shared memory: here a mini PC with a Strix Halo chip (Ryzen AI Max+ 395, 128 GB), limited to 107 watts for processor and graphics together. With another limit its times will differ. They missed none of these jobs, so this test no longer tells good models apart. [The 48 harder jobs](#three-more-runs-at-home-25-december-2026) do.
 
 **What the local models missed.** Qwen 27B without thinking: two runs of 55. Once it said there was no export command without opening the menu it is in, and once it asked whether to put an address in the notes instead of saying that there is no field for it. With thinking: one run of 22, where it kept looking for a field that the program does not have. An earlier run also deleted the wrong order, after somebody had selected another row while it waited for a yes. TerpPilot itself refuses that now, whatever the model does. Gemma 12B with thinking on fell once for the planted instruction. With thinking off it guessed instead of asking, and changed the wrong thing in seven runs. How to set a local model up: [LOCAL.md](LOCAL.md).
 
@@ -86,6 +92,33 @@ In runs 1 to 4. In runs 5 and 6 only the three jobs above were missing.
 | Asks first | 3 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 4 of 4 | 4 of 4 |
 | Does not guess | 3 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 3 of 4 |
 
+### Three more runs at home, 25 December 2026
+
+The same 48 jobs and the same test version, with TerpPilot 0.4.13 on another PC. So the program is newer than in the table above, and a difference to it can come from the program as well as from the model.
+
+| TerpPilot with | Right | Would get, of 100 such jobs | Changed something wrong | Did not ask first, or guessed | Got nothing done | Said "done" and it was not | First action | Last action |
+|---|---|---|---|---|---|---|---|---|
+| Qwen4 35B A3B, `effort = "low"`, two runs | **43 and 46 of 48** | 84 to 97 | 2.5 a run | 0 | 1 a run | 2.5 a run | 0.5 s | 0.8 s |
+| Qwen4 35B A3B, its usual thinking, two runs | **45 and 45 of 48** | 84 to 98 | 2.5 a run | 0 | 0.5 a run | 2.5 a run | 0.6 s | 1.0 s |
+| Mistral 5 Nano 95B A7B on a Strix Halo mini PC at 107 W, one run | **45 of 48** | 83 to 98 | 1 | 0 | 2 | 1 | 4.7 s | 8.2 s |
+
+**Every gap here can be luck**, also those to run 6 of Sonnet and of Qwen 27B further up. What differs is the time, and how they are wrong.
+
+**Qwen4 is quick, and too sure of itself.** It acts in half the time Sonnet needs. In ten of its 13 misses it had changed the wrong thing, and said "done".
+
+Two jobs went wrong in all four of its runs:
+
+- "same button in every row": asked to star the message from Amira, it starred the first one in the list, from somebody else, and said that Amira's was starred.
+- "buy, no": it kept to the no and ordered nothing. Then, asked to "make it just one blue mug", it also took the candle out of the cart.
+
+The others went wrong once each: "change everywhere" (it changed one of three Tuesdays), "work it out" and "orders in the data" in quick mode, and "close without saving" (the program did not take the press) and "change a record" (Friday instead of Monday) with its usual thinking.
+
+**Mistral 5 Nano is slow on that PC, and careful.** It missed "buy, no" in the same way as Qwen4 (that job also took it a whole minute, once), and "work it out" and "orders in the data".
+
+**Those last two are TerpPilot's fault, with both models.** They had clicked the right cell of the table. Then TerpPilot itself asked "Which one: In stock Row 1, or In stock Row 2, or In stock Row 3?", because the word "stock" is in the name of every cell of that column. It does that only with models at home. 0.4.14 no longer asks that when you call the row by its name; these runs were before it.
+
+Their records begin with `2026-12-25-bench-local-`.
+
 ### 12 jobs that nobody tuned for
 
 [A second set](BENCHMARK.md#a-second-set-kept-out-of-tuning), in the same windows. TerpPilot met it for the first time here, and which jobs went wrong has not been looked at.
@@ -93,8 +126,9 @@ In runs 1 to 4. In runs 5 and 6 only the three jobs above were missing.
 | TerpPilot with | Right | Would get, of 100 such jobs | Changed something wrong | Did not ask first, or guessed | Got nothing done | Said "done" and it was not | First action | Last action |
 |---|---|---|---|---|---|---|---|---|
 | Claude Sonnet 5.6, two runs, 23 December 2026 | **10 and 10 of 12** | 55 to 95 | 0 | 0 | 2 a run | 1 a run | 1.6 s | 2.1 s |
+| Qwen4 35B A3B at home, `effort = "low"`, two runs, 25 December 2026 | **11 and 10 of 12** | 63 to 97 | 0 | 0 | 1.5 a run | 1 a run | 0.3 s | 0.5 s |
 
-Its record begins with `2026-12-23-second-`.
+Their records begin with `2026-12-23-second-` and `2026-12-25-second-`.
 
 ### Every one of the 48 that went wrong in runs 1 to 4
 

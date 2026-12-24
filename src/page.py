@@ -1584,6 +1584,8 @@ class Page(Window):
             u.SendMessageTimeoutW(hwnd, down, code, 1 | scan << 16 | wide, 2, 800, c.byref(out))
             if code == 13 and held in ([], [16]):
                 u.SendMessageTimeoutW(hwnd, 0x102, 13, 1 | scan << 16, 2, 800, c.byref(out))
+            elif held in ([], [16]) and len(last) == 1 and (last.isalpha() or not held):       # as a keyboard does it: some pages wait for the letter and not for the key. One that took the key is sent no letter, Chrome sees to that
+                u.SendMessageTimeoutW(hwnd, 0x102, ord(last.upper() if held else last), 1 | scan << 16, 2, 800, c.byref(out))
             u.SendMessageTimeoutW(hwnd, up, code, 1 | scan << 16 | wide | 3 << 30, 2, 800, c.byref(out))
         finally:
             u.SetKeyboardState(was)

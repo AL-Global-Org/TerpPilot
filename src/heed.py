@@ -31,6 +31,9 @@ EMPTY = set("come coming comes go goes going need needs want wants would get get
 SUMS = re.compile(r"\b(?:more|less|fewer|extra|another|additional|twice|double\w*|triple\w*|half|halve|quarter|percent|off|each|every|per|total|sum|average|both|dozen|couple|few|several|plus|minus|add|adds|times|by|"
                   r"sold|bought|used|left|rest|remaining|raise|lower|increase|reduce|cheaper|split|divided?|between|around|about|roughly|under|over|than|least|most|same|as)\b")
 WHEN = re.compile(r"\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|today|tonight|tomorrow|yesterday|weeks?|weekend|months?|years?|days?|hours?|minutes?|noon|midday|midnight|morning|afternoon|evening|night|am|pm|o'clock|clock|quarter|half|past|seconds?)\b")
+FORM = r"(?:form|rest|page|sheet|fields?|boxes|application|order|questionnaire)"
+# With these he means every field that is there, and how each is to be is for the brain to say: "fill it in for Ada".
+WHOLE = re.compile(rf"\b(?:fill(?:ing|s)?|complete|finish)\b (?:(?:in|out|up) )?(?:(?:it|this|that|them|everything|all)\b(?! (?:up )?with\b)|(?:all )?(?:the|this|that|my|our)(?: \w+)? {FORM}\b|{FORM}\b)")
 CLOCK = re.compile(r"[-/.:]\d+[-/.:]|\d:\d")            # dates and times: "move it to three" is 15:00, and then it ends at 16:00
 GLUED = re.compile(r"(?i)\b(?:[a-z]+\d\w*|\d+[a-z])\b")       # 4K, A4 and 720p are names
 ENGLISH = set("the to is for and of it with this that make set put change needs should has takes costs wants now he she his her".split()) | set(words.DIGITS)
@@ -227,6 +230,8 @@ class Heed:
 
     def unasked(self, fields, more=""):
         """A field was changed that none of his words is about, while they account for all the others, and none of his words is left over that could be about it. more: words that are accounted for."""
+        if WHOLE.search(self.said):
+            return ""
         fields = [f for f in fields if f.role != "Edit" or re.fullmatch(r"\W*\d[\d.,]*\W*\w{0,3}", f.new)]
         fields = [f for f in fields if f.old not in (None, "") and not f.same() and str(f.new).strip("0.,")]        # sold out: none are left
         about = lambda f: small.stems(f"{flat(f.name)} {flat(f.new) if isinstance(f.new, str) else ''}")

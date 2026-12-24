@@ -300,7 +300,7 @@ class React:
 
     def around(self):
         """These lines are only there when he may want it: every request pays for every word in the standing ones."""
-        w = self.host.terppilot.window
+        w = getattr(self.host.terppilot, "window", None)          # none yet: nothing has been asked for since the start
         return self.LINE if hasattr(w, "tap") and (tongue.code != "en" or ASKS.search(self.host.said or "")) else ""
 
     def told(self, step):

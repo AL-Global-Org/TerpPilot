@@ -68,6 +68,33 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - It cannot change the brightness of a laptop's own screen, only of a screen on a cable that allows it. It tells you so when you ask.
 - Missed plans and long sleeps were tried with a made-up clock and Windows' own messages, not with a PC that really slept.
 
+## 0.4.14
+
+What goes into a table stays there, model servers are found at any port, and shortcuts of one letter work on more pages. There are scores for three more models at home as well, with what each gets wrong: Qwen4 35B, Muse-Glimmer 1.5 and Mistral 5 Nano, in [docs/MODELS.md](docs/MODELS.md).
+
+### New
+
+- **"Look again" finds every model server on this PC, not only at the usual ports.** With llama.cpp on port 8081, for example, Settings said "Not running here: llama.cpp" and you had to know the address yourself. Now it asks each program on your PC that takes connections whether it has models, and shows those that do, also speech servers. Try this: "Open your settings", then Change under Planning, and Look again.
+- **"Open your settings" opens TerpPilot's own.** Before, a model had to find out what you meant. Leave that word out and the settings of the program in front of you are meant, as before. Try this: "Open your settings"
+
+### Fixed
+
+- **A cell of a table that is open for typing keeps what TerpPilot writes into it.** It wrote into the box that opens in the cell, and many tables keep that only after enter. So it could say "done" while the table still had the old number. "Undo that" puts back that cell, also when the table has been sorted since, and when it cannot tell which row it was, it leaves all as it is and says so.
+- **With a model at home, a change in a table no longer ends in "Which one: In stock Row 1, or In stock Row 2?"** TerpPilot asks when what you said fits several rows. In a table it compared your words with the names of the cells, and those only say the column and the number of the row. So one word that is also a column, such as "take them off the stock", fitted every cell of it, and the job ended with that question, although the model had the right one. Now, when you call a row by its name in a plain sentence, it goes on. And when it does ask, it says what stands in the rows: "Which one: Honey, or Tea set?" Try "The rice is on shelf A3 now" with a table open.
+- A shortcut of one letter, such as "press e", did nothing on pages that wait for the letter and not for the key. Since 0.4.9 they got only the key. Now they get both, as from a keyboard.
+- "Do the rest" stopped with "another page is showing now" on a slow PC, when the form was there and its address came a moment later. It waits for that now, up to eight seconds.
+
+### Known gaps
+
+- Only the button looks everywhere. Opening the settings looks at the usual ports, as before.
+- A server that wants a password, and one that has no list of its models, is not found.
+- "Look again" cannot tell whether a program on your PC passes what it gets on to another PC, as a gateway or a tunnel does. The settings say so next to it.
+- With a model at home, a change in a table still ends in a question when you do not say the whole name that stands first in the row, when something you say fits another row as well, or when there is a word in your sentence that it does not know there, as in "one down from the honey".
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) sent in most of this: the search at every port, the two repairs for tables and the scores of the three models, each with its tests or records.
+
 ## 0.4.13
 
 A third careful look, above all at how it takes a stop, a yes and a no. "Oh no, stop!" did not stop it, and "You sure?" counted as your yes. Please update.

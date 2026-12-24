@@ -289,6 +289,9 @@ def put(window, row, value):
         if flat(text_of(h)) != flat(value) and number(text_of(h))[0] != number(value)[0]:       # some step through words instead
             raise ValueError(f"the box now says {text_of(h)!r}")
         return True
+    cell = window.rows.get(row.get("parent_index")) if row["role"] == "Edit" else None
+    if cell and cell["role"] == "DataItem":         # the box that opens in the cell of a table. What is typed there is not kept before enter, but what the cell itself is given is
+        return bool(window.hands.call("set_value", **window.at, element_token=f"{window.snapshot}:{cell['element_index']}", value=value)["ok"])
     return False
 
 

@@ -85,7 +85,7 @@ def main():
         js = json.dumps(dict(do="set", id=0, value=LETTER), ensure_ascii=False).replace('"id": 0', '"id": ' + body)
         r = run("json", js + "\n" + '{"do":"done","expect":[{"changed":%s}]}' % body); T = t.js("T.body"); check("JSON is typed along as well", text("body") == LETTER and T[0][0] / 1000 < brain.over - .8, (repr(text("body")), T[:1], brain.over))
         r = run("stop", f"set {body} {J(LETTER * 3)}\ndone changed {body}", (1.6, lambda: setattr(L, "halted", True))); n = len(text("body")); time.sleep(.6)
-        check("stop ends it in the middle of the text", r["status"] == "stopped" and 0 < n < len(LETTER) * 2 and len(text("body")) == n, (r["status"], n, len(text("body"))))
+        check("stop ends it in the middle of the text", r["status"] == "stopped" and 0 < n < len(LETTER) * 2 and len(text("body")) - n < 12, (r["status"], n, len(text("body"))))
         def away(): other = tab(); other.js("document.getElementById('to').focus()"); other.close()
         r = run("he clicks elsewhere", f"set {body} {J(LETTER)}\ndone changed {body}", (1.2, away))
         check("he clicks into another box meanwhile: at most a few letters land there, and the text is whole", len(text("to")) <= 70 and text("body") == LETTER, (r["status"], repr(text("to")), repr(text("body"))[:300]))

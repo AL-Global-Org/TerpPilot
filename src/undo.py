@@ -18,6 +18,7 @@ import door
 import knobs
 import native
 import pc
+import small
 import words
 
 FRONT, END = r"^(?:(?:okay|ok|no|wait|stop|actually|ugh|shit|oh|and|now|please|yo|terp) )*", r"(?: (?:please|bro|man|again|now))*$"
@@ -519,6 +520,35 @@ def full(window, row):
     return window.value_of(row) if hasattr(window, "tap") else str(row.get("value") or "")
 
 
+def cell(window, row):
+    """The cell of a table in which this box is open."""
+    c = window.rows.get(row.get("parent_index")) if row and row["role"] == "Edit" and not hasattr(window, "tap") else None
+    return c if c and c["role"] == "DataItem" else None
+
+
+def stands(window, row):
+    """The cell of a table whose names are only a heading and the number of a row: its heading, the first heading, and what stands in its row. Nothing for any other control."""
+    if not row or row["role"] != "DataItem" or hasattr(window, "tap"):
+        return None
+    heads, lines = small.table(list(window.rows.values()))
+    return next(((h, heads[0], dict(line)) for n, line in lines.items() for h in line if h + n == small.bare(row.get("label"))), None)
+
+
+def moved(window, place, label, ours):
+    """The name of that cell as it is now, see small.bare. Tables get sorted, and a cell written into can do that by itself: then another row has its number."""
+    head, name, was = place
+    lines, same = small.table(list(window.rows.values()))[1], lambda a, b: flat(a).casefold() == flat(b).casefold()
+    beside = lambda line: {h: flat(v) for h, v in line.items() if h != head}
+    near = [n for n, line in lines.items() if head in line and (same(line.get(name), was.get(name)) if head != name else beside(line) == beside(was))]
+    for more in (lambda line: beside(line) == beside(was), lambda line: same(line[head], ours)):         # two rows can have the same name
+        near = near if len(near) < 2 else [n for n in near if more(lines[n])] or near
+    if not near:
+        raise Left("I cannot find that row of the table any more, so I left it.")
+    if len(near) > 1 and label not in [head + n for n in near]:
+        raise Left("The table has changed since, and I cannot tell which row it was, so I left it.")
+    return label if label in [head + n for n in near] else head + near[0]
+
+
 def boxes(window):
     """What every box of an app says, for when text goes to its cursor: nobody knows beforehand which one that is."""
     out = {}
@@ -543,7 +573,9 @@ def about(me, step, window, row, held=False):
     elif painted:
         deed = me.past.add("text", "I wrote that into something that only exists as a picture, so taking it out again is up to you.")
     elif do == "set":
-        deed = wrote(me, window, row, step["id"], full(window, row), step["value"], "add" if step.get("add") else "set")
+        at = row["parent_index"] if cell(window, row) else step["id"]           # it goes into the cell, see knobs.put, and the box that is open there now can be in another row later
+        row = window.rows[at] if at != step["id"] else row
+        deed = wrote(me, window, row, at, full(window, row), step["value"], "add" if step.get("add") else "set")
     elif do == "type":
         deed = wrote(me, window, row, row and row["id"], full(window, row) if row else boxes(window), step["text"], "type")
 
@@ -573,16 +605,23 @@ def wrote(me, window, row, id, was, ours, way="set"):
         return me.past.add("text", "I typed that into a terminal")
     if row and row.get("is_password"):
         return me.past.add("text", "I typed into a password box")
+    place = stands(window, row)
+    open_in = [(c, stands(window, c)) for r in window.rows.values() if (c := cell(window, r))] if not row else []
 
     def back():
         ours, how = getattr(deed.ours, "text", deed.ours), "set" if deed.whole else way
         if row:
             at, now = find(window, row, id, url)
+            if place:
+                label = moved(window, place, small.bare(row["label"]), ours)
+                at, now = next(((i, x) for i, x in window.rows.items() if x["role"] == "DataItem" and small.bare(x.get("label")) == label), (None, None))
         elif not there(window.at["window_id"]):
             raise Left("That window is closed.")
         else:                           # the one box that has these words
             hits = [x for x in window.read().rows.items() if x[1]["role"] in ("Edit", "Document") and flat(ours)[:9] in flat(x[1].get("value"))]
             at, now = hits[0] if len(hits) == 1 else (None, None)
+            if (c := cell(window, now)) and not any(small.bare(c.get("label")) == (moved(window, p, small.bare(o["label"]), ours) if p else small.bare(o.get("label"))) for o, p in open_in):
+                raise Left("That went into another row of the table, so I left it.")
         if now is None:
             raise Left(f"I cannot find {name} any more, so I left it.")
         if now["role"] not in ("Edit", "Document") or hasattr(window, "tap") and knobs.says(window, now) is not None:

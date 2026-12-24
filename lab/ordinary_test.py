@@ -10,6 +10,7 @@ import soak_test as soak
 from soak_test import app, check, how, until
 import lab_chrome as lc, native, page, pc, reflex
 from desk import Desk
+HONEST = {"click save": "unproven"}          # that window only says "Save" then, and TerpPilot does not take that for "saved"
 TIMES = next((int(x) for x in sys.argv[1:] if x.isdigit()), 1); ONLY = [x for x in sys.argv[1:] if not x.isdigit()]
 MENU = "".join(f"<a href='/{x.lower()}'>{x}</a> " for x in ("Home", "Notifications", "Settings", "Bookmarks"))
 FEED = "".join(f"<article><h3>Note {n}</h3><p>Some words about the garden, part {n}. The shipping of seeds takes {n} days.</p><button>Like {n}</button></article>" for n in range(60))
@@ -184,13 +185,13 @@ def main():
         mid = lambda rs, k: round(st.median(v)) if (v := [r[k] for r in rs if r[k] is not None]) else None
         print(f"\n{'':32}{'word':>7}{'act':>7}{'end':>7}{'quiet':>7}   right")
         for text, rs in out.items():
-            print(f"{text:32}{mid(rs, 'sign')!s:>7}{mid(rs, 'act')!s:>7}{mid(rs, 'end')!s:>7}{mid(rs, 'quiet')!s:>7}   {sum(r['right'] and r['status'] == 'done' and not r['calls'] for r in rs)}/{len(rs)}  {rs[-1]['status']} {rs[-1]['calls'] or ''} {rs[-1]['say']!r} {rs[-1]['words']}"[:260], *(f"\n{'':34}{r['where']}" for r in rs[-1:] if r["where"]))
+            print(f"{text:32}{mid(rs, 'sign')!s:>7}{mid(rs, 'act')!s:>7}{mid(rs, 'end')!s:>7}{mid(rs, 'quiet')!s:>7}   {sum(r['right'] and r['status'] == HONEST.get(text, 'done') and not r['calls'] for r in rs)}/{len(rs)}  {rs[-1]['status']} {rs[-1]['calls'] or ''} {rs[-1]['say']!r} {rs[-1]['words']}"[:260], *(f"\n{'':34}{r['where']}" for r in rs[-1:] if r["where"]))
         for text, rs in out.items():
-            check(text, all(r["right"] and r["status"] == "done" and not r["calls"] for r in rs) and mid(rs, "sign") <= 2000 * soak.SLOW and mid(rs, "end") <= 5000 * soak.SLOW, [(r["right"], r["status"], r["sign"], r["end"]) for r in rs])
+            check(text, all(r["right"] and r["status"] == HONEST.get(text, "done") and not r["calls"] for r in rs) and mid(rs, "sign") <= 2000 * soak.SLOW and mid(rs, "end") <= 5000 * soak.SLOW, [(r["right"], r["status"], r["sign"], r["end"]) for r in rs])
         if os.environ.get("KEEP"): Path(os.environ["KEEP"]).write_text(json.dumps(out), "utf-8")
         if not ONLY:
             check("nothing is at work now", not x.s.host.busy(), [n for n, a in x.s.host.addons.items() if getattr(a, "busy", bool)()])       # one add-on that always says yes: every request waited for its answer, and "say that again" went to the model
-            p = x.tab("x", "home"); r = x.ask("start scrolling"); on = x.s.terppilot.roll.on; x.marks = []; x.s.written("stop"); check("a typed stop ends the scrolling", on and until(lambda: not x.s.terppilot.roll.on, 3) and not any("Nothing" in str(m.get("text")) for _, m in x.marks), (r["say"], [m for _, m in x.marks]))
+            p = x.tab("x", "home"); native.c.windll.user32.SetWindowPos(p.at["window_id"], 0, 0, 0, 0, 0, 0x13); r = x.ask("start scrolling"); on = x.s.terppilot.roll.on; x.marks = []; x.s.written("stop"); check("a typed stop ends the scrolling", on and until(lambda: not x.s.terppilot.roll.on, 3) and not any("Nothing" in str(m.get("text")) for _, m in x.marks), (r["say"], [m for _, m in x.marks]))
             x.s.written("stop"); check("and once more: there is nothing to stop", any(m.get("text") == "Nothing is running" for _, m in x.marks), [m for _, m in x.marks])
             x.tab("youtube", "results?q=seeds"); Site.asked.clear(); r = x.ask("search for seeds"); check("the same search again loads its page once", r["status"] == "done" and sum("results" in a for a in Site.asked) == 1, (r["say"], r["end"], Site.asked))
             p = x.tab("youtube", "slowly"); r = x.ask("search for lofi"); check("what was there before is not taken for the results", r["status"] == "done" and r["end"] >= 1000 and p.steady().links()[0].endswith("/found"), (r["say"], r["end"], p.links()[:2]))

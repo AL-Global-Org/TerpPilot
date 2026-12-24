@@ -1,0 +1,57 @@
+name: windows on a hidden desktop
+# The tests that open pages and programs. Only by hand: Actions, windows on a hidden desktop, Run workflow. What there is: python lab/hidden.py
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: The tests to run, with spaces between them. Empty for all of them
+        required: false
+        default: ''
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  CUA_TELEMETRY_ENABLED: 'false'
+  CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false'
+jobs:
+  share:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.choose.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Which tests on which machine
+        id: choose
+        shell: powershell
+        env:
+          TESTS: ${{ inputs.tests }}         # never written into the command itself
+        run: |
+          $names = @("$env:TESTS".Split(' ', [StringSplitOptions]::RemoveEmptyEntries))
+          $jobs = python lab\hidden.py jobs @names
+          if ($LASTEXITCODE) { exit 1 }
+          "jobs=$jobs" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+  windows:
+    needs: share
+    runs-on: windows-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: ${{ fromJSON(needs.share.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install TerpPilot without a model
+        shell: cmd
+        timeout-minutes: 15
+        run: |
+          mkdir data 2>nul
+          (echo [brain]& echo use = "local"& echo address = "http://127.0.0.1:9/v1"& echo model = "script"& echo [voice]& echo use = "none"& echo [ears]& echo use = "off") > data\setup.toml
+          call install.cmd -Keep -Yes
+          if not exist .venv\Scripts\python.exe exit /b 1
+          .venv\Scripts\python -m pip install -q -r lab\requirements.txt
+      - name: ${{ matrix.tests }}
+        shell: powershell
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: .venv\Scripts\python lab\hidden.py $env:TESTS.Split(' ')

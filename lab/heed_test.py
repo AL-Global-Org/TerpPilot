@@ -87,6 +87,8 @@ RIGHT = [(MON, ["Tom", "Monday", "Parking space", SAVE]), ("Tom comes the day af
          ("Monday is too early for Tom.", ["Tom", "Friday", SAVE]), ("Tell my sister that Tom is coming.", ["Ada", ("Comment", "Tom is coming"), SAVE])]
 for goal, steps in RIGHT: why = job(goal, *steps); check(f"right: {goal}", not why, why)
 why = job("My mum in Graz is ill, get me a ticket from Linz.", ("Course", "Linz"), SAVE, window=Form(courses=["Graz", "Linz", "Vienna"])); check("\"from\" can also be a place to start", not why, why)
+for said in ("Fill it in for Tom.", "Fill in the form for Tom.", "Please fill out this sign-up form for Tom", "fill the rest in for Tom", "Complete the form for Tom."): why = job(said, "Tom", ("Seats", "2"), "Parking space", SAVE); check(f"the whole form is his wish: {said}", not why, why)
+for said in ("Fill in the name for Tom.", "Fill it with lunch for Tom?", "Tom needs a parking space."): why = job(said, "Tom", ("Seats", "2"), ("Name", "Tom"), "Vegetarian lunch", "Parking space", SAVE); check(f"one field is: {said}", '"Seats" was changed' in why, why)
 w = Form(); w.real[w.id("Comment")]["is_password"] = True; w.read(); why = job("Tom takes four seats, please.", ("Comment", "secret 77"), SAVE, window=w); check("a password is never repeated", not why, why)
 why = job("Yes.", "Tom", "Friday", ("Seats", "2"), SAVE, talk=["user: Change Tom's booking.", "assistant: Shall I put him on Friday with 2 seats?"]); check("what was said before counts", not why, why)
 why = job("Set Tom's seats to 3 and use my usual number for the comment.", "Tom", ("Comment", "4471"), told="Goal\nHe told you: his usual number is 4471"); check("a number out of his notes", not why, why)

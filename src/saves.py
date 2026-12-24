@@ -301,7 +301,7 @@ class Save:
                     return self.set("yes", how="the title")
             if not shut and now >= read:
                 try:
-                    self.window.read()
+                    (self.window.look if getattr(self.window, "painted", None) else self.window.read)()        # what is painted is only in its picture
                 except Exception as e:          # it is busy and does not answer, or it closes just now
                     if type(e).__name__ not in ("Stop", "COMError"):
                         raise

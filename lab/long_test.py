@@ -50,7 +50,7 @@ def main():
     it, calls = Long("grid", "-N", "4000"), []
     try:                        # Windows needs longer to describe this one than anybody waits
         eyes = type("Eyes", (), dict(words=lambda self, picture: [[("Row", 10, 60, 24, 12), ("0", 38, 60, 8, 12)]]))()
-        real = H.call; H.call = lambda tool, **a: (calls.append(a.get("include_accessibility_tree", True)), real(tool, **a))[1]
+        real = H.call; H.call = lambda tool, **a: (tool == "list_windows" or calls.append(a.get("include_accessibility_tree", True)), real(tool, **a))[1]
         ms, w = timed(Window(H, it.p.pid, it.at, None, eyes).look)
         check(f"a table that cannot be read: its picture instead, after {ms:.0f} ms", calls and not any(calls) and w.blind and [r["label"] for r in w.rows.values() if r["role"] == "Text"] == ["Row 0"] and "Long grid" in w.describe(), (calls, w.rows))
         calls.clear(); tell = Window.TELL; Window.TELL = tell | {native.kind(it.at)}         # a dialog can hold such a table as well

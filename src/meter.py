@@ -277,6 +277,7 @@ USED = re.compile(rf"how (?:much|many (?:tokens|questions|minutes))(?: of my (?:
                   rf"how much (?:of )?my (?:\w+ )?(?:plan|limit|allowance|usage) (?:is|do i have|have i got) (?:left|used|gone){LATELY}|(?:what is|what's|how is) my (?:usage|token use|token usage){LATELY}|"
                   r"how long (?:is this call|has this call (?:been(?: going(?: on)?| open)?|gone on)|have we been (?:talking|on (?:this|the) call))(?: (?:so far|now|already))?")
 SHOW = re.compile(r"(?:open|show|show me|bring up) (?:the |my )?usage(?: page)?")
+OWN = re.compile(r"(?:open|show|show me|bring up|go to|take me to) (?:your|terppilot's|terp pilot's|the terppilot|the terp pilot|terppilot|terp pilot) (?:own )?(?:settings|preferences|options)(?: page)?")
 SENT = re.compile(r"(?:show me |tell me )?(?:exactly )?(?:what|everything)(?: that)? (?:did you send|have you sent|you(?:'ve| have)? sent|was sent|went) (?:to (?:the (?:cloud|model|internet)|openai|anthropic)|out of (?:this|my|the) (?:pc|computer))"
                   r"(?: (?:in|on|during) this call| so far)?")
 QUIET = re.compile(r"(?:hang up|stop listening|end (?:the|this|my) call|close (?:the|this|my) call)(?: by yourself| automatically)? after (?P<span>[\w ]{3,30}?) (?:of|without) (?:quiet|silence|a word|talking|me talking)")
@@ -297,6 +298,8 @@ class Meter:
             return dict(do="meter", act="used")
         if SHOW.fullmatch(text):
             return dict(do="meter", act="show", page="usage")
+        if OWN.fullmatch(text):
+            return dict(do="meter", act="show", page="settings")
         if SENT.fullmatch(text):
             return dict(do="meter", act="show", page="last")
         if FREE.fullmatch(text):

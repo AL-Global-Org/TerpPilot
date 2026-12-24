@@ -25,8 +25,8 @@ keys = lambda t: [key(x) for x in t.split("|")]
 
 # ---- what stands in quotes and is not for saying to it --------------------------
 QUOTES = {
-    "a button or a switch": "Your words|Read my notifications|Show in recordings and streams|Streaming Start|Streaming Stop|Hear what the PC plays|Tidy up after dictating|Hold to talk|Start with a phrase|web|Sign in|Talk",
-    "what the app shows, or its name": "TerpPilot|Could not start|Could not start. My brain stopped working on that.|Should I still do it?|saved|Waiting for Ollama|Nothing answers at ...|only read a part of what I sent|Hear it|Try|Your speech server ... does not work",
+    "a button or a switch": "Your words|Read my notifications|Show in recordings and streams|Streaming Start|Streaming Stop|Hear what the PC plays|Tidy up after dictating|Hold to talk|Start with a phrase|web|Sign in|Talk|Look again",
+    "what the app shows, or its name": "TerpPilot|Could not start|Could not start. My brain stopped working on that.|Should I still do it?|saved|Waiting for Ollama|Not running here: llama.cpp|Nothing answers at ...|only read a part of what I sent|Hear it|Try|Your speech server ... does not work",
     "a heading": "Delete everything|my antivirus stopped it|it mishears me|That was wrong|It is slow",
     "a word on a page, or a sound": "gears|um|OK|Yes|Next|Trip|Road trip|block Tom|type|environment variables|Click Kubek|Click back",
     "what he counts into a table, see count_test.py": "blue mugs, fourteen, tea towels, six, no, sixteen",
@@ -250,7 +250,8 @@ MOMENT = {k: (page, set_) for page, set_, all_ in SCENES for k in keys(all_)}
 
 # ---- what is said to the dictation, or to a question ----------------------------------------
 MARKED = "Dear Anna, the meeting is on Tuesday at four, and we need the numbers by then."
-TYPED = {"new line": lambda t: "\n" in dictate.written(f"Dear Anna {t} see you there"), "new paragraph": lambda t: "\n\n" in dictate.written(f"Dear Anna {t} see you there"), "done": lambda t: words.DONE.match(key(t)),
+STOPS = {"oh no stop"}              # a stop is one only while something runs
+TYPED = {**{k: lambda t: words.is_stop(t) for k in STOPS}, "new line": lambda t: "\n" in dictate.written(f"Dear Anna {t} see you there"), "new paragraph": lambda t: "\n\n" in dictate.written(f"Dear Anna {t} see you there"), "done": lambda t: words.DONE.match(key(t)),
          "scratch that": lambda t: "Tuesday" not in dictate.written(f"See you Tuesday. {t}. Call me."), "no make that thursday": lambda t: dictate.written("See you Tuesday, " + t) == "See you Thursday",
          "tidy that up": lambda t: dictate.Dictation(Quiet()).command(t), "no": lambda t: words.verdict(t) is False, "insert my address": lambda t: snippets(t), "click 14": lambda t: digits.PRESS.fullmatch(t), "type hello into 7": lambda t: digits.TYPE.search(t), **dict.fromkeys(("shorter", "more polite", "shorter and more polite", "make it a list", "in spanish"), lambda t: rewrite.order(t, MARKED))}
 
@@ -414,7 +415,7 @@ def tries(s, every):
     came, thought = {}, {}
     for k, (at, said, now) in every.items():
         if k in TYPED:
-            came[k] = "typed"; check(f"understood while he dictates: {said}", TYPED[k](said), at)
+            came[k] = "typed"; check(f"understood while {'it works' if k in STOPS else 'he dictates'}: {said}", TYPED[k](said), at)
             continue
         t = time.perf_counter(); did, asked, saw = say(s, said, k); ms = 1000 * (time.perf_counter() - t)
         came[k] = "planner" if asked else "+".join(did)
