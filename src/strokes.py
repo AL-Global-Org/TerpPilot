@@ -359,14 +359,18 @@ def paper(image):
     return part.reshape(-1, 3)[(flat == np.bincount(flat).argmax()).argmax()]
 
 
-def empty(image, need, cell=20):
-    """The roomiest rectangle in which nothing is drawn, at least `need` big, as (x, y, w, h). A faint grid of dots does not count."""
+def empty(image, need, cell=20, white=False):
+    """The roomiest rectangle in which nothing is drawn, at least `need` big, as (x, y, w, h). A faint grid of dots does not count.
+    white: the paper is white and nothing else is, and every single pixel on it counts."""
     high, wide = image.shape[0] // cell, image.shape[1] // cell
-    part = image[:high * cell:2, :wide * cell:2]            # every other pixel will do
-    flat = (part[::4, ::4] >> 3).reshape(-1, 3) @ np.array([1, 32, 1024])
-    paper = np.bincount(flat).argmax()
-    paper = part[::4, ::4].reshape(-1, 3)[(flat == paper).argmax()]
-    busy = (np.maximum(part, paper) - np.minimum(part, paper) > 14).any(2).reshape(high, cell // 2, wide, cell // 2).mean((1, 3)) > .035
+    if white:
+        busy = (image[:high * cell, :wide * cell] <= 252).any(2).reshape(high, cell, wide, cell).any((1, 3))
+    else:
+        part = image[:high * cell:2, :wide * cell:2]        # every other pixel will do
+        flat = (part[::4, ::4] >> 3).reshape(-1, 3) @ np.array([1, 32, 1024])
+        paper = np.bincount(flat).argmax()
+        paper = part[::4, ::4].reshape(-1, 3)[(flat == paper).argmax()]
+        busy = (np.maximum(part, paper) - np.minimum(part, paper) > 14).any(2).reshape(high, cell // 2, wide, cell // 2).mean((1, 3)) > .035
     best, up = None, np.zeros(wide, int)
     for y in range(high):
         up = np.where(busy[y], 0, up + 1)
@@ -826,14 +830,30 @@ UNDO = 0xE12B                                                           # Edit, 
 
 
 def sheet_of(image, box):
-    """The white page inside this part of the window, as (x0, y0, x1, y1). What Paint shows around it is nearly white, but not quite."""
+    """The page inside this part of the window, as (x0, y0, x1, y1). White says where it is, but not where it ends: a picture may fill it from edge to edge.
+    So on each side it goes on until Paint's own surroundings begin, or the view ends. Those are flat and nearly white, but not quite; in a dark Paint nearly black."""
     a, b, x, y = (max(0, round(v)) for v in box)
-    white = (image[b:y, a:x] > 252).all(2)
+    part = image[b:y, a:x]
+    white = (part > 252).all(2)
     if not white.any():
         raise Trouble("I do not see a white page in Paint")
     rows, columns = white.mean(1), white.mean(0)
     rows, columns = np.flatnonzero(rows > .5 * rows.max()), np.flatnonzero(columns > .5 * columns.max())
-    return a + int(columns[0]), b + int(rows[0]), a + int(columns[-1]) + 1, b + int(rows[-1]) + 1
+    x0, y0, x1, y1 = int(columns[0]), int(rows[0]), int(columns[-1]) + 1, int(rows[-1]) + 1
+    rim = np.concatenate([lines.reshape(-1, 3) for lines in (part[3:4], part[-4:-3], part[:, 3:4], part[:, -4:-3])])
+    tone, near = np.median(rim, 0), 8
+    if tone.min() > 252 or (np.abs(rim - tone) <= near).all(1).mean() < .75:                    # it is not all around the page. But it looks much like Paint's toolbar
+        tone, near = np.median((image[:b] if b else image)[::4, ::4], (0, 1)), 40
+
+    def edge(lines):
+        """How many of these lines, from the edge of the view to where the white begins, are not the page."""
+        middle = np.median(lines, 1)
+        flat = (np.abs(lines - middle[:, None]) <= 8).all(2).mean(1) > .7
+        around = np.flatnonzero(flat & (middle.min(1) <= 252) & (np.abs(middle - tone).max(1) <= near) & (np.ptp(middle - tone, 1) <= 30))
+        out = int(around[-1]) + 1 if len(around) else 0
+        return out if len(lines) - out > 8 else len(lines)                  # a thin rim is Paint's too, and nothing is ever drawn that near to it
+    return (a + edge(part[y0:y1:3, :x0].swapaxes(0, 1)), b + edge(part[:y0, x0:x1:3]),
+            a + part.shape[1] - edge(part[y0:y1:3, :x1 - 1:-1].swapaxes(0, 1)), b + part.shape[0] - edge(part[:y1 - 1:-1, x0:x1:3]))
 
 
 def painted(groups, size):
@@ -1149,7 +1169,7 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
         self.host.shown, h = time.time() + 20, window.at["window_id"]
         image, page, much = self.sheet(window)
         x0, y0, x1, y1 = page
-        spot = next(filter(None, (empty(image[y0:y1, x0:x1], (part * (x1 - x0), part * (y1 - y0))) for part in (.3, .2, .12))), None)       # beside a big drawing, a small one
+        spot = next(filter(None, (empty(image[y0:y1, x0:x1], (part * (x1 - x0), part * (y1 - y0)), white=True) for part in (.3, .2, .12))), None)       # beside a big drawing, a small one
         if not spot:
             raise Trouble("there is no room left on this page in Paint, and I draw over nothing; he can clear it or open a new one")
         x, y, wide, high = ((v + n) / much for v, n in zip(spot, (12, 12, -24, -24)))          # in the picture's own pixels: he may have zoomed
