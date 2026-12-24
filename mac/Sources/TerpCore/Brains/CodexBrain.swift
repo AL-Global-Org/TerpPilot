@@ -138,11 +138,11 @@ public final class CodexBrain: Brain, @unchecked Sendable {
         }
     }
     public func stop() {
-        guard let last = lock.withLock({ () -> Task<String, Error>? in ended += 1; return last }), let p else { return }
+        guard let last = lock.withLock({ () -> Task<String, Error>? in self.ended += 1; return self.last }), let p else { return }
         if let thread, let turn { try? p.send(["jsonrpc": "2.0", "id": number(), "method": "turn/interrupt", "params": ["threadId": thread, "turnId": turn]]) }
-        let ended = Flag()
-        Task { _ = try? await last.value; ended.on = true }
-        Task { try? await Task.sleep(for: .seconds(2)); if !ended.on { p.kill() } }         // it did not stop, so it is ended
+        let gone = Flag()
+        Task { _ = try? await last.value; gone.on = true }
+        Task { try? await Task.sleep(for: .seconds(2)); if !gone.on { p.kill() } }         // it did not stop, so it is ended
     }
     private final class Flag: @unchecked Sendable { private let l = NSLock(); private var v = false; var on: Bool { get { l.withLock { v } } set { l.withLock { v = newValue } } } }
     public func close() { p?.kill(); p = nil; thread = nil }

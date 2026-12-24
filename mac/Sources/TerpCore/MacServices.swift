@@ -1,6 +1,7 @@
 import AppKit
 import CoreAudio
 import AudioToolbox
+import os
 
 /// Sound, windows, timers, memory, routines and files. Everything is read back before it counts as done.
 public final class MacServices: Services, @unchecked Sendable {
@@ -197,6 +198,9 @@ public final class MacServices: Services, @unchecked Sendable {
 
     // MARK: commands. Each one was shown to the user, whole, and got a yes.
 
+    private static let groups = OSAllocatedUnfairLock<Set<pid_t>>(initialState: [])
+    /// The app is quit: a command that still runs ends with it.
+    public static func endCommands() { for g in groups.withLock({ $0 }) { kill(-g, SIGKILL) } }
     func run(_ command: String, _ most: Double = 180) throws -> String {
         let c = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !c.isEmpty else { throw Trouble("there is no command") }
@@ -215,11 +219,14 @@ public final class MacServices: Services, @unchecked Sendable {
         posix_spawn_file_actions_addchdir_np(&files, FileManager.default.homeDirectoryForCurrentUser.path)
         posix_spawnattr_setflags(&how, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)); posix_spawnattr_setpgroup(&how, 0)
         let env = ProcessInfo.processInfo.environment.merging(["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"]) { $1 }.map { "\($0)=\($1)" }
-        var argv = ["/bin/zsh", "-c", c].map { strdup($0) } + [nil], envp = env.map { strdup($0) } + [nil]
+        func copied(_ all: [String]) -> [UnsafeMutablePointer<CChar>?] { all.map { strdup($0) } + [nil] }
+        var argv = copied(["/bin/zsh", "-c", c]), envp = copied(env)
         defer { (argv + envp).forEach { free($0) } }
         let failed = posix_spawn(&pid, "/bin/zsh", &files, &how, &argv, &envp)
         try? out.fileHandleForWriting.close()
         guard failed == 0 else { throw Trouble("the command could not be started") }
+        let group = pid
+        Self.groups.withLock { _ = $0.insert(group) }; defer { Self.groups.withLock { _ = $0.remove(group) } }
         func runs() -> Bool { if !over, waitpid(pid, &status, WNOHANG) != 0 { over = true }; return !over }
         func end() { kill(-pid, SIGTERM); for _ in 0..<10 where runs() { Thread.sleep(forTimeInterval: 0.025) }; kill(-pid, SIGKILL); if !over { waitpid(pid, &status, 0); over = true } }
         let late = Date().addingTimeInterval(most)

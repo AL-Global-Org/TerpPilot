@@ -23,7 +23,7 @@ public enum Film: Equatable, Sendable {
         if advert.full(said) != nil { return .ad }
         if on.full(said) != nil { return .next }
         if over.full(said) != nil { return .to(0) }
-        if let m = much.full(said), let n = Reflexes.seconds(m[3] ?? "") {
+        if let m = much.full(said), let n = Reflexes.seconds(m[3] ?? ""), n < 1_000_000 {
             let way = m[2] ?? m[m.groups.count - 1]
             if way == nil, ["go", "move", "jump", "seek"].contains(m[1]) { return nil }          // "go 30 seconds": which way?
             return .by(Int(n.rounded()) * (m[1] == "rewind" || way?.hasPrefix("back") == true ? -1 : 1))
@@ -31,7 +31,7 @@ public enum Film: Equatable, Sendable {
         if let m = bit.full(said), m[2] != nil || ["fast forward", "rewind"].contains(m[1]) { return .by(m[1] == "rewind" || m[2]?.hasPrefix("back") == true ? -10 : 10) }
         if let m = moment.full(said) {
             if let clock = m[1] { return .to(clock.split { $0 == ":" || $0 == " " }.reduce(0) { $0 * 60 + (Int($1) ?? 0) }) }
-            return m[2].flatMap(Reflexes.seconds).map { .to(Int($0.rounded())) }
+            return m[2].flatMap(Reflexes.seconds).flatMap { $0 < 1_000_000 ? $0 : nil }.map { .to(Int($0.rounded())) }
         }
         return nil
     }

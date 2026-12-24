@@ -96,12 +96,9 @@ struct Glass: View {
             }
             ForEach(overlay.rings) { RingView(ring: $0, origin: origin).transition(.opacity) }
             // Only on the display where the control is, not at the edge of the other one.
-            ForEach(overlay.badges.filter { CGRect(origin: origin, size: size).contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }) { b in
-                Text("\(b.id)").font(.system(size: 13, weight: .bold).monospacedDigit()).foregroundStyle(Look.onLime)
-                    .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 20).background(Look.lime, in: .rect(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Look.solid, lineWidth: 1.5))
-                    .shadow(color: .black.opacity(0.35), radius: 3, y: 1).fixedSize()
-                    // On its left edge, so that the name stays readable.
-                    .position(x: max(14, b.rect.minX - origin.x), y: max(12, (b.rect.height > 44 ? b.rect.minY + 10 : b.rect.midY) - origin.y))
+            ForEach(overlay.badges.filter { shows($0.rect) }) { b in
+                let x: CGFloat = max(14, b.rect.minX - origin.x), top: CGFloat = b.rect.height > 44 ? b.rect.minY + 10 : b.rect.midY
+                Number(id: b.id).position(x: x, y: max(12, top - origin.y))          // on its left edge, so that the name stays readable
                     .transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             }
             if let at = overlay.at {
@@ -112,6 +109,18 @@ struct Glass: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+    private func shows(_ r: CGRect) -> Bool { CGRect(origin: origin, size: size).contains(CGPoint(x: r.midX, y: r.midY)) }
+}
+
+private struct Number: View {
+    var id: Int
+    var body: some View {
+        Text("\(id)").font(.system(size: 13, weight: .bold).monospacedDigit()).foregroundStyle(Look.onLime)
+            .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 20)
+            .background(Look.lime, in: .rect(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Look.solid, lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.35), radius: 3, y: 1).fixedSize()
     }
 }
 

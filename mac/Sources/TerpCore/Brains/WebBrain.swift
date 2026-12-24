@@ -51,7 +51,7 @@ public final class WebBrain: Brain, @unchecked Sendable {
             if !key.isEmpty, url.scheme != "https", !["127.0.0.1", "localhost", "::1"].contains(h) { throw Down("I will not send your key to \(h) without https.") }
             if !key.isEmpty { r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
             do {
-                let (d, a) = try await URLSession.shared.data(for: r)
+                let (d, a) = try await URLSession.shared.data(for: r, delegate: Stay())
                 let code = (a as? HTTPURLResponse)?.statusCode ?? 0
                 guard code == 200 else { throw Down(code == 401 || code == 403 ? "\(h) wants a key." : "\(h) answered, but gave no list of models (\(code)). Does the address end in /v1?") }
                 let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
@@ -70,7 +70,8 @@ public final class WebBrain: Brain, @unchecked Sendable {
     func request(_ text: String, _ picture: Data?, most: Int? = nil) throws -> URLRequest {
         let talk = lock.withLock { self.talk }
         guard let url = URL(string: address + (maker == .anthropic ? "/v1/messages" : "/chat/completions")), let h = url.host else { throw Down("That is not a working address for a model.") }
-        // A key is never sent in the clear to another machine.
+        // What is in the windows goes in the clear only to this Mac and to the user's own network. A key goes to no other machine at all like that.
+        if url.scheme != "https" && !Self.isHome(address) { throw Down("I will not send what is in your windows to \(h) without https.") }
         if url.scheme != "https" && !local && !key.isEmpty { throw Down("I will not send your key to \(h) without https.") }
         var r = URLRequest(url: url, timeoutInterval: 180)
         r.httpMethod = "POST"

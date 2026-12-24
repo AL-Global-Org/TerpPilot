@@ -34,7 +34,7 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
     @Test(arguments: ["Proceed to Checkout", "Confirm Purchase", "Save and Send", "Yes, Delete Account", "Cancel Delete", "Place your order right now"]) func whereverItStands(_ t: String) { #expect(Gate.reach([t], on: "blue button", playing: false) != nil) }
     @Test(arguments: ["100 Gems ($9.99)", "4,99 €", "Kaufen", "購入", "Delete my account", "Reset your progress"]) func shops(_ t: String) { #expect(Gate.reach([t], on: "", playing: true) != nil) }
     @Test func anOkInADialog() { #expect(Gate.reach(["OK"], on: "OK", playing: false, dialog: ["This will permanently erase the disk"]) != nil && Gate.reach(["Cancel"], on: "Cancel", playing: false, dialog: ["This will permanently erase the disk"]) == nil) }
-    @Test func commandsAreShownAsTheyRun() { #expect(Gate.grave(Step(["do": "run", "command": "# tidy up\nrm -rf x"])) == "Run this command:\n# tidy up\nrm -rf x") }
+    @Test func commandsAreShownAsTheyRun() { #expect(Gate.grave(Step(["do": "run", "command": "# tidy up\nrm -rf x"])) == "Run this command:\n# tidy up\nrm -rf x\n" + Gate.printed) }
     @Test func elsewhere() {
         #expect(Gate.reach([], on: "the send icon", playing: false) != nil && Gate.reach(["Post"], on: "blue button", playing: false) != nil && Gate.reach([], on: "a post button", playing: false) != nil)
         #expect(Gate.reach(["Pencil"], on: "the red pencil", playing: false) == nil)

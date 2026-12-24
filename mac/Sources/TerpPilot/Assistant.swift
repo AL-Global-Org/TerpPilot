@@ -140,13 +140,25 @@ import TerpCore
         // Escape twice ends everything, in whichever app the mouse is being moved. The Escape that Terp presses in a game does not count.
         let twice: (NSEvent) -> Void = { [weak self] e in
             guard e.keyCode == 53, !e.isARepeat, e.cgEvent?.getIntegerValueField(.eventSourceUserData) != Fingers.mark else { return }
-            MainActor.assumeIsolated { guard let self else { return }; if Date().timeIntervalSince(self.escaped) < 0.7, self.job != nil || self.pilot.rolling || self.speaking { self.stop() }; self.escaped = Date() }
+            MainActor.assumeIsolated { guard let self else { return }; if Date().timeIntervalSince(self.escaped) < 0.7, self.job != nil || self.pilot.rolling || self.speaking || self.dictating { self.stop() }; self.escaped = Date() }
         }
-        NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: twice)
+        self.twice = twice; listenForEscape()
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { twice($0); return $0 }          // in Terp's own windows
     }
 
+    /// macOS passes on keys pressed in other apps only to one that was trusted when it asked for them. So it is asked for again once Accessibility is allowed.
+    private func listenForEscape() {
+        guard let twice, escapes == nil || trusted != permits.hands else { return }
+        if let escapes { NSEvent.removeMonitor(escapes) }
+        trusted = permits.hands; escapes = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: twice)
+    }
+    @ObservationIgnored private var twice: ((NSEvent) -> Void)?
+    @ObservationIgnored private var escapes: Any?
+    @ObservationIgnored private var trusted = false
+
     private func applied(_ old: Preferences) {
+        // What was said to one brain is not passed on to another.
+        if prefs.brain != old.brain || prefs.serverAddress != old.serverAddress { talk = [] }
         if old.speaks && !prefs.speaks { voice.hush() }          // also in the middle of a sentence
         if prefs.shortcut != old.shortcut { shortcutTaken = !key.use(prefs.shortcut) }
         overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded
@@ -156,7 +168,7 @@ import TerpCore
         alarms = services.alarms; notes = services.notes; routines = services.routines
         guard privates != services.closed.all else { return }
         // A brain may still have such a window in its conversation. It begins a new one, but not in the middle of a job.
-        privates = services.closed.all; stale = true; renewIfStale()
+        privates = services.closed.all; talk = []; stale = true; renewIfStale()
     }
     @ObservationIgnored private var stale = false
     private func renewIfStale() { if stale, job == nil { stale = false; brains.reset() } }
@@ -288,8 +300,8 @@ import TerpCore
         if phase == .listening, heard.isEmpty, !line.isEmpty, !speaking, Date().timeIntervalSince(shownAt) > max(2.6, 1.2 + Double(line.count) * 0.055), line != "Muted" { put("") }
         if phase == .asleep, !line.isEmpty, !speaking, Date().timeIntervalSince(shownAt) > max(4, 1.4 + Double(line.count) * 0.06) { put(""); failed = false }
         // A microphone nobody talks to is closed again.
-        if open, !busy, !dictating, !speaking, !pilot.rolling, Date().timeIntervalSince(lastWord) > 180 { hangUp() }
-        if Date().timeIntervalSince(looked) > 1.5 { looked = Date(); permits.look() }
+        if open, !busy, !speaking, !pilot.rolling, Date().timeIntervalSince(lastWord) > 180 { hangUp() }
+        if Date().timeIntervalSince(looked) > 1.5 { looked = Date(); permits.look(); listenForEscape() }
     }
 
     private func commit() {

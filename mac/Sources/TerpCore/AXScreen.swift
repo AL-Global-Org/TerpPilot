@@ -82,14 +82,26 @@ public final class AXScreen: Screen, @unchecked Sendable {
     @Locked private var covered: (at: Date, by: Shut?) = (.distantPast, nil)
     /// Looked up afresh: another page may be in this window by now than when it was read.
     public var cover: Shut? {
-        guard !closed.isEmpty else { return nil }
+        guard !closed.isEmpty || isBrowser else { return nil }
         let was = covered
         if Date().timeIntervalSince(was.at) < 0.25 { return was.by }
-        let c = closed.cover(app: app, bundle: bundle, title: AX.string(window, kAXTitleAttribute) ?? heading, url: isBrowser ? Closed.page(window) : "", browser: isBrowser)
+        let name = AX.string(window, kAXTitleAttribute) ?? heading, c = closed.cover(app: app, bundle: bundle, title: name, url: !isBrowser ? "" : closed.isEmpty && !Vaults.hinted(name) ? site : Closed.page(window), browser: isBrowser)
         covered = (Date(), c)
         return c
     }
     private var vault: Bool { Self.vaults.contains(bundle) }
+    /// The label of a box whose content nobody is told.
+    static let hidden = "password field"
+    /// The site that is in it right now, for whoever has to stay on one.
+    public var host: String {
+        guard isBrowser else { return "" }
+        let was = hosted
+        if Date().timeIntervalSince(was.at) < 0.2 { return was.name }
+        let p = Closed.page(window), h = Shut.site(p.isEmpty ? site : p)
+        hosted = (Date(), h)
+        return h
+    }
+    @Locked private var hosted: (at: Date, name: String) = (.distantPast, "")
     static func secret(_ e: AXUIElement) -> Bool { AX.string(e, kAXSubroleAttribute) == "AXSecureTextField" || AX.string(e, kAXRoleAttribute) == "AXSecureTextField" }
     private lazy var isElectron = NSRunningApplication(processIdentifier: pid)?.bundleURL.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) } ?? false
 
@@ -97,8 +109,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
                                         "company.thebrowser.dia", "org.mozilla.firefox", "com.vivaldi.Vivaldi", "com.operasoftware.Opera", "org.chromium.Chromium", "app.zen-browser.zen", "com.kagi.kagimacOS", "com.openai.atlas"]
 
     /// What is in these is nobody's business, also not a brain's.
-    static let vaults: Set<String> = ["com.apple.Passwords", "com.apple.keychainaccess", "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop", "com.dashlane.dashlanephonefinal", "com.lastpass.LastPass",
-                                      "org.keepassxc.keepassxc", "com.keepassium.mac", "me.proton.pass.electron", "in.sinew.Enpass-Desktop", "com.apple.Passwords.MenuBarExtra", "com.strongbox.mac.strongbox"]
+    static let vaults = Vaults()
 
     public init(pid: pid_t, window: AXUIElement, key: Int, closed: Closed = Closed()) {
         self.closed = closed; self.pid = pid; self.window = window; self.key = key
@@ -187,7 +198,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
                 if address.isEmpty {
                     address = n.url
                     // The page may have come up while this was being read. Nothing below it is looked at.
-                    if !closed.isEmpty, closed.cover(app: app, bundle: bundle, title: heading, url: address, browser: isBrowser) != nil { barred = true; return }
+                    if isBrowser || !closed.isEmpty, closed.cover(app: app, bundle: bundle, title: heading, url: address, browser: isBrowser) != nil { barred = true; return }
                 }
                 if let f = n.frame?.intersection(clip), !f.isNull, f.width * f.height > (leaf.map { $0.area.width * $0.area.height } ?? 0) { leaf = Page(area: f, off: leaf?.off ?? []) }
             }
@@ -283,7 +294,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if let n = numbers[f], let r = rows.first(where: { $0.id == n }) { return r }
         guard let n = node(f) else { return nil }
-        if n.sub == "AXSecureTextField" || n.role == "AXSecureTextField" { return Row(id: number(f), kind: .other, label: "password field") }
+        if n.sub == "AXSecureTextField" || n.role == "AXSecureTextField" { return Row(id: number(f), kind: .other, label: Self.hidden) }
         let kind = Self.kinds[n.role] ?? .other
         return Row(id: number(f), kind: kind, label: n.title.isEmpty ? n.about : n.title, value: kind.holdsText ? n.value as? String ?? "" : "", hint: n.hint, frame: n.frame ?? .zero)
     }
@@ -358,6 +369,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
         case .field, .area: break
         default: throw Trouble("\(r.name.json) does not hold text")
         }
+        let value = r.web && r.kind == .field ? Self.oneLine(value) : value
         let was = whole(r)
         let gap = was.isEmpty || was.hasSuffix("\n") || was.hasSuffix(" ") || value.hasPrefix("\n") ? "" : " ", text = add ? was + gap + value : value
         AX.set(e, kAXFocusedAttribute, kCFBooleanTrue)
@@ -423,8 +435,8 @@ public final class AXScreen: Screen, @unchecked Sendable {
             close()
             throw Trouble("\(r.name.json) has no option \(value.json). It has: \(all.prefix(40).map(\.1.json).joined(separator: ", "))")
         }
-        // "Delete it" must not become "Delete all" by a near match.
-        if Gate.label(hit.1), Words.joined(hit.1) != want { close(); throw Trouble("the option is called \(hit.1.json). Name it exactly") }
+        // "Delete it" must not become "Delete all" by a near match, nor "Délete" the real one without a question.
+        if Gate.sly(value, hit.1) { close(); throw Trouble("the option is called \(hit.1.json). Name it exactly") }
         if stopped() { close(); throw Halt() }
         AX.perform(hit.0, kAXPressAction)
         let end = Date().addingTimeInterval(1)
@@ -481,9 +493,13 @@ public final class AXScreen: Screen, @unchecked Sendable {
         }
         return false
     }
+    /// In a page, a new line in a box of one line would send the form.
+    static func oneLine(_ t: String) -> String { breaks.replace(t, " ") }
+    private static let breaks = Rule(#"[ \t]*[\r\n]\s*"#)
     public func type(_ text: String) throws {
         try check(); try mine(); try neverSecret()
-        let text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")          // typed as it is, it would be Return
+        let single = text.contains(where: \.isNewline) && inPage && ["AXTextField", "AXComboBox"].contains(AX.element(root, kAXFocusedUIElementAttribute).flatMap { AX.string($0, kAXRoleAttribute) } ?? "")
+        let text = (single ? Self.oneLine(text) : text).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")          // typed as it is, it would be Return
         let newLine = text.contains("\n") ? inPage ? "shift+return" : "alt+return" : ""
         for (n, line) in text.components(separatedBy: "\n").enumerated() {
             if n > 0 { try key(newLine); try neverSecret() }        // a new line, never "send"
@@ -743,6 +759,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
         for name in path {
             let want = Words.joined(name)
             guard let hit = level.first(where: { titled($0) == name }) ?? only(level.filter { !want.isEmpty && Words.joined(titled($0)) == want }) else { throw Trouble("there is no menu command \(name.json) there") }
+            if titled(hit) != name, Gate.sly(name, titled(hit)) { throw Trouble("the menu command is called \(titled(hit).json). Name it exactly") }
             at = hit; level = below(hit)
         }
         guard let at else { return }

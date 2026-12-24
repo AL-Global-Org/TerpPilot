@@ -70,6 +70,8 @@ public protocol Screen: AnyObject {
     var key: Int { get }
     var rows: [Row] { get }
     var isBrowser: Bool { get }
+    /// The site that is in it right now, if it is a browser.
+    var host: String { get }
     func read() throws
     func press(_ row: Row) throws
     func set(_ row: Row, _ value: String, add: Bool) throws
@@ -120,6 +122,7 @@ public protocol Screen: AnyObject {
 }
 
 public extension Screen {
+    var host: String { isBrowser ? Shut.site(url) : "" }
     func whole(_ row: Row) -> String { row.value }
     func focus(_ row: Row) throws { throw Trouble("\(row.name.json) does not take the cursor") }
     var selection: String? { nil }

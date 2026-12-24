@@ -45,7 +45,7 @@ struct SettingsPage: View {
                 Line(title: "Show what Terp presses", about: "A pointer of its own glides to each control. Your mouse stays where it is.") { Toggle("Show what Terp presses", isOn: $terp.prefs.pointer).labelsHidden().toggleStyle(Switch()) }
                 Line(title: "Keep the bar on screen", about: "Otherwise it shows up when you talk.") { Toggle("Keep the bar on screen", isOn: $terp.prefs.bar).labelsHidden().toggleStyle(Switch()) }
                 Line(title: "Place of the bar", about: terp.prefs.spot == nil ? "Drag the bar anywhere on the screen. It stays there." : "Where you dragged it.") { if terp.prefs.spot != nil { Button("Put it back") { terp.prefs.spot = nil }.buttonStyle(Pill()) } }
-                Line(title: "Show in recordings", about: "Off hides the bar and the pointer from screen shares and recordings. You still see them.") { Toggle("Show in recordings", isOn: $terp.prefs.recorded).labelsHidden().toggleStyle(Switch()) }
+                Line(title: "Show in recordings", about: "Off asks macOS to leave the bar and the pointer out of screen shares and recordings. Newer versions of macOS may show them all the same, so try it before you rely on it.") { Toggle("Show in recordings", isOn: $terp.prefs.recorded).labelsHidden().toggleStyle(Switch()) }
                 Line(title: "Open at login") {
                     Toggle("Open at login", isOn: Binding(get: { login }, set: { on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister(); login = SMAppService.mainApp.status == .enabled; if on, SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() } })).labelsHidden().toggleStyle(Switch())
                 }
@@ -79,7 +79,7 @@ struct Privates: View {
                     Box(text: $name, hint: "An app, a site or a name").accessibilityLabel("An app, a site or a name to stay out of").onSubmit(add)
                     Button("Add", action: add).buttonStyle(Pill()).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                Text(wrong ?? "Or say “never look at Chase”. Terp then reads, pictures and presses nothing there. Password managers are always left alone.").font(.system(size: 13)).foregroundStyle(wrong == nil ? Look.dim : Look.red).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                Text(wrong ?? "Or say “never look at Chase”. Terp then reads, pictures and presses nothing there. Password managers are always left alone, also their pages in a browser.").font(.system(size: 13)).foregroundStyle(wrong == nil ? Look.dim : Look.red).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -248,7 +248,11 @@ struct BrainPicker: View {
             Button(saved && key.isEmpty ? "Remove" : "Save") {
                 let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
                 if k.isEmpty && !key.isEmpty { key = ""; return }
-                if Keychain.set(slot, k) { saved = !k.isEmpty; key = ""; terp.renew() } else { result = (false, "macOS did not let me change the Keychain.") }
+                let s = slot            // macOS may ask about the old entry first, and the window goes on meanwhile
+                Task {
+                    let done = await Task.detached { Keychain.set(s, k) }.value
+                    if done { if s == slot { saved = !k.isEmpty; key = "" }; terp.renew() } else { result = (false, "macOS did not let me change the Keychain.") }
+                }
             }.buttonStyle(Pill()).disabled(key.isEmpty && !saved)
         }
     }

@@ -16,7 +16,7 @@ enum BrainKind: String, Codable, CaseIterable, Identifiable {
         case .claude: "Claude Code, as you signed it in. Best for longer jobs. What you ask, that window's text, other windows' titles and your notes go to Anthropic."
         case .antigravity: "Your Google plan, through Antigravity. Best for longer jobs. What you ask, that window's text, other windows' titles and your notes go to Google. Terp deletes its own conversations from Antigravity's history after each job."
         case .anthropic: "Billed per use. What you ask, that window's text, other windows' titles and your notes go to Anthropic."
-        case .server: "Ollama, LM Studio, vLLM and the like, on this Mac or in your network. Any service that speaks OpenAI's protocol works. One in your own network reads the window in front while you speak, so that it answers sooner."
+        case .server: "Ollama, LM Studio, vLLM and the like, on this Mac or in your network. Any service that speaks OpenAI's protocol works. What you ask, that window's text, other windows' titles and your notes go to the address you enter. One in your own network reads the window in front while you speak, so that it answers sooner."
         }
     }
     /// Why it cannot be chosen right now, or nothing.

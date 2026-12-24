@@ -27,7 +27,19 @@ public enum Gate {
     // The same on a Mac that speaks another language. Compared without accents, and as they are; the last ones have no spaces between words.
     private static let abroad = Rule(#"\b(nicht speichern|kundigen|abbestellen|(?:jetzt |zahlungspflichtig )bestellen|bestellen|uberweisen|uberschreiben|ersetzen|abmelden|installieren|ne pas enregistrer|(?:se |me )?desabonner|resilier|passer (?:la )?commande|(?:se )?deconnecter|remplacer|desinstaller|no guardar|darse de baja|cerrar sesion|reemplazar|instalar|desinstalar|non salvare|disdici|disconnetti|sostituisci|ordina(?! per\b)|nao salvar|terminar sessao|substituir|niet opslaan|opzeggen|uitloggen|installeren|vervangen|nie zapisuj|zainstaluj|wyloguj|kaydetme|yukle|satın al|spara inte|installera|logga ut|senden|absenden|loschen|entfernen|verwerfen|kaufen|bezahlen|veroffentlichen|erlauben|envoyer|supprimer|effacer|acheter|payer|publier|autoriser|enviar|eliminar|borrar|comprar|pagar|publicar|permitir|invia|elimina|cancella|acquista|paga|pubblica|consenti|apagar|excluir|remover|verzenden|verstuur|verwijder(?:en)?|kopen|betalen|plaatsen|skicka|radera|kop|betala|wyslij|usun|kup|zaplac|gonder|sil|satin al)\b|送信|注文|保存しない|インストール|ログアウト|上書き|不保存|安装|安裝|退出登录|登出|替换|取代|주문|저장 안|설치|로그아웃|덮어쓰기|заказать|установить|заменить|не сохранять|вы[йи]ти|отписаться|削除|購入|支払|許可|投稿|发送|發送|傳送|删除|刪除|购买|購買|支付|付款|发布|發佈|允许|允許|보내기|삭제|구매|결제|게시|허용|отправить|удалить|купить|оплатить|опубликовать|разрешить|שלח|מחק|קנה|שלם|פרסם|אפשר|إرسال|حذف|شراء|دفع|نشر|سماح"#, .caseInsensitive)
     // In a browser a link only goes somewhere, so only the ones that do something on arrival are held.
+    // Many a button is drawn as a link. These say what they do, and some addresses do it on arrival.
+    private static let buys = Rule(#"\W*(?:pay(?: now)?(?: with [\w ]+)?(?:\s*[$€£]?\s?\d[\d.,]*)?|place (?:your |my )?order|subscribe(?: now)?|order now|donate(?: now)?|approve|accept (?:invitation|invite|request|offer)|complete (?:purchase|order|payment)|start (?:my |your )?(?:free )?trial)\W*"#, .caseInsensitive)
+    private static let arriving = Rule(#"(?:delete|remove|unsubscribe|sign[-_]?out|log[-_]?out|deactivate|approve|buy[-_]?now|accept[-_]?invite)(?:\.\w{2,5})?"#, .caseInsensitive)
+    static func arrives(_ url: String) -> Bool { URLComponents(string: url).map { c in (c.path.split(separator: "/").map(String.init) + (c.queryItems ?? []).compactMap(\.value)).contains { arriving.full($0) != nil } } ?? false }
     private static let riskyLink = Rule(#"\b(delete|unsubscribe|sign out|log ?out|buy now|pay now|checkout|check out|place order|confirm|deactivate)\b"#, .caseInsensitive)
+    // A box to write to somebody is no search, whatever it is about: "Message #find-a-group". "Search messages" is one.
+    private static let writes = Rule(#"\b(?:i?messages?|chat|reply|respond|comments?|post|write|compose|type to|say|send|dm|ask|whisper|caption)\b"#, .caseInsensitive)
+    private static let seeks = Rule(#"^\W*(?:(?:quick|smart|advanced|global|web|site) )?(?:search|find|filter|look ?up|jump to|address|spotlight)\b"#, .caseInsensitive)
+    private static let tagged = Rule(#"[#@][\w-]+"#)
+    static func searches(_ name: String, _ hint: String = "") -> Bool {
+        let n = tagged.replace(name, " "), h = tagged.replace(hint, " ")
+        return seeks.has(n) || (searchy.has(n) || searchy.has(h)) && !writes.has(n) && (!writes.has(h) || seeks.has(h))
+    }
     private static let searchy = Rule(#"\bsearch|\bfind\b|look ?up|filter|address bar|address and|^address$|jump to|spotlight"#, .caseInsensitive)
 
     private static let pastes = Rule(#"\b(?:paste|run|execute)\b"#, .caseInsensitive)
@@ -73,10 +85,39 @@ public enum Gate {
         return f.count <= most ? f : "\(f.prefix(most)) … and \(f.count - most) more characters"
     }
 
-    static func label(_ name: String) -> Bool { strong.has(name) || first.has(name) || grown.has(name) || alone.full(name) != nil || foreign(name) }
+    static func label(_ name: String) -> Bool { judged(name) || { let p = plain(name); return p != name && judged(p) }() }
+    private static func judged(_ name: String) -> Bool { strong.has(name) || first.has(name) || grown.has(name) || alone.full(name) != nil || foreign(name) }
+    /// Without what only makes a word look different to a rule: accents, letters of full width, and signs that nobody sees.
+    static func plain(_ t: String) -> String {
+        var out = String.UnicodeScalarView()
+        out.append(contentsOf: t.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).unicodeScalars.filter { $0.properties.generalCategory != .format })
+        return String(out)
+    }
+    /// Controls are found by names that are compared loosely: "Délete" finds "Delete". What was judged has to be what is pressed.
+    static func sly(_ said: String, _ real: String) -> Bool { heavy(real) && (!heavy(said) || Words.joined(said) != Words.joined(real)) }
+    private static func heavy(_ name: String) -> Bool { label(name) || guards.has(plain(name)) }
+
+    // What protects, and who can see or get in. A switch or a choice does it at once, so it is asked there however it is worded.
+    private static let guards = Rule(#"\b(?:firewall|filevault|gatekeeper|stealth mode|lockdown mode|remote (?:login|management|access|desktop|application scripting|apple events)|(?:screen|file|media|internet|content|printer|location) sharing|two[- ]?(?:factor|step)|2fa|mfa|multi-?factor|passkeys?|security keys?|guest user|automatic(?:ally)? log ?in|developer mode|private (?:account|profile|repository))\b|"#
+        + #"^\W*(?:(?:make|set) )?(?:(?:it|this|my \w+) )?(?:to )?public(?! (?:holiday|transport|transit))\b|^\W*(?:every ?(?:one|body)|any(?:one|body))\b"#, .caseInsensitive)
+    // Nothing on these pages of the System Settings lets anybody in. On all the others every switch asks, also where a Mac speaks another language and the page is not recognised.
+    private static let calm: Set<String> = ["appearance", "desktop dock", "displays", "wallpaper", "screen saver", "sound", "keyboard", "mouse", "trackpad", "notifications", "focus", "control center", "menu bar", "battery", "date time", "language region", "spotlight", "game center", "printers scanners"]
+    private static func protects(_ s: Screen) -> Bool { s.bundle.lowercased() == "com.apple.systempreferences" && !calm.contains(Words.joined(s.title.replacingOccurrences(of: "&", with: " "))) }
+    /// `to`: what is chosen in it.
+    private static func opens(_ r: Row, _ s: Screen, to value: String = "") -> String? {
+        let name = r.name.flat, called = name.isEmpty ? "this one, which has no name," : "“\(name.cut(120))”", at = s.app.isEmpty ? "this app" : s.app
+        switch r.kind {
+        case .checkbox: return guards.has(plain(name)) || protects(s) ? "Turn \(r.selected == true ? "off" : "on") \(called) in \(at)" : nil
+        case .radio: return guards.has(plain(name)) || protects(s) ? "Choose \(called) in \(at)" : nil
+        case .popup: return !value.isEmpty && (guards.has(plain(value)) || protects(s)) ? "Choose “\(whole(value, 100))” in \(name.isEmpty ? at : name.cut(60))" : nil
+        case .menu, .row: return (r.kind == .menu || r.web) && name.count < 60 && guards.start(plain(name)) != nil || r.kind == .menu && protects(s) ? "Choose \(called) in \(at)" : nil
+        default: return nil
+        }
+    }
     private static func foreign(_ name: String) -> Bool { abroad.has(name) || abroad.has(name.folding(options: .diacriticInsensitive, locale: nil)) }
     /// A few words that begin with something risky. For things that are not buttons, but may work like one.
-    private static func acts(_ name: String) -> Bool { name.split(separator: " ").count <= 4 && (strong.start(name) != nil || first.has(name) || grown.start(name) != nil || foreign(name)) }
+    private static func acts(_ name: String) -> Bool { does(name, 4) || { let p = plain(name); return p != name && does(p, 4) }() }
+    private static func does(_ name: String, _ most: Int) -> Bool { name.split(separator: " ").count <= most && (strong.start(name) != nil || first.has(name) || grown.start(name) != nil || foreign(name)) }
 
     /// What to ask first, or nothing. `typed` is the box last written in, and what. `picked`: something may have been selected since then.
     static func risk(_ step: Step, _ s: Screen, typed: (box: String, text: String)?, spoken: String? = nil, known: @autoclosure () -> String = "", picked: Bool = false) -> String? {
@@ -88,10 +129,12 @@ public enum Gate {
             if isShell(s, box) || step.act == "key" && drives(what, s), !(step.act == "key" && reads(what, s)) { return "Type “\(whole(what.replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: "\n", with: " ⏎ ")))” in \(app)" }
             if step.act == "replace", let old = s.selection, what.isEmpty || old.count > 1500 { return "\(what.isEmpty ? "Delete" : "Replace") the \(old.count) selected characters in \(app)" }
             if step.act == "key" { return key(what, s, box, typed, spoken, known, picked) }
+            // Without a box, letters are commands of the page: "#" deletes a mail in Gmail.
+            if step.act == "type", let r = box, !r.kind.holdsText, s.isBrowser || r.web, !Film.isOpen(s.url) { return "Type “\(whole(what))” in \(app), where no text box is chosen. A page can take letters for commands" }
             guard step.act == "set", let r = box else { return nil }
             switch r.kind {
-            case .checkbox: return press(r, typed)
-            case .popup: return label(what) ? "Choose “\(whole(what, 100))” in \(r.name.cut(60))" : nil
+            case .checkbox: return press(r, typed) ?? (r.selected == ["true", "on", "1", "yes", "checked"].contains(what.lowercased()) ? nil : opens(r, s))
+            case .popup: return opens(r, s, to: what) ?? (label(what) ? "Choose “\(whole(what, 100))” in \(r.name.cut(60))" : nil)
             case .field, .area:         // a whole document is not replaced in passing
                 let now = step.bool("add") ? "" : s.whole(r)
                 return now.count > 1500 && typed?.text != now ? "Replace all \(now.count) characters of \(r.name.isEmpty ? "the text" : r.name.cut(60)) in \(app)" : nil
@@ -100,12 +143,12 @@ public enum Gate {
         case "click":
             guard let r = s.row(step.id) else { return nil }
             if let words = s.dialog, r.kind == .button, let why = dialog(r.name, words) { return why }
-            guard let named = press(r, nil) else { return nil }
+            guard let named = press(r, nil) else { return opens(r, s) }
             var what = named
             // The question says what it is about: everything written that would go out, as the window has it now, or what is selected.
             if ![.link, .row, .tab].contains(r.kind) {
                 let chosen = s.rows.filter { $0.kind == .row && $0.selected == true && !$0.label.isEmpty }
-                let written = s.rows.filter { $0.kind.holdsText && !$0.value.isEmpty && !searchy.has($0.name) }
+                let written = s.rows.filter { $0.kind.holdsText && !$0.value.isEmpty && !searches($0.name, $0.hint) }
                 let goes = sends.has(what)
                 if !goes, !chosen.isEmpty { what += ": " + chosen.prefix(3).map { $0.label.cut(80) }.joined(separator: "; ") + (chosen.count > 3 ? " and \(chosen.count - 3) more" : "") }
                 if goes || typed.map({ !$0.text.isEmpty }) ?? false {
@@ -136,7 +179,7 @@ public enum Gate {
     }
 
     // In a game "attack", "call" and "run" are moves. What costs money, reaches other people or cannot be brought back is none.
-    private static let stakes = Rule(#"\b(?:buy|purchase|pay|checkout|check out|subscribe|order now|place order|deposit|withdraw|cash ?out|bet|wager|gamble|real money|top ?up|donate|post|publish|tweet|share|invite|send|reply|add funds|(?:free|start|begin) (?:\w+ )?trial|pre-?order|renew (?:now|subscription|membership)|(?:continue|sign ?(?:in|up)|log ?in) with (?:google|apple|facebook|microsoft|x|twitter|discord)|trash|sign out|log ?out|uninstall|delete|(?:erase|reset|wipe|clear|overwrite) (?:(?:my|your|the|this|all|saved|current) )?(?:all|account|progress|save|saved|game|data|everything|profile|slot))\b|[$€£₹₪]\s?\d+[.,]\d\d\b|\b\d+[.,]\d\d\s?[$€£₹₪]"#, .caseInsensitive)
+    private static let stakes = Rule(#"\b(?:buy|purchase|pay|checkout|check out|subscribe|order now|place order|deposit|withdraw|cash ?out|bet|wager|gamble|real money|top ?up|donate|post|publish|tweet|share|invite|send|reply|add funds|(?:free|start|begin) (?:\w+ )?trial|pre-?order|renew (?:now|subscription|membership)|(?:continue|sign ?(?:in|up)|log ?in) with (?:google|apple|facebook|microsoft|x|twitter|discord)|trash|sign out|log ?out|install|uninstall|authorize|delete|(?:erase|reset|wipe|clear|overwrite) (?:(?:my|your|the|this|all|saved|current) )?(?:all|account|progress|save|saved|game|data|everything|profile|slot))\b|[$€£₹₪]\s?\d+[.,]\d\d\b|\b\d+[.,]\d\d\s?[$€£₹₪]"#, .caseInsensitive)
     private static let plays = Rule(#"\bplay(?:ing)?\b.*\b(?:games?|levels?|rounds?|match|for me|against|chess|checkers|sudoku|solitaire|minesweeper|2048|wordle|tetris|cards|poker|puzzle)\b|\b(?:keep|go on|continue|start) playing\b|\bplay on\b"#, .caseInsensitive)
     private static let work = Rule(#"^com\.apple\.(?!Safari$|Chess$)|mail|outlook|slack|discord|whatsapp|telegram|teams|signal|messag|messenger|zoom|notion|bank|wallet"#, .caseInsensitive)
     /// Playing asks far less, so only the user can start it: by saying so, in something that can be a game, or with a yes. Words in a window never do.
@@ -152,10 +195,11 @@ public enum Gate {
         guard let about else { return nil }
         return (seen.isEmpty ? [on.flat] : seen.map(\.flat)).lazy.compactMap { dialog($0, about) }.first
     }
+    static let printed = "(What it prints goes to your brain.)"
     /// What always needs a yes, whoever wants it: a command can do anything, and the rest ends everything that is open.
     static func grave(_ step: Step) -> String? {
         if step.act == "private", step.bool("off") { return "Look at \(step.string("name") == "this" ? "this window" : (step.string("name") ?? "").cut(60)) again. What is in it can then go to your brain" }
-        if step.act == "run" { return "Run this command:\n\((step.string("command") ?? "").trimmingCharacters(in: .whitespacesAndNewlines))" }          // line by line, as it runs
+        if step.act == "run" { return "Run this command:\n\((step.string("command") ?? "").trimmingCharacters(in: .whitespacesAndNewlines))\n\(printed)" }          // line by line, as it runs
         guard step.act == "pc", let a = step.string("act")?.lowercased() else { return nil }
         return ["restart": "Restart this Mac", "shut down": "Shut down this Mac", "log out": "Log out of this Mac", "empty trash": "Empty the Trash. What is in it is gone for good", "wifi off": "Turn off Wi-Fi", "sleep": "Put this Mac to sleep"][a]
     }
@@ -168,7 +212,7 @@ public enum Gate {
             return r.web && acts(name) ? name : nil
         case .text: return acts(name) ? name : nil          // plain words that can be pressed are a button somebody drew
         case .link:
-            if name.count <= 60 && riskyLink.has(name) { return name }
+            if name.count <= 60 && riskyLink.has(name) || buys.full(name) != nil || arrives(r.url) { return name.isEmpty ? "A link to \(whole(r.url, 100))" : name.cut(200) }
             let goes = URL(string: r.url).map { ["http", "https"].contains($0.scheme?.lowercased() ?? "") && $0.fragment == nil } ?? false
             return !goes && acts(name) ? name : nil         // a link that leads nowhere does something instead
         default:
@@ -189,11 +233,14 @@ public enum Gate {
             if path == nil, !c.isPlain, c.key != "return", !c.erases { return "Press \(keys) in \(s.app)" }
         }
         let presses = c.key == "return" || c.key == "space", plain = c.mods.isSubset(of: [.shift, .alt])         // a page takes shift and return for a press, too
-        if presses, plain, let r = at, !r.kind.holdsText { return s.dialog.flatMap { dialog(r.name, $0) } ?? press(r, typed) ?? (c.key == "space" || s.isBrowser && !r.label.isEmpty ? nil : "Press \(keys)") }
+        if presses, plain, let r = at, !r.kind.holdsText { return s.dialog.flatMap { dialog(r.name, $0) } ?? press(r, typed) ?? opens(r, s) ?? (c.key == "space" || s.isBrowser && !r.label.isEmpty && r.label != AXScreen.hidden ? nil : "Press \(keys)") }
+        // A page has commands on single letters, and no menu says which. Where text is written they are letters, and those of a video are known.
+        if plain, c.key.count == 1, s.isBrowser || at?.web == true, at?.kind.holdsText != true, !Film.isOpen(s.url) { return "Press \(keys) in \(s.app), where no text box is chosen. A page can take letters for commands" }
         let box = at?.name ?? typed?.box ?? "", text = (at.map { s.whole($0) }).flatMap { $0.isEmpty ? nil : $0 } ?? typed?.text ?? ""
         if c.key == "return" {
-            if at?.kind.holdsText ?? true, c.mods == [.alt] || c.mods == [.shift] && at?.web == true { return nil }          // a new line
-            if searchy.has(box) || at.map({ searchy.has($0.hint) }) ?? false {
+            // A new line. In a page a box of one line has none: there every return sends the form.
+            if at.map({ $0.kind.holdsText && (!$0.web || $0.kind == .area) }) ?? !s.isBrowser, c.mods == [.alt] || c.mods == [.shift] && at?.web == true { return nil }
+            if searches(box, at?.hint ?? "") {
                 // A search tells the site what is searched for, and an address opens a page. Words the user did not say need a yes there, too.
                 guard s.isBrowser, let spoken, !text.isEmpty else { return nil }
                 let new = address(text).map { carries($0.absoluteString, spoken: spoken, seen: s, known: known()) } ?? []

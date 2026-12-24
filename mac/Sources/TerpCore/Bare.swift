@@ -7,7 +7,7 @@ final class Bare: Screen, @unchecked Sendable {
     @Locked private var heading = ""
     var title: String { isClosed ? Closed.title : heading }
     private let closed: Closed
-    var cover: Shut? { closed.isEmpty ? nil : closed.cover(app: app, bundle: bundle, title: heading, browser: AXScreen.browsers.contains(bundle)) }
+    var cover: Shut? { closed.isEmpty && !AXScreen.browsers.contains(bundle) ? nil : closed.cover(app: app, bundle: bundle, title: heading, browser: AXScreen.browsers.contains(bundle)) }
     @Locked private(set) var frame = CGRect.zero
     private let pid: pid_t, of: NSRunningApplication
     var stopped: () -> Bool = { false }

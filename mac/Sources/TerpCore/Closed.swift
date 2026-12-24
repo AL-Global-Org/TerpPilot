@@ -54,16 +54,21 @@ public final class Closed: @unchecked Sendable {
     var isEmpty: Bool { lock.withLock { list.isEmpty } }
     /// What a brain is told instead of the title.
     public static let title = "(private)"
-    public static let no = Trouble("that is private, as you asked, so I stay out of it")
+    public static let no = Trouble("that is private, so I stay out of it")
 
-    public func cover(app: String, bundle: String, title: String, url: String = "", browser: Bool) -> Shut? { all.first { $0.covers(app: app, bundle: bundle, title: title, url: url, browser: browser) } }
+    public func cover(app: String, bundle: String, title: String, url: String = "", browser: Bool) -> Shut? {
+        all.first { $0.covers(app: app, bundle: bundle, title: title, url: url, browser: browser) } ?? (browser && Vaults.holds(url: url, title: title) ? Self.manager : nil)
+    }
+    /// Password managers are always on the list, also as pages.
+    static let manager = Shut(name: "password managers")
     /// For a name on its own: a tab, or a line in the History menu.
     func names(_ t: String) -> Bool { !isEmpty && cover(app: "", bundle: "", title: t, browser: true) != nil }
 
     func covers(_ w: AXUIElement, _ pid: pid_t) -> Bool {
-        guard !isEmpty else { return false }
         let a = NSRunningApplication(processIdentifier: pid), b = a?.bundleIdentifier ?? "", web = AXScreen.browsers.contains(b)
-        return cover(app: a?.localizedName ?? "", bundle: b, title: AX.string(w, kAXTitleAttribute) ?? "", url: web ? Self.page(w) : "", browser: web) != nil
+        guard !isEmpty || web else { return false }
+        let title = AX.string(w, kAXTitleAttribute) ?? ""
+        return cover(app: a?.localizedName ?? "", bundle: b, title: title, url: web && (!isEmpty || Vaults.hinted(title)) ? Self.page(w) : "", browser: web) != nil
     }
     /// The address of the page in this window. Nothing of the page itself is read.
     static func page(_ w: AXUIElement) -> String {
@@ -81,7 +86,6 @@ public final class Closed: @unchecked Sendable {
     }
     /// Is something of that at this place on the screen?
     func lies(at p: CGPoint) -> Bool {
-        guard !isEmpty else { return false }
         var hit: AXUIElement?, owner: pid_t = 0
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &hit) == .success, let hit, AXUIElementGetPid(hit, &owner) == .success else { return false }
         return covers(AX.element(hit, kAXWindowAttribute) ?? hit, owner)

@@ -60,7 +60,7 @@ Mac Gatekeeper blocks it until you do that.
 - **Private things:** "never look at Chase" keeps Terp out of an app or a site for good. See [below](#never-look-at).
 - **The rest of the Mac:** brightness, Wi-Fi, sleep, restart, log out, emptying the Trash, and terminal commands: "how much space is left on my disk?"
   You see each command whole, and it runs only after your yes. Never as the administrator.
-- **Dictation:** tap the key, say "start dictation", and "done" to end it. It does not work while the key is held down.
+- **Dictation:** tap the key, say "start dictation", and "done" to end it. Escape twice and three minutes without a word end it, too. It does not work while the key is held down.
 
 ## Games
 
@@ -98,15 +98,15 @@ its own history on your Mac, in `~/.gemini`, with the text of the window in it. 
 your own are never touched. The last ones before you quit go when Terp starts again.
 
 For your own model, enter the address, such as `http://127.0.0.1:11434/v1`, and press **Find models**. A machine in your network works too. Use its
-name or IP address; a name that only `ssh` knows does not count, but Terp tries it with `.local` as well. Plain http works only inside your own network.
+name or IP address; a name that only `ssh` knows does not count, but Terp tries it with `.local` as well. Plain http works only inside your own network; to any other machine Terp sends nothing without https.
 
 What goes to a brain that is not on your Mac: your request and the talk before it, the text and controls of the window in front, what you have
-selected in it, the titles of your other windows, your notes, routines and timers. Short commands send nothing.
+selected in it, the titles of your other windows, your notes, routines and timers. What a terminal command prints goes there as well, after you said yes to the command. Short commands send nothing.
 
 A model of your own that runs on this Mac or in your own network, without a key, is the exception: it gets the text of the window in front as soon as the
 microphone opens and when you begin to speak, also for a short command. So it has read the window by the time you finish. Password managers stay out of that, too.
 
-Speech becomes text on your Mac, whichever brain you choose. Password fields are never read or typed in, and the windows of password managers are never read at all. Pictures of windows are off until you
+Speech becomes text on your Mac, whichever brain you choose. Password fields are never read or typed in, and password managers are never read at all, neither their apps nor their pages in a browser. Pictures of windows are off until you
 turn them on. With Screen Recording allowed but pictures off, Terp still reads the words drawn in a window that has no readable text, and only those words go to your brain. Keys are kept in the Keychain; history, notes, routines and timers are plain files in `~/Library/Application Support/TerpPilot` that
 only your user can read. TerpPilot has no server and collects nothing.
 
@@ -119,15 +119,16 @@ picture of it, and presses and types nothing in it. The brain gets only the app'
 - If no app is called that, windows with the name in their title count too, such as a statement open in Preview.
 - "What's private?" reads the list. "You can look at Chase again" takes it off, after your yes. Undo does not.
 - It goes by names and addresses. A page that shows neither can't be recognised, and what Terp has read before stays in the history until you clear it.
-- Terp can still open, move and close such a window. Password managers are always left alone, without being on the list.
+- Terp can still open, move and close such a window. Password managers are always left alone, without being on the list. One that you run yourself is known by its title only, so add its address.
 
 ## It asks first
 
 <img src="media/bubble-asks.png" width="420" alt="Terp asks before it sends a message, and shows the text">
 
-Code decides what needs a yes, not the model: sending, posting, deleting, buying, starting a trial, upgrading, bidding, making something public, changing a password, creating a key, signing in with another account, allowing, every terminal command, restarting, typing into a terminal, shortcuts that are in none of the app's menus, and web addresses
+Code decides what needs a yes, not the model: sending, posting, deleting, buying, starting a trial, upgrading, bidding, making something public, changing a password, creating a key, signing in with another account, allowing, every terminal command, restarting, typing into a terminal, shortcuts that are in none of the app's menus, single letters in a page where no text box is chosen, switches that protect the Mac or an account or decide who sees something, every switch in the System Settings on a page about access or security, and web addresses
 with words in them that you did not say. The question shows what would go out. A yes counts only after the question, only for that question, and only while the window is unchanged.
 Text in a window is treated as data and cannot approve anything. If you say "but don't send it", code keeps to that as well.
+A spoken yes is any yes the microphone hears, also from a video that is playing or from somebody next to you. While a question stands, pause what is playing, or click the answer.
 
 The check goes by the words on a button, in English and the most common ones in a dozen other languages. A button without a name can slip through, so stay close when it matters. That is more likely where Terp works
 by sight, because there it knows only what is drawn and what the brain calls it.

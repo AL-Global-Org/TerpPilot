@@ -118,8 +118,7 @@ public final class MacDesktop: Desktop, @unchecked Sendable {
 
     /// Where the windows are that nobody may picture.
     public func hidden() -> [(pid: pid_t, at: CGRect)] {
-        guard !closed.isEmpty else { return [] }
-        return running().flatMap { a in listed(a.processIdentifier).filter { closed.covers($0, a.processIdentifier) }.compactMap { w in AX.frame(w).map { (a.processIdentifier, $0) } } }
+        running().filter { !closed.isEmpty || Self.isBrowser($0.bundleIdentifier ?? "") }.flatMap { a in listed(a.processIdentifier).filter { closed.covers($0, a.processIdentifier) }.compactMap { w in AX.frame(w).map { (a.processIdentifier, $0) } } }
     }
     /// The app with exactly this name.
     public func named(_ name: String) -> (name: String, bundle: String)? {
