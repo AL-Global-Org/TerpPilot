@@ -160,6 +160,9 @@ def failing():
     A.plan.update(status=500); told.clear(); none = []
     def nothing(): none.append(1); raise RuntimeError("no model on this PC")
     far = nearby.Hears(dict(address=A.at), nothing, lambda text, bad: told.append(text)); r = [say() for _ in range(5)]; check("no model here either: silence, but no end, and he is told", r == [""] * 5 and len(told) == 2 and "nobody hears you" in told[1] and len(none) == 1 and far.device == "nowhere", (r, told, none))
+    import gc, weakref; made = []; gc.disable()
+    def held(): m = Whisper(); m.judge = types.SimpleNamespace(model=m); made.append(weakref.ref(m)); return m         # as likely.Judge does with a real one
+    B = serve(status=500); one = nearby.Hears(dict(address=B.at), held); ears.read(one, SOUND); B.plan.clear(); until(lambda: not one.watch.why, 5); ears.read(one, SOUND); r = made[0]() is None; one.own(stays=True); one.close(); check("what stood in is gone from the graphics card at once, and what stayed when it is closed", r and len(made) == 2 and made[1]() is None, (r, made)); gc.enable(); gone(B)
     A.plan.clear(); until(lambda: not far.watch.why, 5); check("and when the server is back, he is heard", say() == "open the calculator"); far.close()
     A.plan.update(status=500); far = nearby.Hears(dict(address=A.at), Whisper, lambda text, bad: 1 / 0); check("a note that cannot be shown is no reason to hear nothing", say() == "heard on this PC"); far.close()
     Whisper.made = 0; slow = lambda: (time.sleep(.3), Whisper())[1]; told.clear(); far = nearby.Hears(dict(address=A.at), slow, lambda text, bad: told.append(text)); out = []; two = [threading.Thread(target=lambda: out.append(say())) for _ in range(6)]; [t.start() for t in two]; [t.join(5) for t in two]

@@ -4,6 +4,7 @@ and /audio/speech do can hear for TerpPilot (Hears) or talk for it (Says), each 
 What he says, or what is to be said, goes to the address in the setup and nowhere else: no proxy, and nobody is asked where else to go.
 A server can be asleep, restarted or out of reach at any moment. Then the speech on this PC takes over with that very sentence, until the server works again.
 """
+import gc
 import http.client
 import json
 import re
@@ -278,6 +279,13 @@ class Hears:
     def close(self):
         self.watch.end.set()
         self.way.close()
+        self.free()
+
+    def free(self):
+        """The model on this PC goes, and with it its memory on the graphics card. It and its judge hold each other, so somebody has to come for them."""
+        had, self.mine = bool(self.mine), None
+        if had:
+            gc.collect()
 
     def send(self, sound, more, wait):
         part = lambda field, value, about="": f'--{self.MARK}\r\nContent-Disposition: form-data; name="{field}"{about}\r\n\r\n'.encode() + value + b"\r\n"
@@ -321,7 +329,7 @@ class Hears:
             try:
                 got = self.ask(sound, language)
                 if not self.stays or not self.mine:
-                    self.mine = None            # what stood in for it goes, and with it its memory on the graphics card
+                    self.free()                 # what stood in for it goes
                 return got
             except Exception as e:
                 self.watch.fell(e)
