@@ -709,6 +709,7 @@ class TerpPilot:
         self.services = {}                  # what the HOST steps call, by name
         self.past = undo.Past()             # what he can take back
         self.host = None                    # the add-ons, if there are any
+        self.unfolded, self.served = "", 0  # the menu that was clicked open since the brain last looked; how many of the steps the host itself saw to have worked
         self.filled, self.agreed, self.looked = {}, set(), {}      # what it put into which box, what of that he has agreed to and where, and the windows of this job as they were at first
         self.memory = None                  # what he told it and what it learned, see memory.py
         self.said_more = bool       # did he go on, or did the other listener hear something else? See run
@@ -1193,6 +1194,10 @@ class TerpPilot:
             row = window.rows.get(step.get("id"))
             if row is None:
                 raise Stop(f"there is no control with id {step.get('id')}")
+            if self.unfolded and do != "menu" and not hasattr(window, "tap"):       # "Save" once pressed the window's System button that way
+                fresh = [r["label"] for r in window.rows.values() if r["role"] == "MenuItem" and r.get("label") and ("MenuItem", r["label"]) not in {tuple(x[:2]) for x in self.saw[1].values()}]
+                if fresh and row.get("label") not in fresh:
+                    raise Stop(f"the menu {self.unfolded!r} is open now, and that number was chosen before it was. Pick from what is listed now")
             if row.get("enabled") is False and not (hasattr(window, "tap") and window.awake(row)):
                 raise Stop(f"{row.get('label')!r} is disabled")
             if hasattr(window, "his") and window.his(row) or do == "set" and secret(row, window) or row.get("is_password"):
@@ -1392,6 +1397,8 @@ class TerpPilot:
             at, text = (window.at["window_id"], step.get("id") or (row or {}).get("id") or sum(s["do"] != "type" for s in self.steps)), str(step.get("value", step.get("text")))      # without a box: until something else was pressed
             had = self.filled.get(at, ("", ""))[1] if do == "type" or step.get("add") else ""
             self.filled[at] = do, had if had.endswith(text) and not r["ok"] else had + text, (row or {}).get("label") or name or ""
+        if do == "click" and row["role"] == "MenuItem" and not page:
+            self.unfolded = name or "you clicked"
         done(step if r["ok"] else None)
         if not r["ok"]:
             closing = do == "menu" and step["path"] and small.CLOSE.fullmatch(str(step["path"][-1])) and not page and small.SHUT.match(self.goal)
@@ -1791,7 +1798,7 @@ class TerpPilot:
             self.halted = True
         self.served, self.typed, self.prior, self.meant, self.sent = 0, None, {}, None, getattr(self, "sent", 0)
         spoken = goal + " " + " ".join(t for t in talk if t.startswith("user:"))    # his words, not ours or a page's
-        self.pressed, self.no, self.warned, self.card, self.stuck, self.led = None, "", set(), {}, None, False      # led: the last step only opened a menu
+        self.pressed, self.no, self.warned, self.card, self.stuck, self.led, self.unfolded = None, "", set(), {}, None, False, ""      # led: the last step only opened a menu
         self.out = ["", ""]
         self.before = bool(went and went.ran)       # some of it was done before he had to do his part
         self.filled, self.agreed = {}, set()
@@ -1950,7 +1957,7 @@ class TerpPilot:
         tried = None                            # how many steps had run when a check failed last
         mended, broke, came = 0, None, self.came        # how often the brain was replaced during this goal, why this time, and what its steps brought back so far
         tries, lack = [], ""                    # the checks that failed so far, each with how many steps had run by then and what he was to be told; what the last one missed
-        unproven, kept = False, True            # kept: is what the brain was told last still in its conversation
+        unproven, halves, kept = False, False, True     # halves: was it asked already whether one step was all of it. kept: is what the brain was told last still in its conversation
         acted = False                           # has the brain done anything for it yet
 
         def said_all(real):
@@ -2002,7 +2009,7 @@ class TerpPilot:
         while calls < turns:
             if self.halted:                 # nothing more is asked for something he stopped
                 return finish("stopped", "")
-            calls, known_report = calls + 1, self.report
+            calls, known_report, self.unfolded = calls + 1, self.report, ""
             if self.steps and self.steps[-1]["do"] == "tweak":
                 self.left = ""              # the brain has read that by now, also what went wrong after it, so its own words count again
             lines, trouble, ending, misheard, more, opened, fault = queue.Queue(), None, None, None, None, "", True        # opened: the text of a skill, for the next look
@@ -2201,7 +2208,7 @@ class TerpPilot:
                     self.check()
                     t, name, was = time.perf_counter(), ending.get("app"), undo.spot(self.window)
                     # "Looking it up in the contacts." once ended a job there. The second time in a row it means it
-                    onward = kind in ("window", "tab") and not THERE.match(goal) and {k: v for k, v in (self.steps or [{}])[-1].items() if k != "ms"} != {k: v for k, v in ending.items() if k != "say"}
+                    onward = (kind in ("window", "tab") and not THERE.match(goal) or kind != "go" and bool(words.more_to_do(goal))) and {k: v for k, v in (self.steps or [{}])[-1].items() if k != "ms"} != {k: v for k, v in ending.items() if k != "say"}
                     if kind == "go":
                         url = str(ending.get("url"))
                         host, here = (urlsplit(x if "//" in x else "//" + x).hostname for x in (url, getattr(self.window, "url", "") or ""))
@@ -2239,6 +2246,8 @@ class TerpPilot:
                     trouble, self.stuck = str(e), (ending, "", e)
             if kind == "done" and self.led and not trouble:
                 self.led, trouble = False, "the last menu step only opened a menu, and nothing in it was chosen yet. If the goal needs a command from it, choose that one now with its whole path"
+            if kind == "done" and not trouble and not halves and (rest := self.undone(goal)):      # "type it and save it", and only the typing was done
+                halves, trouble = True, f"only one step was done so far, and he also wanted: {json.dumps(rest, ensure_ascii=False)}. Do that now. If that step was all of it, end the same way again"
             if kind == "done" and not trouble:
                 kind = "checked"
                 expect = [dict(x, shows=x["name"]) if isinstance(x, dict) and x.get("name") and x.get("id") is not None and not {"shows", "value", "gone", "changed"} & set(x) else x for x in ending.get("expect") or [] if x]
@@ -2355,8 +2364,17 @@ class TerpPilot:
         if isinstance(e.__cause__, pc.Declined) and not plain.refused(e):       # it says itself what became of it
             return "declined", f"Okay, {str(e).rstrip('.')}."
         if isinstance(e, PermissionError) and not e.errno and not plain.refused(e):        # what he was asked
-            return "declined", "Nobody answered, so " * isinstance(e, Unheard) + plain.declined(e, self.before or any(s["do"] not in GOING | {"look", "scroll"} for s in self.steps))
+            return "declined", "Nobody answered, so " * isinstance(e, Unheard) + plain.declined(e, self.before or any(s["do"] not in GOING | {"look", "scroll"} for s in self.steps), [(label, text) for _, text, label in self.filled.values()],
+                                                                                                          self.before or any(s["do"] not in GOING | {"look", "scroll", "set", "type"} for s in self.steps))
         return "declined" if plain.refused(e) else "fail", plain.failed(e)
+
+    def undone(self, goal):
+        """One step ran, and he wanted more than one thing: what comes after the first one. Nothing when that step may well have been all of it."""
+        rest, step = words.more_to_do(goal), self.steps[0] if len(self.steps) == 1 else {}
+        if not rest or step.get("do") not in ("click", "set", "type", "key", "menu", "open", "window", "tab"):
+            return ""                       # a mail, a timer or a word to another agent can have an "and" in it
+        did = " ".join(str(x) for x in (step.get("value"), step.get("text"), step.get("name"), step.get("called"), step.get("path"), self.trail[-1].get("name") if self.trail else "") if x)
+        return "" if words.clean(rest)[0] in words.clean(did) else rest
 
     def late(self, free, wait=2.5):
         """Many pages show a thing as done at once and take it back when their server says no. So look on for a moment after he has his answer, while nothing else is going on.
@@ -2525,6 +2543,7 @@ class TerpPilot:
         self.first, self.draft = self.first or spent(), None
         self.steps.append(dict(step, ms=spent(), name=hit.name))
         self.even = self.past.count
+        self.served += hit.kind not in ("click", "tab") and (web or hit.kind != "scroll")        # seen to come up, or read back; what a press led to is for the check at the end
         self.emit("step", step=step, ok=True, ms=spent(), name=hit.name)
         if web and hit.kind == "click" and not getattr(page, "doc", page):
             page.read()                         # the page is gone for a moment, or the browser's own question lies over it
