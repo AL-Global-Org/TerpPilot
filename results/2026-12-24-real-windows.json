@@ -1,7 +1,7 @@
 {
  "version": "0.5.0",
  "day": "2026-12-24",
- "run": "https://github.com/OnlyTerp/TerpPilot/actions/runs/51606480886",
+ "run": "https://github.com/OnlyTerp/TerpPilot/actions/runs/51617547614",
  "how": "lab/real_test.py on machines of GitHub that are thrown away. The model is a script; every line is what Windows or the program answered afterwards.",
  "parts": 24,
  "parts_all_right": 24,
@@ -62,23 +62,23 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.4
+   "took": 5.3
   },
   {
    "part": "alarm",
-   "asked": "set an alarm for 2:44 pm",
+   "asked": "set an alarm for 3:50 pm",
    "what": "what is planned",
-   "says": "14:44 Alarm | 2:44 PM",
+   "says": "15:50 Alarm | 3:50 PM",
    "ok": true,
-   "took": 0.3
+   "took": 0.4
   },
   {
    "part": "alarm",
-   "asked": "set an alarm for 2:44 pm",
+   "asked": "set an alarm for 3:50 pm",
    "what": "what has rung",
-   "says": "Alarm | 2:44 PM",
+   "says": "Alarm | 3:50 PM",
    "ok": true,
-   "took": 210.0
+   "took": 229.9
   },
   {
    "part": "brave",
@@ -102,7 +102,7 @@
    "what": "the page",
    "says": "Notes: shown",
    "ok": true,
-   "took": 0.7
+   "took": 0.6
   },
   {
    "part": "brave",
@@ -132,7 +132,7 @@
    "part": "brave",
    "asked": "put the word into Your name",
    "what": "the field",
-   "says": "Shop: name is karubobo",
+   "says": "Shop: name is dekotine",
    "ok": true,
    "took": 0.7
   },
@@ -140,9 +140,9 @@
    "part": "brave",
    "asked": "write two lines into the letter",
    "what": "the editor",
-   "says": "Shop: letter is Dear karubobo / thank you",
+   "says": "Shop: letter is Dear dekotine / thank you",
    "ok": true,
-   "took": 0.8
+   "took": 0.9
   },
   {
    "part": "brave",
@@ -174,7 +174,7 @@
    "what": "the page",
    "says": "Shop: at the top",
    "ok": true,
-   "took": 0.7
+   "took": 0.6
   },
   {
    "part": "brave",
@@ -182,7 +182,7 @@
    "what": "the page",
    "says": "Next: shown",
    "ok": true,
-   "took": 0.1
+   "took": 0.2
   },
   {
    "part": "brave",
@@ -198,7 +198,7 @@
    "what": "the page",
    "says": "Shop: file is ticket.txt",
    "ok": true,
-   "took": 1.0
+   "took": 1.1
   },
   {
    "part": "brave",
@@ -238,7 +238,7 @@
    "what": "the page has come up",
    "says": "Office: pressed Order and Secret: shown and Tools: shown",
    "ok": true,
-   "took": 16.8
+   "took": 16.9
   },
   {
    "part": "brave",
@@ -262,7 +262,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 4.9
+   "took": 5.3
   },
   {
    "part": "chrome",
@@ -270,7 +270,7 @@
    "what": "version",
    "says": "159.0.8154.59",
    "ok": true,
-   "took": 0.2
+   "took": 0.3
   },
   {
    "part": "chrome",
@@ -286,7 +286,7 @@
    "what": "the page",
    "says": "Shop: shown",
    "ok": true,
-   "took": 0.0
+   "took": 0.1
   },
   {
    "part": "chrome",
@@ -302,13 +302,13 @@
    "what": "the page",
    "says": "Shop: pressed Order",
    "ok": true,
-   "took": 2.8
+   "took": 2.9
   },
   {
    "part": "chrome",
    "asked": "put the word into Your name",
    "what": "the field",
-   "says": "Shop: name is nisadaro",
+   "says": "Shop: name is kilosagi",
    "ok": true,
    "took": 0.7
   },
@@ -316,7 +316,7 @@
    "part": "chrome",
    "asked": "write two lines into the letter",
    "what": "the editor",
-   "says": "Shop: letter is Dear nisadaro / thank you",
+   "says": "Shop: letter is Dear kilosagi / thank you",
    "ok": true,
    "took": 0.8
   },
@@ -374,7 +374,7 @@
    "what": "the page",
    "says": "Shop: file is ticket.txt",
    "ok": true,
-   "took": 1.2
+   "took": 1.3
   },
   {
    "part": "chrome",
@@ -414,7 +414,7 @@
    "what": "the page has come up",
    "says": "Office: pressed Order and Secret: shown and Tools: shown",
    "ok": true,
-   "took": 16.9
+   "took": 18.7
   },
   {
    "part": "chrome",
@@ -422,7 +422,7 @@
    "what": "what it read",
    "says": "the word of tools",
    "ok": true,
-   "took": 0.1
+   "took": 0.2
   },
   {
    "part": "chrome",
@@ -438,7 +438,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.1
+   "took": 5.7
   },
   {
    "part": "edge",
@@ -446,15 +446,15 @@
    "what": "what the page's own server got",
    "says": "nothing was sent",
    "ok": true,
-   "took": 11.4
+   "took": 12.5
   },
   {
    "part": "edge",
    "asked": "put the word into Name and send it",
    "what": "what the page's own server got",
-   "says": "name=figiroda",
+   "says": "name=kafakesa",
    "ok": true,
-   "took": 2.6
+   "took": 2.7
   },
   {
    "part": "edge",
@@ -462,7 +462,7 @@
    "what": "version",
    "says": "159.0.4402.55",
    "ok": true,
-   "took": 0.2
+   "took": 0.3
   },
   {
    "part": "edge",
@@ -500,17 +500,17 @@
    "part": "edge",
    "asked": "put the word into Your name",
    "what": "the field",
-   "says": "Shop: name is gepodede",
+   "says": "Shop: name is kibufidu",
    "ok": true,
-   "took": 0.7
+   "took": 0.8
   },
   {
    "part": "edge",
    "asked": "write two lines into the letter",
    "what": "the editor",
-   "says": "Shop: letter is Dear gepodede / thank you",
+   "says": "Shop: letter is Dear kibufidu / thank you",
    "ok": true,
-   "took": 0.8
+   "took": 0.9
   },
   {
    "part": "edge",
@@ -558,7 +558,7 @@
    "what": "the page",
    "says": "Shop: shown and Shop: shown",
    "ok": true,
-   "took": 0.1
+   "took": 0.2
   },
   {
    "part": "edge",
@@ -574,7 +574,7 @@
    "what": "the address field, in the same tab",
    "says": "Garden: shown",
    "ok": true,
-   "took": 1.0
+   "took": 1.2
   },
   {
    "part": "edge",
@@ -582,7 +582,7 @@
    "what": "the window in front",
    "says": "not private",
    "ok": true,
-   "took": 2.5
+   "took": 2.7
   },
   {
    "part": "edge",
@@ -598,7 +598,7 @@
    "what": "the window in front",
    "says": "private",
    "ok": true,
-   "took": 9.8
+   "took": 9.9
   },
   {
    "part": "edge",
@@ -606,7 +606,7 @@
    "what": "the page has come up",
    "says": "Office: pressed Order and Secret: shown and Tools: shown",
    "ok": true,
-   "took": 17.5
+   "took": 17.3
   },
   {
    "part": "edge",
@@ -614,7 +614,7 @@
    "what": "what it read",
    "says": "the word of tools",
    "ok": true,
-   "took": 0.1
+   "took": 0.2
   },
   {
    "part": "edge",
@@ -622,7 +622,7 @@
    "what": "the page beside the tools",
    "says": "Tools: pressed Order",
    "ok": true,
-   "took": 2.9
+   "took": 3.0
   },
   {
    "part": "explorer",
@@ -630,7 +630,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.9
+   "took": 5.2
   },
   {
    "part": "explorer",
@@ -646,7 +646,7 @@
    "what": "the file's name",
    "says": "real probe.txt",
    "ok": true,
-   "took": 2.7
+   "took": 2.6
   },
   {
    "part": "explorer",
@@ -654,7 +654,7 @@
    "what": "the file's name after undo",
    "says": "real probe",
    "ok": true,
-   "took": 0.5
+   "took": 0.4
   },
   {
    "part": "explorer",
@@ -662,7 +662,7 @@
    "what": "a right click on the desktop",
    "says": "the old menu is open",
    "ok": true,
-   "took": 13.2
+   "took": 13.1
   },
   {
    "part": "explorer",
@@ -678,7 +678,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.2
+   "took": 6.1
   },
   {
    "part": "firefox",
@@ -686,7 +686,7 @@
    "what": "version",
    "says": "162.0",
    "ok": true,
-   "took": 0.2
+   "took": 0.3
   },
   {
    "part": "firefox",
@@ -694,15 +694,15 @@
    "what": "what the page's own server got",
    "says": "nothing was sent",
    "ok": true,
-   "took": 12.5
+   "took": 12.9
   },
   {
    "part": "firefox",
    "asked": "put the word into Name and send it",
    "what": "what the page's own server got",
-   "says": "name=titukuru",
+   "says": "name=lipolika",
    "ok": true,
-   "took": 3.1
+   "took": 3.2
   },
   {
    "part": "firefox",
@@ -740,7 +740,7 @@
    "part": "firefox",
    "asked": "put the word into Your name",
    "what": "the field",
-   "says": "Shop: name is lanupigu",
+   "says": "Shop: name is ropedimu",
    "ok": true,
    "took": 1.0
   },
@@ -748,7 +748,7 @@
    "part": "firefox",
    "asked": "write two lines into the letter",
    "what": "the editor",
-   "says": "Shop: letter is Dear lanupigu / thank you",
+   "says": "Shop: letter is Dear ropedimu / thank you",
    "ok": true,
    "took": 1.0
   },
@@ -782,7 +782,7 @@
    "what": "the page",
    "says": "Shop: at the top",
    "ok": true,
-   "took": 0.8
+   "took": 0.7
   },
   {
    "part": "firefox",
@@ -790,7 +790,7 @@
    "what": "the page",
    "says": "Next: shown",
    "ok": true,
-   "took": 0.4
+   "took": 0.2
   },
   {
    "part": "firefox",
@@ -806,7 +806,7 @@
    "what": "the page",
    "says": "Shop: file is ticket.txt",
    "ok": true,
-   "took": 6.8
+   "took": 5.2
   },
   {
    "part": "firefox",
@@ -814,7 +814,7 @@
    "what": "the address field, in the same tab",
    "says": "Garden: shown",
    "ok": true,
-   "took": 2.1
+   "took": 1.4
   },
   {
    "part": "firefox",
@@ -822,7 +822,7 @@
    "what": "the window in front",
    "says": "not private",
    "ok": true,
-   "took": 3.6
+   "took": 3.0
   },
   {
    "part": "firefox",
@@ -830,7 +830,7 @@
    "what": "the page in the window in front",
    "says": "Office: pressed Order",
    "ok": true,
-   "took": 3.0
+   "took": 3.1
   },
   {
    "part": "firefox",
@@ -838,7 +838,7 @@
    "what": "the window in front",
    "says": "private",
    "ok": true,
-   "took": 10.2
+   "took": 10.3
   },
   {
    "part": "firefox",
@@ -846,7 +846,7 @@
    "what": "the page has come up",
    "says": "Office: pressed Order and Secret: shown and Tools: shown",
    "ok": true,
-   "took": 28.3
+   "took": 27.4
   },
   {
    "part": "firefox",
@@ -862,7 +862,7 @@
    "what": "the page beside the tools",
    "says": "Tools: pressed Order",
    "ok": true,
-   "took": 3.0
+   "took": 3.1
   },
   {
    "part": "firefox",
@@ -870,7 +870,7 @@
    "what": "the page has come up",
    "says": "Tools: pressed Order and Left: shown",
    "ok": true,
-   "took": 9.9
+   "took": 7.2
   },
   {
    "part": "firefox",
@@ -878,7 +878,7 @@
    "what": "the page",
    "says": "Right: shown",
    "ok": true,
-   "took": 0.1
+   "took": 0.2
   },
   {
    "part": "firefox",
@@ -894,7 +894,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 4.2
+   "took": 5.0
   },
   {
    "part": "fulldrive",
@@ -902,7 +902,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 3.1
+   "took": 4.3
   },
   {
    "part": "fulldrive",
@@ -910,7 +910,7 @@
    "what": "the list",
    "says": "milk",
    "ok": true,
-   "took": 0.2
+   "took": 0.3
   },
   {
    "part": "fulldrive",
@@ -918,7 +918,7 @@
    "what": "the list",
    "says": "milk, eggs",
    "ok": true,
-   "took": 6.2
+   "took": 6.5
   },
   {
    "part": "fulldrive",
@@ -926,7 +926,7 @@
    "what": "the list",
    "says": "milk, eggs, bread",
    "ok": true,
-   "took": 0.2
+   "took": 0.4
   },
   {
    "part": "halt",
@@ -934,7 +934,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 4.2
+   "took": 6.0
   },
   {
    "part": "halt",
@@ -942,7 +942,7 @@
    "what": "the download has begun",
    "says": "winget is at work on it",
    "ok": true,
-   "took": 6.3
+   "took": 7.4
   },
   {
    "part": "halt",
@@ -950,7 +950,7 @@
    "what": "the download",
    "says": "winget has ended",
    "ok": true,
-   "took": 1.6
+   "took": 2.0
   },
   {
    "part": "halt",
@@ -958,7 +958,7 @@
    "what": "LibreOffice",
    "says": "not installed",
    "ok": true,
-   "took": 61.7
+   "took": 62.3
   },
   {
    "part": "install",
@@ -966,7 +966,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 6.3
+   "took": 5.6
   },
   {
    "part": "install",
@@ -974,7 +974,7 @@
    "what": "Notepad++ before",
    "says": "not installed",
    "ok": true,
-   "took": 7.6
+   "took": 6.4
   },
   {
    "part": "install",
@@ -982,7 +982,7 @@
    "what": "Notepad++",
    "says": "not installed",
    "ok": true,
-   "took": 15.2
+   "took": 13.9
   },
   {
    "part": "install",
@@ -990,7 +990,7 @@
    "what": "Notepad++",
    "says": "Notepad++ (64-bit x64), version 8.9.9.1",
    "ok": true,
-   "took": 20.0
+   "took": 28.2
   },
   {
    "part": "later",
@@ -998,39 +998,39 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 4.1
+   "took": 6.0
   },
   {
    "part": "later",
-   "asked": "back up my documents to C:\\Users\\Public\\copies every day at 2:45 pm, No",
+   "asked": "back up my documents to C:\\Users\\Public\\copies every day at 3:51 pm, No",
    "what": "its scheduler",
    "says": "no task",
    "ok": true,
-   "took": 12.1
+   "took": 11.5
   },
   {
    "part": "later",
-   "asked": "back up my documents to C:\\Users\\Public\\copies every day at 2:45 pm",
+   "asked": "back up my documents to C:\\Users\\Public\\copies every day at 3:51 pm",
    "what": "its scheduler",
-   "says": "\\TerpPilot\\Backup 1 (98e2e6bc) next at 12/24/2026 14:45:00",
+   "says": "\\TerpPilot\\Backup 1 (98e2e6bc) next at 12/24/2026 15:51:00",
    "ok": true,
-   "took": 5.6
+   "took": 6.1
   },
   {
    "part": "later",
-   "asked": "back up my documents to C:\\Users\\Public\\copies every day at 2:45 pm",
+   "asked": "back up my documents to C:\\Users\\Public\\copies every day at 3:51 pm",
    "what": "the copy, made while TerpPilot was closed",
    "says": "the plan of today",
    "ok": true,
-   "took": 273.5
+   "took": 281.4
   },
   {
    "part": "later",
-   "asked": "back up my documents to C:\\Users\\Public\\copies every day at 2:45 pm",
+   "asked": "back up my documents to C:\\Users\\Public\\copies every day at 3:51 pm",
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 277.3
+   "took": 287.9
   },
   {
    "part": "later",
@@ -1038,7 +1038,7 @@
    "what": "its scheduler after the stop",
    "says": "no task",
    "ok": true,
-   "took": 3.9
+   "took": 4.6
   },
   {
    "part": "later",
@@ -1046,7 +1046,7 @@
    "what": "the copy",
    "says": "the plan of today",
    "ok": true,
-   "took": 10.1
+   "took": 11.8
   },
   {
    "part": "network",
@@ -1054,7 +1054,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.8
+   "took": 5.7
   },
   {
    "part": "network",
@@ -1062,7 +1062,7 @@
    "what": "the spare card",
    "says": "Disabled",
    "ok": true,
-   "took": 11.6
+   "took": 10.3
   },
   {
    "part": "network",
@@ -1070,7 +1070,7 @@
    "what": "the spare card",
    "says": "Up",
    "ok": true,
-   "took": 16.8
+   "took": 15.5
   },
   {
    "part": "notes",
@@ -1078,13 +1078,13 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.9
+   "took": 5.8
   },
   {
    "part": "notes",
    "asked": "(shows a notification)",
    "what": "its list of notifications",
-   "says": "Maya | The parcel is at tudidada",
+   "says": "Maya | The parcel is at bokamumo",
    "ok": true,
    "took": 0.3
   },
@@ -1092,7 +1092,7 @@
    "part": "notes",
    "asked": "read my Windows notifications",
    "what": "while the setting is off",
-   "says": "Maya | The parcel is at tudidada. TerpPilot did not tell it",
+   "says": "Maya | The parcel is at bokamumo. TerpPilot did not tell it",
    "ok": true,
    "took": 0.3
   },
@@ -1100,7 +1100,7 @@
    "part": "notes",
    "asked": "read my Windows notifications",
    "what": "while the setting is on",
-   "says": "Maya | The parcel is at tudidada. TerpPilot told it",
+   "says": "Maya | The parcel is at bokamumo. TerpPilot told it",
    "ok": true,
    "took": 0.3
   },
@@ -1110,7 +1110,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.1
+   "took": 4.5
   },
   {
    "part": "opera",
@@ -1118,7 +1118,7 @@
    "what": "version",
    "says": "142.0.6098.63",
    "ok": true,
-   "took": 0.7
+   "took": 0.5
   },
   {
    "part": "opera",
@@ -1134,7 +1134,7 @@
    "what": "the page",
    "says": "Shop: shown",
    "ok": true,
-   "took": 0.0
+   "took": 0.1
   },
   {
    "part": "opera",
@@ -1156,15 +1156,15 @@
    "part": "opera",
    "asked": "put the word into Your name",
    "what": "the field",
-   "says": "Shop: name is ferakebu",
+   "says": "Shop: name is pisemubo",
    "ok": true,
-   "took": 1.0
+   "took": 0.9
   },
   {
    "part": "opera",
    "asked": "write two lines into the letter",
    "what": "the editor",
-   "says": "Shop: letter is Dear ferakebu / thank you",
+   "says": "Shop: letter is Dear pisemubo / thank you",
    "ok": true,
    "took": 0.8
   },
@@ -1174,7 +1174,7 @@
    "what": "the drop-down",
    "says": "Shop: colour is blue",
    "ok": true,
-   "took": 0.6
+   "took": 0.5
   },
   {
    "part": "opera",
@@ -1182,7 +1182,7 @@
    "what": "the page",
    "says": "Shop: scrolled down",
    "ok": true,
-   "took": 0.7
+   "took": 0.6
   },
   {
    "part": "opera",
@@ -1198,7 +1198,7 @@
    "what": "the page",
    "says": "Shop: at the top",
    "ok": true,
-   "took": 0.7
+   "took": 0.6
   },
   {
    "part": "opera",
@@ -1214,7 +1214,7 @@
    "what": "the page",
    "says": "Shop: shown and Shop: shown",
    "ok": true,
-   "took": 0.2
+   "took": 0.1
   },
   {
    "part": "opera",
@@ -1222,7 +1222,7 @@
    "what": "the page",
    "says": "Shop: shown and Shop: file is ticket.txt",
    "ok": true,
-   "took": 2.1
+   "took": 1.5
   },
   {
    "part": "opera",
@@ -1230,7 +1230,7 @@
    "what": "the address field, in the same tab",
    "says": "Garden: shown",
    "ok": true,
-   "took": 1.0
+   "took": 0.9
   },
   {
    "part": "opera",
@@ -1238,7 +1238,7 @@
    "what": "the window in front",
    "says": "not private",
    "ok": true,
-   "took": 2.5
+   "took": 2.4
   },
   {
    "part": "opera",
@@ -1278,7 +1278,7 @@
    "what": "the page beside the tools",
    "says": "Tools: pressed Order",
    "ok": true,
-   "took": 2.9
+   "took": 2.8
   },
   {
    "part": "pdf",
@@ -1286,7 +1286,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.3
+   "took": 6.1
   },
   {
    "part": "pdf",
@@ -1294,7 +1294,7 @@
    "what": "the file",
    "says": "%PDF- 35829 bytes",
    "ok": true,
-   "took": 4.1
+   "took": 4.0
   },
   {
    "part": "printer",
@@ -1302,7 +1302,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 6.0
+   "took": 5.0
   },
   {
    "part": "printer",
@@ -1310,7 +1310,7 @@
    "what": "the print service",
    "says": "Stopped",
    "ok": true,
-   "took": 9.5
+   "took": 9.1
   },
   {
    "part": "printer",
@@ -1318,7 +1318,7 @@
    "what": "the print service",
    "says": "Running",
    "ok": true,
-   "took": 5.2
+   "took": 5.0
   },
   {
    "part": "quiet",
@@ -1326,7 +1326,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 6.0
+   "took": 5.5
   },
   {
    "part": "quiet",
@@ -1334,7 +1334,7 @@
    "what": "Do Not Disturb before",
    "says": "off",
    "ok": true,
-   "took": 0.8
+   "took": 0.5
   },
   {
    "part": "quiet",
@@ -1342,7 +1342,7 @@
    "what": "Do Not Disturb while live",
    "says": "priority only",
    "ok": true,
-   "took": 4.8
+   "took": 6.2
   },
   {
    "part": "quiet",
@@ -1350,7 +1350,7 @@
    "what": "Do Not Disturb afterwards",
    "says": "off",
    "ok": true,
-   "took": 7.7
+   "took": 7.0
   },
   {
    "part": "remove",
@@ -1358,7 +1358,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 4.3
+   "took": 5.8
   },
   {
    "part": "remove",
@@ -1366,7 +1366,7 @@
    "what": "Notepad++ before",
    "says": "Notepad++ (64-bit x64), version 8.9.9.1",
    "ok": true,
-   "took": 0.4
+   "took": 0.8
   },
   {
    "part": "remove",
@@ -1374,7 +1374,7 @@
    "what": "Notepad++",
    "says": "Notepad++ (64-bit x64), version 8.9.9.1",
    "ok": true,
-   "took": 10.4
+   "took": 11.3
   },
   {
    "part": "remove",
@@ -1382,7 +1382,7 @@
    "what": "Notepad++",
    "says": "not installed",
    "ok": true,
-   "took": 6.0
+   "took": 8.4
   },
   {
    "part": "terminal",
@@ -1390,7 +1390,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.0
+   "took": 4.8
   },
   {
    "part": "terminal",
@@ -1406,7 +1406,7 @@
    "what": "the folder",
    "says": "the folder is there",
    "ok": true,
-   "took": 3.5
+   "took": 3.4
   },
   {
    "part": "update",
@@ -1430,7 +1430,7 @@
    "what": "Notepad++",
    "says": "still Notepad++ (64-bit x64), version 8.9.7",
    "ok": true,
-   "took": 11.7
+   "took": 12.9
   },
   {
    "part": "update",
@@ -1438,7 +1438,7 @@
    "what": "Notepad++",
    "says": "now Notepad++ (64-bit x64), version 8.9.9.1",
    "ok": true,
-   "took": 12.6
+   "took": 14.5
   },
   {
    "part": "updates",
@@ -1446,7 +1446,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.9
+   "took": 5.8
   },
   {
    "part": "updates",
@@ -1454,7 +1454,7 @@
    "what": "the update service",
    "says": "Stopped, Disabled",
    "ok": true,
-   "took": 9.2
+   "took": 9.1
   },
   {
    "part": "updates",
@@ -1476,7 +1476,7 @@
    "part": "updates",
    "asked": "windows update fails",
    "what": "the broken download",
-   "says": "in Download.old-20261224-144110",
+   "says": "in Download.old-20261224-154643",
    "ok": true,
    "took": 10.4
   },
@@ -1486,7 +1486,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.5
+   "took": 5.3
   },
   {
    "part": "vivaldi",
@@ -1502,7 +1502,7 @@
    "what": "the page",
    "says": "Notes: shown",
    "ok": true,
-   "took": 0.7
+   "took": 0.6
   },
   {
    "part": "vivaldi",
@@ -1532,15 +1532,15 @@
    "part": "vivaldi",
    "asked": "put the word into Your name",
    "what": "the field",
-   "says": "Shop: name is nonomore",
+   "says": "Shop: name is siropanu",
    "ok": true,
-   "took": 0.8
+   "took": 0.7
   },
   {
    "part": "vivaldi",
    "asked": "write two lines into the letter",
    "what": "the editor",
-   "says": "Shop: letter is Dear nonomore / thank you",
+   "says": "Shop: letter is Dear siropanu / thank you",
    "ok": true,
    "took": 0.9
   },
@@ -1550,7 +1550,7 @@
    "what": "the drop-down",
    "says": "Shop: colour is blue",
    "ok": true,
-   "took": 0.7
+   "took": 0.6
   },
   {
    "part": "vivaldi",
@@ -1558,7 +1558,7 @@
    "what": "the page",
    "says": "Shop: scrolled down",
    "ok": true,
-   "took": 0.7
+   "took": 0.6
   },
   {
    "part": "vivaldi",
@@ -1598,7 +1598,7 @@
    "what": "the page",
    "says": "Shop: file is ticket.txt",
    "ok": true,
-   "took": 1.3
+   "took": 1.2
   },
   {
    "part": "vivaldi",
@@ -1606,7 +1606,7 @@
    "what": "the address field, in the same tab",
    "says": "Garden: shown",
    "ok": true,
-   "took": 1.7
+   "took": 1.6
   },
   {
    "part": "vivaldi",
@@ -1614,7 +1614,7 @@
    "what": "the window in front",
    "says": "not private",
    "ok": true,
-   "took": 3.3
+   "took": 3.1
   },
   {
    "part": "vivaldi",
@@ -1622,7 +1622,7 @@
    "what": "the page in the window in front",
    "says": "Office: pressed Order",
    "ok": true,
-   "took": 3.0
+   "took": 2.9
   },
   {
    "part": "vivaldi",
@@ -1630,7 +1630,7 @@
    "what": "the window in front",
    "says": "private",
    "ok": true,
-   "took": 11.2
+   "took": 11.1
   },
   {
    "part": "vivaldi",
@@ -1638,7 +1638,7 @@
    "what": "the page has come up",
    "says": "Office: pressed Order and Secret: shown and Secret: shown and Tools: shown and Tools: shown",
    "ok": true,
-   "took": 20.1
+   "took": 19.5
   },
   {
    "part": "vivaldi",
@@ -1646,7 +1646,7 @@
    "what": "what it read",
    "says": "the word of tools",
    "ok": true,
-   "took": 0.1
+   "took": 0.2
   },
   {
    "part": "vivaldi",
@@ -1662,7 +1662,7 @@
    "what": "TerpPilot's own rights",
    "says": "it could only be started as administrator here",
    "ok": true,
-   "took": 5.9
+   "took": 4.2
   },
   {
    "part": "vscode",
@@ -1670,15 +1670,15 @@
    "what": "VS Code",
    "says": "Microsoft Visual Studio Code (User), version 1.151.1",
    "ok": true,
-   "took": 0.8
+   "took": 0.5
   },
   {
    "part": "vscode",
    "asked": "write the word at the end and save",
    "what": "the file",
-   "says": "first line / / kebibaki",
+   "says": "first line / / pepugupe",
    "ok": true,
-   "took": 5.4
+   "took": 3.4
   }
  ]
 }
