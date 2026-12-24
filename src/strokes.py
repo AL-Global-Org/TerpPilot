@@ -826,7 +826,7 @@ This time it goes onto a white page in Paint, not onto the screen: white means b
 INTO = re.compile(r"\b(?:in|on|into|onto|inside|with|using)(?: of)? (?:the |my )?(?:ms |microsoft )?paint\b(?! ?brush)", re.I)
 OPENS = re.compile(r"\b(?:open|start|launch|run|pull up|bring up|get)(?: up)?(?: me)? (?:the |my )?(?:ms |microsoft )?paint\b(?! ?brush)", re.I)
 OVER = re.compile(r"\b(?:on|over|across) (?:the|my) (?:screen|desktop)\b", re.I)
-UNDO = 0xE12B                                                           # Edit, Undo, by Paint's own number
+UNDO, REDO = 0xE12B, 0xE12C                                             # Edit, Undo and Redo, by Paint's own numbers
 
 
 def sheet_of(image, box):
@@ -902,7 +902,7 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
     def __init__(self, host):
         self.host, self.halt, self.drew = host, False, ""
         self.writing, self.closed = None, False         # set to end what the model is writing for a drawing in Paint
-        self.pages = []                         # the last drawings in Paint: the window, how many pastes, where its page is, and how it looked before and after
+        self.pages = []                         # the last drawings in Paint: the window, how many pastes, where its page is, how it looked before and after, and the ink if he may have drawn there too meanwhile
         self.mine = []                          # the last drawings: which window, what they are called on the board, and where they were put
         self.last = None                        # the last diagram: what was asked, its script and its title
         threading.Thread(target=self.warm, daemon=True).start()
@@ -1217,7 +1217,9 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
             self.quiet()                        # whatever ended it, nobody reads on
             if drawn:                           # also when he said stop: what is there can still be taken back
                 self.let_go(window)
-                self.pages = self.pages[-9:] + [(window, drawn, page, first, self.still(h, page))]
+                last = self.still(h, page)
+                among = ours if home and self.other(last, first, page, but=ours) > 40 else None            # he may have drawn too, in between
+                self.pages = self.pages[-9:] + [(window, drawn, page, first, last, among)]
         if not (home or bare):
             self.unpaint(len(self.pages) - 1)
             raise Trouble("Paint did not put my drawing in the empty place, so I took it back")
@@ -1255,14 +1257,20 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
         while same < 3 and time.perf_counter() < end:
             time.sleep(.06)
             now = picture(h)[0]
-            last, same = now, 0 if self.other(now, last, page) else same + 1
+            last, same = now, 0 if self.other(now, last, page, 3) else same + 1
         return last
 
     @staticmethod
-    def other(a, b, page):
-        """How many pixels of the page differ between these two looks at the window."""
+    def other(a, b, page, least=60, but=None):
+        """How many pixels of the page differ by more than `least` between these two looks at the window. but: not where this ink is, nor right beside it."""
+        from PIL import Image, ImageFilter
         x0, y0, x1, y1 = page
-        return np.count_nonzero(np.abs(a[y0:y1, x0:x1].astype(np.int16) - b[y0:y1, x0:x1]).max(2) > 60) if a.shape == b.shape else 1e9
+        if a.shape != b.shape:
+            return 1e9
+        differs = np.abs(a[y0:y1, x0:x1].astype(np.int16) - b[y0:y1, x0:x1]).max(2) > least
+        if but is not None:
+            differs[:but.shape[0], :but.shape[1]] &= np.asarray(Image.fromarray(but).filter(ImageFilter.MaxFilter(9))) == 0
+        return np.count_nonzero(differs)
 
     @staticmethod
     def shown(png, page, much):
@@ -1273,19 +1281,28 @@ Dragging never touches his own mouse. Add "real":true only if he says to use his
 
     def unpaint(self, n):
         """Takes the last drawing off the page in Paint. Only if nothing was done there since: Paint takes its steps back in order, and his own come first."""
-        window, steps, page, first, last = self.pages[n]
+        window, steps, page, first, last, among = self.pages[n]
         h = window.at["window_id"]
         if not u.IsWindow(w.HWND(h)):
             self.pages.pop(n)
             raise Trouble("the Paint window I drew in is closed")
-        if self.other(picture(h)[0], last, page) > 40:
-            raise Trouble("the page in Paint has changed since I drew on it, so I left it alone; ctrl Z in Paint goes back step by step")
-        for _ in range(steps):
+        changed = "the page in Paint has changed since I drew on it, so I left it alone; ctrl Z in Paint goes back step by step"
+        if not u.IsWindowEnabled(w.HWND(h)):
+            raise Trouble("Paint is asking something right now; that has to be answered first")
+        if self.other(picture(h)[0], last, page, 3):            # nothing moves on a page by itself, so the faintest dot is his
+            raise Trouble(changed)
+        for step in range(steps):
             before = picture(h)[0]
             u.PostMessageW(w.HWND(h), 0x111, UNDO, 0)
             end = time.perf_counter() + 2
             while self.other(now := picture(h)[0], before, page) <= 40 and time.perf_counter() < end:
                 time.sleep(.03)
+            if not step and not self.other(now, before, page, 3) or among is not None and self.other(now, before, page, but=among) > 40:
+                u.PostMessageW(w.HWND(h), 0x111, REDO, 0)       # that was his: on a part of the page that does not show, or drawn between two steps of mine
+                if not step:
+                    raise Trouble(changed)
+                self.pages.pop(n)
+                raise Trouble("he drew there too while I was drawing, so I took back only what I drew after that")
         self.pages.pop(n)
         if self.other(now, first, page) > 40:
             raise Trouble("Paint did not take all of my drawing back")

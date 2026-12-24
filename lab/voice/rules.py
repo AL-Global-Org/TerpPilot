@@ -261,6 +261,39 @@ def nothing_on_the_page_is_drawn_over():
     with Paint() as p:
         def ask(text, feed): p.does(art((0, 0, 880, 300, 90))); feed(CAT)
         p.mind.ask = ask; said = p.tries("paint", p.window, "a cat"); return not said and (p.page[:300] == p.past[1][:300]).all() and (p.page[300:] < 200).any() and not p.tries("unpaint", 0) and len(p.past) == 1 and (p.page[:300, :880] == 90).all()
+def it_lands_where_it_was_meant_to():
+    """He scrolls while it draws: then it stops. Paint enlarges what is pasted: with a picture on the page it is taken back, on an empty page it may stay. Enlarged or made smaller by him, all is well."""
+    sky = art((0, 0, 1500, 200, (200, 120, 40)), (0, 700, 1500, 1200, 60))
+    with Paint(sky, at=(0, 0), size=(1500, 1200)) as p:
+        was = p.page.copy(); lay = p.pen.lay
+        def scrolls(*a): p.scroll = (0, 400) if p.past else (0, 0); return lay(*a)
+        p.pen.lay = scrolls; said = p.tries("paint", p.window, "a cat")
+        if not said or p.sent != [0xE125]: return False
+        was = p.page.copy()
+        if not p.tries("unpaint", 0) or (p.page != was).any(): return False         # it can no longer tell whose step would go
+    with Paint(art((0, 350, 900, 600, 60)), sized=2) as p:
+        was = p.page.copy(); said = p.tries("paint", p.window, shapes=RING)
+        if not said or (p.page != was).any(): return False
+    for zoom, size in ((2, (1500, 1200)), (1.25, (800, 500)), (.5, (1800, 1200))):
+        with Paint(art((0, 0, size[0], 130, 60)), at=(0, 0) if zoom == 2 else (30, 20), size=size, zoom=zoom) as p:
+            if p.tries("paint", p.window, "a cat") or len(p.past) != 2 or (p.page[:130] != 60).any() or p.tries("unpaint", 0) or (p.page[130:] != 255).any(): return False
+    with Paint(sized=2) as p: return not p.tries("paint", p.window, shapes=RING) and len(p.past) == 1 and not p.tries("unpaint", 0) and (p.page == 255).all()
+def undo_in_paint_spares_what_he_did_since():
+    """Paint takes steps back in order, so one of his since then goes first, however faint, small or far down the page."""
+    def after(his, **k):
+        with Paint(**k) as p:
+            if p.tries("paint", p.window, "a cat"): return False
+            his(p); mine, page = len(p.past), p.page.copy(); said = p.tries("unpaint", 0); return said, len(p.past) - mine, (p.page == page).all(), (p.page == 255).all()
+    big = dict(at=(0, 0), size=(1500, 1200))
+    left = [after(his, **k) for his, k in ((lambda p: p.does(art((20, 20, 60, 23, 220))), {}), (lambda p: p.does(art((20, 20, 22, 22, 0))), {}), (lambda p: p.does(art((20, 1000, 90, 1020, 0))), big))]
+    def between(p):                             # he draws after the first step of the drawing
+        lay = p.pen.lay
+        def slips(*a):
+            if len(p.past) == 1: p.does(art((20, 20, 80, 40, 0)))
+            return lay(*a)
+        p.pen.lay = slips
+    with Paint() as p: between(p); among = p.tries("paint", p.window, "a cat"), bool(p.tries("unpaint", 0)), len(p.past), (p.page[20:40, 20:80] == 0).all()
+    return all(x and x[0] and x[1] == 0 and x[2] for x in left) and after(lambda p: None) == (None, -2, False, True) and among == (None, True, 2, True)
 def his_clipboard_waits_until_paint_has_taken_it():
     """Paint may be slow, and other things move in its window: his own things must not be back on the clipboard before it pastes. After an error or a stop they are back all the same."""
     import strokes
@@ -608,7 +641,7 @@ def half_a_second_version_replaces_nothing():       # "No wait. Make that 4." on
             and words.caught_up(clean("actually make it 6"), clean("actually make it"))[1] is False and words.caught_up(clean("what is 40 sounds 12"), clean("what is 47 times 12"))[1])
 
 bad = 0
-TESTS = (closed_is_proof, drawings_meant_for_paint, a_tree_is_a_tree, shapes_on_paper, undo_goes_where_the_drawing_is, the_page_ends_where_paint_ends_it, nothing_on_the_page_is_drawn_over, his_clipboard_waits_until_paint_has_taken_it, only_into_paint_itself, stopping_a_drawing_lets_the_model_go, an_old_drawing_never_reaches_a_new_one, a_folder_without_being_told_so, no_and_then_something_else, a_no_ends_the_request, opens_folders_and_asks_for_programs, the_folder_with_that_very_name, proof_in_ordinary_windows, that_file_is_not_the_file_menu, two_things, the_rest_is_still_to_come, press_is_an_order, thinks_then_draws, said_like_news_but_meant_as_a_change, half_a_second_version_replaces_nothing, advice_goes_to_the_thinker, a_fact_for_the_voice_never_waits, half_a_sentence_corrects_nothing, on_hold_nothing_is_a_request, hold_on_while_it_works_is_no_hold, quiet_still_works_and_shows, yes_counts_while_quiet, dictation_types_and_ends, no_dictation_into_a_terminal, heard_twice_but_said_once, misheard_search_is_done_again, chatter_before_it_as_a_phrase_of_its_own, chatter_in_front, misheard_words_are_put_right, brain_starts_over_with_the_right_words, scrolling_ends_when_told, missed_request_still_runs, answered_instead_of_passed_on, odd_spacing_loses_no_words, still_talking_is_left_alone, passed_on_in_time_runs_once, order_after_a_remark, chat_is_left_alone, missed_answer_is_not_a_request, yes_to_another_question, right_question, button_that_changed_is_left_alone, quick_press_lands_on_the_button, quick_press_follows_a_button_that_moved, quick_press_drops_a_button_that_changed, quick_press_drops_when_something_lies_over_it, end_of_a_done_request_is_no_request, quick_press_drops_when_the_tab_changed, quick_press_obeys_stop, short_command_runs_before_the_voice_passes_it_on, passed_on_while_it_is_being_tried, not_for_here_goes_the_usual_way, same_short_command_twice, he_was_not_done_yet, short_command_and_then_some, heard_here_first, heard_here_and_a_bit_differently, heard_here_and_then_some, heard_here_twice, heard_here_in_the_middle_of_a_sentence, heard_here_behind_a_longer_request, heard_here_but_not_for_here, heard_here_while_the_voice_talks, heard_here_stops_at_once, two_spellings_of_a_number, long_order_starts_before_the_voice_passes_it_on, long_order_waits_while_he_goes_on, voice_was_faster_with_a_long_order, remark_after_the_deed, reacting_to_an_event_never_waits, complaint_is_not_a_request, heard_here_is_no_yes, complaint_is_written_down, late_goodbye_spares_the_next_call, deaf_call_starts_over, once, twice_if_said_twice, nothing_said, goes_on, late_word, stop_in_same_breath, stop_after_a_pause, yes_in_an_open_turn, leftover_of_a_yes, old_request_again, silent_voice_is_told_again, not_told_twice, yes_after, yes_before, yes_overlapping, voice_cannot_say_yes, unclear, no, stop, stop_when_idle, freezes, frozen_then_stopped, terminal_needs_a_yes)
+TESTS = (closed_is_proof, drawings_meant_for_paint, a_tree_is_a_tree, shapes_on_paper, undo_goes_where_the_drawing_is, the_page_ends_where_paint_ends_it, nothing_on_the_page_is_drawn_over, it_lands_where_it_was_meant_to, undo_in_paint_spares_what_he_did_since, his_clipboard_waits_until_paint_has_taken_it, only_into_paint_itself, stopping_a_drawing_lets_the_model_go, an_old_drawing_never_reaches_a_new_one, a_folder_without_being_told_so, no_and_then_something_else, a_no_ends_the_request, opens_folders_and_asks_for_programs, the_folder_with_that_very_name, proof_in_ordinary_windows, that_file_is_not_the_file_menu, two_things, the_rest_is_still_to_come, press_is_an_order, thinks_then_draws, said_like_news_but_meant_as_a_change, half_a_second_version_replaces_nothing, advice_goes_to_the_thinker, a_fact_for_the_voice_never_waits, half_a_sentence_corrects_nothing, on_hold_nothing_is_a_request, hold_on_while_it_works_is_no_hold, quiet_still_works_and_shows, yes_counts_while_quiet, dictation_types_and_ends, no_dictation_into_a_terminal, heard_twice_but_said_once, misheard_search_is_done_again, chatter_before_it_as_a_phrase_of_its_own, chatter_in_front, misheard_words_are_put_right, brain_starts_over_with_the_right_words, scrolling_ends_when_told, missed_request_still_runs, answered_instead_of_passed_on, odd_spacing_loses_no_words, still_talking_is_left_alone, passed_on_in_time_runs_once, order_after_a_remark, chat_is_left_alone, missed_answer_is_not_a_request, yes_to_another_question, right_question, button_that_changed_is_left_alone, quick_press_lands_on_the_button, quick_press_follows_a_button_that_moved, quick_press_drops_a_button_that_changed, quick_press_drops_when_something_lies_over_it, end_of_a_done_request_is_no_request, quick_press_drops_when_the_tab_changed, quick_press_obeys_stop, short_command_runs_before_the_voice_passes_it_on, passed_on_while_it_is_being_tried, not_for_here_goes_the_usual_way, same_short_command_twice, he_was_not_done_yet, short_command_and_then_some, heard_here_first, heard_here_and_a_bit_differently, heard_here_and_then_some, heard_here_twice, heard_here_in_the_middle_of_a_sentence, heard_here_behind_a_longer_request, heard_here_but_not_for_here, heard_here_while_the_voice_talks, heard_here_stops_at_once, two_spellings_of_a_number, long_order_starts_before_the_voice_passes_it_on, long_order_waits_while_he_goes_on, voice_was_faster_with_a_long_order, remark_after_the_deed, reacting_to_an_event_never_waits, complaint_is_not_a_request, heard_here_is_no_yes, complaint_is_written_down, late_goodbye_spares_the_next_call, deaf_call_starts_over, once, twice_if_said_twice, nothing_said, goes_on, late_word, stop_in_same_breath, stop_after_a_pause, yes_in_an_open_turn, leftover_of_a_yes, old_request_again, silent_voice_is_told_again, not_told_twice, yes_after, yes_before, yes_overlapping, voice_cannot_say_yes, unclear, no, stop, stop_when_idle, freezes, frozen_then_stopped, terminal_needs_a_yes)
 for f in TESTS:
     ok = f(); bad += not ok; print("PASS" if ok else "FAIL", f.__name__)
 print(f"{len(TESTS) - bad}/{len(TESTS)}"); sys.exit(bool(bad))
