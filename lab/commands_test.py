@@ -31,6 +31,7 @@ class Desktop:
     def elsewhere(self, pick, here=None): t = pick([tab(90, "r/windows : r/windows")]); return (2, t) if t else None
 
 
+TUBE = "https://www.youtube.com/results?search_query="
 # what he says: what is pressed, by its id, or what is done
 AT_ONCE = {"Go to home.": ("click", 1), "Can you go home for me?": ("click", 1), "open my notifications": ("click", 3), "check my DMs": ("click", 4), "Click the For You tab.": ("click", 6), "go to my profile": ("click", 11),
            "Open the YouTube tab.": ("tab", 21), "switch to hacker news": ("tab", 22), "open gmail": ("tab", 23), "next tab": ("tab", 21), "previous tab": ("tab", 23), "go to reddit": ("far tab", 90),
@@ -41,7 +42,8 @@ AT_ONCE = {"Go to home.": ("click", 1), "Can you go home for me?": ("click", 1),
            "Search in the search box for salt and pepper.": ("search", "salt and pepper"), "Search for rainy piano in the search bar.": ("search", "rainy piano"), "Can you search um rainy piano in the search bar?": ("search", "rainy piano"),
            "search in the search bar rainy piano": ("search", "rainy piano"), "search the search bar for rainy piano": ("search", "rainy piano"),
            'Search "search bar for YouTube"': ("search", "search bar for YouTube"), 'Search for "search and open files".': ("search", "search and open files"), "Can you search for \u201cC++ or not\u201d in the search bar?": ("search", "C++ or not"),
-           'search for "rainy" piano': ("search", "rainy piano"), "Go to the, um, go to the YouTube tab.": ("tab", 21)}
+           'search for "rainy" piano': ("search", "rainy piano"), 'Search for cats on "YouTube"': ("site", TUBE + "cats"), 'Search "YouTube" for "cats and open boxes"': ("site", TUBE + "cats+and+open+boxes"), 'search for "cats" on "YouTube"': ("site", TUBE + "cats"), 'Search for "cats on YouTube"': ("search", "cats on YouTube"),
+           "Go to the, um, go to the YouTube tab.": ("tab", 21)}
 # these need somebody who understands them, or a yes
 FOR_THE_BRAIN = ["like", "click like", "open Twitter for me and search for cats", "What's on my home page?", "I'm going home", "show me a joke", "delete the post", "how do I go back in time", "go to bed", "open the sales report",
                  "search in the search box for some...", "search the search bar", "volume", "yes", "no", "close it", "read the first post", "what does the first headline say"]
@@ -64,7 +66,7 @@ NO_GOODBYE = ["turn it off", "say goodbye to Sam for me", "shut down the PC", "t
 def does(text):
     r = reflex.find(text, Page(), desktop=Desktop())
     v = r and r.value
-    return r and (r.kind, v.get("id", v.get("to", v.get("act"))) if isinstance(v, dict) else v[1] if r.kind in ("far tab", "search") else v[0] if r.kind == "roll" else v)
+    return r and (r.kind, v.get("id", v.get("to", v.get("act"))) if isinstance(v, dict) else v[1] if r.kind in ("far tab", "search", "site") else v[0] if r.kind == "roll" else v)
 
 
 bad = [(t, does(t), "should be", w) for t, w in AT_ONCE.items() if does(t) != w]

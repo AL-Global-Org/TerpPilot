@@ -469,10 +469,12 @@ def far_from(site, page, desktop):
 
 
 def held(text):
-    """The first words in quotes, taken out and kept as they are: what is to be found is no order, whatever it says."""
-    m = QUOTED.search(text)
-    exact = m and " ".join(m[0][1:-1].split())
-    return (f"{text[:m.start()]} {HELD} {text[m.end():]}", exact) if exact else (text, None)
+    """The first words in quotes, taken out and kept as they are: what is to be found is no order, whatever it says. A site named as the place to search is no such thing."""
+    for m in QUOTED.finditer(text):
+        exact, before, after = " ".join(m[0][1:-1].split()), text[:m.start()], text[m.end():]
+        if exact and not (re.fullmatch(WHERE, exact.casefold()) and (re.search(r"\bon\s*$", before, re.I) or re.match(r"\s*for\b", after, re.I))):
+            return f"{before} {HELD} {after}", exact
+    return text, None
 
 
 def hunt(text, page, look, tabs, recent, desktop):
