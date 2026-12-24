@@ -8,7 +8,7 @@ import queue, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
-import app, dictate, ears, gaming, pilot, narrate, reflex, rest, speech, system, tongue, redpen, undo, words
+import app, dictate, ears, gaming, pilot, narrate, reflex, rest, speech, system, tongue, redpen, undo, when, words
 
 import gamefeed
 n, bad = 0, []
@@ -44,6 +44,9 @@ for c, d in tongue.ALL.items():
     ok(f"{c}: numbers from 0 to 20 are needed", len(d["numbers"]["words"]) == 21)
     for english, line in d["says"].items(): ok(f"{c}.says: {line!r} needs {english.count('{}')} times {{}}", line.count("{}") == english.count("{}"))
     tongue.use(c)
+    ok(f"{c}.wants: a list is missing", {"routine", "watch", "schedule"} <= set(d.get("wants", ())))
+    for kind in set(d.get("wants", ())) - {"not"}:
+        for said in [p for x in d["wants"][kind] for p in tongue.spread(x)]: ok(f"{c}.wants: {said!r} does not find itself", tongue.wants(kind, said.replace("{n}", "7").replace("...", " x ").replace("*", "a")))
     for english, patterns in d["do"].items():                               # every way of saying it, through to what is done
         want = english.format(**FILL)
         ok(f"{c}: nothing happens for {want!r}", known(want) or numbered(want))
@@ -127,7 +130,66 @@ for c, some in dict(de="Nein, stopp!|Nein, nein, hör auf|Warte, stopp|Nein. Sto
 for c, some in dict(de="Nein|nicht aufhören|Nein, nicht aufhören|Morgen, stopp", es="No para|no pares|No basta|No, para mañana", fr="n'arrête pas|Non, n'arrête pas", pt="Não para|Não pare|Não esquece|Não cancela", it="non fermarti|Non basta").items():
     tongue.use(c)
     for said in some.split("|"): ok(f"{c}: {said!r} stops", not words.is_stop(said) and words.called_off(said, "job") is None)
+# the same behind an "oh" or "äh", and more than once
+for c, some in dict(de="Oh nein, stopp!|Äh, stopp|Äh stopp|Ach, vergiss es.|Oh Gott, hör auf!|Moment, stopp!|Stopp stopp stopp!|Hör sofort auf.", es="¡Ay no, para!|Ay, para.|Eh, no, cancela.|Un momento, para.|¡Para para para!|¿Puedes parar?", fr="Oh non, arrête !|Euh, stop.|Mince, arrête ça !|Tu peux arrêter ?|Arrête tout de suite.",
+                    pt="Ai não, para!|Ah, esquece.|Meu Deus, para!|Para para para!|Pare com isso.", it="Oh no, fermati!|Ehm, stop.|Oddio, ferma!|Puoi fermarti?|Ferma ferma!").items():
+    tongue.use(c)
+    for said in some.split("|"): ok(f"{c}: {said!r} does not stop", words.is_stop(said) and words.called_off(said, "job") == "")
+for c, some in dict(de="Oh nein|Äh, stopp die Musik|Oh nein, nicht aufhören|Äh, das andere", es="Ay no para|Ay, para la música|Ay no, para Ana|Un momento", fr="Euh, n'arrête pas|Euh, arrête la musique|Un instant", pt="Ai não para|Ai, para a música|É para a Ana", it="Ehm, non fermarti|Eh, ferma la musica|Un attimo").items():
+    tongue.use(c)
+    for said in some.split("|"): ok(f"{c}: {said!r} stops", not words.is_stop(said) and words.called_off(said, "job") is None)
+# "ja, warum nicht" has a no in it and is a yes. Alone it is asked once more
+for c, some in dict(de=("Ja, warum nicht.|Ja klar, warum nicht?|Ja, kein Problem.", "Klar, warum nicht.|Warum nicht?|Kein Problem.|Ja? Warum nicht.|Bist du sicher?", "Nein, kein Problem.|Lass es, kein Problem.|Warum nicht? Nein!"), es=("Sí, por qué no.|Sí, ¿por qué no?|Claro que sí, cómo no.|Sí, sin problema.", "Claro, por qué no.|¿Por qué no?|No hay problema.|¿Estás seguro?", "No, no hay problema.|Déjalo, no hay problema."),
+                    fr=("Oui, pourquoi pas.|Oui, pourquoi pas ?|Oui, pas de souci.", "Bien sûr, pourquoi pas.|Pourquoi pas ?|Pas de problème.|Tu es sûr ?", "Non, pas de problème.|Laisse, pas de souci."), pt=("Sim, por que não.|Sim, por que não?|Sim, sem problema.", "Claro, por que não.|Por que não?|Não tem problema.|Tem certeza?", "Não, sem problema.|Deixa, não tem problema."),
+                    it=("Sì, perché no.|Sì, perché no?|Sì, nessun problema.", "Certo, perché no.|Perché no?|Nessun problema.|Sei sicuro?", "No, nessun problema.|Lascia, nessun problema.")).items():
+    tongue.use(c)
+    for some, want in zip(some, (True, None, False)):
+        for t in some.split("|"): ok(f"{c}: the answer {t!r} is {words.verdict(t)}, should be {want}", words.verdict(t) is want and (want is not True or words.only_answer(t)))
+# a no that goes on with something else, and one that is only a no
+for c, (some, none) in dict(de=("Nein, das andere.|Nein, an Anna.|Nein, öffne nur den Ordner.|Nein, ich meinte die andere.|Nein, nicht die, die andere.", "Nein.|Nein, danke.|Nein, lass es.|Nein, ich telefoniere gerade.|Nein, das ist falsch.|Nein, später.|Nein, einen Moment."), es=("No, el otro.|No, para Ana.|No, abre solo la carpeta.|No, quise decir la otra.", "No, gracias.|No, déjalo.|No, estoy al teléfono.|No, más tarde.|No, un momento."),
+                            fr=("Non, l'autre.|Non, à Anna.|Non, ouvre juste le dossier.|Non, celui de vendredi.", "Non merci.|Non, laisse.|Non, je suis au téléphone.|Non, pas celui-là.|Non, c'est bon."), pt=("Não, o outro.|Não, para a Ana.|Não, abre só a pasta.|Não, eu quis dizer o outro.", "Não, obrigado.|Não, deixa.|Não, estou no telefone.|Não, esse não."),
+                            it=("No, l'altro.|No, ad Anna.|No, apri solo la cartella.|No, intendevo l'altro.", "No, grazie.|No, lascia stare.|No, sono al telefono.|No, non quello.|No, va bene così.")).items():
+    tongue.use(c)
+    for t in some.split("|"): ok(f"{c}: what stands behind the no in {t!r} is lost", words.instead(t))
+    for t in none.split("|"): ok(f"{c}: {t!r} is only a no", not words.instead(t))
 tongue.use("de"); ok("what stands behind it is his next request", words.called_off("Nein, stopp! Mach das Fenster zu", "job") == "Mach das Fenster zu")
+
+# its name in front of a stop or behind it, however he calls and however the ears write it. In English too the stop of the others counts
+for c in ("en", *tongue.ALL):
+    tongue.use(c)
+    for x in tongue.ALL.get(c, tongue.ALL["de"])["stop"]:
+        for call in ("Hey TerpPilot, ", "Hey TerpPilot ", "TerpPilot, ", "TerpPilot ", "Terp Pilot, ", "Terp-Pilot, ", "Hey Terp ", "Okay TerpPilot, ", "OK, TerpPilot! ", "Hallo TerpPilot, ", "Oye TerpPilot, ", "Dis TerpPilot, ", "Ei TerpPilot, ", "Ehi TerpPilot, "):
+            ok(f"{c}: {call + x!r} does not stop", words.is_stop(f"{call}{x}!") and words.called_off(call + x, "job") == "")
+        ok(f"{c}: {x!r} with the name behind it does not stop", words.is_stop(f"{x}, TerpPilot!") and words.is_stop(f"{x} TerpPilot"))
+        ok(f"{c}: {x!r} with the name does not end what rings and what scrolls", when.answer(f"Hey TerpPilot, {x}!") == 0 and words.is_enough(f"Hey TerpPilot, {x}!"))
+for c, some in dict(de="Nein TerpPilot, stopp!|TerpPilot, nein, stopp!|Hey TerpPilot, bitte stopp|Stopp, bitte, TerpPilot|Hör bitte auf|TerpPilot, hör jetzt bitte auf|Brich das bitte ab", es="¡Hey TerpPilot, para!|No TerpPilot para|TerpPilot, por favor, para|¡TerpPilot, para, para!", fr="Non, TerpPilot, arrête !|TerpPilot, s'il te plaît, arrête",
+                    pt="Não TerpPilot, para|TerpPilot, para agora", it="No, TerpPilot, fermati|TerpPilot, per favore, basta").items():
+    tongue.use(c)
+    for said in some.split("|"): ok(f"{c}: {said!r} does not stop", words.is_stop(said) and words.called_off(said, "job") == "")
+for c, some in dict(de="Hey TerpPilot|Hör nicht auf|TerpPilot, nicht aufhören|Das macht TerpPilot halt|TerpPilot, stopp die Musik|Schließ TerpPilot", es="TerpPilot, no pares|TerpPilot, no para|TerpPilot, para el vídeo|Un mensaje para TerpPilot", fr="TerpPilot, n'arrête pas|TerpPilot, arrête la musique",
+                    pt="TerpPilot, não para|TerpPilot, para o vídeo", it="TerpPilot, non fermarti|TerpPilot, ferma la musica", en="Hey TerpPilot|TerpPilot, don't stop|TerpPilot, stop the music").items():
+    tongue.use(c)
+    for said in some.split("|"): ok(f"{c}: {said!r} stops", not words.is_stop(said) and words.called_off(said, "job") is None)
+tongue.use("de"); ok("the name, a stop and his next request", words.called_off("Hey TerpPilot, stopp! Mach das Fenster zu", "job") == "Mach das Fenster zu")
+
+# its name in front of anything else he wants. Where it is the thing he talks about it stays
+for c, some in dict(de={"Hey TerpPilot, nächster Tab": "next tab", "TerpPilot öffne YouTube": "open YouTube", "Hey TerpPilot, YouTube öffnen": "open YouTube", "Hey TerpPilot! Öffne YouTube.": "open YouTube", "TerpPilot schließen": "close TerpPilot", "Schließ TerpPilot": "close TerpPilot", "TerpPilot aktualisieren": "TerpPilot aktualisieren"},
+                    es={"Oye TerpPilot, abre YouTube": "open YouTube"}, fr={"Dis TerpPilot, ouvre YouTube": "open YouTube"}, pt={"Olá TerpPilot, abre o YouTube": "open YouTube"}, it={"Ehi TerpPilot, apri YouTube": "open YouTube"}).items():
+    tongue.use(c)
+    for said, want in some.items(): ok(f"{c}: {said!r} gives {tongue.en(said)!r}", tongue.en(said) == want)
+tongue.use("es"); ok("an order behind its name", words.has_order("Hey TerpPilot, escribe a Ana que llego tarde") and not words.has_order("TerpPilot, ayer fui a casa de Ana"))
+
+# the next page of a list of results is on the page, not in the browser's history
+for c, some in dict(es="Página siguiente", fr="Page suivante", pt="Página seguinte|Próxima página", it="Pagina successiva", de="Nächste Seite").items():
+    tongue.use(c)
+    for said in some.split("|"): ok(f"{c}: {said!r} gives {tongue.parts(said)}", tongue.parts(said) == [said] and reflex.find(said, Page(), desktop=Desktop()) is None)
+
+# an alarm set in the afternoon, at three: where the evening is "19 Uhr" a bare 7 is the next morning and 12 is noon. English says 7 for both and stays as it was
+THREE = time.mktime((2026, 12, 24, 15, 0, 0, 0, 0, -1))
+def rings(c, said): tongue.use(c); return when.asked(reflex.plain(tongue.en(said)), THREE)
+for c, said, at in (("de", "Stell einen Wecker auf 7 Uhr", "07:00"), ("de", "Wecker auf 11 Uhr", "11:00"), ("de", "Wecker auf 12 Uhr", "12:00"), ("de", "Weck mich um 7", "07:00"), ("es", "Pon una alarma a las 7", "07:00"), ("fr", "Mets un réveil à 7 heures", "07:00"), ("pt", "Coloca um alarme para as 7", "07:00"), ("it", "Metti una sveglia per le 7", "07:00")):
+    ok(f"{c}: at three {said!r} rings {rings(c, said)}", rings(c, said) == dict(at=at, on="2026-12-25", alarm=True))
+for c, said, at in (("de", "Wecker auf 5 Uhr", "17:00"), ("en", "Set an alarm for 6:45", "18:45"), ("en", "Set an alarm for 7", "19:00")): ok(f"{c}: at three {said!r} rings {rings(c, said)}", rings(c, said) == dict(at=at, on="2026-12-24", alarm=True))
 
 # what is made up out of quiet, and his own words about subtitles
 for c, his, made in (("de", "Untertitel an|Untertitel aus|Untertitel auf Deutsch", "Untertitel der Amara.org-Community|Untertitel im Auftrag des ZDF für funk, 2017|Untertitelung des ZDF, 2020|Untertitel von Stephanie Muster"),

@@ -18,10 +18,10 @@ import words
 #       list (a name further up or down in a list of this app), close (a window), close tab (a tab), erase, item (a link among results), roll (which way, how fast: scrolls by itself until he says stop), pace (faster or slower)
 Reflex = namedtuple("Reflex", "kind value name")
 
-START = re.compile(r"^(?:(?:hey|hi|okay|ok|alright|all right|cool|perfect|nice|great|now|and|then|so|yo|please|terp ?pilot|terp|terp|terppilot|just|also|here|man|bro|dude|actually|uh|um|uhm|er|hmm|oh|well|"
+START = re.compile(r"^(?:(?:hey|hi|okay|ok|alright|all right|cool|perfect|nice|great|now|and|then|so|yo|please|terp ?pilot|terp|just|also|here|man|bro|dude|actually|uh|um|uhm|er|hmm|oh|well|"
                    r"thanks|thank you|gotcha|got it|sorry|my bad|like(?= (?:can|could|just|uh|um|go|open|close|click|play|search|scroll|refresh|reload|pause|start|keep|turn|show)\b)|"
                    r"no|yeah|yep|yes|can you|could you|would you|will you|i want you to|i need you to|i want to|let's|lets|go ahead and|try to|try and) )+")
-END = re.compile(r"(?: (?:it's a (?:web ?)?site|the (?:web ?)?site|please|too|as well|for me|now|right now|real quick|quickly|thanks|thank you|bro|man|dude|terp ?pilot|terp|terp|terppilot|on (?:the|this|that) (?:page|screen|site|website)|"
+END = re.compile(r"(?: (?:it's a (?:web ?)?site|the (?:web ?)?site|please|too|as well|for me|now|right now|real quick|quickly|thanks|thank you|bro|man|dude|terp ?pilot|terp|on (?:the|this|that) (?:page|screen|site|website)|"
                  r"if you (?:can|could|don't mind|would)|if possible|(?:thank you|thanks) (?:so much|a lot)|(?:can|could|will|would) you|real fast|mate|buddy|"
                  r"(?:in|on) (?:the|my|that) (?:\w+ )?tab|(?:it's|its|that's|thats) (?:already )?open|there(?:'s| is) already (?:a|one) (?:tab )?open|there(?:'s| is) already a tab(?: open)?|(?:in|on|from|using|with) (?:google )?chrome|(?:in|on|from|using) (?:the|my) browser|on here|right there|over there|there|up there))+$")
 NUMBERS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
@@ -516,7 +516,7 @@ def held(text):
 
 COMMENTS = re.compile(r"(?:(?:scroll|go)(?: (?:all the way|right|on))?(?: down)?(?: (?:to|until i (?:can )?see|(?:so (?:that )?)?i can (?:see|read)|so we can (?:see|read)|and show me))|show me|let me see|let's (?:see|read)) the comments?(?: section)?")
 
-SECTION = re.compile(r"\s*(?:[\d.,\s]+[kmb]?\s*)?comments(?:\s*[\d.,]+[kmb]?|\s+are turned off.*)?\s*", re.I)      # how that part of the page is headed. A video called "Reading your comments" is not it
+SECTION = re.compile(r"\s*(?:[\d.,][\d.,\s]*[kmb]?\s*)?comments(?:\s*[\d.,]+[kmb]?|\s+are turned off.*)?\s*", re.I)      # how that part of the page is headed. A video called "Reading your comments" is not it
 
 
 def hunt(text, page, look, tabs, recent, desktop):

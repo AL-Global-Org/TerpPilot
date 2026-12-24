@@ -2,6 +2,57 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.13
+
+A third careful look, above all at how it takes a stop, a yes and a no. "Oh no, stop!" did not stop it, and "You sure?" counted as your yes. Please update.
+
+### Fixed
+
+Stop, yes and no:
+
+- **"Oh no, stop!" stops it.** Only a plain "stop" did. With an "oh", "uh", "actually", "sorry" or "yeah" in front, or as "stop right now", "stop doing that" or "can you stop that?", the work went on and your words were put in line behind it. The same is mended in German, Spanish, French, Portuguese and Italian, such as "Äh, stopp", "¡Ay no, para!" and "Oh non, arrête !". "Stop the music" and "don't stop" still mean what they say.
+- **"Hey TerpPilot, stopp" stops at once, in every language.** In German, Spanish, French, Portuguese and Italian a stop word only worked by itself: with the name in front or behind ("TerpPilot, para", "Arrête, TerpPilot") it went on with what it was doing. Other short commands, such as "Hey TerpPilot, nächster Tab", now work with the name in front too.
+- **"You sure?" is no yes any more.** When you asked back at a question, such as "You sure?", "Delete it?" or "Send it?", that counted as your yes, and the files went or the message was sent. Now the question stays open until you say yes or no, and the voice on your own PC says it again. With ChatGPT's voice the same goes for "Ja?", "¿Sí?", "Oui ?", "Sim?" and "Sì?".
+- **"Sure, why not" and "Yeah, no problem" are a yes.** There is a "not" and a "no" in them, so they counted as a no, and TerpPilot gave the job up right after you had agreed. The same goes for "Ja, warum nicht", "Sí, por qué no", "Oui, pourquoi pas", "Sim, por que não" and "Sì, perché no". "No problem" alone is asked once more.
+- **"No, the other one" goes on with the other one, also with the voice on your own PC.** At a question only the "no" counted there and the rest was thrown away, so you had to ask for everything again. The same goes for "No, to Anna" and "No, I meant the lamp order". "No, I'm on the phone" is still only a no.
+- **"Don't send it. Save it as a draft." right behind a request belongs to it.** So does "do not save it". Both were taken for a new request and put in line, so the first one was done to its end before they were read.
+
+Nothing is lost or done without your yes:
+
+- **An agent that puts files from several folders into one no longer loses those with the same name.** Cameras start counting from 1 again, so two folders can both hold an IMG_0001.jpg. The second was written over the first, which was gone for good, and the agent was told that both had been moved. Now nothing is moved until every file has a name of its own, and a file that is already there is never written over.
+- **"Drag the notes onto Taxes" takes the file you see.** With two folders open in tabs of one window, it could take a file of the same name from the tab behind. Now only the tab in front counts, and where the window shows no folder, such as search results, it asks you to open the folder first when it is not certain which file you mean.
+- **Your yes to a command from an agent counts for that one time.** When the agent ran the same command again, you were often not asked, although the script behind it could be a different one by then. Only a command with the full name of certain scripts in it, such as "python get.py", asked each time. Now every command does, and the question says "a script it wrote itself" in more cases where that is true.
+- **"Paste that into the terminal" tells you about every Enter.** Copied text often ends with empty lines. Each of them presses Enter and can answer whatever the command asks next. The question only said "4 lines", and the card left the empty ones out. Now it also says "and press Enter 3 more times".
+- **Opening another British, Brazilian or Australian site no longer replaces the page you are on.** With a half-written review open on one .co.uk site, "open" and another .co.uk site went into the same tab, and your text could be gone. The same happened with .com.br, .com.au, .co.jp and similar addresses. Now the other site gets a tab of its own.
+
+What you ask for:
+
+- **A line of the same words again and again no longer freezes it.** Speech recognition can write "thank you thank you thank you" when it hears nothing. With 25 of them the call stood still for minutes, and so did a long number, such as an IBAN, put on a list. Every rule that looks at your words is now checked for this.
+- **An alarm for 6:45 set in the afternoon rings in the morning, in German, Spanish, French, Portuguese and Italian.** "Stell den Wecker auf 7 Uhr", said at three in the afternoon, rang at seven the same evening, and one for 12 o'clock rang at midnight. For the evening say "19 Uhr" or "7 Uhr abends".
+- **"Sag mir Bescheid, wenn der Download fertig ist" works, and so do routines and schedules in German, Spanish, French, Portuguese and Italian.** TerpPilot looked only for English words to make sure that you had asked for it yourself, so "Öffne jeden Morgen um neun meinen Kalender" ended with "he did not ask for this himself". Now it knows these words in all six languages, and a page still cannot ask for you.
+- **A plain question can no longer be turned into a watcher behind your back.** "Tell me the time" was enough for a web page that TerpPilot reads for you to have it keep an eye on something and speak up later. Now you are asked first, unless you said what is to happen, as in "tell me when the download is done".
+- **"Página siguiente", "Page suivante", "Próxima página" and "Pagina successiva" go to the next page of a list.** TerpPilot pressed the browser's forward button instead, which mostly did nothing. Now it presses the link on the page.
+
+Lists and forms:
+
+- **One row that cannot be put in no longer ends the whole list.** When rows went into a form and one had a choice such as "Transfer" or "Order", everything stopped there, and another try stopped at the same row. Now that row is left out and named, and the others go in.
+- **A row that the form refused is no longer counted as saved.** With a short name or a number in the first column, such as "Al" or "2", a message like "Please enter a valid email address" or "Step 2" was taken for a sign that it was in. Now that row is named at the end, with what the form said.
+- **An empty cell no longer gets the choice of the person before.** If you had begun to fill in a form and then had the rest put in from a list, everybody with an empty cell got what you had chosen for the first one, such as "Vegan". Now they get what the form shows by itself, and if it still shows the old choice, that row is not saved and you are told.
+- **An item whose name begins with a number is counted right.** With "Three-ring binders, twelve" the three went into another item's row as its count. Now it is part of the name. Where the list has ring binders as well, or where a number could belong to the name before it or the one behind it, you are asked at the end.
+
+Asking for help:
+
+- **The report for asking for help no longer names your proxy server.** If your PC goes through a proxy that did not answer, such as a company laptop at home, `doctor.py --report` put that server's name into the text you paste into a public issue, although it promises to leave addresses out. Now it says `<address>` there, and only the check on your own screen shows the name.
+
+### Known gaps
+
+- A real yes that speech recognition writes as "Yes?" does not count any more. The question stays open, and you say it again.
+- "Sorry, stop" or "oh, stop", said to somebody else in the room while it works, ends the job, as a plain "stop" did before.
+- "Don't save it!" reaches the running job only when you say it within two or three seconds of the request. Later it is a request of its own, so say "stop" first.
+- Moving the same file name from several folders is refused as a whole until each file has a name of its own. The agent is told which names clash.
+- The new words for a stop, a yes and a no in German, Spanish, French, Portuguese and Italian have not been read by native speakers. If one is missing, please open an issue.
+- Firefox is still worked like an ordinary program, which is slower and finds less. "Undo that" there puts the text back without its links.
+
 ## 0.4.12
 
 A second careful look, this time at the parts nobody had read again since they were written. Every fault below was found by one reader and confirmed by another. Some could cost you a file or money, so please update.

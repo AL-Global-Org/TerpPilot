@@ -132,6 +132,13 @@ def waits(window):
     return f' (it says "{behind[-300:]}")' if behind and not re.search(r"[>$#%❯➜λ»]$", behind) else ""
 
 
+def enters(text):
+    """An empty line in a text is Enter as well, and answers whatever is asked next. So the question says how many there are."""
+    rows = [x.strip() for x in re.split(r"\r\n|\r|\n", text)]
+    more = sum(not x for x in rows[:-1]) - (not any(rows))
+    return f", and press Enter {more} more time{'s' * (more > 1)}" if more > 0 else ""
+
+
 def question(step, window):
     """What he is asked before something goes into a terminal: all of it, on whose line, and whether it runs."""
     app, term = window.app or "the terminal", getattr(window, "term", None)
@@ -141,11 +148,10 @@ def question(step, window):
         run = re.fullmatch(r"(?i)\s*(?:enter|return)\s*", typed) and behind
         return f"Press {typed} in {app}" + (f' (it says "{behind[-300:]}")' if run else "")
     rows = [" ".join(x.split()) for x in re.split(r"\r\n|\r|\n", typed)]
-    more = sum(not x for x in rows[:-1]) - (not any(rows))          # an empty line is Enter as well, and answers whatever is asked next
     runs, rows = len(rows) > 1, [x for x in rows if x] or [""]
     said = '", then "'.join(rows)
     said = said if len(said) <= 6000 else f"{said[:6000]} ... and {len(said) - 6000} more characters"
-    return f'{"Run" if runs else "Type"} "{said}" in {app}{waits(window)}' + (f", and press Enter {more} more time{'s' * (more > 1)}" if more > 0 else "")
+    return f'{"Run" if runs else "Type"} "{said}" in {app}{waits(window)}{enters(typed)}'
 
 
 def refused(step, window):

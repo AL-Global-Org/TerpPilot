@@ -1319,15 +1319,20 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             if gone:
                 raise Trouble(f"{os.path.basename(gone[0])} is not there any more")
             return [found[n - 1] for n in wanted]
-        shown = carry.folders()
+        shown = carry.seen()
         shown.sort(key=lambda x: x[0] != window.at["window_id"])
         if what == "selected":
             hits = [x for x in shown if x[2]]
             hits = [x for x in hits if x[0] == window.at["window_id"]] or hits
-            if len(hits) != 1:                  # tabs of one window count as well: which of them he sees, Windows does not say here
+            if len(hits) != 1:
                 raise Trouble("files are selected in more than one folder window or tab" if hits else "no file is selected in a folder window")
             return hits[0][2]
         want = str(what).strip().casefold()
+        if want and kind(window.at["window_id"]) == "CabinetWClass" and window.at["window_id"] not in {x[0] for x in shown}:      # search results, Home, This PC: the entry he sees, and never one of that name somewhere else
+            if real := carry.shows(window.at["window_id"], want)[1]:
+                return real
+            if any(want in (t.casefold(), os.path.splitext(t)[0].casefold()) for r in window.rows.values() if (t := str(r.get("label") or ""))):
+                raise Trouble(f"which file on the disk {what!r} is, is not certain, because this window shows no folder. Open the folder it lies in first")
         for own in (True, False):               # the window in front first
             hits = {os.path.join(p, n) for h, p, _ in shown if (h == window.at["window_id"]) == own for n in os.listdir(p) if want and want in (n.casefold(), os.path.splitext(n)[0].casefold())}
             if len(hits) == 1:
@@ -1516,7 +1521,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             return next((f"Run {x}" for x in names if os.path.splitext(x)[1] and system.starts(x)), None)
         for name in names[-1:]:                 # the whole entry, not one of its columns
             try:
-                files = [os.path.join(p, n) for h, p, _ in carry.folders() if h == window.at["window_id"] for n in os.listdir(p) if name.casefold() in (n.casefold(), os.path.splitext(n)[0].casefold())]
+                files = [os.path.join(p, n) for h, p, _ in carry.seen() if h == window.at["window_id"] for n in os.listdir(p) if name.casefold() in (n.casefold(), os.path.splitext(n)[0].casefold())]
             except OSError:
                 files = []
             if any(map(system.starts, files)) or not files:     # none: the desktop, the Bin, "Uninstall a program". Nobody knows what happens there

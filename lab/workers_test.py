@@ -197,6 +197,22 @@ def gate():
     for moves in [(desk / "one.txt", there / "one.txt")], [(desk / "two.txt", there / "two.txt")], [(there / "one.txt", desk / "one.txt")], [*((p, named / "kept" / p.name) for p in inside), (desk / "one.txt", there / "one.txt")]: w.do_move([{"from": str(a), "to": str(b)} for a, b in moves])
     check("his yes to moving one file is none to the next, nor to the way back", len(host.asked) == n + 4, host.asked[n:])
     check("and the card names the file that leaves, not those that stay", [("move 1 file " in what, item.split(":")[0]) for what, item in host.asked[n:]] == [(True, x) for x in ("one.txt", "two.txt", "one.txt", "one.txt")], host.asked[n:]); shutil.rmtree(named / "kept")
+    pics, far = named / "pics", SCRATCH / "far"; shutil.rmtree(pics, True); shutil.rmtree(far, True); [p.mkdir(parents=True) for p in (pics / "2024", pics / "2025", pics / "all", far)]
+    for p in ("2024/IMG_1.jpg", "2025/img_1.JPG", "2025/b.jpg"): (pics / p).write_text("the one of " + p)
+    seen = lambda: {str(p.relative_to(pics)).replace("\\", "/"): p.read_text() for p in pics.rglob("*.*")}; before = seen()
+    def moved(*moves):
+        try: return w.do_move([{"from": str(pics / a), "to": str(b)} for a, b in moves])
+        except pc.Trouble as e: return str(e)
+    for what, *moves in (("in a folder that is there", ("2024/IMG_1.jpg", pics / "all"), ("2025/img_1.JPG", pics / "all")), ("in a new one", ("2024/IMG_1.jpg", pics / "new/IMG_1.jpg"), ("2025/img_1.JPG", pics / "New/img_1.JPG")),
+                         ("the name of a folder that is not there", ("2024/IMG_1.jpg", pics / "new"), ("2025/b.jpg", pics / "new"))):
+        said = moved(*moves); check(f"two files would get the same name, {what}: none is moved, none is lost, and it hears why", "both become" in said and "Nothing was moved" in said and seen() == before, (said, seen()))
+    w.ask_him = lambda *a, **k: (far / "b.jpg").write_text("his own")           # while he thinks about it a file of that name lands there
+    said = moved(("2024/IMG_1.jpg", far / "a.jpg"), ("2025/b.jpg", far / "b.jpg")); del w.ask_him
+    check("one that is there by the time he said yes is not written over", "Moved before that: 1 of 2" in said and (far / "b.jpg").read_text() == "his own" and (pics / "2025/b.jpg").exists() and (far / "a.jpg").read_text() == before["2024/IMG_1.jpg"], (said, seen()))
+    check("each with a name of its own: moved", moved(("2025/img_1.JPG", pics / "all/1.jpg"), ("2025/b.jpg", pics / "all/2.jpg")) == "Moved 2, checked." and len(seen()) == 2, seen()); shutil.rmtree(pics); shutil.rmtree(far); host.yes = True
+    for command, file, its in (("rem node fetch.mjs", w.own / "fetch.mjs", True), ("rem node sync.ts", w.own / "sync.ts", True), ("rem node build", named / "build.js", True), ("rem npm start", w.own / "package.json", False)):
+        n = len(host.asked); w.changed.append(file); file.write_text("one"); w.unsealed(command, W.bundle(), 20); file.write_text("two"); w.unsealed(command, W.bundle(), 20)
+        check(f"{command[4:]}: his yes was for that one time, and the card says whose script it is", len(host.asked) == n + 2 and ("it wrote itself" in host.asked[-1][0]) == its, host.asked[n:]); w.changed.remove(file); file.unlink()
     host.said, host.yes = "have an agent look into it", True; t = Pretend(host); old, still_, late, told = (begun(t, name=x, ask=f"look into {x}") for x in ("bakery", "ferry times", "knee clinics", "bus times")); ago = time.time() - 3600
     old.do_finish("It opens at seven."); late.do_finish("There are three of them."); old.heard, old.ended, still_.heard, told.heard = ago, ago + 60, ago, ago; told.tell("and is the lift broken"); [x.save() for x in (old, still_, late)]
     import privacy; from types import SimpleNamespace as Plain; p = privacy.Privacy.__new__(privacy.Privacy); p.fresh = lambda s: None           # what "forget the last ten minutes" calls, with nothing else in it

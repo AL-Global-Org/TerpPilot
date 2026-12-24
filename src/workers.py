@@ -72,7 +72,7 @@ def tool(name, about, need, **fields):
 TEXT, TEXTS, YES = dict(type="string"), dict(type="array", items=dict(type="string")), dict(type="boolean")
 OWN = [
     tool("run", "Run a command line.", ["command", "why"], command=TEXT, why=dict(TEXT, description="what it does, 3 to 6 plain words, for the status line"), use=TEXTS, outside=YES, seconds=dict(type="integer", description="time limit, 120 if left out")),
-    tool("move", "Move or rename files. Never overwrites. Makes missing folders.", ["moves"], moves=dict(type="array", items=dict(type="object", required=["from", "to"], properties={"from": TEXT, "to": TEXT}))),
+    tool("move", "Move or rename files. Never overwrites. Makes missing folders. `to` is the full new path with the file's name in it, or a folder that is there already.", ["moves"], moves=dict(type="array", items=dict(type="object", required=["from", "to"], properties={"from": TEXT, "to": TEXT}))),
     tool("delete", "Put files or folders in the Recycle Bin.", ["paths"], paths=TEXTS),
     tool("finish", "The end of the job.", ["say", "files"], say=TEXT, files=dict(TEXTS, description="what you made or changed for him, the main one first"), details=dict(TEXT, description="under 100 words: what he might ask about next")),
     tool("split", "Only for a team lead: start one agent per part, wait for all, get their results.", ["parts"],
@@ -238,6 +238,7 @@ PRIVATE = [HOME / n for n in ("AppData", ".ssh", ".aws", ".azure", ".gnupg", ".k
 SECRET = re.compile(r"(?i)^(\.env(?!\.(example|sample|template)$).*|.*\.(pem|key|pfx|p12|kdbx|ppk|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519).*|\.?credentials?(\..*)?|(client_)?secrets?(\..*)?|(auth|access|refresh)?[-_]?tokens?(\.(json|txt|yaml|yml))?|"
                     r"cookies(\.\w+)?|login data.*|web data|\.netrc|_netrc|\.npmrc|\.pypirc|\.git-credentials|wallet\.dat|passwords?(\..*)?|seed[-_ ]?phrase.*)$")
 SPAWNERS = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk", ".reg", ".scr", ".com", ".hta", ".jar", ".py", ".pyw", ".url"}
+SCRIPTS = SPAWNERS | {".mjs", ".cjs", ".ts", ".sh", ".wsf"}         # what an agent can write and then run with a command
 
 
 def real(path):
@@ -966,8 +967,10 @@ class Worker:
         """On his real PC, after he said yes to these very words."""
         if len(command) > 120:
             raise pc.Trouble("Too long for him to judge. Make it one short command that does one thing.")
-        own = any(p.name.lower() in command.lower() for p in [*self.own.rglob("*.*"), *self.changed] if p.suffix.lower() in SPAWNERS)
-        if not self.ask_him(f"Let {self.name} run {'a script it wrote itself' if own else 'this'} on your PC, with internet", command, once=own):
+        where = lambda p: os.path.normcase(os.path.normpath(p))
+        called = {where(os.path.join(self.named or self.own, x)) for x in re.findall(r'[^\s"]+', command)}           # "node build" is build.js, "python -m get" is get.py
+        own = any(p.name.lower() in command.lower() or where(p.with_suffix("")) in called for p in [*self.own.rglob("*.*"), *self.changed] if p.suffix.lower() in SCRIPTS)
+        if not self.ask_him(f"Let {self.name} run {'a script it wrote itself' if own else 'this'} on your PC, with internet", command, once=True):        # always: "npm start" runs what stands in a file, and that can be another one by the next time
             raise pc.Trouble(NO)
         n = len(self.did)
         self.once(f"ran {command}")
@@ -1011,7 +1014,7 @@ class Worker:
                     shutil.copy2(source, to / os.path.relpath(at, path) / f)
 
     def do_move(self, moves):
-        plan, done = [], []
+        plan, done, taken = [], [], {}
         for m in moves:
             a, b = real(m["from"]), real(m["to"])
             b = b / a.name if b.is_dir() else b
@@ -1023,6 +1026,9 @@ class Worker:
                 raise pc.Trouble("His files stay out of your folder. To work with one, name it in `use`. Nothing was moved.")
             if not a.exists() or b.exists() or a == self.named:
                 raise pc.Trouble(f"{f'{b} is already there' if b.exists() else f'{a} cannot be moved, or is not there'}. Nothing was moved.")
+            if first := taken.get(os.path.normcase(b)):
+                raise pc.Trouble(f"{first} and {a} would both become {b}, and only one of them would be left. Nothing was moved. Give each its own name: `to` is the full new path with the file's name in it, unless it is a folder that is there already.")
+            taken[os.path.normcase(b)] = a
             plan.append((a, b))
         if out := [x for x in plan if not all(map(self.mine, x))]:
             names = ", ".join(a.name for a, _ in out[:4]) + (f" and {len(out) - 4} more" if len(out) > 4 else "")
@@ -1030,6 +1036,8 @@ class Worker:
                 raise pc.Trouble(NO)
         try:
             for a, b in plan:
+                if b.exists():                          # by now: he can have been asked for minutes, and shutil.move writes over it
+                    raise pc.Trouble(f"{b} is there by now, so {a} was not moved, nor what comes after it. Moved before that: {len(done)} of {len(plan)}.")
                 b.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(a, b)
                 done.append((a, b))

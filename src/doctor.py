@@ -277,7 +277,7 @@ def clean(text):
     text = re.sub(r"(?i)\b(https?://)(?!(?:127\.0\.0\.1|localhost|\[::1\]|aka\.ms|cua\.ai|openrouter\.ai|api\.openai\.com|api\.anthropic\.com|huggingface\.co)(?![\w.@-]))[^\s/'\"]+", r"\1<address>", text)
     text = re.sub(r"(?i)(?<![a-z])(?:file:/+)?(?:[a-z]:|\\{2,4}[^\\/\s]+)[\\/]+(?:[^\\/:*?\"<>|']+[\\/]+)*", "<folder>/", text)
     text = re.sub(r"(?<![\d.])(?<!driver )(?!127\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])", "<address>", text)
-    text = re.sub(r"(?i)(?<=\bhost )(?!localhost)[\w.-]+|(?<=\bspeech server )(?!localhost\b|127\.)[\w.-]+|\b[\w-]+\.(?:local|lan|home|internal|corp)\b|(?<![\w:])(?!::1\b)(?:[\da-f]{0,4}:){3,7}[\da-f]{1,4}(?![\w:])", "<address>", text)
+    text = re.sub(r"(?i)(?<=\bhost )(?!localhost)[\w.-]+|(?<=\bspeech server )(?!localhost\b|127\.)[\w.-]+|(?<=\bnothing answers at )(?!(?:localhost|127[\d.]+|::1),)[^\s,]+(?=, port \d)|\b[\w-]+\.(?:local|lan|home|internal|corp)\b|(?<![\w:])(?!::1\b)(?:[\da-f]{0,4}:){3,7}[\da-f]{1,4}(?![\w:])", "<address>", text)
     return text.replace("\ue000", "<name>")
 
 

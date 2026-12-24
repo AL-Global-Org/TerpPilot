@@ -148,8 +148,8 @@ def meant(got, alarm, wake, now):
             date, hit = date + dt.timedelta(7), h if sure else usual(h, alarm)
         return dict(at(hit), on=date.isoformat()) if hit is not None else None
     soon, other = sorted(min(x for k in (0, 1) if (x := stamp(today + dt.timedelta(k), hour)) > now) for hour in ([h, h] if sure else [h % 12, h % 12 + 12]))
-    hours = (soon - now).total_seconds() / 3600
-    if not sure and (17 <= soon.hour < 23 and not (now.hour < 18 and hours <= (2 if wake else 8)) if alarm else soon.hour < 6 and hours > 4):
+    hours, full = (soon - now).total_seconds() / 3600, tongue.code != "en"         # full: his clock counts to 24. The evening is "18 Uhr 45" there and midnight "0 Uhr", so 6:45 is the morning and 12 is noon
+    if not sure and ((not 1 <= soon.hour < 17 if full else 17 <= soon.hour < 23) and not (now.hour < 18 and hours <= (2 if wake or full else 8)) if alarm else soon.hour < 6 and hours > 4):
         soon = other                            # "wake me at seven", said in the evening, is the morning; "remind me at five to call mom" is not the middle of the night
     return dict(at(soon.hour), on=soon.date().isoformat())
 

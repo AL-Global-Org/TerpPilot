@@ -1504,6 +1504,10 @@ class Session:
             if not (self.wants_else(text) and not self.speaking and began > self.stilled + .3):
                 p = self.pending
                 self.settled(text, began)       # an answer to the question, or nothing at all
+                if (not p["done"].is_set() and words.asks_back(text) and p.get("put") and not p.get("aside") and p.get("back", 0) < 2
+                        and not (self.speaking or self.far()) and began > self.stilled + .3):
+                    p.update(at=now, again=True, back=p.get("back", 0) + 1)          # "You sure?": he hears once more what it is about. No third time, in case that was the room
+                    return self.speak(p["question"])
                 if not p["done"].is_set() or p["yes"] or not words.instead(text):
                     return                      # "No, just open the folder" is a no and a new request
             else:
@@ -1544,7 +1548,7 @@ class Session:
     def asks_me(self, text):
         """What is worth doing or answering even if it comes from far away: he may have walked off."""
         said = " ".join(words.clean(text))
-        return words.is_stop(text) or words.has_order(text) or words.has_change(text) or words.is_goodbye(text) or words.mode(text) == "hush" or reflex.shaped(text) or words.QUESTION.match(said) or re.match(r"(?:(?:hey|okay|ok|yo) )?(?:terp|terp ?pilot|terp)", said)
+        return words.is_stop(text) or words.has_order(text) or words.has_change(text) or words.is_goodbye(text) or words.mode(text) == "hush" or reflex.shaped(text) or words.QUESTION.match(said) or re.match(r"(?:(?:hey|okay|ok|yo) )?(?:terp ?pilot|terp)", said)
 
     def partly(self, text):
         """The first words while it talks itself. If they are his and more than a nod, it is quiet at once, and not only when he is done."""
@@ -1924,15 +1928,15 @@ class Session:
                     self.put_off = []
             elif rest and words.clean(rest)[-1:] not in (['keep'], ['go'], ['carry'], ["don't"]) and self.over < self.began and (self.active or self.pending or self.his_part()) and not words.quotes(" ".join(turn[self.taken:self.phrase])) and not self.quoting(self.began - 1):        # written down about a second after he said it
                 self.stop(everybody=words.stops_all(raw))       # "cancel that and open the ...": no need to hear the end of it. "Never mind, keep" may still become "keep going"
-            stop = words.is_stop(phrase) and self.over < self.began
+            stop = words.is_stop(raw) and self.over < self.began         # with its marks: "sure?" is no yes, and "não, para" no "don't stop"
             if stop and self.active:
                 self.terppilot.clear.clear()       # freeze first, decide in a moment: it may still become "stop the music"
             else:
                 self.terppilot.clear.set()
             if final:
-                self.settled(phrase, self.began)
+                self.settled(raw, self.began)
             else:
-                self.quiet = threading.Timer(.35 if stop else .7, self.pause, (phrase, self.began, len(turn)))
+                self.quiet = threading.Timer(.35 if stop else .7, self.pause, (raw, self.began, len(turn)))
                 self.quiet.daemon = True
                 self.quiet.start()
         if final:

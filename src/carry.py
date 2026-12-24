@@ -451,3 +451,65 @@ def folders():
         except Exception:                       # a tab that shows no folder, or one that is just closing
             pass
     return out
+
+
+def seen():
+    """As folders(), but of each window only the tab that is showing: what lies in a tab behind it he does not see."""
+    def tabs(h):
+        n, one = 0, None
+        while one := pages.u.FindWindowExW(w.HWND(h), w.HWND(one) if one else None, "ShellTabWindowClass", None):
+            n += 1
+        return n
+    rows = folders()
+    at = {h: os.path.normcase(shows(h, "")[0]) for h in {x[0] for x in rows} if tabs(h) > 1}
+    return [x for x in rows if x[0] not in at or at[x[0]] == os.path.normcase(x[1])]
+
+
+def tab(h):
+    """The tab of a folder window that he sees, as Explorer hands it out, or nothing if that is not certain. All its tabs share the window's number, and Explorer only says which one is showing to a thread of the old kind."""
+    import pythoncom
+    import win32com.client
+    from win32com.shell import shell as com
+    top, hits = pythoncom.MakeIID("{4C96BE40-915C-11CF-99D3-00AA004AE837}"), []
+    front = pages.u.FindWindowExW(w.HWND(h), None, "ShellTabWindowClass", None)      # the tab that is showing comes first. Before Windows 11 there are none
+    for one in win32com.client.Dispatch("Shell.Application").Windows():       # each tab counts as a window of its own here
+        try:
+            if int(one.HWND) == h and (not front or one._oleobj_.QueryInterface(pythoncom.IID_IServiceProvider).QueryService(top, com.IID_IShellBrowser).GetWindow() == front):
+                hits.append(one)
+        except (pythoncom.com_error, AttributeError):       # one that is just closing
+            continue
+    return hits[0] if len(hits) == 1 else None
+
+
+def shows(h, name):
+    """What he sees in that folder window: (the folder, []), or for search results, Home, This PC and the like ("", [the one thing on the disk that the entry of this name stands for])."""
+    import pythoncom
+    out = []
+
+    def look():
+        if not (x := tab(h)):
+            return "", []
+        path = str(x.Document.Folder.Self.Path)
+        return (path, []) if os.path.isdir(path) else ("", real(x.Document.Folder.Items(), name) if name else [])
+
+    def go():
+        pythoncom.CoInitialize()
+        try:
+            out.append(look())
+        except Exception:                       # a tab without a list, or one that is just closing
+            pass
+        finally:
+            pythoncom.CoUninitialize()
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(4)
+    return out[0] if out else ("", [])
+
+
+def real(items, name):
+    """Where the entry of this name in one of Explorer's lists lies on the disk. Nothing if there are two, if it is not there, or if it lies in the Recycle Bin."""
+    if items.Count > 2000:                      # each has to be asked, and he waits
+        return []
+    want = name.casefold()
+    hits = {os.path.normcase(p): p for i in items if want in (str(i.Name).casefold(), os.path.basename(p := str(i.Path)).casefold())}
+    return [p for p in hits.values() if len(hits) == 1 and os.path.exists(p) and "$recycle.bin" not in p.casefold()]
