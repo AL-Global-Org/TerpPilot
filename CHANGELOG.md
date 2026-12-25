@@ -19,6 +19,7 @@ Short commands are done at once, without asking a model. This time we wrote down
 - **Dictation keeps your words.** "Dear Sam comma" was written with a comma and a full stop, "uh-huh" as "-huh", and "the budget is $5,000, actually $4,000 of it is spent" lost its first half. "Stop, stop" and "okay, I'm done now" end a dictation.
 - **Stutters and doubled words.** "S-s-scroll down", "open the the calculator" and "set a, uh, set a timer for five minutes" are done at once.
 - **A finished question is answered sooner.** After "what was that movie called" TerpPilot waited for more, as if you had stopped in the middle.
+- **A pause after "can you" or "I want you".** That was taken as the whole request, and "open Excel" behind it as another one. It waits for the rest now and joins the two.
 - **"Type I'll be back in five"** while numbers are on the screen is a text, and presses no number.
 - **Calendars.** A meeting of a series that was moved or called off stood in your day as before. It is shown where it is now.
 - **What a model answers.** An answer over several lines, one with a bracket missing or with a number in place of a sentence was thrown away, and the step was asked for again. It is read now.
@@ -30,6 +31,10 @@ Short commands are done at once, without asking a model. This time we wrote down
 - In a chat with an AI, "Sent" can come only when the answer is complete, or after ten seconds. That is repaired in the next larger version.
 - Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
 - If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like, and letters can get lost. That is being repaired for the next larger version.
+
+### Thanks
+
+- [jensenloke](https://github.com/jensenloke) for a careful report about pauses at the start of a sentence. It was about the Mac, and Windows had the same fault.
 
 ## 0.4.21
 
