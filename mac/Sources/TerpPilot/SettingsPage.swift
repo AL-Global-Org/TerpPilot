@@ -88,20 +88,14 @@ struct Privates: View {
 struct Permissions: View {
     @Bindable var terp: Assistant
     var all = false
-    private var handsHelp: String {
-        if terp.permits.isAppBundle {
-            "To read and press buttons in the window in front. Turn on \(terp.permits.appName) in System Settings › Privacy & Security › Accessibility."
-        } else {
-            "Built without an app bundle. Build TerpPilot.app with ./build.sh, or turn on the terminal app that launched it in System Settings › Privacy & Security › Accessibility."
-        }
-    }
+    private var handsHelp: String { HandsPane.help(terp.permits.appName, bundled: terp.permits.isAppBundle, on: terp.permits.hands) }
     var body: some View {
         Block {
             VStack(alignment: .leading, spacing: 10) {
-                row("Accessibility", handsHelp, terp.permits.hands, label: terp.permits.askedHands ? "Open Settings" : "Allow") { terp.permits.askHands() }
+                row(HandsPane.name, handsHelp, terp.permits.hands, label: terp.permits.askedHands ? "Open Settings" : "Allow") { terp.permits.askHands() }
                 if !terp.permits.hands && terp.permits.askedHands && terp.permits.isAppBundle {
                     HStack(spacing: 12) {
-                        Text("If \(terp.permits.appName) is already listed from an earlier build, remove it (−), add this app (+), and turn it on.")
+                        Text(HandsPane.hint(terp.permits.appName))
                             .font(.system(size: 12.5)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Button("Show app") { terp.permits.revealApp() }.buttonStyle(Pill(tall: 28))
