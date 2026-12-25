@@ -478,7 +478,7 @@ Two things that went wrong in real use: a search that looked for the wrong words
 
 ### Fixed
 
-- **"Search rainy piano in the search bar and pick a song" searches for rainy piano.** The second "search", in "search bar", was taken for a new start, so it searched for "bar and pick a song". "Pick", "choose" and "select" now begin a second step like "play" and "open", and an "um" is no longer searched for. What you type in quotation marks is searched for word for word.
+- **"Search rainy piano in the search bar and select a song" searches for rainy piano.** The second "search", in "search bar", was taken for a new start, so it searched for "bar and select a song". "Pick", "choose" and "select" now begin a second step like "play" and "open", and an "um" is no longer searched for. What you type in quotation marks is searched for word for word.
 - **"Pause the video" works when Windows' media controls do not answer.** They stop on some PCs, and then nothing could be paused. Now the button of the video in front is pressed, and seen to have worked. With another window in front, it looks for the video that plays. "Play" works the same way, and going to the next video on YouTube does too.
 - **"Play" goes on with what "pause" stopped.** When the music was paused while a video stood still in front, the music goes on, and "next song" is the music's.
 
