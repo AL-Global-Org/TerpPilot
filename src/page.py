@@ -1448,6 +1448,8 @@ class Page(Window):
         before = "" if not add or not had else had + ("" if had[-1:].isspace() else "\n" if many else " ")
         self.set(r, before + text)
 
+    behind = 0                                  # how many letters may still wait in the window's queue
+
     def chars(self, text):
         self.stir()
         hwnd, raw = self.at["window_id"], text.encode("utf-16-le")
@@ -1455,6 +1457,7 @@ class Page(Window):
             u.PostMessageW(hwnd, 0x102, raw[i] | raw[i + 1] << 8, 1)
             if i % 64 == 62:
                 time.sleep(.004)
+        self.behind = min(24, self.behind + len(raw) // 2)
 
     def writes_in(self):
         """The box on this page that has the cursor, also while another window is in front. False: the cursor is in no box. Nothing: nobody knows."""
@@ -1480,6 +1483,12 @@ class Page(Window):
         wide = 1 << 24 if code in (33, 34, 35, 36, 37, 38, 39, 40, 46) else 0
         u.PostMessageW(hwnd, 0x100, code, 1 | scan << 16 | wide)       # the browser makes the letter of it by itself, as with a real key. One from here as well sent a form twice
         u.PostMessageW(hwnd, 0x101, code, 1 | scan << 16 | wide | 3 << 30)
+        if code in (8, 9, 13, 27, 32):          # the letter of it goes to the end of the queue once the browser takes the key. What is typed next would stand in front of it: between two of these questions it takes one message at least
+            for _ in range(self.behind + 4):
+                time.sleep(.001)
+                if not u.SendMessageTimeoutW(hwnd, 0, 0, 0, 2, 500, c.byref(c.c_size_t())):
+                    break
+            self.behind = 0
 
     def value_of(self, r):
         if r.get("is_password"):
