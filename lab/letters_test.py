@@ -33,6 +33,10 @@ def logic():
             def words(self, picture): k, e = (1, 0) if cv2.imdecode(np.frombuffer(picture, np.uint8), 1).shape[1] == 800 else (2, 40); return [[(t, e + x * k, e + y * k, 30 * k, 12 * k) for t, x, y in line if k == 1 or t != gone] for line in ([("Mail", 10, 50)], [("Save", 10, 10), ("draft", 44, 11), ("now", 78, 10)])]
         got = sight.pieces(sight.lines_in(np.zeros((400, 800, 3), np.uint8), Part(), 1)); check(f"only the plain picture shows {gone!r}: it stays in its label", sorted(t for t, _ in got) == ["Mail", "Save draft now"], got)
 
+    class Apart(Loses):                          # two buttons close together, and the larger picture shows only one of them
+        def words(self, picture): k, e = (1, 0) if cv2.imdecode(np.frombuffer(picture, np.uint8), 1).shape[1] == 800 else (2, 40); return [[(t, e + x * k, e + 10 * k, 30 * k, 12 * k)] for t, x in (("Save", 10), ("Close", 50)) if k == 1 or t == "Save"]
+    got = sight.pieces(sight.lines_in(np.zeros((400, 800, 3), np.uint8), Apart(), 1)); check("the button beside it, which only the plain picture shows, is one of its own", sorted(t for t, _ in got) == ["Close", "Save"], got)
+
     class Fails(Loses):
         def words(self, picture): raise RuntimeError("no text recognition")
     r = Fails(); r.real = 800

@@ -191,12 +191,11 @@ def lines_in(image, reader, size):
     finally:
         other.join()
     had = [t for line in lines for t in line]
-    new = lambda t: not any(x - 3 < t[1] + t[3] / 2 < x + w + 3 and y - 3 < t[2] + t[4] / 2 < y + h + 3 for _, x, y, w, h in had)
-    for left in filter(None, ([t for t in line if new(t)] for line in plain)):         # back into the line it is part of, and only without one a line of its own
-        top, low = min(t[2] for t in left), max(t[2] + t[4] for t in left)
-        gap = lambda line: max(line[0][1] - left[-1][1] - left[-1][3], left[0][1] - line[-1][1] - line[-1][3])
-        beside = [line for line in lines if line and any(min(low, t[2] + t[4]) - max(top, t[2]) > .5 * min(low - top, t[4]) for t in line)]
-        if beside:
+    same = lambda t, line: any(x - 3 < t[1] + t[3] / 2 < x + w + 3 and y - 3 < t[2] + t[4] / 2 < y + h + 3 for _, x, y, w, h in line)
+    lost = [(line, left) for line in plain if (left := [t for t in line if not same(t, had)])]
+    for line, left in lost:                     # back to the words it stood in one line with. Without any it is a line of its own: the button beside it is another one
+        gap = lambda x: max(x[0][1] - left[-1][1] - left[-1][3], left[0][1] - x[-1][1] - x[-1][3])
+        if beside := [x for x in lines if any(same(t, x) for t in line)]:
             min(beside, key=gap).extend(left)
         else:
             lines.append(left)
