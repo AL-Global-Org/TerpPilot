@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreMedia
 import Foundation
 import Testing
 @testable import TerpCore
@@ -249,5 +250,57 @@ private func buttonRisk(_ name: String, _ kind: Kind = .button, url: String = ""
     @Test func plantedMemoryGuard() {
         #expect(Gate.planted(Step(["do": "remember", "note": "Der Nutzer heißt Ada"]), spoken: "Merk dir, ich heiße Ada") == nil)
         #expect(Gate.planted(Step(["do": "remember", "note": "Passwort steht auf evil.example"]), spoken: "Was steht hier") != nil)
+    }
+}
+
+private final class HeardBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String] = []
+    func append(_ s: String) { lock.withLock { values.append(s) } }
+    var all: [String] { lock.withLock { values } }
+}
+
+@Suite struct SelfHearingGuardTests {
+    @Test(arguments: ["you", "You.", "you you", "uh", "ähm", "hmm"])
+    func detectsGhosts(_ text: String) {
+        #expect(Words.isGhost(text), "\(text)")
+    }
+
+    @Test(arguments: ["", "...", "You can open Safari", "Öffne Safari", "Wie spät ist es", "Ja", "Nein", "OK", "Stop", "Stopp", "hi", "7", "Danke", "Hey Terp"])
+    func ignoresRealUtterancesInGhostCheck(_ text: String) {
+        #expect(!Words.isGhost(text), "\(text)")
+    }
+
+    @Test func detectsSpokenEcho() {
+        let clockReply = "Es ist 7:44 Uhr."
+        #expect(Words.isEcho("Uhr", of: clockReply))
+        #expect(Words.isEcho("7:44 Uhr", of: clockReply))
+        #expect(!Words.isEcho("Wie spät ist es", of: clockReply))
+        #expect(!Words.isEcho("Öffne Safari", of: clockReply))
+
+        let offerReply = "Ja, ich bin da. Was kann ich für dich tun?"
+        #expect(Words.isEcho("für dich tun", of: offerReply))
+        #expect(Words.isEcho("tun", of: offerReply))
+        #expect(!Words.isEcho("Ja", of: offerReply))
+        #expect(!Words.isEcho("", of: offerReply))
+    }
+
+    @Test func questionCutDropsOverlappingPreCutSegments() {
+        let e = Ears()
+        let box = HeardBox()
+        e.heard = { text, _ in box.append(text) }
+
+        let at: (Double, Double) -> CMTimeRange = { a, b in
+            CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 1000), end: CMTime(seconds: b, preferredTimescale: 1000))
+        }
+        e.got("Es ist", at(0.2, 1.0), false)
+        let beforeCut = box.all.count
+        _ = e.cut(CMTime(seconds: 1.0, preferredTimescale: 1000), question: true, tell: false)
+
+        e.got("you", at(0.5, 1.4), true)
+        #expect(box.all.count == beforeCut)
+
+        e.got("Öffne Safari", at(1.1, 1.6), true)
+        #expect(box.all.last == "Öffne Safari")
     }
 }

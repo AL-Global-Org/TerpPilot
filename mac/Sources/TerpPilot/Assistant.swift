@@ -62,6 +62,8 @@ import TerpCore
     @ObservationIgnored private var changedAt = Date()
     @ObservationIgnored private var tried = ""
     @ObservationIgnored private var deaf = Date.distantPast
+    @ObservationIgnored private var lastSpoken = ""
+    @ObservationIgnored private var spokeEndedAt = Date.distantPast
     @ObservationIgnored private var answer: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var ticker: Timer?
@@ -142,7 +144,14 @@ import TerpCore
         // Escape twice ends everything, in whichever app the mouse is being moved. The Escape that Terp presses in a game does not count.
         let twice: (NSEvent) -> Void = { [weak self] e in
             guard e.keyCode == 53, !e.isARepeat, e.cgEvent?.getIntegerValueField(.eventSourceUserData) != Fingers.mark else { return }
-            MainActor.assumeIsolated { guard let self else { return }; if Date().timeIntervalSince(self.escaped) < 0.7, self.job != nil || self.pilot.rolling || self.speaking || self.dictating { self.stop() }; self.escaped = Date() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if Date().timeIntervalSince(self.escaped) < 0.7 {
+                    if self.job != nil || self.pilot.rolling || self.speaking || self.dictating { self.stop() }
+                    else if self.open || self.opening { self.hangUp() }
+                }
+                self.escaped = Date()
+            }
         }
         self.twice = twice; listenForEscape()
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { twice($0); return $0 }          // in Terp's own windows
@@ -256,7 +265,7 @@ import TerpCore
     private func hear(_ text: String) {
         guard open, !muted else { return }
         if speaking || Date() < deaf {              // it may be hearing itself. Only "stop" gets through
-            if Words.isStop(text) { ears.cut(); stop() }
+            if Words.isStop(text) { ears.cut(question: true); stop() }
             return
         }
         guard text != heard else { return }
@@ -265,7 +274,7 @@ import TerpCore
         heard = text; changedAt = Date(); lastWord = Date()
         if phase == .listening { line = text; sub = ""; yours = true; took = ""; shownAt = Date() }
         // "Stop" never waits for a pause.
-        if Words.isStop(text) && (busy || trying || pilot.rolling) || pilot.rolling && Words.isEnough(text) { ears.cut(); heard = ""; stop() }
+        if Words.isStop(text) && (busy || trying || pilot.rolling) || pilot.rolling && Words.isEnough(text) { ears.cut(question: true); heard = ""; stop() }
     }
 
     /// Most requests are about the window in front. A model on the user's own machine reads it while they speak: when the microphone opens, and again with the first word, because it may be another window by then.
@@ -276,10 +285,11 @@ import TerpCore
 
     private func sounding(_ on: Bool) {
         speaking = on
-        guard !on else { return }
-        deaf = Date().addingTimeInterval(0.35); lastWord = Date(); heard = ""; ears.cut()
+        if on { heard = ""; tried = ""; ears.cut(question: true); return }
+        spokeEndedAt = Date()
+        deaf = Date().addingTimeInterval(0.75); lastWord = Date(); heard = ""; tried = ""; ears.cut(question: true)
         let mine = round
-        Task { try? await Task.sleep(for: .milliseconds(360)); guard !self.speaking, mine == self.round else { return }; self.ears.cut(); self.finishPush() }
+        Task { try? await Task.sleep(for: .milliseconds(760)); guard !self.speaking, mine == self.round else { return }; self.ears.cut(question: true); self.finishPush() }
     }
 
     private func tick() {
@@ -311,7 +321,7 @@ import TerpCore
         let t = heard
         heard = ""; tried = ""; ears.cut(ears.place)
         guard !t.isEmpty else { return }
-        said(t)
+        said(t, spoken: true)
     }
 
     /// A finished short command does not have to wait for the pause after it.
@@ -325,7 +335,7 @@ import TerpCore
     func request(_ t: String) { guard phase != .holding else { return }; dictating = false; said(t) }
 
     /// Something was said or typed.
-    func said(_ raw: String) {
+    func said(_ raw: String, spoken: Bool = false) {
         let t = Words.mend(raw)
         guard !Words.clean(t).isEmpty else { return }          // a breath is sometimes written down as "."
         guard prefs.ready else { return show("home") }
@@ -339,6 +349,10 @@ import TerpCore
         if dictating {
             if Words.endsDictation(t) { dictating = false; return tell("Dictation is off", aloud: false) }
             return write(t)
+        }
+        if spoken, Words.isGhost(t) || Date().timeIntervalSince(spokeEndedAt) < 2.5 && Words.isEcho(t, of: lastSpoken) {
+            if phase == .listening, yours { put("") }
+            return
         }
         if Words.isGoodbye(t) && open { voice.hush(); hangUp(); return }
         switch Words.mode(t) {
@@ -460,7 +474,7 @@ import TerpCore
     private func steps(of r: Routine) -> [Next] { runs += 1; return r.goals.map { Next(goal: $0, of: runs) } }
 
     func stop() {
-        waiting = []; instead = false; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
+        waiting = []; instead = false; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut(question: true); deaf = max(deaf, Date().addingTimeInterval(0.75)) }
         halting = job != nil; voice.hush(); pilot.stopRolling(); pilot.halt(); pilot.dropChoice()
         if phase == .holding { reply(false) }
         if job == nil { overlay.clear(); put(open ? "Stopped" : "") } else { line = "Stopping"; yours = false }
@@ -533,7 +547,12 @@ import TerpCore
 
     private func put(_ l: String, _ s: String = "") { line = GermanText.localize(l, language: prefs.language); sub = GermanText.localize(s, language: prefs.language); yours = false; took = ""; shownAt = Date() }
     private func tell(_ text: String, bad: Bool = false, aloud: Bool = true) { failed = bad; put(text); if aloud { speak(text) } }
-    private func speak(_ t: String) { if prefs.speaks && !quiet { voice.say(GermanText.localize(t, language: prefs.language), voice: prefs.voice, language: prefs.language) } }
+    private func speak(_ t: String) {
+        guard prefs.speaks && !quiet else { return }
+        let spoken = GermanText.localize(t, language: prefs.language)
+        lastSpoken = speaking ? (lastSpoken + " " + spoken) : spoken
+        voice.say(spoken, voice: prefs.voice, language: prefs.language)
+    }
     func sample(_ id: String) { voice.hush(); voice.say(prefs.language == .german ? "Hallo, so klinge ich." : "Hi, this is how I sound.", voice: id, language: prefs.language) }
 
     @ObservationIgnored private var late: [String] = []

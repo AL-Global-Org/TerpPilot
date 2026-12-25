@@ -11,6 +11,7 @@ public enum Words {
                                        "undo", "instead"])
 
     private static let notWord = Rule(#"[^\p{L}\p{N}\p{M}' ]+"#)
+    private static let ghosts: Set<String> = ["you", "uh", "um", "uhm", "er", "erm", "ah", "ahm", "ohm", "hm", "hmm", "mhm"]
 
     public static func clean(_ text: String) -> [String] {
         notWord.replace(text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).lowercased().replacingOccurrences(of: "’", with: "'"), " ").split(separator: " ").map(String.init)
@@ -34,6 +35,20 @@ public enum Words {
 
     public static func mend(_ text: String) -> String {
         names.reduce(text) { $1.0.replace($0, $1.1) }.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// True when the recognizer only picked up stray silence hallucinations such as "you" or hesitation noises.
+    public static func isGhost(_ text: String) -> Bool {
+        let w = clean(text)
+        return !w.isEmpty && w.allSatisfy(ghosts.contains)
+    }
+
+    /// True when a short phrase matches what Terp itself just spoke.
+    public static func isEcho(_ heard: String, of spoken: String) -> Bool {
+        let h = clean(heard), s = clean(spoken)
+        guard !h.isEmpty, h.count <= s.count else { return false }
+        if h.count == 1 { return s.suffix(4).contains(h[0]) }
+        return (0...(s.count - h.count)).contains { Array(s[$0..<($0 + h.count)]) == h }
     }
 
     // MARK: stop, yes, no
