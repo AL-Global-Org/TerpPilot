@@ -64,6 +64,7 @@ public enum Knacks {
     /// Asked in this order.
     public static let all: [any Knack] = [
         AgendaKnack(),
+        ListsKnack(),
     ]
 
     static let acts = all.reduce(into: Set<String>()) { $0.formUnion($1.acts) }
