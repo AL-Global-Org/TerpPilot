@@ -32,7 +32,7 @@ public enum Sayings {
               brain: ["How big is my music folder?"]),
         group("Quick answers", ["What's the weather?", "Do I need an umbrella tomorrow?", "What time is it in Tokyo?"],
               brain: ["Have an agent compare the three best standing desks", "Draw me a flowchart of how a refund works"]),
-        group("Terp itself", ["Stop", "Undo that", "What did you just do?", "Say that again", "Is everything working?", "Quiet mode", "When I say stream mode, open Calculator and mute the sound", "Remember that my mom's birthday is on the 4th of May", "Never look at Chase", "What's private?"]),
+        group("Terp itself", ["Stop", "Undo that", "What did you just do?", "Say that again", "Is everything working?", "Quiet mode", "When I say stream mode, open Calculator and mute the sound", "Remember that my mom's birthday is on the 4th of May", "Never look at Chase", "What's private?", "What leaves this Mac?", "Forget the last ten minutes"]),
     ]
     private static func group(_ title: String, _ free: [String], brain: [String] = []) -> Group {
         Group(title: title, all: free.map { Saying(text: $0, free: true) } + brain.map { Saying(text: $0, free: false) })
