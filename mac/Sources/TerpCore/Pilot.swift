@@ -117,6 +117,7 @@ public final class Pilot: @unchecked Sendable {
     private var draft: (screen: Screen, id: Int, was: String, mine: String)?           // the last thing done, if that was writing in a box. Only that can be erased without a model
     private var prior: [Int: String] = [:]              // how each control looked before the last press
     private var marking: String?, shownMark = false, moved = false      // the selected text, as the brain was shown it. It is looked up again only after a step that can change it
+    private var guest = false                               // this goal is another program's
     private var held = false                                // this job has asked for a yes
     private var last: Press?                                // what was pressed last, and the window before it
     private var told: [String] = [], served = 0, usedModel = false
@@ -138,15 +139,16 @@ public final class Pilot: @unchecked Sendable {
 
     /// Carry out one goal. With `quick`, only what needs no model is done; otherwise nothing happens and nothing is returned.
     /// `armed`: `arm` was called when the job was given. `more`: it belongs to the request before, as the steps of a routine do.
-    public func run(_ goal: String, talk: [String] = [], quick: Bool = false, armed: Bool = false, more: Bool = false) async -> Outcome? {
+    /// `guest`: it comes from another program. None of its words count as the user's then, see `Guests`.
+    public func run(_ goal: String, talk: [String] = [], quick: Bool = false, armed: Bool = false, more: Bool = false, guest: Bool = false) async -> Outcome? {
         if !armed { arm() }
         lock.withLock { if !more { job += 1 } }
         if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false) }
-        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false
+        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; self.guest = guest; words = guest ? "" : goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false
         screen = desktop.current(); spoken = goal
         var already: [String] = []
         if let c = lock.withLock({ choice }) {
-            let i = Date() < c.until ? Reflexes.pick(goal, of: c.rows.count, sure: quick) : nil
+            let i = !guest && Date() < c.until ? Reflexes.pick(goal, of: c.rows.count, sure: quick) : nil
             if !quick || i != nil || Date() >= c.until { dropNumbers() }          // half a sentence does not take them away
             if let i { emit(.began); return await picked(c.rows[i], c.screen) }
         }
@@ -154,7 +156,7 @@ public final class Pilot: @unchecked Sendable {
         if Reflexes.onward.full(Reflexes.plain(goal)) == nil { sought = nil }
         let parts = Reflexes.parts(goal).isEmpty ? [goal] : Reflexes.parts(goal)
         if quick && parts.count > 1 { return nil }
-        if !quick, let k = Reflexes.kept(goal), k.act != "private" || k.bool("list") || k.bool("sure") || (k.bool("off") ? services?.isPrivate(k.string("name") ?? "", screen) == true : desktop.has(k.string("name") ?? "")) {
+        if !quick, !guest, let k = Reflexes.kept(goal), k.act != "private" || k.bool("list") || k.bool("sure") || (k.bool("off") ? services?.isPrivate(k.string("name") ?? "", screen) == true : desktop.has(k.string("name") ?? "")) {
             do {
                 if k.act == "private", k.bool("off") {
                     guard services?.isPrivate(k.string("name") ?? "", screen) == true else { return finish(.fail, "That is not on the list of what is private.") }
@@ -216,6 +218,7 @@ public final class Pilot: @unchecked Sendable {
         let again = sought.flatMap { Reflexes.onward.full(Reflexes.plain(text)) != nil && $0.screen.key == screen?.key ? $0 : nil }
         guard let hit = again != nil ? .onward : Reflexes.find(text, screen: screen, desktop: desktop, rolling: rolling, rows: look) else { return nil }
         // Nobody else can do these better. What goes wrong with them is told, not handed to a brain, which would set the timer twice, or undo what it should not.
+        if guest, !Guests.quick(hit) { return nil }
         let own = switch hit { case .scroll, .arrange, .seek, .onward, .watch, .unwatch, .numbers, .aloud, .how, .step, .film: true; default: false }
         emit(.began); dropNumbers(); endGuide()
         if case .scroll = hit {} else if case .pace = hit {} else if case .roll = hit {} else { stopRolling() }
@@ -598,7 +601,7 @@ public final class Pilot: @unchecked Sendable {
         if let why = Gate.ruledOut(step, s, goal: spoken) { throw Trouble(why) }
         var approved: String?
         // In a game its own buttons are moves, too.
-        func risk() -> String? { playing && step.act == "click" ? Gate.reach([s.row(step.id)?.name ?? ""], on: "", playing: true) : Gate.risk(step, s, typed: written(s), spoken: words, known: known, picked: picked) }
+        func risk() -> String? { playing && step.act == "click" ? Gate.reach([s.row(step.id)?.name ?? ""], on: "", playing: true) : Gate.risk(step, s, typed: written(s), spoken: words, known: known, picked: picked) ?? (guest ? Guests.question(step, s) : nil) }
         if risk() != nil {
             // The question and what is compared afterwards come from the same look at the window.
             try s.readAll()
@@ -1063,7 +1066,7 @@ public final class Pilot: @unchecked Sendable {
 
     private func places() -> String {
         let w = desktop.windows().prefix(24).map { "\($0.number). \($0.app.json) \($0.title.cut(90).json)" + ($0.current ? " (current)" : "") }.joined(separator: "\n")
-        return "\nOpen windows:\n" + (w.isEmpty ? "(none)" : w) + "\n" + (services?.facts() ?? "")
+        return "\nOpen windows:\n" + (w.isEmpty ? "(none)" : w) + "\n" + (guest ? Guests.note : services?.facts() ?? "")
     }
 
     private final class Beat: @unchecked Sendable {
@@ -1124,6 +1127,7 @@ public final class Pilot: @unchecked Sendable {
                 if case .failed(let e) = piece { if halted { throw Halt() }; brain.stop(); throw e }
                 guard case .step(let step) = piece, trouble == nil, asked == nil, ending == nil else { continue }     // nothing runs after a problem or an ending
                 do {
+                    if guest, let no = Guests.barred(step) { throw Trouble(no) }
                     if waits, Self.actions.subtracting(["scroll", "mark"]).union(Self.reaching).union(["run", "play"]).contains(step.act) || step.act == "pc" { throw Trouble("the user only wants to be told, so nothing may be pressed or written. Use watch, a timer, or ask") }
                     if Self.actions.contains(step.act) { try await act(step) }
                     else if Self.reaching.contains(step.act) { try await reach(step) }

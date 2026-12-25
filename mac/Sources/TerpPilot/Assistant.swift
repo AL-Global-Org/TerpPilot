@@ -91,6 +91,9 @@ import TerpCore
     @ObservationIgnored private var locked = false
     private(set) var streamed = ""                               // of an answer that is still being written
 
+    // Other programs, see OutsideServer.
+    private(set) var guest: String?                              // whose goal runs
+    @ObservationIgnored private var gate: OutsideServer?
     /// `only`: it looks at the windows of this one program and no others.
     init(store: Store = Store(), only: pid_t? = nil) {
         self.store = store
@@ -136,6 +139,7 @@ import TerpCore
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] n in away(n); MainActor.assumeIsolated { self?.locked = true } }
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.locked = false } }
         shortcutTaken = !key.use(prefs.shortcut); pilot.sight = { [weak self] s in await Camera.of(s, keep: await MainActor.run { self?.prefs.pictures == true }, hidden: { self?.desktop.hidden() ?? [] }, closed: self?.services.closed) }
+        openGate()
         if CGPreflightScreenCaptureAccess() { Task.detached(priority: .utility) { Eyes.warm() } }
         // Escape twice ends everything, in whichever app the mouse is being moved. The Escape that Terp presses in a game does not count.
         let twice: (NSEvent) -> Void = { [weak self] e in
@@ -163,6 +167,7 @@ import TerpCore
         if prefs.shortcut != old.shortcut { shortcutTaken = !key.use(prefs.shortcut) }
         overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded
         brains.use(prefs)
+        if prefs.outside != old.outside { openGate() }
     }
     private func refresh() {
         alarms = services.alarms; notes = services.notes; routines = services.routines
@@ -346,6 +351,7 @@ import TerpCore
         case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put("Dictating", "Say “done” to end"); return
         case nil: break
         }
+        if guest != nil, job != nil { endGuest() }          // the user comes first
         if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: t)); sub = "Next: \(t.cut(44))"; return }
         if let r = services.routine(for: t) { return run(r) }
         let all = begun.flatMap { Date().timeIntervalSince($0.at) < 12 ? Words.whole($0.text, t) : nil } ?? t
@@ -465,14 +471,14 @@ import TerpCore
     private func on(_ e: Pilot.Event) {
         switch e {
         case .began: if trial?.began == nil { trial?.began = Date() }
-        case .thinking: if phase == .working { sub = "Thinking" }
-        case .step(let what, let ok, _): if ok { line = what; sub = ""; yours = false; shownAt = Date(); took = "" }
+        case .thinking: if phase == .working { sub = guest.map { "Thinking, for \($0)" } ?? "Thinking" }
+        case .step(let what, let ok, _): if ok { line = what; sub = guest.map { "For \($0)" } ?? ""; yours = false; shownAt = Date(); took = "" }
         case .touch(let r, let amber): overlay.touch(r, amber: amber)
         case .mark(let r, let name): overlay.mark(r, name)
         case .unmark: overlay.unmark()
         case .numbers(let all): overlay.numbers(all)
         case .said(let s):
-            guard phase == .working, !halting else { return }
+            guard phase == .working, !halting, guest == nil else { return }
             streamed += (streamed.isEmpty ? "" : " ") + s; line = streamed; sub = ""; yours = false; shownAt = Date(); speak(s)
         case .watch(let w): watches.removeAll { $0.same(as: w) }; watches.append(w)
         case .unwatch: watches = []
@@ -483,8 +489,9 @@ import TerpCore
 
     // MARK: asking
 
-    private func ask(_ what: String) async -> Bool {
+    private func ask(_ step: String) async -> Bool {
         if halting { return false }
+        let what = guest.map { "For \($0): \(step)" } ?? step
         askedAt = Date()
         AccessibilityNotification.Announcement("TerpPilot asks: \(what.count > 300 ? what.cut(300) + " There is more on the screen." : what)").post()
         phase = .holding; question = what; line = "Should I do this?"; sub = open && !muted ? "Say yes or no" : ""; yours = false
@@ -501,6 +508,82 @@ import TerpCore
         answer = nil; question = ""; phase = .working; line = yes ? "On it" : "Leaving it"; sub = ""
         voice.hush(); a.resume(returning: yes)
     }
+
+    // MARK: other programs
+
+    /// Opens or closes the way in, as the switch in Settings says.
+    private func openGate() {
+        gate?.stop(); gate = nil
+        guard prefs.outside else { return }
+        let g = OutsideServer(folder: store.folder, house: house())
+        if let no = g.start() { tell(no, bad: true, aloud: false); Task { self.prefs.outside = false } } else { gate = g }
+    }
+    private func house() -> Reception.House {
+        let desktop = desktop, book = Reception.Book(store)
+        return Reception.House(
+            windows: { desktop.windows() },
+            look: { n, find in
+                guard AXIsProcessTrusted() else { throw Trouble("the user has not allowed TerpPilot to read windows yet") }
+                guard let s = try n.map({ try desktop.peek($0) }) ?? desktop.current()?.twin() else { throw Trouble("no window is open in front") }
+                return try Reception.shown(s, find: find)
+            },
+            admit: { [weak self] who in await self?.admit(who) },
+            run: { [weak self] goal, who in await self?.visit(goal, who.name) },
+            halt: { [weak self] in await self?.endGuest() },
+            waits: { [weak self] in await self?.asksForGuest() },
+            shut: { [weak self] in guard let self else { return "TerpPilot is closing" }; return await self.away() },
+            tell: { [weak self] what in await self?.passing(what) },
+            log: { book.add($0) })
+    }
+    private func away() -> String? { locked ? "the Mac is locked" : !prefs.ready ? "the user has not set TerpPilot up yet" : nil }
+    private func asksForGuest() -> String? { guest != nil && phase == .holding ? question : nil }
+    /// Nobody is talking, nothing runs and nothing waits.
+    private var idle: Bool { (phase == .asleep || phase == .listening) && job == nil && guest == nil && answer == nil && !trying && !opening && !dictating && !speaking && !settling && waiting.isEmpty && heard.isEmpty && !locked }
+    private func passing(_ what: String) { if idle { put(what) } }
+    /// May this program come in? Asked once, until TerpPilot is quit. Nothing: the user is busy.
+    private func admit(_ who: Caller) async -> Bool? {
+        guard idle else { return nil }
+        halting = false
+        let file = who.path.isEmpty ? "" : " Its file is \(who.path.cut(200))."
+        let yes = await ask("Let “\(who.name)” read your windows and work in them, until TerpPilot is quit.\(file)")
+        rested(); instead = false; put(yes ? "\(who.name) may use this Mac" : open ? "Listening" : "")
+        return yes
+    }
+    /// A goal of another program. It gets nothing of what the user said, is not read out, and is not among the user's own requests.
+    private func visit(_ goal: String, _ who: String) async -> Pilot.Outcome? {
+        guard idle else { return nil }
+        guest = who; chain = nil; pilot.arm(); halting = false; undoable = false; streamed = ""
+        phase = .working; since = Date(); line = goal; sub = "For \(who)"; yours = false; took = ""; failed = false
+        let pen = writer
+        return await withCheckedContinuation { (c: CheckedContinuation<Pilot.Outcome?, Never>) in
+            job = Task {
+                await pen?.value
+                let o = await Task.detached { [pilot] in await pilot.run(goal, armed: true, guest: true) }.value
+                brains.done()
+                await withCheckedContinuation { d in DispatchQueue.main.async { d.resume() } }          // everything it told on the way has arrived by now
+                job = nil; guest = nil; renewIfStale(); rested(); overlay.rest()
+                if let o {
+                    line = o.status == .stopped ? "Stopped" : o.say.isEmpty ? o.steps.last ?? "Done" : o.say
+                    sub = "For \(who)"; yours = false; shownAt = Date(); failed = o.status == .error
+                    undoable = o.undo && o.status != .stopped; undoAt = Date()
+                }
+                instead = false
+                if !waiting.isEmpty { next() } else { finishPush() }
+                c.resume(returning: o)
+            }
+        }
+    }
+    func shutGate() { gate?.stop(); gate = nil }
+    /// Only ever ends what another program asked for.
+    private func endGuest() {
+        guard guest != nil, !halting else { return }
+        halting = true; pilot.halt()
+        if phase == .holding { reply(false) }
+        line = "Stopping"; sub = guest.map { "For \($0)" } ?? ""; yours = false
+    }
+    /// What Claude Code has to be told, once.
+    var gateLine: String { "claude mcp add terppilot -- \(Outside.quoted(Bundle.main.executablePath ?? "/Applications/TerpPilot.app/Contents/MacOS/TerpPilot")) --mcp" }
+    var gateBook: URL { Reception.Book(store).file }
 
     // MARK: waiting for something in a window
 

@@ -54,10 +54,37 @@ struct SettingsPage: View {
             Permissions(terp: terp, all: true)
             Heading(text: "Never look at")
             Privates(terp: terp)
+            Heading(text: "Other agents")
+            Agents(terp: terp)
             Text("Terp asks before it sends, posts, deletes, buys or allows something, and before it types into a terminal. That is decided by its code, not by a model, and it can't be turned off.")
                 .font(.system(size: 13)).foregroundStyle(Look.dim).lineSpacing(3).padding(.top, 14).padding(.horizontal, 2)
         }
         .onAppear { voices = Voice.all; terp.permits.look(); login = SMAppService.mainApp.status == .enabled }
+    }
+}
+
+/// Claude Code, Codex and the like may ask Terp for something. Off until the user switches it on, here and nowhere else.
+struct Agents: View {
+    @Bindable var terp: Assistant
+    @State private var copied = false
+    private let about = "Programs such as Claude Code and Codex can then read your windows and give Terp goals to work on. You let each one in, the bar shows what it does, and Terp asks you, not them, before anything that needs a yes. What they read, most of them send to their own model. Windows you keep private stay private."
+    var body: some View {
+        Block {
+            Line(title: "Let other agents use this Mac", about: about) { Toggle("Let other agents use this Mac", isOn: $terp.prefs.outside).labelsHidden().toggleStyle(Switch()) }
+            if terp.prefs.outside {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("For Claude Code, paste this into a terminal once. Other programs that speak MCP start the same command.").font(.system(size: 13)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Text(terp.gateLine).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button(copied ? "Copied" : "Copy") { NSPasteboard.general.clearContents(); copied = NSPasteboard.general.setString(terp.gateLine, forType: .string) }.buttonStyle(Pill())
+                    }
+                }
+            }
+            if FileManager.default.fileExists(atPath: terp.gateBook.path) {
+                Line(title: "What they asked for", about: "Who, what and when. What was on the screen is not in it.") { Button("Show") { _ = NSWorkspace.shared.open(terp.gateBook) }.buttonStyle(Pill()) }
+            }
+        }
     }
 }
 

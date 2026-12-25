@@ -116,6 +116,11 @@ public final class MacDesktop: Desktop, @unchecked Sendable {
         return s
     }
 
+    public func peek(_ number: Int) throws -> Screen {
+        guard let s = lock.withLock({ made[number] }), AX.string(s.window, kAXRoleAttribute) != nil else { throw Trouble("there is no window \(number)") }
+        return s.twin()
+    }
+
     /// Where the windows are that nobody may picture.
     public func hidden() -> [(pid: pid_t, at: CGRect)] {
         running().filter { !closed.isEmpty || Self.isBrowser($0.bundleIdentifier ?? "") }.flatMap { a in listed(a.processIdentifier).filter { closed.covers($0, a.processIdentifier) }.compactMap { w in AX.frame(w).map { (a.processIdentifier, $0) } } }
