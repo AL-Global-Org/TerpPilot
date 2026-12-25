@@ -4,11 +4,12 @@ Every release, the newest first. To get it, close TerpPilot and run `update.cmd`
 
 ## 0.4.17
 
-Presses in small tools made with Python no longer get lost, a form is never sent with the choice of the row before, and TerpPilot sees when what you asked for was open already.
+Presses in small tools made with Python no longer get lost, a form is never sent with the choice of the row before, two videos no longer play at once, and TerpPilot sees when what you asked for was open already.
 
 ### Fixed
 
 - **Several buttons in a row in small tools made with Tk,** Python's own windows. A quarter of a second after a press, such a program looks where the mouse really is, finds it somewhere else and forgets a press that is just going on. TerpPilot often presses the next button at just that moment, so it could stop half way with "nothing in the picture changed". Now it lets that moment pass, and wakes the program up before it presses.
+- **Two videos at once.** If the video you asked for was open in another tab already, TerpPilot went there and played it, and the one you came from went on playing behind it. Now that one is paused in its own tab as soon as the new one is seen to play. If you only go to another tab, your video goes on as before.
 - **"I'll do the first one, you do the rest" with a list to choose from.** Some forms empty their boxes after each entry and keep what was chosen. A row that had nothing for that field was sent with the choice of the row before. Now it is left out, and the card names it.
 - **"Go to Wikipedia and look up black holes" when that article is open already.** Nothing was left to press, so TerpPilot ended with "The window does not show it, though". Now it looks whether the address or the title says what you asked for.
 - **"Remember that my favorite restaurant is closed on Mondays"** took the place of which one it is. How something is just now is a fact of its own now.
