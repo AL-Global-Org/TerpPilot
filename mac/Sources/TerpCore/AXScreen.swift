@@ -782,8 +782,13 @@ public final class AXScreen: Screen, @unchecked Sendable {
 
     public var place: CGRect? { AX.frame(window) }
     public func move(to r: CGRect) throws {
-        AX.move(window, to: r)
-        let got = AX.frame(window) ?? .zero
+        var got = CGRect.zero
+        // A browser that was asked for its page (AXEnhancedUserInterface) glides there, so what it says at first is somewhere on the way.
+        for _ in 0..<2 {
+            AX.move(window, to: r); got = .null
+            for _ in 0..<10 { let f = AX.frame(window) ?? .zero; if f == got { break }; got = f; Thread.sleep(forTimeInterval: 0.05) }
+            if abs(got.minX - r.minX) < 2, abs(got.minY - r.minY) < 2, abs(got.width - r.width) < 2, abs(got.height - r.height) < 2 { return }
+        }
         // Many windows have a smallest or largest size, but they have to end up in that place.
         if abs(got.minX - r.minX) > 40 || abs(got.minY - r.minY) > 40 { throw Trouble("that window does not let itself be moved") }
     }
@@ -829,9 +834,9 @@ public final class AXScreen: Screen, @unchecked Sendable {
         (pid == getpid() ? nil : Front.name(at)) ?? rows.filter { ($0.kind.pressable || $0.kind.holdsText) && $0.frame.contains(at) }.min { $0.frame.size.area < $1.frame.size.area }?.name
     }
     public func raise() {
+        AX.set(window, kAXMinimizedAttribute, kCFBooleanFalse)          // first out of the Dock: what lies there cannot come to the front
         AX.perform(window, kAXRaiseAction)
-        AX.set(window, kAXMinimizedAttribute, kCFBooleanFalse)
-        NSRunningApplication(processIdentifier: pid)?.activate()
+        Front.activate(pid)
     }
 }
 /// For the parts of AppKit that belong to the main thread.
