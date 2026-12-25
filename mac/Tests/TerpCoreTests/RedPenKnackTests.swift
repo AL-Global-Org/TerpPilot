@@ -53,7 +53,7 @@ private func redPenMail(_ body: String, to: String = "Tim Baker", more: [Row] = 
 @Suite struct RedPenMore {
     @Test func leftToFillIn() {
         for t in ["Dear Tim, call [your phone number].", "Hi Tim, TODO: the price", "Hi {{first_name}}, welcome", "Lorem ipsum dolor", "Hi <name>, welcome", "The price is [TODO]."] { #expect(redPenSays(t).contains { $0.contains("filled in") || $0.contains("still a") }, "\(t)") }
-        for t in ["My TODO list is long.", "the app TODOIST is fine", "press [Enter] to go on", "a <b>bold</b> word", "I still have to do it", "See TODO.md"] { #expect(redPenSays(t) == [], "\(t)") }
+        for t in ["My TODO list is long.", "the app TODOIST is fine", "press [Enter] to go on", "a <b>bold</b> word", "I still have to do it", "See TODO.md", "see [Your apps](https://apps.example)"] { #expect(redPenSays(t) == [], "\(t)") }
     }
     @Test func breaksOff() {
         #expect(redPenSays("Hi Tim,\n\nplease bring the keys and the\n\nBest,\nSam") == ["A sentence breaks off after “keys and the”."] || redPenSays("Hi Tim,\n\nplease bring the keys and the\n\nBest,\nSam").first?.contains("breaks off after “the keys and the”") == true)

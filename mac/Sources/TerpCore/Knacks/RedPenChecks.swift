@@ -213,7 +213,7 @@ enum RedPen {
     private static let twice = RedPenRule(#"\b(?<a>the|an?|and|of|for|with|my|your|our|from|und|mit|von|fur|eine|ist|et|les|une?|avec|el|los|con|para|una|il|di|per|com|uma) (?<b>\1)\b"#)
     private static let twiceEnglish = RedPenRule(#"\b(?<a>we|or|if|they) (?<b>\1)\b"#)
     private static let blank = RedPenRule(#"(?<![\w\])`])\[ ?(?:(?:your|insert|enter) [^\]\n]{1,40}|(?:(?:recipient|first|last|full|company|client|customer|contact|product|project|sender|hiring manager)(?:'s)? )?(?:name|date|address|amount|company)|recipient|client|customer|"#
-        + #"(?:(?:dein|ihr)e? |vor|nach|firmen)?name|datum|firma|x{2,}|tbd|to ?do|nombre|nome|nom|data|fecha) ?\]|\{\{[\w .-]{1,40}\}\}|<(?:your |first |last |full |recipient |company )?name>|lorem ipsum"#, .caseInsensitive)
+        + #"(?:(?:dein|ihr)e? |vor|nach|firmen)?name|datum|firma|x{2,}|tbd|to ?do|nombre|nome|nom|data|fecha) ?\](?!\()|\{\{[\w .-]{1,40}\}\}|<(?:your |first |last |full |recipient |company )?name>|lorem ipsum"#, .caseInsensitive)
     /// In capitals, and not "my TODO list".
     private static let toDo = RedPenRule(#"(?<![\w/#.-])(?:TODO|FIXME)(?=:| ?[)\]]|\s*$|\s*\n)"#)
     private static let typed = RedPenRule(#"[\w.+-]+@(?:(?:g(?:mial|mai|mal|amil|nail|mil)|h(?:otmial|otmal|otmai|otnail)|outl(?:ok|oook|uk)|y(?:aho|hoo|ahooo)|icl(?:uod|oud))(?:\.(?:com|de|net))?|(?:gmail|yahoo|hotmail|outlook|icloud)\.(?:con|co|cmo|comm|ocm|cim|vom))"#, .caseInsensitive)
