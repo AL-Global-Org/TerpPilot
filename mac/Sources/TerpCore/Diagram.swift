@@ -228,6 +228,7 @@ public struct Picture: Equatable, Sendable {
     /// The last point is where the arrow points.
     public struct Line: Equatable, Sendable { public var points: [CGPoint], from: Int, to: Int, words: Words?, turn: Double }
     public var size = CGSize.zero, title: Words?, boxes: [Box] = [], lines: [Line] = []
+    public init() {}
 
     /// The two other corners of the head of an arrow.
     public static func head(_ p: [CGPoint], _ long: CGFloat = 9) -> (CGPoint, CGPoint)? {
@@ -390,11 +391,18 @@ private struct Plan {
         // 4. How far across: everything close to what it is tied to, with enough room between neighbours.
         var x = [CGFloat](repeating: 0, count: nodes.count)
         func apart(_ a: Int, _ b: Int) -> CGFloat { nodes[a].hi + nodes[b].lo + (nodes[a].box >= 0 && nodes[b].box >= 0 ? Self.gap : Self.near) }
+        /// An arrow keeps to the end that has fewer others, so that it bends once, where they part.
+        func bend(_ v: Int, _ up: Bool, _ down: Bool) -> CGFloat {
+            let a = before[v][0], b = after[v][0]
+            guard up, down else { return up ? x[a] : x[b] }
+            let s = CGFloat(after[a].count) - 0.98, t = CGFloat(before[b].count) - 0.98
+            return (x[a] * t + x[b] * s) / (s + t)
+        }
         func settle(_ row: [Int], _ up: Bool, _ down: Bool) {
             var steps: [CGFloat] = [0]; for i in 1..<max(1, row.count) { steps.append(steps[i - 1] + apart(row[i - 1], row[i])) }
             var blocks: [(sum: CGFloat, weight: CGFloat, count: Int)] = []           // the nearest places in this order, all at once
             for (i, v) in row.enumerated() {
-                let ties = (up ? before[v] : []) + (down ? after[v] : []), wish = ties.isEmpty ? x[v] : ties.reduce(CGFloat(0)) { $0 + x[$1] } / CGFloat(ties.count)
+                let ties = (up ? before[v] : []) + (down ? after[v] : []), wish = ties.isEmpty ? x[v] : nodes[v].box < 0 ? bend(v, up, down) : ties.reduce(CGFloat(0)) { $0 + x[$1] } / CGFloat(ties.count)
                 let weight: CGFloat = ties.isEmpty ? 0.1 : nodes[v].box < 0 ? 3 : 1
                 blocks.append(((wish - steps[i]) * weight, weight, 1))
                 while blocks.count > 1 {
@@ -428,7 +436,7 @@ private struct Plan {
         var far = [CGFloat](repeating: 0, count: rows.count)
         for (k, c) in chains.enumerated() { for i in 1..<c.count { let r = nodes[c[i]].layer; far[r] = max(far[r], abs(side(k, i) - side(k, i - 1))) } }
         var start: [CGFloat] = [0]
-        for r in 1..<max(1, rows.count) { start.append(start[r - 1] + thick[r - 1] + min(110, (fold == 2 ? 24 : 44) + far[r] * 0.12)) }
+        for r in 1..<max(1, rows.count) { start.append(start[r - 1] + thick[r - 1] + min(110, (fold == 2 ? 28 : 44) + far[r] * 0.12)) }
 
         // 7. All of it from 0, 0, and turned if it goes to the right.
         let left = nodes.indices.map { x[$0] - nodes[$0].lo }.min() ?? 0, right = nodes.indices.map { x[$0] + nodes[$0].hi }.max() ?? 0, long = start.last! + thick.last!
@@ -441,7 +449,8 @@ private struct Plan {
             var p = [point(leave[k], middle(c[0]) + along(sizes[group[c[0]]]) / 2)]
             func go(_ q: CGPoint) { if let l = p.last, hypot(l.x - q.x, l.y - q.y) > 0.01 { p.append(q) } }
             for i in 1..<c.count {
-                let r = nodes[c[i]].layer, a0 = start[r - 1] + thick[r - 1], a1 = start[r], c0 = side(k, i - 1), c1 = side(k, i)
+                let r = nodes[c[i]].layer, tip: CGFloat = 9          // the head of an arrow stands straight
+                let a0 = start[r - 1] + thick[r - 1] + (back[k] && i == 1 ? tip : 0), a1 = start[r] - (!back[k] && i == c.count - 1 ? tip : 0), c0 = side(k, i - 1), c1 = side(k, i)
                 go(point(c0, a0))
                 if abs(c0 - c1) > 0.01 { for s in 1..<14 { let t = CGFloat(s) / 14, u = t * t * (3 - 2 * t), w = 1.5 * t * (1 - t) + t * t * t; go(point(c0 + (c1 - c0) * u, a0 + (a1 - a0) * w)) } }
                 go(point(c1, a1))

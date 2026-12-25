@@ -185,6 +185,7 @@ import TerpCore
             ("cap-tiny", capsule { $0.pretend(.listening, "") }), ("cap-heard", capsule { $0.pretend(.listening, "Add an order for Dana, two wall clocks, high priority, and then tell me how many there are", yours: true) }),
             ("cap-working", capsule { $0.pretend(.working, "Wrote “Dana” in Customer") }), ("cap-hold", capsule { $0.pretend(.holding, "Should I do this?", sub: "Say yes or no", question: "Send: “Hi, we’ll be closed on Monday, December 28.”") }),
             ("cap-done", capsule { $0.pretend(.listening, "I added a high-priority order for Dana for two wall clocks.", took: "4.9 s") }), ("cap-undo", capsule { $0.pretend(.listening, "Safari left half, Notes right half", took: "0.2 s", undo: true) }), ("cap-which", capsule { $0.pretend(.listening, "Which one? Say its number", took: "0.0 s") }), ("cap-hover", capsule(true) { $0.pretend(.listening, "") }), ("cap-silent", capsule(true) { $0.prefs.speaks = false; $0.pretend(.listening, "") }), ("cap-off", capsule { $0.pretend(.asleep, open: false, "") }),
+            ("diagram", DiagramWindow.sample(dark: true)), ("diagram-light", DiagramWindow.sample(dark: false)),
             ("cap-type", capsule { $0.pretend(.asleep, open: false, ""); $0.typing = true }),
         ]
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
