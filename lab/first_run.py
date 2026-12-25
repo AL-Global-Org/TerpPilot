@@ -6,6 +6,7 @@
 import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -91,7 +92,17 @@ def main():
     with running("app", TERPPILOT_SETUP=str(setup)) as said:
         check("it opens and answers", said and not said.startswith(("off.", "busy")), said)
         picture("open")
-        pad = subprocess.Popen(["notepad.exe"])
+        import comtypes.client
+        comtypes.client.CreateObject("Shell.Application").MinimizeAll()         # an empty desktop, on this throwaway PC
+        time.sleep(2)
+        still = re.search('Window: "(.*?)"', ask("look"))
+        if still:
+            print("SKIP  a press on an empty desktop:", still[1], "cannot be minimized")
+        else:
+            said = ask("act", "click", "Save")
+            check("a press on an empty desktop: there is no window", "no window is open in front" in said, said)
+        said = ask("act", "open", "Notepad")
+        check("another program can open one there", "notepad" in said.lower() and "ran" in said, said)
         time.sleep(4)
         said = ask("look", "--window", "Notepad")
         check("it sees Notepad", "notepad" in said.lower(), said)
@@ -100,7 +111,7 @@ def main():
         said = ask("look", "--window", "Notepad")
         check("it reads that back", "Hello from a clean PC" in said, said)
         picture("typed")
-        pad.kill()
+        subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True)
 
 
 if __name__ == "__main__":
