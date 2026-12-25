@@ -23,7 +23,7 @@ private func randomDiagram(_ seed: UInt64, most: Int = 14) -> Diagram {
 }
 private extension CGRect { func holds(_ r: CGRect) -> Bool { r.minX >= minX - 0.01 && r.minY >= minY - 0.01 && r.maxX <= maxX + 0.01 && r.maxY <= maxY + 0.01 } }
 /// Everything that must hold for any picture, as a list of what is wrong.
-private func diagramFaults(_ d: Diagram, _ p: Picture) -> [String] {
+private func diagramFaults(_ d: Diagram, _ p: DiagramPicture) -> [String] {
     var bad: [String] = []
     let canvas = CGRect(origin: .zero, size: p.size)
     if p.boxes.count != d.boxes.count { bad.append("boxes are missing") }
@@ -35,7 +35,7 @@ private func diagramFaults(_ d: Diagram, _ p: Picture) -> [String] {
         for (j, c) in p.boxes.enumerated().prefix(i) where b.rect.insetBy(dx: -4, dy: -4).intersects(c.rect) { bad.append("\(i) and \(j) overlap") }
         if let t = p.title, t.rect.intersects(b.rect) { bad.append("the title lies on \(i)") }
     }
-    func onEdge(_ q: CGPoint, _ b: Picture.Box) -> Bool {
+    func onEdge(_ q: CGPoint, _ b: DiagramPicture.Box) -> Bool {
         let r = b.rect, near: CGFloat = 0.6
         let sides = (abs(q.x - r.minX) < near || abs(q.x - r.maxX) < near) && q.y >= r.minY + b.corner - near && q.y <= r.maxY - b.corner + near
         let ends = (abs(q.y - r.minY) < near || abs(q.y - r.maxY) < near) && q.x >= r.minX + b.corner - near && q.x <= r.maxX - b.corner + near
@@ -139,9 +139,9 @@ private let refund = #"{"do":"diagram","title":"Refund","boxes":[{"id":"a","text
     @Test func turns() throws {
         let p = try diagramOf(refund).layout()
         #expect(p.boxes[0].turn == 0 && p.boxes.allSatisfy { $0.turn < 1 } && p.lines.allSatisfy { $0.turn > max(p.boxes[$0.from].turn, p.boxes[$0.to].turn) })
-        #expect(Picture.shown(1, 0.8) == 0 && Picture.shown(1, 1) == 1 && Picture.shown(0, 0.1) == 0.5 && Picture.shown(0, 0) == 0)
+        #expect(DiagramPicture.shown(1, 0.8) == 0 && DiagramPicture.shown(1, 1) == 1 && DiagramPicture.shown(0, 0.1) == 0.5 && DiagramPicture.shown(0, 0) == 0)
         #expect(p.scale(in: CGSize(width: 10, height: 10)) == 0.55 && p.scale(in: .zero) == 1)
-        let h = try #require(Picture.head([CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 50)])); #expect(h.0.y == 41 && h.1.y == 41 && h.0.x == -h.1.x)
+        let h = try #require(DiagramPicture.head([CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 50)])); #expect(h.0.y == 41 && h.1.y == 41 && h.0.x == -h.1.x)
     }
     @Test func quick() {
         var g = DiagramDice(s: 77)
@@ -165,8 +165,8 @@ private let refund = #"{"do":"diagram","title":"Refund","boxes":[{"id":"a","text
         let all = [refund, #"{"title":"How a rocket gets to orbit","way":"circle","arrows":["Launch -> Gravity turn","Gravity turn -> Main engine cut-off: at 70 km","Main engine cut-off -> Coast","Coast -> Circularise","Circularise -> Launch: again"]}"#, #"{"title":"Web shop","boxes":[{"id":"u","text":"Customer","kind":"person"},{"id":"w","text":"Web shop"},{"id":"c","text":"Cache","kind":"data"},{"id":"d","text":"Database","kind":"data"},{"id":"p","text":"Payment provider"},{"id":"m","text":"Mail with the receipt","kind":"end"}],"arrows":[["u","w","orders"],["w","c","asks first"],["c","d","if missing"],["d","c"],["w","p","charges"],["p","w","result"],["p","m"],["w","m"],["w","w","retries"]],"way":"right"}"#].map { try! diagramOf($0) } + [randomDiagram(303, most: 40), randomDiagram(11), randomDiagram(12)]
         for (i, d) in all.enumerated() {
             let p = d.layout(); var s = "<svg xmlns='http://www.w3.org/2000/svg' width='\(p.size.width)' height='\(p.size.height)' font-family='DejaVu Sans' text-anchor='middle'><rect width='100%' height='100%' fill='white'/>"
-            func put(_ w: Picture.Words) { for (n, r) in w.rows.enumerated() { let m = w.middle(n); s += "<text x='\(m.x)' y='\(m.y + w.size * 0.35)' font-size='\(w.size * 0.9)'>\(r)</text>" } }
-            for l in p.lines { s += "<polyline fill='none' stroke='gray' stroke-width='1.5' points='" + l.points.map { "\($0.x),\($0.y)" }.joined(separator: " ") + "'/>"; if let h = Picture.head(l.points) { s += "<polygon points='\(l.points.last!.x),\(l.points.last!.y) \(h.0.x),\(h.0.y) \(h.1.x),\(h.1.y)'/>" }; l.words.map(put) }
+            func put(_ w: DiagramPicture.Words) { for (n, r) in w.rows.enumerated() { let m = w.middle(n); s += "<text x='\(m.x)' y='\(m.y + w.size * 0.35)' font-size='\(w.size * 0.9)'>\(r)</text>" } }
+            for l in p.lines { s += "<polyline fill='none' stroke='gray' stroke-width='1.5' points='" + l.points.map { "\($0.x),\($0.y)" }.joined(separator: " ") + "'/>"; if let h = DiagramPicture.head(l.points) { s += "<polygon points='\(l.points.last!.x),\(l.points.last!.y) \(h.0.x),\(h.0.y) \(h.1.x),\(h.1.y)'/>" }; l.words.map(put) }
             for b in p.boxes { s += "<rect x='\(b.rect.minX)' y='\(b.rect.minY)' width='\(b.rect.width)' height='\(b.rect.height)' rx='\(b.corner)' fill='#eef' stroke='black'/>"; put(b.words) }
             p.title.map(put); try Data((s + "</svg>").utf8).write(to: URL(fileURLWithPath: to).appendingPathComponent("d\(i).svg"))
         }

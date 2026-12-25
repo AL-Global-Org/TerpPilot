@@ -317,6 +317,7 @@ extension Pilot.Outcome: @retroactive Equatable { public static func == (a: Self
         func fresh() {}
     }
     @Test func aBrainThatDoesNotListen() async {
+        Knacks.warm()                                       // as the app does when it starts
         let d = Deaf(), p = Pilot(desktop: Desk(Fake(form)), services: nil, planner: { d }, thinker: { _ in d }), from = Date()
         Task { try? await Task.sleep(for: .milliseconds(200)); p.halt() }
         #expect(await p.run("tidy this window up for me")?.status == .stopped); #expect(Date().timeIntervalSince(from) < 3)

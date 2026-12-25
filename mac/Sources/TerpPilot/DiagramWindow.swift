@@ -12,25 +12,29 @@ struct DiagramPaper {
 }
 
 @MainActor @Observable final class DiagramModel {
-    var diagram: Diagram?, picture = Picture(), zoom: CGFloat = 1, began = Date(), note = ""
+    var diagram: Diagram?
+    var picture = DiagramPicture()
+    var zoom: CGFloat = 1
+    var began = Date()
+    var note = ""
     var lasts: Double { min(2.6, 0.5 + 0.2 * Double(picture.boxes.count)) }
 }
 
 /// Draws what `Diagram.layout` has placed. All text is drawn letter by letter as it is, never read as markup.
 private enum DiagramBrush {
-    static func draw(_ c: GraphicsContext, _ p: Picture, _ paper: DiagramPaper, _ now: Double) {
+    static func draw(_ c: GraphicsContext, _ p: DiagramPicture, _ paper: DiagramPaper, _ now: Double) {
         if let t = p.title { words(c, t, paper.ink) }
-        for l in p.lines { line(c, l, paper, Picture.shown(l.turn, now)) }
-        for b in p.boxes { box(c, b, paper, Picture.shown(b.turn, now)) }
+        for l in p.lines { line(c, l, paper, DiagramPicture.shown(l.turn, now)) }
+        for b in p.boxes { box(c, b, paper, DiagramPicture.shown(b.turn, now)) }
     }
-    private static func words(_ c: GraphicsContext, _ w: Picture.Words, _ tone: Color) {
+    private static func words(_ c: GraphicsContext, _ w: DiagramPicture.Words, _ tone: Color) {
         let font: Font = .system(size: w.size, weight: w.bold ? .medium : .regular)
         for i in w.rows.indices {
             let t: Text = Text(verbatim: w.rows[i]).font(font).foregroundStyle(tone)
             c.draw(t, at: w.middle(i), anchor: .center)
         }
     }
-    private static func line(_ c: GraphicsContext, _ l: Picture.Line, _ paper: DiagramPaper, _ part: Double) {
+    private static func line(_ c: GraphicsContext, _ l: DiagramPicture.Line, _ paper: DiagramPaper, _ part: Double) {
         guard part > 0, let first = l.points.first, let tip = l.points.last else { return }
         var path = Path()
         path.move(to: first)
@@ -39,12 +43,12 @@ private enum DiagramBrush {
         var late = c
         late.opacity = max(0, part * 3 - 2)
         if let w = l.words { words(late, w, paper.dim) }
-        guard let h = Picture.head(l.points) else { return }
+        guard let h = DiagramPicture.head(l.points) else { return }
         var head = Path()
         head.move(to: tip); head.addLine(to: h.0); head.addLine(to: h.1); head.closeSubpath()
         late.fill(head, with: .color(paper.line))
     }
-    private static func shape(_ b: Picture.Box) -> Path {
+    private static func shape(_ b: DiagramPicture.Box) -> Path {
         guard b.kind == .choice else { return Path(roundedRect: b.rect, cornerRadius: b.corner) }
         let r = b.rect, k = b.corner
         var p = Path()                                       // cut corners: something is decided here
@@ -55,7 +59,7 @@ private enum DiagramBrush {
         p.closeSubpath()
         return p
     }
-    private static func box(_ c: GraphicsContext, _ b: Picture.Box, _ paper: DiagramPaper, _ part: Double) {
+    private static func box(_ c: GraphicsContext, _ b: DiagramPicture.Box, _ paper: DiagramPaper, _ part: Double) {
         guard part > 0 else { return }
         var c = c
         c.opacity = part
@@ -82,7 +86,7 @@ private enum DiagramBrush {
 
 /// The whole picture at once, for the clipboard and for files.
 private struct DiagramStill: View {
-    let picture: Picture, paper: DiagramPaper
+    let picture: DiagramPicture, paper: DiagramPaper
     var body: some View {
         Canvas { c, _ in DiagramBrush.draw(c, picture, paper, 1) }
             .frame(width: picture.size.width, height: picture.size.height).background(paper.back)

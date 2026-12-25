@@ -99,6 +99,8 @@ public enum Knacks {
         let said = Reflexes.plain(text)
         return said.isEmpty ? nil : all.lazy.compactMap { $0.asked(said, text) }.first
     }
+    /// Compiles the patterns of all of them, which takes a moment the first time.
+    public static func warm() { _ = Reflexes.react("when it is ready"); _ = asked("what is it that I want") }
     static func question(_ step: Step, spoken: String) -> String? { of(step.act)?.question(step, spoken: spoken) }
 
     /// For the planner, below the steps that everybody has.

@@ -218,7 +218,7 @@ public struct Letters: Sendable {
 }
 
 /// A diagram as plain rectangles, lines and texts, from the top left. Whatever draws it needs to know nothing more.
-public struct Picture: Equatable, Sendable {
+public struct DiagramPicture: Equatable, Sendable {
     public struct Words: Equatable, Sendable { public var rows: [String], rect: CGRect, size: CGFloat, bold: Bool
         /// The middle of one row.
         public func middle(_ i: Int) -> CGPoint { let h = rect.height / CGFloat(max(1, rows.count)); return CGPoint(x: rect.midX, y: rect.minY + h * (CGFloat(i) + 0.5)) }
@@ -249,7 +249,7 @@ public struct Picture: Equatable, Sendable {
 // MARK: - where everything goes
 
 public extension Diagram {
-    func layout(_ letters: Letters = .guess) -> Picture { var p = Sketch(self, letters); return p.picture() }
+    func layout(_ letters: Letters = .guess) -> DiagramPicture { var p = Sketch(self, letters); return p.picture() }
 }
 
 /// In layers, as Sugiyama did it: arrows that run backwards are turned round, every box gets a layer, every arrow a place in each layer it passes,
@@ -257,7 +257,7 @@ public extension Diagram {
 /// and arrows change sides only between two layers. So nothing can lie on anything else, however odd the diagram is.
 private struct Sketch {
     let d: Diagram, letters: Letters
-    var words: [Picture.Words] = [], labels: [Picture.Words?] = [], sizes: [CGSize] = []
+    var words: [DiagramPicture.Words] = [], labels: [DiagramPicture.Words?] = [], sizes: [CGSize] = []
     static let edge: CGFloat = 30, gap: CGFloat = 30, near: CGFloat = 16
 
     init(_ d: Diagram, _ l: Letters) {
@@ -269,9 +269,9 @@ private struct Sketch {
         let wide = sizes.map(\.width).max() ?? 0, slim = sizes.map(\.width).min() ?? 0, even = wide < slim * 1.7
         for i in sizes.indices { sizes[i].width = even ? wide : max(sizes[i].width, wide * 0.6) }
     }
-    static func set(_ t: String, _ size: CGFloat, _ bold: Bool, _ room: CGFloat, _ l: Letters) -> Picture.Words {
+    static func set(_ t: String, _ size: CGFloat, _ bold: Bool, _ room: CGFloat, _ l: Letters) -> DiagramPicture.Words {
         let rows = l.rows(t, size, bold, room), w = rows.map { l.wide($0, size, bold) }.max() ?? 0
-        return Picture.Words(rows: rows, rect: CGRect(x: 0, y: 0, width: ceil(w), height: ceil(CGFloat(rows.count) * size * 1.28)), size: size, bold: bold)
+        return DiagramPicture.Words(rows: rows, rect: CGRect(x: 0, y: 0, width: ceil(w), height: ceil(CGFloat(rows.count) * size * 1.28)), size: size, bold: bold)
     }
     static func corner(_ k: Diagram.Kind, _ s: CGSize) -> CGFloat {
         switch k { case .start, .end, .person, .choice: 14; case .note: 3; default: 8 }          // small enough for an arrow to the box itself
@@ -280,9 +280,9 @@ private struct Sketch {
     /// Some of the boxes with their arrows, from 0, 0.
     struct Piece { var size = CGSize.zero, boxes: [(Int, CGRect)] = [], lines: [(Int, [CGPoint])] = [], texts: [(Int, CGRect)] = [] }
 
-    mutating func picture() -> Picture {
+    mutating func picture() -> DiagramPicture {
         let body: Piece = (d.way == .circle ? circle() : nil) ?? shelves()
-        var out = Picture()
+        var out = DiagramPicture()
         let title = d.title.isEmpty ? nil : Self.set(d.title, 20, true, max(320, body.size.width), letters)
         let top = Self.edge + (title.map { $0.rect.height + 24 } ?? 0)
         out.size = CGSize(width: ceil(max(body.size.width, title?.rect.width ?? 0) + 2 * Self.edge), height: ceil(top + body.size.height + Self.edge))
