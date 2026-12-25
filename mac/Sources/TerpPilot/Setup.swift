@@ -189,7 +189,7 @@ final class Shortcut {
     }
     func revealApp() { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
     /// A new build of the app counts as another app, and macOS keeps the old entry, switched on and without effect.
-    /// On the first click for a bundled build, clear the stale entry once, then prompt and open System Settings › Privacy & Security › Accessibility
+    /// On the first click for a bundled build, clear the stale entry once, then prompt and open the page for it in System Settings, see HandsPane
     /// (because macOS suppresses the system prompt on repeat attempts or unbundled source builds).
     func askHands() {
         guard !AXIsProcessTrusted() else { return look() }

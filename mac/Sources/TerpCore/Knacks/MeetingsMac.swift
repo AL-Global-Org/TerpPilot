@@ -4,7 +4,7 @@ import ApplicationServices
 /// The windows and menus in which calls are. What they mean is decided in Meetings.swift.
 enum MeetingsMac {
     static func places(_ app: String, _ m: Moment) throws -> [any CallPlace] {
-        guard AXIsProcessTrusted() else { throw Trouble("I can't see your calls. Switch TerpPilot on in System Settings, Privacy & Security, Accessibility") }
+        guard AXIsProcessTrusted() else { throw Trouble("I can't see your calls. Switch TerpPilot on in \(HandsPane.place())") }
         let closed = Closed(m.store.load("private", [Shut]()))
         let front: AXUIElement? = (m.screen as? AXScreen)?.window
         var out: [any CallPlace] = []

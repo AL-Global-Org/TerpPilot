@@ -196,7 +196,7 @@ private struct Missing: View {
             Image(systemName: "hand.raised.fill").foregroundStyle(Look.amber).font(.system(size: 17))
             VStack(alignment: .leading, spacing: 2) {
                 Text(terp.permits.hands ? "Terp can't hear you yet" : "Terp can't see your windows yet").font(.system(size: 14, weight: .semibold))
-                Text(terp.permits.hands ? "Allow the microphone, or just type." : "Turn on \(terp.permits.appName) in System Settings › Privacy & Security › Accessibility. Opening apps and websites already works.").font(.system(size: 13)).foregroundStyle(Look.dim)
+                Text(terp.permits.hands ? "Allow the microphone, or just type." : "\(HandsPane.turnOn(terp.permits.appName, bundled: terp.permits.isAppBundle)) Opening apps and websites already works.").font(.system(size: 13)).foregroundStyle(Look.dim)
             }
             Spacer()
             if !terp.permits.hands && terp.permits.askedHands && terp.permits.isAppBundle {

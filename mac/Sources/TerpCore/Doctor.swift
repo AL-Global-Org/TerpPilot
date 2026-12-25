@@ -42,7 +42,7 @@ public enum Doctor {
     public static func checks(_ f: Facts) -> [Check] {
         var all = [Check("macOS", f.major >= 26, seen: f.system, fix: "TerpPilot needs macOS 26 or newer. System Settings, General, Software Update shows whether this Mac can have it"),
                    Check("Apple silicon", f.silicon, fix: "TerpPilot needs a Mac with an M1 chip or newer"), place(f), signature(f.signature)]
-        all.append(permit("Accessibility", f.hands, fix: "System Settings, Privacy & Security, Accessibility: switch TerpPilot on. Is it on already? Then that entry belongs to an older build: quit TerpPilot, open it again and press Allow in its Settings"))
+        all.append(permit("Accessibility", f.hands, fix: "\(HandsPane.place()): switch TerpPilot on. Is it on already? Then that entry belongs to an older build: quit TerpPilot, open it again and press Allow in its Settings"))
         all.append(permit("Microphone allowed", f.mic, fix: "System Settings, Privacy & Security, Microphone: switch TerpPilot on. Until then you can type"))
         all.append(Check("Microphone", f.microphone, fix: "macOS sees none. Plug one in, or a headset. Until then you can type", needed: false))
         if f.pictures { all.append(permit("Pictures of windows", f.picture, fix: "System Settings, Privacy & Security, Screen & System Audio Recording: switch TerpPilot on, then quit it and open it again")) }

@@ -4,7 +4,7 @@ import ApplicationServices
 /// The windows of all apps, through accessibility.
 enum LayoutsMac {
     static func room() throws -> any LayoutsRoom {
-        guard AXIsProcessTrusted() else { throw Trouble("Terp may not move windows yet. Switch on TerpPilot in System Settings, Privacy & Security, Accessibility") }
+        guard AXIsProcessTrusted() else { throw Trouble("Terp may not move windows yet. Switch on TerpPilot in \(HandsPane.place())") }
         return LayoutsRealRoom()
     }
 }
