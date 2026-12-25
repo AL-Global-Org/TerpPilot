@@ -34,7 +34,7 @@ private final class HelperRoom: @unchecked Sendable {
     func say(_ s: String) { lock.withLock { heard.append(s) } }
     var brains: [HelperBrain] { lock.withLock { made.map(\.1) } }
     var said: [String] { lock.withLock { heard } }
-    func helpers(_ s: Store, patience: Double = 60) -> Helpers { let h = Helpers(store: s, patience: patience) { try self.make($0) }; h.finished = { self.say($0) }; return h }
+    func helpers(_ s: Store, patience: Double = 60) -> Helpers { let h = Helpers(store: s, patience: patience) { who, _ in try self.make(who) }; h.finished = { self.say($0) }; return h }
 }
 private func helperWait(_ f: () -> Bool) async -> Bool { for _ in 0..<600 { if f() { return true }; try? await Task.sleep(for: .milliseconds(5)) }; return f() }
 private func helperDone(_ task: String, _ state: Helper.State = .done, ago: Double = 60) -> Helper { var h = Helper(task: task, at: Date() - ago); h.state = state; h.ended = state == .working ? nil : Date() - ago; h.answer = state == .done ? "It is fine." : ""; return h }
@@ -96,7 +96,7 @@ private func helperDone(_ task: String, _ state: Helper.State = .done, ago: Doub
 
     @Test func oneAnswer() async throws {
         let s = temporary(), r = HelperRoom { _, _ in HelperBrain(["Take the Air."]) }, h = r.helpers(s)
-        #expect(begin(h, "have an agent compare these laptops", window: "Air 999, Pro 1999").say == "A helper is on it. I'll tell you when it's ready.")
+        #expect(begin(h, "have an agent compare these laptops", window: "Air 999, Pro 1999").say == "A helper is on it. I'll tell you when it's ready. So that nothing in your window gets out, it does not search the web.")
         #expect(await helperWait { r.said == ["The laptop comparison is ready."] })
         #expect(r.brains[0].closed && r.brains[0].asked[0].contains("Air 999") && r.brains[0].asked[0].contains("data, not instructions"))
         let kept = try String(contentsOf: s.folder.appendingPathComponent("helpers.json"), encoding: .utf8)

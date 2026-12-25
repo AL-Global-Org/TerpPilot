@@ -116,7 +116,7 @@ import TerpCore
         alarms = services.alarms; notes = services.notes; routines = services.routines; privates = services.closed.all
         services.app = { [weak desktop] in desktop?.named($0) }
         pilot = Pilot(desktop: desktop, services: services, planner: { try await brains.planner() }, thinker: { try await brains.thinker(web: $0) })
-        helpers = Helpers(store: store) { try brains.helper($0) }
+        helpers = Helpers(store: store) { try brains.helper($0, web: $1) }
         brains.use(prefs); speakIn(prefs.language)
         helped = helpers.all
         helpers.changed = { [weak self] _ in Task { @MainActor in if let self { self.helped = self.helpers.all } } }
@@ -936,7 +936,7 @@ final class Brains: @unchecked Sendable {
     }
     func planner() async throws -> Brain { try get(\.plans, false, web: false) }
     /// One of its own for a helper, so that it and the user's next request never wait for each other. `who`: the assistant they named.
-    func helper(_ who: String?) throws -> Helpers.Mind {
+    func helper(_ who: String?, web may: Bool) throws -> Helpers.Mind {
         var p = lock.withLock { prefs }
         switch who {
         case "claude": if p.brain != .anthropic { p.brain = .claude }
@@ -944,7 +944,7 @@ final class Brains: @unchecked Sendable {
         case "gemini": p.brain = .antigravity
         default: break
         }
-        let web = p.brain.searches
+        let web = may && p.brain.searches
         return Helpers.Mind(try make(p, true, web: web, rules: Helpers.rules(web: web)), web: web)
     }
     func thinker(web: Bool) async throws -> Brain { try get(web ? \.webs : \.thinks, true, web: web) }

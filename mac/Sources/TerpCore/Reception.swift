@@ -32,6 +32,8 @@ public actor Reception {
     private var doors: [String: Door] = [:], jobs: [Int: Job] = [:]          // the last goal of each connection
     private var now: Int?                                                    // whose goal runs. Two connections of the same program are two programs
     private var count = 0, closed = false
+    private var left: Set<Int> = [], dropped: [Int: Set<Outside.ID>] = [:]          // connections that have ended, and calls nobody waits for any more
+    private var strangers: [String: Date] = [:]                              // a no to one that cannot be told from others. It would only have to connect anew to ask again
 
     /// `patience`: how long a call is held before it hears "still at it". `again`: after a no, how long until a program may ask once more.
     public init(_ house: House, patience: Double = 45, again: Double = 600) { self.house = house; self.patience = patience; self.again = again }
@@ -74,10 +76,13 @@ public actor Reception {
         case .open?: return nil
         case .no(let at)? where Date().timeIntervalSince(at) < again: return Outside.Reply("The user did not let \(who.name) in. Do not ask again now; tell them. Nothing was done.", bad: true)
         case .asking?: break
+        case nil where who.key.hasPrefix("line ") && strangers[who.path].map({ Date().timeIntervalSince($0) < again }) == true:
+            return Outside.Reply("The user did not let a program like this in just now. Do not ask again now; tell them. Nothing was done.", bad: true)
         default:
             doors[who.key] = .asking
             Task {
                 let yes = await house.admit(who)
+                if yes == false, who.key.hasPrefix("line ") { strangers[who.path] = Date() }          // also if it has hung up meanwhile
                 guard case .asking? = doors[who.key] else { return }          // switched off meanwhile
                 if let yes { doors[who.key] = yes ? .open : .no(Date()); house.log(Self.entry(who, "wants to come in", yes ? "let in" : "not let in", nil)) } else { doors[who.key] = nil }
             }
@@ -96,6 +101,8 @@ public actor Reception {
 
     private func begin(_ goal: String, _ id: Outside.ID, _ who: Caller, _ line: Int) async -> Outside.Reply {
         if closed { return Outside.Reply(Outside.off, bad: true) }
+        // It may have waited for the user to let it in, and the program is gone or has thought better of it.
+        if left.contains(line) || dropped[line]?.remove(id) != nil { return Outside.Reply("This was called off before it began. Nothing was done.", bad: true) }
         if let now { return Outside.Reply(now == line ? "Your last goal is still running. Wait for it with status, or end it with stop. This one was not begun." : "TerpPilot is busy with something else. Try again in a moment. Nothing was done.", bad: true) }
         now = line; count += 1
         let mine = count
@@ -138,7 +145,12 @@ public actor Reception {
         return await status(line, 1)
     }
     /// The program does not want this answer any more.
-    public func cancel(_ id: Outside.ID, line: Int) async { if now == line, let j = jobs[line], j.call == id, j.end == nil { await end(line) } }
+    public func cancel(_ id: Outside.ID, line: Int) async {
+        if let j = jobs[line], j.call == id { if now == line, j.end == nil { await end(line) }; return }
+        if left.contains(line) { return }
+        if dropped[line, default: []].count >= 64 { dropped[line] = [] }
+        dropped[line, default: []].insert(id)
+    }
     /// Said until it has ended: the goal may be on its way to the app at this moment, and then nobody would hear it.
     private func end(_ line: Int) async {
         let mine = count
@@ -146,6 +158,7 @@ public actor Reception {
     }
     /// The connection has ended. What it asked for ends with it.
     public func gone(_ line: Int) async {
+        left.insert(line); dropped[line] = nil
         await end(line)
         jobs[line] = nil
         for k in doors.keys where k == "line \(line)" || k.hasPrefix("line \(line) ") { doors[k] = nil }
