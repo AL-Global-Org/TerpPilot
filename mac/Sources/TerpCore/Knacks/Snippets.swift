@@ -78,16 +78,19 @@ struct SnippetsKnack: Knack {
     // MARK: what is asked first, and what is told
 
     private static let aboutBoard = Rule(#"\b(?:clipboard|copied|copy|paste)\b"#, .caseInsensitive), aboutSnippet = Rule(#"\bsnippets?\b"#, .caseInsensitive)
+    private static let boardCues = ["read": Rule(#"\b(?:clipboard|copied|pasted?|did i (?:just )?copy)\b"#, .caseInsensitive), "paste": Rule(#"\b(?:clipboard|copied|paste)\b"#, .caseInsensitive), "clear": Rule(#"\bclipboard\b"#, .caseInsensitive)]
+    private static let types = Rule(#"\b(?:snippets?|insert|paste|type|enter|put|fill|use|write|add|drop)\b"#, .caseInsensitive)
     func question(_ step: Step, spoken: String) -> String? {
         let act = step.string("act") ?? "", n = (step.string("name") ?? "").flat, said = Set(Words.clean(spoken))
         func new(_ t: String) -> Bool { !Set(Words.clean(t)).isSubset(of: said) }
         if step.act == "clipboard" {
-            guard !Self.aboutBoard.has(spoken) else { return nil }
+            // "Copy this to my notes" is no leave to look at what lies there, or to empty it.
+            guard !(Self.boardCues[act] ?? Self.aboutBoard).has(spoken) else { return nil }
             return ["read": "Give your brain what is on the clipboard", "paste": "Type what is on the clipboard here", "clear": "Clear the clipboard"][act]
         }
         switch act {
         case "delete": return "Delete the snippet “\(Gate.whole(n, 80))”"
-        case "insert": return new(Self.key(n)) ? "Type your snippet “\(Gate.whole(n, 80))” here" : nil
+        case "insert": return new(Self.key(n)) || !Self.types.has(spoken) ? "Type your snippet “\(Gate.whole(n, 80))” here" : nil
         case "read": return new(Self.key(n)) ? "Give your brain the snippet “\(Gate.whole(n, 80))”" : nil
         case "save":
             let from = step.string("from") == "clipboard"

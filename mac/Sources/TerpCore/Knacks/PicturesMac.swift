@@ -164,7 +164,9 @@ enum PicturesMac {
     }
     private static func copy(_ t: String) throws -> () throws -> Void {
         let b = NSPasteboard.general
-        let old: [NSPasteboardItem] = (b.pasteboardItems ?? []).map { i in
+        // A password that lies there is not fetched, not even for "undo".
+        let types: [String] = (b.types ?? []).map(\.rawValue), secret: Bool = SnippetsKnack.isSecret(types, source: "")
+        let old: [NSPasteboardItem] = secret ? [] : (b.pasteboardItems ?? []).map { i in
             let n = NSPasteboardItem()
             for k in i.types { if let d = i.data(forType: k) { n.setData(d, forType: k) } }
             return n
@@ -173,6 +175,7 @@ enum PicturesMac {
         guard b.setString(t, forType: .string), b.string(forType: .string) == t else { throw Trouble("the clipboard did not take it") }
         let mine = b.changeCount
         return {
+            guard !secret else { throw Trouble("what was on the clipboard before was marked as secret, so I did not keep it") }
             guard NSPasteboard.general.changeCount == mine else { throw Trouble("something else was copied since") }
             NSPasteboard.general.clearContents()
             if !old.isEmpty { NSPasteboard.general.writeObjects(old) }

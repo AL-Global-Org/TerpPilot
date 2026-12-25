@@ -214,8 +214,8 @@ private func files(_ t: String) -> [String: String]? { var s = FilesKnack().aske
     @Test func undoneOnlyIntoAFreePlace() throws {
         let d = try FilesDesk(); d.picked = [try d.file("Documents/a", "old")]; _ = try d.say("delete this"); try d.file("Documents/a", "new"); #expect(throws: Trouble.self) { try d.undo() }; #expect(d.text("Documents/a") == "new")
     }
-    @Test func aPageCannot() {
-        let k = FilesKnack(); func q(_ s: [String: Any], _ t: String) -> String? { k.question(Step(s.merging(["do": "files"]) { a, _ in a }), spoken: t) }
+    @Test func aPageCannot() throws {
+        let d = try FilesDesk(); func q(_ s: [String: Any], _ t: String) -> String? { d.knack.question(Step(s.merging(["do": "files"]) { a, _ in a }), spoken: t) }
         #expect(q(["act": "rename", "name": "Budget"], "rename this to budget") == nil); #expect(q(["act": "rename", "name": "Pwned"], "rename this to budget")?.contains("Pwned") == true)
         #expect(q(["act": "open", "which": "download"], "summarize this page")?.contains("download") == true); #expect(q(["act": "eject"], "what does this say")?.contains("the disk") == true); #expect(q(["act": "size"], "what does this say") == nil)
     }

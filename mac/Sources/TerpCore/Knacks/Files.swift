@@ -161,18 +161,19 @@ public struct FilesKnack: Knack {
     // MARK: what is asked first
 
     private static let cues: [String: Rule] = [
-        "open": #"\b(?:open|show|see|look|pull|bring|find|where|reveal|downloads?|downloaded|screen ?shots?|recording)"#, "wait": #"\b(?:download\w*|open)\b"#, "zip": #"\b(?:zip|compress|archive)"#, "duplicate": #"\b(?:duplicate|cop(?:y|ies)|again|twice)"#,
-        "path": #"\bpaths?\b|\bwhere\b"#, "rename": #"\b(?:rename|name|call)"#, "folder": #"\bfolders?\b"#, "eject": #"\b(?:eject|unmount|remove|unplug|disconnect|pull)"#,
+        "open": #"\b(?:download\w*|screen ?(?:shots?|grabs?|captures?|recordings?)|recordings?|files?|pdfs?|pictures?|photos?|images?|videos?|movies?|songs?|zips?|spreadsheets?|presentations?|documents?)\b"#, "wait": #"\bdownload"#, "zip": #"\b(?:zip|compress|archive)"#, "duplicate": #"\b(?:duplicate|cop(?:y|ies)|again|twice)"#,
+        "path": #"\bpaths?\b"#, "rename": #"\b(?:rename|name|call)"#, "folder": #"\bfolders?\b"#, "eject": #"\b(?:eject|unmount|safely)|\b(?:remove|unplug|disconnect|pull)\b.*\b(?:disks?|drives?|sticks?|cards?|usb|ssd)\b"#,
     ].mapValues { Rule($0) }
+    private static let gathered = Rule(#"\b(?:with|these|those|them|put|move|select\w*)\b"#), inFinder = Rule(#"\b(?:finder|files?|folders?|select\w*)\b"#)
     /// The Trash always. The rest only when the user's words do not say it, because then a page may have talked a model into it.
     public func question(_ step: Step, spoken: String) -> String? {
-        let act = step.string("act") ?? ""
+        let act = step.string("act") ?? "", hand = own ?? FilesHand.real
+        hand?.shown.put([])
         if act == "trash" {
-            guard let h = own ?? FilesHand.real else { return nil }
-            h.shown.put([])
+            guard let h = hand else { return nil }
             // Without names there is no question, and without the question `serve` moves nothing.
             guard let all = try? targets(step, h, stopped: { false }), !all.isEmpty else { return nil }
-            h.shown.put(all)
+            h.shown.put(all.map(Self.mark))
             return "Move \(all.count == 1 ? "" : "\(all.count) things ")to the Trash" + Self.origin(all, h.home) + ": " + all.map { p in
                 let inside = Self.isFolder(p) && !h.package(p) ? (try? FileManager.default.contentsOfDirectory(atPath: p))?.filter { $0 != ".DS_Store" }.count : nil
                 return Self.quote(p, 160) + (inside.map { " (a folder with \($0) \($0 == 1 ? "thing" : "things") in it)" } ?? "")
@@ -180,15 +181,23 @@ public struct FilesKnack: Knack {
         }
         guard let cue = Self.cues[act] else { return nil }
         let said = Words.joined(spoken), name = step.string("name").flatMap(Self.clean) ?? "", foreign = !Set(Words.clean(name)).isSubset(of: Words.clean(spoken))
-        guard !cue.has(said) || foreign else { return nil }
+        // Words that ask for one thing are no yes to more: the selected files as well, all of the disks, or the Finder behind another app.
+        let gather = step.string("with") == "selected", more = gather && !Self.gathered.has(said) || step.on("all") && !Self.everyDisk.has(said) || step.on("finder") && !Self.inFinder.has(said)
+        guard !cue.has(said) || foreign || more else { return nil }
+        // By name where it can be, and then only these: another thing may be selected by the time of the yes.
+        var these = "what is selected in the Finder"
+        if gather || ["zip", "duplicate", "path", "rename"].contains(act), let h = hand, let all = try? targets(step, h, stopped: { false }) {
+            h.shown.put(all.map(Self.mark))
+            these = all.map { Self.quote($0, 160) }.joined(separator: ", ") + Self.origin(all, h.home)
+        }
         switch act {
         case "open": return "Open the newest \(step.string("kind") ?? "") \(step.string("which") ?? "download")".flat.cut(80)
         case "wait": return step.on("off") ? nil : "Open the download as soon as it is there"
-        case "zip": return "Make a zip of what is selected in the Finder" + (name.isEmpty ? "" : ", called “\(name)”")
-        case "duplicate": return "Duplicate what is selected in the Finder"
-        case "path": return "Put the path of what is selected on the clipboard"
-        case "rename": return "Rename what is selected in the Finder to “\(name)”"
-        case "folder": return "Make a folder called “\(name.isEmpty ? "untitled folder" : name)”" + (step.string("with") == "selected" ? " and move what is selected in the Finder into it" : "")
+        case "zip": return "Make a zip of \(these)" + (name.isEmpty ? "" : ", called “\(name)”")
+        case "duplicate": return "Duplicate \(these)"
+        case "path": return "Put the path of \(these) on the clipboard"
+        case "rename": return "Rename \(these) to “\(name)”"
+        case "folder": return "Make a folder called “\(name.isEmpty ? "untitled folder" : name)”" + (gather ? " and move \(these) into it" : "")
         default: return "Eject " + (step.on("all") ? "all disks" : name.isEmpty ? "the disk" : "“\(name)”")
         }
     }
@@ -235,7 +244,7 @@ public struct FilesKnack: Knack {
         case "trash":
             let was = h.shown.take(), all = try targets(step, h, stopped: m.stopped, m.isPrivate)
             guard !was.isEmpty else { throw Trouble("I could not show you what it is, so I moved nothing") }
-            guard was == all else { throw Trouble("something else is selected by now, so I moved nothing") }
+            guard was == all.map(Self.mark) else { throw Trouble("something else is selected by now, so I moved nothing") }
             var gone: [String] = []
             for p in all {
                 try m.check()
@@ -268,7 +277,7 @@ public struct FilesKnack: Knack {
             for p in all {
                 try m.check()
                 let to = Self.unused(p, " copy", folder: Self.isFolder(p) && !h.package(p))
-                try Self.doing("copy \(Self.quote(p))") { try FileManager.default.copyItem(atPath: p, toPath: to) }
+                try Self.making(to, h, "copy \(Self.quote(p))") { try FileManager.default.copyItem(atPath: p, toPath: to) }
                 m.keep { _ = try h.trash(to) }
                 made.append(to)
             }
@@ -291,6 +300,8 @@ public struct FilesKnack: Knack {
             guard !isPrivate("Finder") else { throw Trouble("you keep the Finder private") }
             all = try h.selected(stopped)
             guard !all.isEmpty else { throw Trouble("nothing is selected in the Finder") }
+            let was = h.shown.take()
+            guard was.isEmpty || was == all.map(Self.mark) else { throw Trouble("something else is selected by now, so I did nothing") }
         }
         guard all.allSatisfy(Self.exists) else { throw Trouble("I can't get at what is selected") }
         if ["trash", "rename", "folder"].contains(act), let p = all.first(where: { Self.fixed($0, h.home) }) { throw Trouble("\(Self.quote(p)) has to stay as it is") }
@@ -474,7 +485,7 @@ public struct FilesKnack: Knack {
         try h.zip(all, draft, m.stopped)
         try m.check()
         guard let n = (try? FileManager.default.attributesOfItem(atPath: draft))?[.size] as? NSNumber, n.intValue > 0 else { throw Trouble("the zip did not come out") }
-        try Self.doing("save the zip there") { try FileManager.default.moveItem(atPath: draft, toPath: to) }
+        try Self.making(to, h, "save the zip there") { try FileManager.default.moveItem(atPath: draft, toPath: to) }
         m.keep { _ = try h.trash(to) }
         return "\(Self.quote(to)) is there, \(Self.size(n.int64Value))."
     }
@@ -594,6 +605,15 @@ public struct FilesKnack: Knack {
         do { return try f() } catch let e as Trouble { throw e } catch let e as Halt { throw e } catch {
             let no = [257, 513].contains((error as NSError).code)
             throw Trouble("macOS did not let me \(what)" + (no ? ". If it should, look at TerpPilot in System Settings, Privacy & Security, Files & Folders" : ""))
+        }
+    }
+    /// The path and the number of the file. Another file may have its name by the time of the yes.
+    static func mark(_ p: String) -> String { p + "\0\(((try? FileManager.default.attributesOfItem(atPath: p))?[.systemFileNumber] as? NSNumber)?.intValue ?? 0)" }
+    /// A half one, because the disk is full for instance, does not stay there as if it were whole. 516: the name was taken just now, so it is somebody else's.
+    static func making(_ to: String, _ h: FilesHand, _ what: String, _ f: () throws -> Void) throws {
+        do { try f() } catch {
+            if (error as NSError).code != 516, exists(to) { _ = try? h.trash(to) }
+            let _: Void = try doing(what) { throw error }
         }
     }
     static func weigh(_ path: String, until: Date, _ check: () throws -> Void) throws -> (bytes: Int64, whole: Bool) {
