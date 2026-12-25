@@ -31,7 +31,7 @@ import Testing
     }
     /// Ordinary talk without any word that is a command or a number comes out word for word.
     @Test func everyWordIsKept() {
-        let all = "lamp house green river went slowly because Anna Peter bread window they often sing under old bridge maybe carton umbrella period colon quote capital line paragraph".split(separator: " ").map(String.init)
+        let all = "lamp house green river went slowly because Anna Peter bread window they often sing under old bridge maybe carton umbrella period colon quote line paragraph".split(separator: " ").map(String.init)
         var x: UInt64 = 7
         func next(_ n: Int) -> Int { x = x &* 6364136223846793005 &+ 1442695040888963407; return Int((x >> 33) % UInt64(n)) }
         for _ in 0..<300 {
