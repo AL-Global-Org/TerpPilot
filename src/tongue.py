@@ -354,7 +354,7 @@ def breaks(text):
 
 THAT = re.compile(r"(?is)(?:^|\s)(?:(?:dass|daß|que|che)\s+|qu['’])(.+)$")
 BESIDE = re.compile(r"(?i)(?:dir|mir|mal|bitte|doch|das|es|te|esto|eso|lo|bien|por favor|moi|ça|cela|le|s'il te plaît|ti|questo|isto|isso|aí|per favore)\b(?=[\s,:.!]|$)[\s,:.!]*")
-NEVER = re.compile(r"(?i)\bverg[ei]ss\w*(?: [\w'’]+){0,4} nicht\b(?! mehr)|\boubli\w+(?: [\w'’]+){0,2} (?:pas|jamais)\b|\bno (?:te |se |me )?olvid\w+|\b(?:não|nunca) (?:te |se )?esque\w+|\bnon (?:ti )?(?:scord|dimentic)\w+")
+NEVER = re.compile(r"(?i)\bverg[ei]ss\w*(?: [\w'’]+){0,4} nicht\b(?! mehr)|\boubli\w+(?: [\w'’]+){0,2} (?:pas|jamais)\b|\b(?:pas|jamais) oubli\w+|\bno (?:te |se |me )?olvid\w+|\b(?:não|nunca) (?:te |se )?esque\w+|\bnon (?:ti )?(?:scord|dimentic)\w+")
 JOINS = re.compile(r"(?i)[\s,]+(?:und|also|y|et|e|ed)$")
 
 

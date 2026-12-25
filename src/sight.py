@@ -193,10 +193,12 @@ def lines_in(image, reader, size):
     had = [t for line in lines for t in line]
     same = lambda t, line: any(x - 3 < t[1] + t[3] / 2 < x + w + 3 and y - 3 < t[2] + t[4] / 2 < y + h + 3 for _, x, y, w, h in line)
     lost = [(line, left) for line in plain if (left := [t for t in line if not same(t, had)])]
-    for line, left in lost:                     # back to the words it stood in one line with. Without any it is a line of its own: the button beside it is another one
-        gap = lambda x: max(x[0][1] - left[-1][1] - left[-1][3], left[0][1] - x[-1][1] - x[-1][3])
-        if beside := [x for x in lines if any(same(t, x) for t in line)]:
-            min(beside, key=gap).extend(left)
+    def gap(line, left):
+        """How far apart the two are, in heights of their letters. Words of one label have about a third of one between them, two buttons more."""
+        return min((max(a[1] - b[1] - b[3], b[1] - a[1] - a[3], 0) / min(a[4], b[4]) for a in line for b in left if min(a[2] + a[4], b[2] + b[4]) - max(a[2], b[2]) > .5 * min(a[4], b[4])), default=99)
+    for line, left in lost:                     # back to the words it stood in one line with, or right beside. Without any it is a line of its own: the button next to it is another one
+        if beside := [x for x in lines if any(same(t, x) for t in line)] or [x for x in lines if gap(x, left) < .6]:
+            min(beside, key=lambda x: gap(x, left)).extend(left)
         else:
             lines.append(left)
     return [sorted(line, key=lambda t: t[1]) for line in lines]

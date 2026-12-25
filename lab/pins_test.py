@@ -104,7 +104,7 @@ def his():
     import tongue
     try:
         for c, no, yes in (("de", "Jeden Montag um neun lies mir meine Notizen vor|Wenn Bob auftaucht, zeig mir die Notiz|Vergiss nicht die Notiz zu Bob", "Nimm die Notiz zu Bob weg"), ("es", "Cada lunes a las nueve léeme mis notas|No olvides la nota de Bob", "Quita la nota de Bob"),
-                           ("fr", "Tous les lundis à neuf heures lis-moi mes notes|N'oublie pas la note sur Bob", "Enlève la note sur Bob"), ("it", "Ogni lunedì alle nove leggimi le note", "Togli la nota su Bob"), ("pt", "Todas as segundas às nove lê as minhas notas", "Tira a nota do Bob")):
+                           ("fr", "Tous les lundis à neuf heures lis-moi mes notes|N'oublie pas la note sur Bob|Ne pas oublier la note sur Bob", "Enlève la note sur Bob"), ("fr", "Lis mes notes", "Supprimer la note sur Bob"), ("it", "Ogni lunedì alle nove leggimi le note", "Togli la nota su Bob"), ("it", "Non dimenticare la nota su Bob", "Eliminare la nota su Bob"), ("es", "No olvidar la nota de Bob", "Borrar la nota de Bob"), ("pt", "Todas as segundas às nove lê as minhas notas", "Tira a nota do Bob")):
             tongue.use(c); why = [refused(r.says, x, dict(do="pin", on="Bob")) for x in no.split("|")]; check(f"{c}: a request about notes is no yes to taking one off", all(why) and len(r.p.pins) == 1, (why, r.p.pins))
             r.says(yes, dict(do="pin", on="Bob")); check(f"{c}: and he can", not r.p.pins); undo.take(r.l, {})
     finally: tongue.use("en")
