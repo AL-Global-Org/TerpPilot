@@ -99,6 +99,7 @@ import TerpCore
     @ObservationIgnored private var halting = false
     @ObservationIgnored private var instead = false              // the no came with something else to do
     @ObservationIgnored private(set) var askedAt = Date.distantPast
+    @ObservationIgnored private var wants = ""                   // the question without "For Claude: " in front, to compare a yes with
     @ObservationIgnored private var writer: Task<Void, Never>?
     @ObservationIgnored private var looking = false              // at what is waited for
     @ObservationIgnored private var lookedAt = Date.distantPast
@@ -153,7 +154,7 @@ import TerpCore
         Keys.learn(); DiagramWindow.shared.start()
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"), object: nil, queue: .main) { _ in MainActor.assumeIsolated { Keys.learn() } }
         // Nobody is there to talk to: the microphone closes, and nothing waits for a yes.
-        let away: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.waker.close(); if self.job != nil || self.speaking || self.dictating { self.stop() }; self.hangUp() } }
+        let away: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.waker.close(); if self.job != nil || self.speaking || self.dictating || self.phase == .holding { self.stop() }; self.hangUp() } }
         // The numbers belong to the window they were made for.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let p = self?.pilot { Task.detached { p.lookAgain() } } } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] n in MainActor.assumeIsolated { self?.dozing = true }; away(n) }
@@ -250,7 +251,7 @@ import TerpCore
                 NSSound(named: "Tink")?.play()
                 names(); if !pen { Task { await brains.warm().value; if mine == round { readAhead() } } }
             } catch {
-                pen = false; penDone = false; marked = nil
+                pen = false; penDone = false; marked = nil; endAfter = false; settling = false
                 if phase == .opening { phase = .asleep }
                 tell((error as? Down)?.description ?? "The microphone could not be opened.", bad: true)
             }
@@ -353,11 +354,11 @@ import TerpCore
         if let t = trial, let b = t.began, !t.shown, phase == .listening, Date().timeIntervalSince(b) > 0.3 { promote(t.goal, t.place, b) }
         if !waiting.isEmpty, job == nil, !busy, !speaking { next() }
         if phase == .holding, Date().timeIntervalSince(askedAt) > 180 { reply(false) }          // an old question is not answered by accident
-        if !busy, !speaking, !locked, !late.isEmpty { let l = late.joined(separator: ". "); late = []; put(l); speak(l) }
+        if !busy, !speaking, !locked, !talking, !late.isEmpty { let l = late.joined(separator: ". "); late = []; put(l); speak(l) }
         if !heard.isEmpty, open, !speaking {
             let still = Date().timeIntervalSince(changedAt)
             // A no counts at once. After a yes there may still come a "wait".
-            if phase == .holding { let v = Slips.hangs(heard) ? nil : tongue.verdict(heard, to: question); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }
+            if phase == .holding { let v = Slips.hangs(heard) ? nil : tongue.verdict(heard, to: wants); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }
             else if pen {}                                  // it is written when the key is let go
             else if trying {}                               // the short command decides first, or it would be done twice
             else if !busy, !dictating, tried != heard, still > 0.32, pilot.chooses(heard) || !pilot.mayChoose(heard) && (Reflexes.shaped(tongue.command(heard)) || services.routine(for: heard) != nil) {
@@ -409,10 +410,10 @@ import TerpCore
         lastWord = Date()
         let known = tongue.command(t)                          // the English for it, if it is a short command in the user's language
         if phase == .holding {
-            let yes = tongue.verdict(t, to: question)
-            if yes != true, let m = Slips.merged(t, into: doing) { asked = m.goal; fixing = m; instead = true; waiting = [Next(goal: m.goal)]; return reply(false) }          // "make that four": a no, and what is meant
+            let yes = tongue.verdict(t, to: wants), own = job != nil && guest == nil          // a question for another program is not about what the user asked for
+            if yes != true, own, let m = Slips.merged(t, into: doing) { asked = m.goal; fixing = m; instead = true; waiting = [Next(goal: m.goal)] + waiting.filter { $0.after != nil }; return reply(false) }          // "make that four": a no, and what is meant
             guard let yes else { return put(line, tongue == .en ? "Please say yes or no" : tongue.choice) }
-            if !yes, !tongue.onlyAnswer(t), !tongue.isStop(t) { instead = true; asked = t; waiting = [Next(goal: t)] }        // "no, send it to Ada instead"
+            if !yes, !tongue.onlyAnswer(t), !tongue.isStop(t) { instead = true; asked = t; waiting = [Next(goal: t)] + waiting.filter { $0.after != nil } }        // "no, send it to Ada instead"
             return reply(yes)
         }
         if tongue.isStop(t) { return stop() }
@@ -443,21 +444,22 @@ import TerpCore
     /// "No wait, make that four". What waits is changed where it stands, what runs is stopped, and what is done is done anew, by somebody who knows what is there already.
     private func corrected(_ t: String) -> Bool {
         if job != nil, Slips.isOnlyCue(t) { sub = "Say what should change"; return true }
-        if !waiting.isEmpty {
-            guard let n = waiting.indices.last, waiting[n].of == nil, waiting[n].goal == asked, let m = Slips.merged(t, into: asked) else { return false }
+        if let n = waiting.lastIndex(where: { $0.of == nil && $0.after == nil && $0.goal == asked }) {          // behind it may stand what was waited for
+            guard let m = Slips.merged(t, into: asked) else { return false }
             waiting[n].goal = m.goal; asked = m.goal; if fixing != nil { fixing = m } else if !m.exact { waiting[n].fix = Slips.Fix.unclear }
             sub = "Next: \(m.goal.cut(44))"; return true
         }
-        if job != nil {
+        if job != nil, guest == nil {
             guard doing == asked, !halting else { return false }
             guard let m = Slips.merged(t, into: doing) else { return false }
-            asked = m.goal; fixing = m; instead = true; waiting = [Next(goal: m.goal)]
+            asked = m.goal; fixing = m; instead = true; waiting.insert(Next(goal: m.goal), at: 0)
             voice.hush(); pilot.halt(); line = m.goal; sub = "Changing it"; yours = true
             return true
         }
         guard let p = past, p.goal == asked, p.out.status != .ask, Date().timeIntervalSince(p.at) < 45, let m = Slips.merged(t, into: p.goal) else { return false }
         asked = m.goal
-        begin(m.goal, quick: false, fix: Slips.fix(p.goal, steps: p.out.steps, granted: p.out.granted, over: isOver(p.out), exact: m.exact, before: p.fix))
+        let fix = Slips.fix(p.goal, steps: p.out.steps, granted: p.out.granted, over: isOver(p.out), exact: m.exact, before: p.fix)
+        if job != nil { waiting.insert(Next(goal: m.goal, fix: fix), at: 0); sub = "Next: \(m.goal.cut(44))" } else { begin(m.goal, quick: false, fix: fix) }          // another program's goal is just being stopped
         return true
     }
 
@@ -524,16 +526,16 @@ import TerpCore
             try? await Task.sleep(for: .milliseconds(380)); guard mine == self.round, self.open else { return }          // the last word may still be on its way
             for _ in 0..<20 where Date().timeIntervalSince(self.changedAt) < 0.25 { try? await Task.sleep(for: .milliseconds(40)) }
             guard mine == self.round, self.open else { return }
-            let t = Words.mend(self.heard), was = self.marked, again = self.canUndo
+            let t = Words.mend(self.heard), was = self.marked, again = self.canUndo, aim = self.aiming
             self.hangUp()
             guard !Words.clean(t).isEmpty else { return self.put("I heard nothing") }
             if again, Dictation.isUndo(t) { return self.begin("undo that", quick: false) }
             if let m = await was?.value, Rewrite.isOrder(t, m.text) {
-                guard self.job == nil, !self.open, !self.opening else { return }          // something else began meanwhile
+                guard self.job == nil, !self.busy, !self.open, !self.opening else { return }          // something else began meanwhile
                 if Rewrite.isAway(t) { return self.put("Press Delete for that. It is still selected") }
                 return self.begin(t, quick: false, marked: m.text)
             }
-            self.rewrote = .distantPast; self.write(t, held: true)
+            self.rewrote = .distantPast; self.aiming = aim; self.write(t, held: true)          // into the window where it was said
         }
     }
     /// A text was changed with the key not long ago, and nothing was done since.
@@ -648,7 +650,7 @@ import TerpCore
         if let m = fixing, instead, let i = waiting.firstIndex(where: { $0.goal == m.goal }) { waiting[i].fix = Slips.fix(goal, steps: o.steps, granted: o.granted, over: isOver(o), exact: m.exact, before: mending) }
         fixing = nil; instead = false
         if let place { after(place) }                       // last, so that a "stop" in it has the last word
-        if woken, o.status == .ask { endAfter = false }     // it asked something back, and nobody holds a key
+        if woken { endAfter = o.status != .ask }            // it asked something back, and nobody holds a key. With the answer done, the microphone closes after all
         if waiting.isEmpty { if !speaking { finishPush() }; if open { names() } } else { next() }
     }
     /// The key was let go, and everything said has been dealt with: the microphone closes.
@@ -660,7 +662,7 @@ import TerpCore
     /// An answer is spoken to its end before the next thing begins.
     private func next() {
         if let n = waiting.first, n.of == nil, let r = services.routine(for: n.goal) { waiting.replaceSubrange(0..<1, with: steps(of: r)) }
-        guard !waiting.isEmpty, job == nil, !speaking else { return }
+        guard !waiting.isEmpty, job == nil, !speaking, !pen else { return }          // a question of a job must not hear what is dictated with the key
         let n = waiting.removeFirst()
         begin(n.goal, quick: false, of: n.of, after: n.after, fix: n.fix, more: n.fix?.isOne == true)
     }
@@ -668,7 +670,7 @@ import TerpCore
 
     func stop() {
         for w in watches where w.presses { remove(w) }      // nothing is pressed after a "stop"
-        waiting = []; instead = false; fixing = nil; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
+        waiting = []; begun = nil; instead = false; fixing = nil; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
         if pen { hangUp() }
         halting = job != nil; voice.hush(); pilot.stopRolling(); pilot.halt(); pilot.dropChoice()
         if phase == .holding { reply(false) }
@@ -700,7 +702,7 @@ import TerpCore
     private func ask(_ step: String) async -> Bool {
         if halting { return false }
         let what = guest.map { "For \($0): \(step)" } ?? step
-        askedAt = Date()
+        askedAt = Date(); wants = step
         AccessibilityNotification.Announcement("TerpPilot asks: \(what.count > 300 ? what.cut(300) + " There is more on the screen." : what)").post()
         phase = .holding; question = what; line = "Should I do this?"; sub = open && !muted ? tongue.choice : ""; yours = false
         heard = ""; ears.cut(question: true)            // a yes from before the question does not count
@@ -850,7 +852,9 @@ import TerpCore
         let what = a.what.isEmpty ? "Your timer is done" : a.what.hasPrefix("to ") ? "Time \(a.what)" : "Time for \(a.what)"          // "Time to call mom"
         announce(what)
     }
-    private func announce(_ what: String) { if busy || speaking || locked { late.append(what) } else { put(what); speak(what) } }          // after the question, or the job
+    /// The user is in the middle of a sentence. Speaking now would wipe it away.
+    private var talking: Bool { pen || !heard.isEmpty }
+    private func announce(_ what: String) { if busy || speaking || locked || talking { late.append(what) } else { put(what); speak(what) } }          // after the question, or the job
 
     // MARK: from the window
 

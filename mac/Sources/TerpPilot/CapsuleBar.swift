@@ -122,8 +122,8 @@ struct CapsuleBar: View {
     }
 
     private func send() {
-        let t = text; text = ""; foreign = false
-        leave(); terp.said(t)
+        let t = text, link = foreign; text = ""; foreign = false
+        leave(); if link { terp.request(t) } else { terp.said(t) }          // words from a link are never an answer, and are not written down as dictation
     }
     private func leave() { writing = false; terp.typing = false }
     /// What the user is writing is not replaced.
