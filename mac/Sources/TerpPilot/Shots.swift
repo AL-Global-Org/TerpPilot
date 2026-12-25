@@ -32,13 +32,14 @@ import TerpCore
         func used() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         func measure(_ what: String) async {
             try? await Task.sleep(for: .seconds(2.5))
-            let from = used(), at = Date(), n = (Without.places, Without.settles, Without.bodies, Without.marks); try? await Task.sleep(for: .seconds(seconds))
-            print("IDLE \(what): \((1000 * (used() - from) / Date().timeIntervalSince(at)).rounded() / 10) % of a core, visible \(bar.isVisible), places \(Without.places - n.0) settles \(Without.settles - n.1) bodies \(Without.bodies - n.2) marks \(Without.marks - n.3)")
+            let from = used(), at = Date(); try? await Task.sleep(for: .seconds(seconds))
+            print("\(what): \((1000 * (used() - from) / Date().timeIntervalSince(at)).rounded() / 10) % of a core")
         }
         Task { @MainActor in
-            await measure("the bar")
-            if Without.has("sample") { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/sample"); p.arguments = ["\(getpid())", "3", "-mayDie", "-file", "/tmp/idle.txt"]; try? p.run(); await withCheckedContinuation { c in p.terminationHandler = { _ in c.resume() } } }
-            let w = Delegate.window(MainView(terp: t, nav: Nav())); w.orderFront(nil); await measure("bar and window"); w.orderOut(nil); await measure("window hidden"); exit(0)
+            await measure("only the bar")
+            let w = Delegate.window(MainView(terp: t, nav: Nav())); w.orderFront(nil); await measure("the bar and the window")
+            w.contentView = nil; w.close(); await measure("the window closed again")
+            withExtendedLifetime(bar) { exit(0) }
         }
     }
 

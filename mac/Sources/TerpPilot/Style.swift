@@ -38,22 +38,25 @@ struct Mark: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var tone: Color { switch mood { case .off: Look.off; case .on, .working: Look.lime; case .ask: Look.amber; case .broken: Look.red } }
-    private var moves: Bool { mood == .on || mood == .working || speaking }
+    /// Without a microphone behind it, "on" stands still.
+    private var moves: Bool { !still && (speaking || mood == .working || mood == .on && levels != nil) }
 
+    /// At rest there is no clock at all: one that runs for nothing lays the whole window out again for every picture on the screen.
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 40, paused: !moves || still)) { t in
-            let _ = { Without.marks += 1 }()
-            let time = t.date.timeIntervalSinceReferenceDate, bands = levels?.now ?? []
-            HStack(spacing: size * 0.095) {
-                ForEach(0..<5, id: \.self) { i in
-                    Capsule().fill(tone).frame(width: size * 0.115, height: max(size * 0.15, size * 0.86 * height(i, time, bands)))
-                }
-            }
-            .frame(width: size, height: size)
+        Group {
+            if moves { TimelineView(.animation(minimumInterval: 1 / 40)) { t in bars(t.date.timeIntervalSinceReferenceDate, levels?.now ?? []) } } else { bars(0, levels?.now ?? []) }
         }
         .accessibilityHidden(true)
     }
 
+    private func bars(_ time: Double, _ bands: [Float]) -> some View {
+        HStack(spacing: size * 0.095) {
+            ForEach(0..<5, id: \.self) { i in
+                Capsule().fill(tone).frame(width: size * 0.115, height: max(size * 0.15, size * 0.86 * height(i, time, bands)))
+            }
+        }
+        .frame(width: size, height: size)
+    }
     private func height(_ i: Int, _ t: Double, _ bands: [Float]) -> Double {
         if speaking { return 0.24 + 0.3 * abs(sin(t * 5.3 + Double(i) * 1.7)) + 0.24 * abs(sin(t * 8.1 - Double(i))) }
         if mood == .working { return still ? 0.4 : 0.36 + 0.24 * sin(t * 4.4 - Double(i) * 0.9) }

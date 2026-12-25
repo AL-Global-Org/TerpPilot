@@ -13,16 +13,6 @@
 import AppKit
 import TerpCore
 
-// TEMPORARY: which part of the resting bar costs what.
-if ProcessInfo.processInfo.environment["CI"] != nil, CommandLine.arguments.count == 1 {
-    for w in ["sample", "", "glass", "mark", "shadow", "place", "glass,mark", "glass,mark,shadow,place"] {
-        let p = Process(); p.executableURL = URL(fileURLWithPath: ".build/debug/TerpPilot"); p.arguments = ["--idle", "4"]
-        p.environment = ProcessInfo.processInfo.environment.merging(["TERP_WITHOUT": w]) { $1 }
-        print("== without \(w)"); fflush(stdout); try? p.run(); p.waitUntilExit()
-    }
-    print((try? String(contentsOfFile: "/tmp/idle.txt", encoding: .utf8))?.components(separatedBy: "\n").prefix(220).joined(separator: "\n") ?? "no sample"); fflush(stdout)
-}
-
 final class Desk: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     var orders = [["Ada", "Brass gear", "2"], ["Brook", "Desk lamp", "1"], ["Cato", "Door mat", "4"]], sent: [String] = [], pressed = 0
     let window = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 640, height: 460), styleMask: [.titled], backing: .buffered, defer: false)

@@ -202,6 +202,14 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
     private let page = [AppleBrain.Control(id: 1, kind: "field", name: "Address and search bar", on: false), .init(id: 2, kind: "link", name: "Home", on: false), .init(id: 3, kind: "link", name: "Notifications", on: false), .init(id: 4, kind: "button", name: "Post", on: false), .init(id: 5, kind: "button", name: "Broadcast, Markets", on: false)]
     @Test(arguments: ["link 'Notifications'", "“Notifications”", "\"Notifications\"", "the link \"Notifications\"", "Notifications"])
     func namesInQuotes(_ n: String) { #expect(AppleBrain.pick(n, "press button", page)?.id == 3) }
+    @Test func onlyTooMuchIsCalledTooMuch() {
+        for w in ["exceededContextWindowSize(FoundationModels.LanguageModelSession.GenerationError.Context(debugDescription: \"…\"))", "Exceeded model context window size"] { #expect(AppleBrain.full(w)) }
+        for w in ["decodingFailure(…)", "guardrailViolation(…)", "assetsUnavailable(…)"] { #expect(!AppleBrain.full(w)) }
+    }
+    @Test func theSecondTryKeepsBothEnds() {
+        let t = "Goal: \"x\"\n" + String(repeating: "row\n", count: 3000) + "the end", s = AppleBrain.shorter(t)
+        #expect(s.hasPrefix("Goal: \"x\"") && s.hasSuffix("the end") && s.count < 4_010); #expect(AppleBrain.shorter("short") == "short")
+    }
     /// What it did with the one word "Browser".
     @Test func aWalkThroughTheWindow() {
         let walk = [Move(action: "write", control: "Address and search bar", text: "Live on X"), Move(action: "press button", control: "Broadcast, Markets"), Move(action: "press button", control: "Home"), Move(action: "press button", control: "Post")]
@@ -293,6 +301,7 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
     @Test func longPages() {
         let many = page + (10..<300).map { .init(id: $0, kind: "link", name: "Story \($0)", on: false) } + [.init(id: 400, kind: "link", name: "Bookmarks", on: false)]
         let near = AppleBrain.near(many, "show me my bookmarks"); #expect(near.count == 40 && near.contains { $0.id == 400 })
+        let less = AppleBrain.near(many, "show me my bookmarks", 14); #expect(less.count == 14 && less.contains { $0.id == 400 })          // the second try, when that was too much
     }
     @Test func whatYesMeans() {
         let q = "Goal: \"Yes, go to it\"\nRecent talk (oldest first): \"user: a\", \"assistant: b\", \"user: Go to b Brows\", \"assistant: Do you mean Brave Browser?\"\nControls:"

@@ -39,9 +39,8 @@ struct CapsuleBar: View {
     private var side: HorizontalAlignment { switch terp.prefs.spot?.side ?? 0 { case -1: .leading; case 1: .trailing; default: .center } }
 
     var body: some View {
-        let _ = { Without.bodies += 1 }()
         pill
-                .when(!Without.has("place")) { $0.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Without.places += 1; place($0) } }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place($0) }
                 .onHover { on in
                     leaving?.cancel()
                     if on { withAnimation(Look.ease) { over = true } } else { leaving = Task { try? await Task.sleep(for: .milliseconds(350)); if !Task.isCancelled { withAnimation(Look.ease) { over = false } } } }
@@ -63,7 +62,7 @@ struct CapsuleBar: View {
         .background(Look.solid.opacity(0.8), in: .rect(cornerRadius: tiny ? 22 : 28))
         .modifier(Pane(radius: tiny ? 22 : 28))
         .overlay(RoundedRectangle(cornerRadius: tiny ? 22 : 28).strokeBorder(asking ? Look.amber : Look.hair, lineWidth: asking ? 1.5 : 1))
-        .when(!Without.has("shadow")) { $0.shadow(color: .black.opacity(0.35), radius: 18, y: 9) }
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 9)
         .animation(Look.ease, value: tiny).animation(Look.ease, value: asking).animation(Look.ease, value: terp.typing).animation(Look.ease, value: terp.phase).animation(Look.ease, value: words)
         .accessibilityElement(children: .contain).accessibilityLabel("TerpPilot")
         .onChange(of: terp.typing && !asking, initial: true) { _, on in swap(on) }
@@ -72,7 +71,7 @@ struct CapsuleBar: View {
 
     private var row: some View {
         HStack(spacing: 12) {
-            if !Without.has("mark") { Mark(mood: terp.mood, levels: terp.levels, speaking: terp.speaking) }
+            Mark(mood: terp.mood, levels: terp.levels, speaking: terp.speaking)
             if !tiny {
                 if box {
                     TextField("Tell Terp what to do", text: $text).textFieldStyle(.plain).font(.system(size: 15)).focused($writing).onSubmit { if !foreign { send() } }.onExitCommand { leave() }
@@ -277,7 +276,6 @@ struct Clock: View {
     }
     private var fading = 0
     private func settle() {
-        Without.settles += 1
         fading += 1                                 // a fade that is still going must not have the last word
         let mine = fading
         sharingType = terp.prefs.recorded ? .readOnly : .none
@@ -300,13 +298,6 @@ struct Clock: View {
 private struct Pane: ViewModifier {
     let radius: CGFloat
     func body(content: Content) -> some View {
-        if Field.Painter.plain || Without.has("glass") { content.background(Look.solid, in: .rect(cornerRadius: radius)) } else { content.glassEffect(.regular.tint(Look.solid.opacity(0.6)), in: .rect(cornerRadius: radius)) }
+        if Field.Painter.plain { content.background(Look.solid, in: .rect(cornerRadius: radius)) } else { content.glassEffect(.regular.tint(Look.solid.opacity(0.6)), in: .rect(cornerRadius: radius)) }
     }
 }
-
-@MainActor enum Without {
-    static let set = Set((ProcessInfo.processInfo.environment["TERP_WITHOUT"] ?? "").split(separator: ",").map(String.init))
-    static func has(_ s: String) -> Bool { set.contains(s) }
-    static var places = 0, settles = 0, bodies = 0, marks = 0
-}
-extension View { @ViewBuilder func when<Out: View>(_ on: Bool, _ make: (Self) -> Out) -> some View { if on { make(self) } else { self } } }

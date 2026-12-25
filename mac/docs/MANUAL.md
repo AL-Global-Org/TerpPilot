@@ -369,6 +369,7 @@ these. Its own questions and settings are in English only.
     swift test                                  the engine: words, reflexes, gate, whole jobs
     swift run terp-lab                          short commands against the practice window. Add `page` to scroll a practice page, `game` to play a practice game, `grip` to kill a program while it holds keys, or `apple`, `chatgpt`, `claude`, `antigravity` or `local ADDRESS MODEL` for longer ones. `speed ADDRESS MODEL` measures how soon such a server begins
     swift run TerpPilot --try FOLDER            the real app with harmless commands and a store of its own. `--ask` adds a question to the Mac's model
+    swift run TerpPilot --idle 10               how much of a processor core the bar and the window need while nothing happens
     swift run TerpPilot --drag FOLDER           drags the bar about with a made-up mouse, and checks that it stays where it is put
     swift run TerpPilot --type 60               opens and closes the bar's text box 60 times. It takes your keyboard meanwhile
     swift run TerpPilot --shots FOLDER          a picture of every state

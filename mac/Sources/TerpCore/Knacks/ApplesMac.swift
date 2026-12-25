@@ -29,13 +29,15 @@ enum ApplesMac {
         guard ok else { throw shut }
         return s
     }
+    /// Some SDKs say that a list always has a name, others that it may have none.
+    private static func name(_ c: EKCalendar) -> String { let t: String? = c.title; return t ?? "" }
     private static func lists(_ s: EKEventStore, _ name: String) throws -> [EKCalendar] {
         let all: [EKCalendar] = s.calendars(for: .reminder)
         if name.isEmpty { return all }
-        switch ApplesKnack.pick(name, all.map { $0.title ?? "" }) {
+        switch ApplesKnack.pick(name, all.map { ApplesMac.name($0) }) {
         case .one(let i): return [all[i]]
         case .none: throw Trouble("there is no list called \(name.cut(60).json) in Reminders")
-        case .many(let i): throw Trouble(ApplesKnack.several(i.map { all[$0].title ?? "" }, "lists"))
+        case .many(let i): throw Trouble(ApplesKnack.several(i.map { ApplesMac.name(all[$0]) }, "lists"))
         }
     }
 
@@ -62,7 +64,7 @@ enum ApplesMac {
         let s = try store(stopped)
         let found: EKCalendar? = list.isEmpty ? s.defaultCalendarForNewReminders() : try lists(s, list).first
         guard let into = found else { throw Trouble("Reminders has no list to add it to") }
-        guard into.allowsContentModifications else { throw Trouble("the list \(into.title ?? "") cannot be changed") }
+        guard into.allowsContentModifications else { throw Trouble("the list \(ApplesMac.name(into)) cannot be changed") }
         let r = EKReminder(eventStore: s)
         r.title = title; r.calendar = into
         if !notes.isEmpty { r.notes = notes }
@@ -77,7 +79,7 @@ enum ApplesMac {
         let id = r.calendarItemIdentifier
         let fresh = EKEventStore()          // kept until the end, because a reminder is empty without its store
         guard let back = fresh.calendarItem(withIdentifier: id) as? EKReminder, withExtendedLifetime(fresh, { back.title == title }) else { throw Unsure("Reminders did not show it afterwards. Please look whether it is there") }
-        return (id, into.title ?? "")
+        return (id, ApplesMac.name(into))
     }
     private static func save(_ s: EKEventStore, _ r: EKReminder) throws {
         do { try s.save(r, commit: true) } catch { throw Trouble("Reminders did not save that") }

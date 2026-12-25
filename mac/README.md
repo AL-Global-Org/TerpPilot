@@ -215,7 +215,7 @@ One thing to know: a model of your own, in your own network and without a key, g
 
 ## How well it works
 
-**Most of the abilities in the tables above are new, were written without a Mac, and were checked only by unit tests on GitHub.** Nobody has used them on a real Mac yet; the manual has [a list to try](docs/MANUAL.md#to-try-on-a-real-mac). The version before was measured on one Mac (M5 Ultra, macOS 27.2), in practice windows that the tests open themselves:
+**Most of the abilities in the tables above are new, were written without a Mac, and were checked only by unit tests on GitHub.** The practice windows and the built-in checks have since passed on one real Mac (M4 Max, macOS 26.0), but nobody has gone through the new abilities by hand yet; the manual has [a list to try](docs/MANUAL.md#to-try-on-a-real-mac). On that Mac, Apple's model got only 6 of its 14 longer requests right, three of them because they were too long for it. It now tries those again with less text, which has not been measured. The version before was measured on one Mac (M5 Ultra, macOS 27.2), in practice windows that the tests open themselves:
 
 | | |
 |---|---|
