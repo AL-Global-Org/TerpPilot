@@ -176,6 +176,8 @@ def writing(R):
     to = lambda r, c: R.js(f"S.at = [{r - 1}, {c}]; document.querySelector('#keys').dispatchEvent(new KeyboardEvent('keydown', {{key: 'ArrowDown', bubbles: true, cancelable: true}})); 1"); at = json.loads(R.js("JSON.stringify(S.at)"))
     R.js("S.raw.B28 = 'Original'; S.late = 65; 1"); to(9, 4); time.sleep(.7); g.lags.clear(); n = len(R.asked); out = R.step(do="gsheet", put="New", at="B28"); had = R.raw().get("B28"); R.undo()
     check("from an empty cell to a full one while the bar is late: undo brings back what stood there", had == "New" and R.raw().get("B28") == "Original", (out, had, R.raw().get("B28"), R.asked[n:]))
+    to(4, 5); time.sleep(.5); R.js("document.querySelector('#fx').className += ' disabled-input'; 1"); no = refuses("is locked", lambda: R.step(do="gsheet", put="Mine", at="B28")); R.js("document.querySelector('#fx').classList.remove('disabled-input'); 1")
+    check("the very first cell is locked: nothing typed, and he is back where he was", no and R.js("S.cell()") == "F4" and R.raw().get("B28") == "Original", (R.js("S.cell()"), R.raw().get("B28")))
     to(*at); R.js("S.late = 0; Object.keys(S.raw).filter(k => /^[A-C]2\\d$/.test(k)).forEach(k => delete S.raw[k]); 1"); check("and the sheet is as it was", R.raw() == full, (R.raw(), full))
     check("null leaves a cell as it is", R.step(do="gsheet", put=[["Groceries", None], [None, 80]], at="A3") == "Filled in A3:B4." and R.raw() == {**was, "A3": "Groceries", "B4": "80"}, R.raw()); R.undo()
     # what asks

@@ -449,22 +449,22 @@ For a question about the text use page."""
             on["gone"] = time.perf_counter()
 
         def visit(at):
+            nonlocal last
             self.host.terppilot.check()
             key = leave(last)[tall] if last and at == (last[0] + tall, last[1] + (not tall)) else ""
             if last:
                 away(last, key or "tab")
             if not key or not undo.until(lambda: there(at), .5, .003):
                 self.go(window, on, named(at))
-            on["at"] = at
+            on["at"] = last = at
             out[at] = do(on, at)
-            return at
         try:
             for at in sorted(cells, key=lambda at: at[::-1] if tall else at):
-                last = visit(at)
+                visit(at)
             if again and on["hasty"] and (max(self.lags) > .08 if self.lags else undo.until(lambda: says(on["bar"]) != on["before"], .4)):
                 on["same"], on["calm"], hasty = -MOST, False, on["hasty"][:]
                 for at in hasty:
-                    last = visit(at)
+                    visit(at)
             if last:
                 away(last, "tab")
         except comtypes.COMError:
