@@ -163,7 +163,7 @@ public enum Reflexes {
 
     private static let aim = Rule(#"(?:(click|press|tap|hit|push)(?: on)?|(?:go|take me|bring me|get me|get)(?: back)?(?: over)? (?:to|on)|(?:go)|open(?: up)?|show(?: me)?|switch(?: back| over)? to|check|pull up|bring up|launch|start|select|choose) (?:(?:the|my|that|this|a) )?(.+)"#)
     private static let point = Rule(#"(?:circle|highlight|mark|point (?:at|to)|underline|show me where|where(?:'s| is)|find me)(?: (?:the|my|that|this))? (.+?)(?: is)?"#)
-    private static let close = Rule(#"(?:quit|exit|close)(?: out of)? (?:the |my |this |that )?(.+?)(?: (?:app|window|program))?"#)
+    private static let close = Rule(#"(?:quit|exit|close|shut down)(?: out of)? (?:the |my |this |that )?(.+?)(?: (?:app|window|program))?"#)
     private static let kindWord = Rule(#" (button|link|icon|page|section|option|menu|feed|timeline|screen|tab|field|box|checkbox)$"#)
     private static let joinedUp = Rule(#"\b(?:and|then|but)\b"#)
     private static let unfinished: Set<String> = ["the", "a", "an", "my", "to", "on", "of", "in", "for", "at", "with", "this", "that", "new", "um", "uh", "like"]

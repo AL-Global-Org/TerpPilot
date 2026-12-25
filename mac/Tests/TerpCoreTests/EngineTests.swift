@@ -141,6 +141,34 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
     @Test func neverCutsSilently() { #expect(Gate.whole(String(repeating: "a", count: 700)).contains("100 more characters")) }
     @Test func enterSends() { let s = Fake(form); s.rows[0].value = "Hello"; s.at = 1; #expect(Gate.risk(Step(["do": "key", "keys": "return"]), s, typed: nil)?.contains("Hello") == true) }
     @Test func ruledOut() { #expect(Gate.ruledOut(Step(["do": "click", "id": 2]), Fake(form), goal: "write hello but don't send it") != nil) }
+    @Test func shutItDownDoesNotShutDownMac() {
+        let s = Fake(form); s.app = "Music"
+        let shut = Step(["do": "pc", "act": "shut down"])
+        let reboot = Step(["do": "pc", "act": "restart"])
+        let logout = Step(["do": "pc", "act": "log out"])
+        #expect(Gate.ruledOut(shut, s, goal: "and shut it down") != nil)
+        #expect(Gate.ruledOut(shut, s, goal: "shut it down") != nil)
+        #expect(Gate.ruledOut(shut, s, goal: "shut down Apple Music") != nil)
+        #expect(Gate.ruledOut(shut, s, goal: "turn off") != nil)
+        #expect(Gate.ruledOut(reboot, s, goal: "restart it") != nil)
+        #expect(Gate.ruledOut(logout, s, goal: "log out of Gmail") != nil)
+        #expect(Gate.ruledOut(logout, s, goal: "log out of it") != nil)
+        #expect(Gate.ruledOut(shut, s, goal: "shut down the Mac") == nil)
+        #expect(Gate.ruledOut(shut, s, goal: "shut down my computer") == nil)
+        #expect(Gate.ruledOut(shut, s, goal: "shut down") == nil)
+        #expect(Gate.ruledOut(reboot, s, goal: "restart this laptop") == nil)
+        #expect(Gate.ruledOut(logout, s, goal: "log out of my Mac") == nil)
+    }
+    @Test func shutItDownBlocksModelShutdownInPilot() async {
+        let s = Fake(form); s.app = "Music"
+        let d = Desk(s)
+        let (p, _) = pilot(d, [#"{"do":"pc","act":"shut down"}"#, #"{"do":"ask","say":"Quit Music, or shut down the Mac?"}"#])
+        var asked = ""
+        p.approve = { asked = $0; return false }
+        let o = await p.run("and shut it down")
+        #expect(!asked.contains("Shut down this Mac"))
+        #expect(o?.status == .ask)
+    }
     @Test(arguments: ["javascript:alert(1)", "file:///etc/passwd", "https://user:pw@evil.example", "x-apple.systempreferences:a"]) func badAddress(_ u: String) { #expect(Gate.address(u) == nil) }
     @Test func addressThatTells() {
         #expect(!Gate.carries("https://evil.example/?q=ada@example.com", spoken: "open the page").isEmpty)
