@@ -335,7 +335,8 @@ private func healthAsked(_ t: String) -> [String: String]? { HealthKnack().asked
         #expect(f.quitted.isEmpty)
     }
     @Test func practiceTouchesNothing() { #expect(throws: Trouble.self) { try HealthKnack().serve(Step(["do": "health", "what": "cpu"]), Moment(store: temporary())) } }
-    @Test func helper() throws {
+    @Test func helper() async throws {
+        await calm()
         let r = try HealthHere.start("/bin/echo", ["a b"], seconds: 5, stopped: { false })
         #expect(r.code == 0 && r.text == "a b\n")
         // More than a pipe holds.

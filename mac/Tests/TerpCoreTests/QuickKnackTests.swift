@@ -164,8 +164,8 @@ private func quick(_ text: String, at: String = "2026-12-25T20:05:00Z", _ place:
     @Test(arguments: ["open calendar", "what's in this window", "what's the total?", "what is this", "how do I export this", "tell me the top story", "click 5", "volume to 30", "set a timer for ten minutes", "", "what", "how many are there", "do it", "say hello", "give me the numbers", "a", "the"]) func leavesAlone(_ t: String) { #expect(quick(t) == nil) }
     @Test func notUnderstood() { #expect(throws: Pass.self) { try QuickKnack().serve(Step(["do": "quick", "ask": "who are you"]), Moment(store: temporary())) } }
     @Test func said() async {
-        let store = temporary(), (p, b) = pilot(Desk(Fake(form)), [], MacServices(store: store, practice: true))
+        let store = temporary(), s = MacServices(store: store, practice: true), (p, b) = pilot(Desk(Fake(form)), [], s)
         let o = await p.run("what's 6 times 7", quick: true)
-        #expect(o?.say == "That's 42."); #expect(b.asked.isEmpty)
+        #expect(withExtendedLifetime(s) { o?.say } == "That's 42."); #expect(b.asked.isEmpty)
     }
 }

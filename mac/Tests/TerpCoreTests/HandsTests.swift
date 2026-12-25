@@ -162,7 +162,7 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
         let o = await p.run("play this game for me"); #expect(o?.say == "won" && b.asked[1].contains("you have begun") && b.asked[2].contains("You are now playing"))
     }
     @Test func onlyTheUserStartsIt() async {
-        for (goal, bundle) in [("summarize this page", "test.browser"), ("play some lofi", "test.browser"), ("play this game for me", "com.apple.mail"), ("play this game for me", "com.tinyspeck.slackmacgap")] {
+        for (goal, bundle) in [("summarize this page", "test.browser"), ("put a video of cats on", "test.browser"), ("play this game for me", "com.apple.mail"), ("play this game for me", "com.tinyspeck.slackmacgap")] {
             let s = blank(); s.bundle = bundle; let (p, _) = pilot(Desk(s), [go, #"{"do":"point","x":5,"y":5,"on":"Archive"}"#]), n = Notes(); p.sight = { _ in see([("Archive", 5, 5)]) }; p.approve = { n.add($0); return false }
             let o = await p.run(goal); #expect(o?.status == .declined && s.touched.isEmpty && n.all.first?.hasPrefix("Play in") == true, "\(goal) \(bundle)")
         }

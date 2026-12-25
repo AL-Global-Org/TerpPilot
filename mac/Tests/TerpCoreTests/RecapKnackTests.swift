@@ -94,8 +94,8 @@ private func recapSay(_ of: String, _ m: Moment) throws -> String { try recapSay
     @Test func practiceLeavesTheClipboard() { #expect(throws: Trouble.self) { try RecapKnack().serve(Step(["do": "copyanswer"]), recapMoment(day)) } }
     @Test func wholeJob() async {
         let store = temporary(); store.save("history", [recapRecord("open mail", "Opened Mail")])
-        let (p, b) = pilot(Desk(Fake(form)), [], MacServices(store: store, practice: true)), o = await p.run("Say that again")
-        #expect(o?.say == "Opened Mail" && b.asked.isEmpty)
+        let s = MacServices(store: store, practice: true), (p, b) = pilot(Desk(Fake(form)), [], s), o = await p.run("Say that again")
+        #expect(withExtendedLifetime(s) { o?.say } == "Opened Mail" && b.asked.isEmpty)
     }
 }
 

@@ -13,7 +13,8 @@ private func row(_ name: String, _ all: [Doctor.Check]) -> Doctor.Check? { all.f
                       "what is wrong with you people", "is everything working in the spreadsheet", "run diagnostics", "open doctor", "is everyone okay", "is everything okay with mom", "test", "why don't you work on the report", "what's wrong with", "are you working tomorrow", "write is everything working"])
     func notHis(_ t: String) { #expect(DoctorKnack().asked(Reflexes.plain(t), t) == nil) }
     @Test func practiceTouchesNothing() { #expect(throws: Trouble.self) { try DoctorKnack().serve(Step(["do": "doctor"]), Moment(store: temporary())) } }
-    @Test func waits() throws {
+    @Test func waits() async throws {
+        await calm()
         #expect(try Doctor.wait(5) { [Doctor.Check("a", true)] }.count == 1)
         #expect(throws: Trouble.self) { try Doctor.wait(0.1) { try? await Task.sleep(nanoseconds: 3_000_000_000); return [] } }
         #expect(throws: Halt.self) { try Doctor.wait(5, stopped: { throw Halt() }) { try? await Task.sleep(nanoseconds: 3_000_000_000); return [] } }

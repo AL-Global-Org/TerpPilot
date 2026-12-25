@@ -66,6 +66,11 @@ func pilot(_ d: Desk, _ lines: [String], _ services: Services? = nil) -> (Pilot,
     let b = Script(lines); return (Pilot(desktop: d, services: services, planner: { b }, thinker: { _ in b }), b)
 }
 func reflex(_ t: String, _ s: Fake? = Fake(form)) -> Reflex? { Reflexes.find(t, screen: s, desktop: Desk(s)) { s?.rows ?? [] } }
+/// Hundreds of tests begin at once and share a few threads. One that looks at the clock waits here until the others leave it some.
+func calm() async {
+    var quiet = 0, tries = 0
+    while quiet < 5, tries < 600 { let t = Date(); try? await Task.sleep(for: .milliseconds(20)); quiet = Date().timeIntervalSince(t) < 0.06 ? quiet + 1 : 0; tries += 1 }
+}
 func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory.appendingPathComponent("terp-test-\(UUID().uuidString)")) }
 
 @Suite struct TheWords {
@@ -317,7 +322,7 @@ extension Pilot.Outcome: @retroactive Equatable { public static func == (a: Self
         func fresh() {}
     }
     @Test func aBrainThatDoesNotListen() async {
-        Knacks.warm()                                       // as the app does when it starts
+        Knacks.warm(); await calm()                         // the app has the patterns ready, too
         let d = Deaf(), p = Pilot(desktop: Desk(Fake(form)), services: nil, planner: { d }, thinker: { _ in d }), from = Date()
         Task { try? await Task.sleep(for: .milliseconds(200)); p.halt() }
         #expect(await p.run("tidy this window up for me")?.status == .stopped); #expect(Date().timeIntervalSince(from) < 3)

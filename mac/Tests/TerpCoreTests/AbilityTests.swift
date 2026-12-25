@@ -73,6 +73,7 @@ private let twice = [Row(id: 1, kind: .button, label: "Remove", frame: at(300, 2
         #expect(o?.status == .fail && o?.say.contains("down to the end") == true && s.did.count < 9)
     }
     @Test func canBeStopped() async {
+        await calm()
         let s = Fake(pages[0]); var n = 0; s.onScroll = { s in n += 1; s.rows[0].label = "Line \(n)" }
         let (p, _) = pilot(Desk(s), []), from = Date()
         Task { try? await Task.sleep(for: .milliseconds(300)); p.halt() }
@@ -231,7 +232,7 @@ private let twice = [Row(id: 1, kind: .button, label: "Remove", frame: at(300, 2
 
 @Suite struct OnlyLater {
     @Test func nothingRunsNow() async {
-        let s = Fake(form), (p, b) = pilot(Desk(s), []); #expect(await p.run("tell me when this is done and open calculator")?.status == .fail); #expect(b.asked.isEmpty)
+        let s = Fake(form), (p, b) = pilot(Desk(s), []); #expect(await p.run("tell me when this is done and open calculator")?.status == .fail); #expect(b.asked.allSatisfy { !$0.lowercased().contains("calculator") })          // a brain may look for a sign of it, and does not hear what comes then
         let (q, _) = pilot(Desk(s), [#"{"do":"click","id":3}"#, #"{"do":"ask","say":"What should I look for?"}"#])
         #expect(await q.run("tell me when the kettle is ready")?.status == .ask); #expect(s.did.isEmpty)
     }

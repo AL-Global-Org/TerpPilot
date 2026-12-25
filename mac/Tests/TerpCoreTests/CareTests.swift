@@ -88,6 +88,7 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
         #expect(o?.status == .fail); #expect(alert.did == ["press Cancel"]); #expect(b.asked.last?.contains("The disk is full") == true)
     }
     @Test func waitsWhileItSaves() async {
+        await calm()
         let s = Fake(Self.sheet), (p, _) = pilot(Desk(s), [lines(save, #"{"do":"done","say":"Saved","expect":[{"shows":"All set"}]}"#)])
         s.onPress = { s, _ in
             s.rows.append(Row(id: 9, kind: .text, label: "Saving…"))
