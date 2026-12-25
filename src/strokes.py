@@ -261,15 +261,22 @@ class Layer:
 class Clip:
     """The clipboard, borrowed for a moment and given back as it was. If he copies something meanwhile, his new copy stays."""
     LOST = {"FileContents", "Embed Source", "Embedded Object"}          # only its owner can hand these out, so they could not be given back
+    one = threading.Lock()
     owing = None                                                        # the last one, while an answer to it is still to come
     QUIET = {"ExcludeClipboardContentFromMonitorProcessing": b"\1", "CanIncludeInClipboardHistory": bytes(4), "CanUploadToCloudClipboard": bytes(4)}
 
     def open(self):
+        self.one.acquire()                      # Windows gives it to a second thread of the same program as well, and then one empties it while the other reads
         for _ in range(100):
             if u.OpenClipboard(None):
                 return
             time.sleep(.005)
+        self.one.release()
         raise Trouble("another program is holding the clipboard")
+
+    def close(self):
+        u.CloseClipboard()
+        self.one.release()
 
     def __enter__(self):
         self.kept, number, name, last = [], 0, c.create_unicode_buffer(200), Clip.owing
@@ -295,7 +302,7 @@ class Clip:
                         self.kept.append((number, c.string_at(at, size)))
                         k.GlobalUnlock(h)
         finally:
-            u.CloseClipboard()
+            self.close()
         self.seen = u.GetClipboardSequenceNumber()
         return self
 
@@ -313,7 +320,7 @@ class Clip:
                     data = h
                 u.SetClipboardData(number, data)
         finally:
-            u.CloseClipboard()
+            self.close()
         self.seen = u.GetClipboardSequenceNumber()
 
     def put(self, text):
@@ -329,7 +336,7 @@ class Clip:
                 k.GlobalUnlock(h)
             return value
         finally:
-            u.CloseClipboard()
+            self.close()
 
     def copied(self, press, wait=.5):
         """What the app copies when asked to, or None if it copied nothing."""
@@ -1229,7 +1236,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         page = hasattr(window, "tap")
         marks = lambda: [(r["id"], r["at"], r["label"], r["value"], r["selected"], focus and r["focused"]) for r in window.steady().body] if page else (window.read().text, [(r["role"], r.get("label"), r.get("value"), r.get("selected")) for r in window.rows.values()])
         before, look, boxes = marks(), picture(window.at["window_id"]), []
-        fine = 4 if page else 1                 # many normal windows do not tell what a line of text says, so there one other digit has to be seen. A blinking cursor is narrow
+        fine = 1 if not page else 4 if stretch(window.at["window_id"]) > 1.3 else 3          # at scaling 100 a thin line has too few points for every fourth one. Many normal windows do not tell what a line of text says, so there one other digit has to be seen. A blinking cursor is narrow
         moved = lambda d: np.count_nonzero(d) > 12 and (page or np.ptp(np.nonzero(d)[1]) > 4)
         if own:
             (left, top), big, f = look[1], stretch(window.at["window_id"]), own.get("frame")

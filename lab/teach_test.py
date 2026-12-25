@@ -281,11 +281,14 @@ def test_desk():
     def press(label, role):
         time.sleep(.45); row = him.row(label, role); Hand.now.did.append(("press", (row["at"][0] + row["at"][2]) // 2, (row["at"][1] + row["at"][3]) // 2)); time.sleep(.06)
         hands.call("click", **w.at, element_token=token(label, role)); time.sleep(.3)
-    def put(label, text): row = him.row(label, "Edit"); page.client(); row["el"].SetFocus(); time.sleep(.3); hands.call("set_value", **w.at, element_token=token(label, "Edit"), value=text); time.sleep(.3)
+    saw = []                # what the watcher took for his box, for when it goes wrong
+    def seen(label):
+        watch = host.teach.watch; b, e = watch and watch.box, page.client().GetFocusedElement(); saw.append((label, b and (b["row"]["label"], b["was"], b["now"]), e and (e.CurrentName, e.CurrentControlType, e.CurrentProcessId == one.pid)))
+    def put(label, text): row = him.row(label, "Edit"); page.client(); row["el"].SetFocus(); time.sleep(.3); seen(label); hands.call("set_value", **w.at, element_token=token(label, "Edit"), value=text); time.sleep(.3)
     try:
         host.do("watch me do this: add an order for Zoe"); press("New order", "Button"); put("Customer", "Zoe"); put("Item", "Desk lamp"); press("Gift wrap", "CheckBox"); press("Save order", "Button"); host.do("done")
         name = "add an order for ..."; r = host.habits.state["routines"].get(name, {})
-        ok("a classic window: five steps", r.get("steps") == ['Press "New order"', "Type ... in Customer", 'Type "Desk lamp" in Item', 'Tick "Gift wrap"', 'Press "Save order"'], r.get("steps") or host.spoken[-1:])
+        ok("a classic window: five steps", r.get("steps") == ['Press "New order"', "Type ... in Customer", 'Type "Desk lamp" in Item', 'Tick "Gift wrap"', 'Press "Save order"'], (r.get("steps") or host.spoken[-1:], saw))
         host.do("watch me do this: export everything"); press("File", "MenuItem"); press("Export orders", "MenuItem"); host.do("done"); got = host.habits.state["routines"].get("export everything", {}).get("steps")
         ok("a menu is one step", got == ["Choose File > Export orders"], got or host.spoken[-1:])
         one.close(); one = Desk("teach2"); d.only.clear(); d.only.add(one.pid); d.front = next(x["window_id"] for x in d.windows())
