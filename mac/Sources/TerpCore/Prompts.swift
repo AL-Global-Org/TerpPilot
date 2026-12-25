@@ -16,6 +16,7 @@ public enum Prompts {
     {"do":"key","keys":"cmd+s"}                only when no control or menu does the job
     {"do":"scroll","way":"down"}               down, up, top or bottom
     {"do":"mark","id":5}                       circle a control on the screen, to show the user where it is
+    {"do":"each","ids":[12,19,31],"press":"Like"}   the same button on several listed items, at most 40: the ids of the items, or of the buttons themselves without "press". For tick boxes "press" is "tick" or "untick". Choose the items that fit the user's words. From three items on use this, not single clicks: it asks for one yes if needed, checks and counts by itself, so end with done and no expect. Not for buying, deleting accounts or sending
     {"do":"look"}                              stop here and get the updated window
     {"do":"see"}                               stop here and get a picture of the window, with the words drawn in it. Only for what no control and no words stand for: drawings, games, maps, apps that list nothing. Never for watch. With "of":"screen" the whole screen, for the Dock, the menu bar, or dragging from one window to another; "screen 2" is the second display
     After see, places count from 0 to 1000 across and down in that picture. "on" says in a few words what is there, always:
