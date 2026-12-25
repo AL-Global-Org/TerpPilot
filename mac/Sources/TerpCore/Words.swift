@@ -84,15 +84,8 @@ public enum Words {
     public static func endsDictation(_ text: String) -> Bool { done.full(joined(text)) != nil }
 
     private static let scratch = Rule(#"(?:(?:um|uh|no|wait|okay|oh|actually) )*(?:scratch|delete|erase|undo|remove|forget) (?:that|the last (?:one|bit|part|sentence|line)|that last (?:one|bit|part|sentence|line))"#)
-    private static let umStart = Rule(#"^(?:um+|uh+|uhm)[,.]? +"#, .caseInsensitive), um = Rule(#",? \b(?:um+|uh+|uhm)\b,?"#, .caseInsensitive)
-    private static let paragraph = Rule(#"[ ,.]*\bnew paragraph\b[,.]? *"#, .caseInsensitive), line = Rule(#"[ ,.]*\b(?:new|next) line\b[,.]? *"#, .caseInsensitive)
-
-    /// One spoken phrase as it should be written, or nil for "scratch that".
-    public static func dictated(_ text: String) -> String? {
-        if scratch.full(joined(text)) != nil { return nil }
-        let t = um.replace(umStart.replace(text.trimmingCharacters(in: .whitespaces), ""), "")
-        return line.replace(paragraph.replace(t, "\n\n"), "\n")
-    }
+    /// "Scratch that": what was dictated last should go.
+    public static func isScratch(_ text: String) -> Bool { scratch.full(joined(text)) != nil }
 
     private static let goodbye = Rule(#"(?:(?:okay|ok|alright|all right|cool|great|perfect|thank you|thanks|thank|you|terp ?pilot|terp|well|now|so|that's (?:it|all)(?: for (?:now|today))?|we're done|i'm done|please|just|and|you can|can you|you may|go ahead and|bye|goodbye) )*(?:turn (?:yourself|your self) off|turn off yourself|shut (?:yourself|your self) (?:off|down)|hang up|end (?:the|this) call|stop listening|go to sleep|sign off|(?:good ?bye|bye bye|bye|see you later|see you|talk to you later|good night)(?: terp ?pilot| terp)?)(?: (?:now|please|terp ?pilot|terp|thanks|thank you|bro|man))*"#)
     /// Done, and the microphone should close. "Turn it off" is about something else.

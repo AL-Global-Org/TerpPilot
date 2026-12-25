@@ -592,6 +592,12 @@ public final class AXScreen: Screen, @unchecked Sendable {
         throw Trouble("something else stands before the cursor now, so I left it alone")
     }
 
+    public func before(_ n: Int) -> String? {
+        guard !vault, !isClosed, let e = AX.element(root, kAXFocusedUIElementAttribute), !Self.secret(e), let r = range(e), let all = AX.get(e, kAXValueAttribute) as? NSString, r.location <= all.length else { return nil }
+        let from = max(0, r.location - n)
+        return all.substring(with: NSRange(location: from, length: r.location - from))
+    }
+
     public func twin() -> Screen { AXScreen(pid: pid, window: window, key: key, closed: closed) }
 
     // MARK: scrolling

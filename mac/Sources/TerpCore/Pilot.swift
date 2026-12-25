@@ -137,13 +137,15 @@ public final class Pilot: @unchecked Sendable {
     }
 
     /// Carry out one goal. With `quick`, only what needs no model is done; otherwise nothing happens and nothing is returned.
+    /// `marked`: the goal says how this selected text should be changed, and nothing else is done.
     /// `armed`: `arm` was called when the job was given. `more`: it belongs to the request before, as the steps of a routine do.
-    public func run(_ goal: String, talk: [String] = [], quick: Bool = false, armed: Bool = false, more: Bool = false) async -> Outcome? {
+    public func run(_ goal: String, talk: [String] = [], quick: Bool = false, armed: Bool = false, more: Bool = false, marked: String? = nil) async -> Outcome? {
         if !armed { arm() }
         lock.withLock { if !more { job += 1 } }
         if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false) }
         steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false
         screen = desktop.current(); spoken = goal
+        if let marked { return await rewrite(goal, marked) }
         var already: [String] = []
         if let c = lock.withLock({ choice }) {
             let i = Date() < c.until ? Reflexes.pick(goal, of: c.rows.count, sure: quick) : nil
@@ -1329,6 +1331,31 @@ public final class Pilot: @unchecked Sendable {
         func add(_ t: String) -> [String] { lock.withLock { let out = s.add(t); n += out.count; return out } }
         var any: Bool { lock.withLock { n > 0 } }
         func last() -> String { lock.withLock { s.last() } }
+    }
+
+    /// The brain only writes the new text here. It is looked at, and then put in the place of the old one by the same step, with the same questions, as any other.
+    private func rewrite(_ goal: String, _ old: String) async -> Outcome {
+        dropNumbers(); endGuide(); stopRolling()
+        do {
+            guard let s = screen, s.selection == old else { throw Trouble("that text is not selected any more") }
+            emit(.thinking)
+            let (new, gone) = try await Rewrite.ask(goal, old) { [self] q in
+                let brain = try await patient(60) { [thinker] in try await thinker(false) }
+                try check()
+                brain.fresh(); usedModel = true
+                lock.withLock { asking = brain }
+                defer { lock.withLock { asking = nil } }
+                do { return try await patient(120) { try await brain.ask(q, picture: nil) { _ in } } } catch { brain.stop(); throw error }
+            }
+            try check()
+            guard let now = desktop.current(), now.key == s.key else { throw Trouble("you went to another window, so I left the text as it was") }
+            marking = old
+            try await act(Step(["do": "replace", "text": new]))
+            return finish(.done, gone.isEmpty ? "Changed. Say undo that for the old text" : "Changed. Gone from it: \(Rewrite.some(gone))", aloud: !gone.isEmpty)
+        }
+        catch is Halt { return finish(.stopped, "", aloud: false) }
+        catch let d as Declined { return finish(.declined, "Okay, I left it: \(d.what.cut(60)).") }
+        catch { return finish(halted ? .stopped : error is Down ? .error : error is Unsure ? .unproven : .fail, halted ? "" : plainly(error)) }
     }
 
     private func think(_ goal: String, _ talk: [String], needs: String) async throws -> Outcome {

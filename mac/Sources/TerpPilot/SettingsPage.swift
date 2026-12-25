@@ -31,6 +31,7 @@ struct SettingsPage: View {
                 Line(title: "Shortcut", about: terp.shortcutTaken ? "Another app uses this one. Choose a different one." : "Works in every app. Tap to talk, or hold it while you speak.") {
                     Picker("Shortcut", selection: $terp.prefs.shortcut) { ForEach(Shortcut.choices.indices, id: \.self) { Text(Shortcut.choices[$0].name).tag($0) } }.labelsHidden().fixedSize()
                 }
+                Line(title: "Dictation", about: terp.penName.isEmpty ? "Other apps use all the keys for it. Say “start dictation” in a call instead." : "Hold it, speak, let go. With text selected, say how to change it, such as “shorter”.") { Key(text: terp.penName.isEmpty ? "–" : terp.penName) }
                 Line(title: "Answer out loud", about: "The speaker button on the bar does the same.") { Toggle("Answer out loud", isOn: $terp.prefs.speaks).labelsHidden().toggleStyle(Switch()) }
                 if terp.prefs.speaks {
                     Line(title: "Voice", about: "Better ones are free in System Settings, Accessibility, Spoken Content.") {
