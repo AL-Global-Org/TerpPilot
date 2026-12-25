@@ -43,7 +43,7 @@ struct TerpPilotApp: App {
         Task.detached(priority: .utility) { await AntigravityBrain.tidy() }          // what was still open when it was quit
         let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         s.button?.image = Self.icon(); s.button?.setAccessibilityLabel("TerpPilot")
-        let m = NSMenu(); m.delegate = self; s.menu = m; item = s
+        let m = NSMenu(); m.delegate = self; s.menu = m; item = s; sign()
         // Opened by hand: show the window. Opened at login: stay in the menu bar.
         let byLogin = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         let quietly = byLogin || CommandLine.arguments.contains("--quiet")            // --quiet: start in the menu bar only
@@ -83,10 +83,19 @@ struct TerpPilotApp: App {
         return w
     }
 
-    /// The five bars, as macOS wants them: one colour, which it picks itself.
-    static func icon() -> NSImage {
+    /// The icon shows that the microphone is open for the phrase.
+    private func sign() {
+        let on = withObservationTracking { terp.awaits } onChange: { [weak self] in Task { @MainActor in self?.sign() } }
+        item?.button?.image = Self.icon(waits: on)
+        item?.button?.setAccessibilityLabel(on ? "TerpPilot, waiting for \(Wake.phrase)" : "TerpPilot")
+        item?.button?.toolTip = on ? "The microphone is open for “\(Wake.phrase)”" : nil
+    }
+
+    /// The five bars, as macOS wants them: one colour, which it picks itself. `waits`: with a dot.
+    static func icon(waits: Bool = false) -> NSImage {
         let i = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             for (n, h) in [4.0, 8.5, 14, 8.5, 4].enumerated() { NSColor.black.setFill(); NSBezierPath(roundedRect: NSRect(x: 1.6 + Double(n) * 3.2, y: 9 - h / 2, width: 2, height: h), xRadius: 1, yRadius: 1).fill() }
+            if waits { NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4.5, height: 4.5)).fill() }
             return true
         }
         i.isTemplate = true
@@ -98,6 +107,8 @@ struct TerpPilotApp: App {
         func add(_ t: String, _ a: Selector, _ k: String = "") { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.target = self }
         add(terp.open ? "Stop Listening" : "Talk (\(terp.shortcut))", #selector(talk)); add("Type…", #selector(type))
         if terp.open { add(terp.muted ? "Unmute" : "Mute", #selector(mute)) }
+        if terp.awaits { m.addItem(withTitle: "Microphone Open for “\(Wake.phrase)”", action: nil, keyEquivalent: "") }
+        if terp.prefs.wake { add("Stop Waiting for “\(Wake.phrase)”", #selector(unwake)) }
         if terp.phase == .holding {             // the way to answer with the keyboard alone
             asked = terp.askedAt; m.addItem(.separator())
             var lines = [""]
@@ -115,6 +126,7 @@ struct TerpPilotApp: App {
         m.addItem(withTitle: "Quit TerpPilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
     @objc private func talk() { terp.toggle() }
+    @objc private func unwake() { terp.prefs.wake = false }
     @objc private func mute() { terp.mute() }
     @objc private func type() { terp.typing = true }
     private var asked = Date.distantPast                    // the question that the open menu shows

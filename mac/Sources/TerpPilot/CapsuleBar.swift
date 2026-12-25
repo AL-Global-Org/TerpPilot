@@ -29,7 +29,9 @@ struct CapsuleBar: View {
     }
     private var asking: Bool { terp.phase == .holding }
     private var tiny: Bool { !near && !terp.typing && !asking && terp.phase == .listening && terp.line.isEmpty && !terp.undoable }
-    private var words: String { terp.line.isEmpty ? (terp.open ? (terp.muted ? "Muted" : "Listening") : "Terp") : terp.line }
+    /// Only there to show that the microphone is open for the phrase.
+    private var calm: Bool { terp.awaits && !near && terp.phase == .asleep && terp.line.isEmpty }
+    private var words: String { terp.line.isEmpty ? (terp.open ? (terp.muted ? "Muted" : "Listening") : terp.awaits ? "Say “\(Wake.phrase)”" : "Terp") : terp.line }
     private var width: CGFloat { tiny ? 60 : asking || terp.typing || terp.busy ? 420 : 420 }
 
     private var top: Bool { terp.prefs.spot?.top ?? false }
@@ -86,10 +88,10 @@ struct CapsuleBar: View {
                 if terp.undoable && !terp.busy && !terp.typing { Button("Undo") { terp.undo() }.buttonStyle(Pill()).transition(.opacity) }
                 if terp.phase == .working || terp.speaking && !asking { Button("Stop") { terp.stop() }.buttonStyle(Pill()) }
                 else if terp.typing && !asking { Button(foreign ? "Send ⌘↩" : "Send", action: send).buttonStyle(Pill(kind: .main)).keyboardShortcut(foreign ? KeyboardShortcut(.return, modifiers: .command) : nil).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty) }
-                else if !terp.open && !asking && terp.phase != .opening { Button("Talk") { terp.call() }.buttonStyle(Pill(kind: .main)) }
+                else if !terp.open && !asking && !calm && terp.phase != .opening { Button("Talk") { terp.call() }.buttonStyle(Pill(kind: .main)) }
             }
         }
-        .padding(.leading, 16).padding(.trailing, tiny ? 16 : terp.phase == .working || terp.speaking || terp.typing || terp.undoable || !terp.open ? 10 : 20)
+        .padding(.leading, 16).padding(.trailing, tiny ? 16 : terp.phase == .working || terp.speaking || terp.typing || terp.undoable || !terp.open && !calm ? 10 : 20)
         .frame(minHeight: tiny ? 44 : 56)
     }
 
@@ -258,7 +260,7 @@ struct Clock: View {
         if ignoresMouseEvents != out { ignoresMouseEvents = out }
     }
 
-    private var wanted: Bool { terp.prefs.ready && (terp.prefs.bar || terp.phase != .asleep || terp.typing || !terp.line.isEmpty || terp.open || terp.speaking || terp.undoable) }
+    private var wanted: Bool { terp.prefs.ready && (terp.prefs.bar || terp.awaits || terp.phase != .asleep || terp.typing || !terp.line.isEmpty || terp.open || terp.speaking || terp.undoable) }
     private func observe() {
         withObservationTracking { _ = (wanted, terp.typing, terp.prefs.recorded, terp.prefs.spot) } onChange: { [weak self] in Task { @MainActor in self?.observe() } }
         settle()
