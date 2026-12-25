@@ -305,7 +305,7 @@ public enum Reflexes {
     public static func shaped(_ text: String) -> Bool {
         let said = plain(text), w = said.split(separator: " ").map(String.init)
         if said.isEmpty { return false }
-        if Knacks.asked(text) != nil { return !unfinished.contains(w.last!) }
+        if let k = Knacks.asked(text) { return !unfinished.contains(w.last!) && !Knacks.open(k, said) }
         if Film.complete(said) || spelled(text) != nil || rolls(said) || paces.full(said) != nil { return true }
         if fixed.contains(where: { $0.0.full(said) != nil }) || longer(said) { return true }
         if let a = arrange(said) { return a.count == 2 }               // after one window there may come another

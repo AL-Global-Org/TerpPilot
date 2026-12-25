@@ -101,6 +101,27 @@ public enum Knacks {
     }
     /// Compiles the patterns of all of them, which takes a moment the first time.
     public static func warm() { _ = Reflexes.react("when it is ready"); _ = asked("what is it that I want") }
+    /// Does it end in words that are free, or in an hour? "Remind me at five to call" may go on after a breath, and so may "at seven" with "thirty". Then nothing is done before the pause that ends every sentence.
+    static func open(_ step: [String: String], _ said: String) -> Bool {
+        let act = step["do"] ?? "", last = said.split(separator: " ").last.map(String.init) ?? ""
+        if ["alarm", "event", "calendar", "reminders"].contains(act), last.first?.isNumber == true && !last.hasSuffix("m") || Reflexes.number(last) != nil { return true }
+        if act == "pin", step["note"] != nil { return true }
+        return (free[act] ?? []).contains { k in step[k].map(Words.joined).map { !$0.isEmpty && (said == $0 || said.hasSuffix(" " + $0)) } ?? false }
+    }
+    private static let free: [String: [String]] = [
+        "alarm": ["for", "cancel"], "reminders": ["text", "list"], "notes": ["text", "name"], "files": ["name"], "music": ["what", "by"], "papers": ["ask", "file"], "list": ["items", "list"], "pin": ["on"], "layout": ["name"],
+        "shortcut": ["name"], "snippet": ["name"], "weather": ["town", "home"], "software": ["name"], "browse": ["text"], "calendar": ["find"], "event": ["title", "place"], "sound": ["to"],
+    ]
+
+    /// Makes the regular expressions of the first commands before they are needed. For the background: it takes a moment, and only once.
+    public static func warm() {
+        for t in ["open notes", "what's on my list today", "remind me to call Ada tomorrow at five", "how much space is left on my mac", "play some music by Ada", "when the page says done, open notes", "what time is it", "turn the volume up", "add milk to my list",
+                  "put this window on the left", "copy the file to my desktop", "make this picture smaller", "check my text", "save this as a snippet called ada", "scroll down", "mute my microphone", "search for cats", "find the document about cats", "zoom in", "switch the sound to my headphones"] {
+            let said = Reflexes.plain(t)
+            for k in all { _ = k.asked(said, t) }
+            _ = Reflexes.react(t); _ = Reflexes.shaped(t); _ = Reflexes.find(t, screen: nil, desktop: nil) { [] }
+        }
+    }
     static func question(_ step: Step, spoken: String) -> String? { of(step.act)?.question(step, spoken: spoken) }
 
     /// For the planner, below the steps that everybody has.

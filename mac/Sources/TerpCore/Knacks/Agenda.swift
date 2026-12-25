@@ -121,7 +121,7 @@ public struct AgendaKnack: Knack {
         guard let m = ends.full(said), let v = gerunds[m[1] ?? ""] else { return nil }
         let rest = m[2] ?? ""
         switch v {
-        case "remind": return rest.hasPrefix("me ") ? ["do": "alarm", "cancel": String(rest.dropFirst(3)), "kind": "reminder"] : nil
+        case "remind": return rest.hasPrefix("me ") && !rest.hasPrefix("me before ") ? ["do": "alarm", "cancel": String(rest.dropFirst(3)), "kind": "reminder"] : nil
         case "wake":
             guard rest == "me" || rest.hasPrefix("me ") else { return nil }
             let when = Rule(#"^me(?: up)? ?"#).replace(rest, "")
