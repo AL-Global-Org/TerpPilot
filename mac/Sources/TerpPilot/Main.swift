@@ -76,13 +76,14 @@ struct Home: View {
     @State private var text = ""
     @FocusState private var writing: Bool
 
-    private var head: String { terp.line.isEmpty ? (terp.muted ? "Muted" : terp.open ? "Listening" : "What should I do?") : terp.line }
+    private var german: Bool { terp.prefs.language == .german }
+    private var head: String { terp.line.isEmpty ? (terp.muted ? (german ? "Stumm" : "Muted") : terp.open ? (german ? "Ich höre zu" : "Listening") : (german ? "Was soll ich tun?" : "What should I do?")) : terp.line }
     private var under: String {
         if !terp.sub.isEmpty { return terp.sub }
-        if terp.phase == .holding { return terp.open ? "Say yes or no" : "Nothing happens until you answer" }
-        if terp.phase == .working { return "Working" }
+        if terp.phase == .holding { return terp.open ? (german ? "Sag ja oder nein" : "Say yes or no") : (german ? "Bis du antwortest, passiert nichts" : "Nothing happens until you answer") }
+        if terp.phase == .working { return german ? "Ich arbeite" : "Working" }
         if !terp.took.isEmpty { return terp.took }
-        if terp.yours { return "Go on, or pause and I start" }
+        if terp.yours { return german ? "Sprich weiter, nach einer Pause lege ich los" : "Go on, or pause and I start" }
         if terp.muted { return "Terp hears nothing until you unmute it" }
         return terp.open ? "Say it in your own words" : "Press \(terp.shortcut) in any app and talk, or type it here"
     }
@@ -113,7 +114,7 @@ struct Home: View {
 
     private var entry: some View {
         HStack(spacing: 8) {
-            TextField("Tell Terp what to do", text: $text).textFieldStyle(.plain).font(.system(size: 16)).focused($writing).onSubmit(send).padding(.leading, 20)
+            TextField(german ? "Sag Terp, was zu tun ist" : "Tell Terp what to do", text: $text).textFieldStyle(.plain).font(.system(size: 16)).focused($writing).onSubmit(send).padding(.leading, 20)
             if terp.phase == .working || terp.speaking { Button("Stop") { terp.stop() }.buttonStyle(Pill(tall: 40)) }
             else if !text.trimmingCharacters(in: .whitespaces).isEmpty { Button(action: send) { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Look.onLime).frame(width: 40, height: 40).background(Look.lime, in: .circle) }.buttonStyle(.plain).accessibilityLabel("Send") }
             else {
@@ -130,12 +131,13 @@ struct Home: View {
 
 private struct HoldCard: View {
     var terp: Assistant
+    private var german: Bool { terp.prefs.language == .german }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Asked(text: terp.question, tall: 190)
+            Asked(text: terp.question, tall: 190, german: german)
             HStack(spacing: 8) {
-                Button { terp.click(false) } label: { Text("No, leave it") }.buttonStyle(Pill(tall: 42, wide: true)).keyboardShortcut(.cancelAction)
-                Button { terp.click(true) } label: { Text("Yes, do it") }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))
+                Button { terp.click(false) } label: { Text(german ? "Nein, lass es" : "No, leave it") }.buttonStyle(Pill(tall: 42, wide: true)).keyboardShortcut(.cancelAction)
+                Button { terp.click(true) } label: { Text(german ? "Ja, mach das" : "Yes, do it") }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))
             }
         }
         .padding(16).background(Look.softer, in: .rect(cornerRadius: 22)).overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Look.amber, lineWidth: 1.5))
@@ -145,10 +147,15 @@ private struct HoldCard: View {
 /// Things to say, for the first days.
 private struct Tries: View {
     var terp: Assistant
-    private let all = ["Open Calculator", "Search YouTube for lofi", "Turn the volume to 30", "Safari left, Notes right", "Show numbers", "Tell me when this is done"]
+    private var german: Bool { terp.prefs.language == .german }
+    private var all: [String] {
+        german
+            ? ["Öffne den Rechner", "Such auf YouTube nach Lofi", "Stell die Lautstärke auf 30", "Was steht in diesem Fenster?", "Stell einen Timer auf zehn Minuten"]
+            : ["Open Calculator", "Search YouTube for lofi", "Turn the volume to 30", "Safari left, Notes right", "Show numbers", "Tell me when this is done"]
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Try saying").font(.system(size: 13, weight: .medium)).foregroundStyle(Look.dim).padding(.leading, 20)
+            Text(german ? "Sag zum Beispiel" : "Try saying").font(.system(size: 13, weight: .medium)).foregroundStyle(Look.dim).padding(.leading, 20)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 0) { ForEach(all, id: \.self) { t in TryRow(text: t) { terp.request(t) } } }.padding(.horizontal, 8)
         }
     }

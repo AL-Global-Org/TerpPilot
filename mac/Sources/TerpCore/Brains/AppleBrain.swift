@@ -7,9 +7,10 @@ import FoundationModels
 public final class AppleBrain: Brain, @unchecked Sendable {
     public let name = "Apple Intelligence", room = 6_000, sees = false
     private let plans: Bool
+    private let language: Language
     @Locked private var job: Task<String, Error>?
 
-    public init(plans: Bool) { self.plans = plans }
+    public init(plans: Bool, language: Language = .english) { self.plans = plans; self.language = language }
 
     /// Nothing if it can be used, else why not.
     public static var trouble: String? {
@@ -258,9 +259,9 @@ public final class AppleBrain: Brain, @unchecked Sendable {
     public func ask(_ text: String, picture: Data?, onText: @escaping @Sendable (String) -> Void) async throws -> String {
         if let t = Self.trouble { throw Down(t) }
         if plans, let end = Self.ending(text) { let line = Step(end).description + "\n"; onText(line); return line }
-        let plans = plans, q = String(text.prefix(room + 5_000)), cold = GenerationOptions(temperature: 0)
+        let plans = plans, language = language, q = String(text.prefix(room + 5_000)), cold = GenerationOptions(temperature: 0)
         let job = Task { () throws -> String in
-            func answer() async throws -> String { try await LanguageModelSession(instructions: Prompts.smallAnswer).respond(to: q).content }
+            func answer() async throws -> String { try await LanguageModelSession(instructions: Prompts.smallAnswer(for: language)).respond(to: q).content }
             guard plans else { let a = try await answer(); onText(a); return a }
             let goal = Self.goal.find(q)?[1] ?? q.cut(300)
             let all = Self.controls(q), open = Self.windows(q), bare = (try? JSONSerialization.jsonObject(with: Data(goal.utf8), options: .fragmentsAllowed)) as? String ?? goal

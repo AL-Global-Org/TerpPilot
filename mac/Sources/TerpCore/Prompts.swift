@@ -127,4 +127,18 @@ public enum Prompts {
     Example. Rows: "Milk, 2", "Bread, 1", button "Remove". The user asks: remove the bread.
     Steps: select row "Bread, 1". press button "Remove".
     """
+
+    public static func planner(for language: Language) -> String {
+        language == .german ? planner + "\n" + German.plannerPrompt : planner
+    }
+
+    public static func thinker(for language: Language) -> String {
+        language == .german
+            ? thinker.replacingOccurrences(of: "Plain spoken English:", with: "Plain spoken German:") + German.answersPrompt
+            : thinker
+    }
+
+    static func smallAnswer(for language: Language) -> String {
+        language == .german ? smallAnswer + German.answersPrompt : smallAnswer
+    }
 }

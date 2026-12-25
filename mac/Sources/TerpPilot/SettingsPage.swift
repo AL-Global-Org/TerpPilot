@@ -31,10 +31,13 @@ struct SettingsPage: View {
                 Line(title: "Shortcut", about: terp.shortcutTaken ? "Another app uses this one. Choose a different one." : "Works in every app. Tap to talk, or hold it while you speak.") {
                     Picker("Shortcut", selection: $terp.prefs.shortcut) { ForEach(Shortcut.choices.indices, id: \.self) { Text(Shortcut.choices[$0].name).tag($0) } }.labelsHidden().fixedSize()
                 }
+                Line(title: "Language", about: "What you speak and how Terp answers. Short commands without a model are English for now; in German they go to your brain.") {
+                    Picker("Language", selection: $terp.prefs.language) { ForEach(Language.allCases) { Text($0.title).tag($0) } }.labelsHidden().fixedSize()
+                }
                 Line(title: "Answer out loud", about: "The speaker button on the bar does the same.") { Toggle("Answer out loud", isOn: $terp.prefs.speaks).labelsHidden().toggleStyle(Switch()) }
                 if terp.prefs.speaks {
                     Line(title: "Voice", about: "Better ones are free in System Settings, Accessibility, Spoken Content.") {
-                        Picker("Voice", selection: Binding(get: { Voice.best(terp.prefs.voice)?.identifier ?? "" }, set: { terp.prefs.voice = $0; terp.sample($0) })) {
+                        Picker("Voice", selection: Binding(get: { Voice.best(terp.prefs.voice, for: terp.prefs.language)?.identifier ?? "" }, set: { terp.prefs.voice = $0; terp.sample($0) })) {
                             ForEach(voices, id: \.identifier) { Text($0.name).tag($0.identifier) }
                         }.labelsHidden().fixedSize()
                     }
@@ -57,7 +60,11 @@ struct SettingsPage: View {
             Text("Terp asks before it sends, posts, deletes, buys or allows something, and before it types into a terminal. That is decided by its code, not by a model, and it can't be turned off.")
                 .font(.system(size: 13)).foregroundStyle(Look.dim).lineSpacing(3).padding(.top, 14).padding(.horizontal, 2)
         }
-        .onAppear { voices = Voice.all; terp.permits.look(); login = SMAppService.mainApp.status == .enabled }
+        .onAppear { voices = Voice.all(for: terp.prefs.language); terp.permits.look(); login = SMAppService.mainApp.status == .enabled }
+        .onChange(of: terp.prefs.language) { _, lang in
+            voices = Voice.all(for: lang)
+            if !terp.prefs.voice.isEmpty, AVSpeechSynthesisVoice(identifier: terp.prefs.voice)?.language.hasPrefix(lang.code) != true { terp.prefs.voice = "" }
+        }
     }
 }
 

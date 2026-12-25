@@ -38,7 +38,8 @@ public enum Gate {
     private static let tagged = Rule(#"[#@][\w-]+"#)
     static func searches(_ name: String, _ hint: String = "") -> Bool {
         let n = tagged.replace(name, " "), h = tagged.replace(hint, " ")
-        return seeks.has(n) || (searchy.has(n) || searchy.has(h)) && !writes.has(n) && (!writes.has(h) || seeks.has(h))
+        let look = seeks.has(n) || German.seeks.has(n), lookThere = seeks.has(h) || German.seeks.has(h)
+        return look || (searchy.has(n) || searchy.has(h) || German.searchy.has(n) || German.searchy.has(h)) && !writes.has(n) && !German.writes.has(n) && (!writes.has(h) && !German.writes.has(h) || lookThere)
     }
     private static let searchy = Rule(#"\bsearch|\bfind\b|look ?up|filter|address bar|address and|^address$|jump to|spotlight"#, .caseInsensitive)
 
@@ -48,9 +49,9 @@ public enum Gate {
     private static let hold = Rule(#"\b(?:don['’]?t|do not|never|without)\b(?: \w+){0,2}? (send|post|submit|publish|share|reply|tweet|delete|buy|order|save|clos|quit)"#, .caseInsensitive)
     /// "But don't send it" is kept by this code, whatever a model writes. Gives why, if this step is one the user ruled out.
     /// Did the user say not to do what a button of this name does?
-    static func forbids(_ name: String, _ goal: String) -> Bool { hold.all(goal).compactMap { $0[1]?.lowercased() }.contains { v in Words.clean(name).contains { $0.hasPrefix(v) } } }
+    static func forbids(_ name: String, _ goal: String) -> Bool { (hold.all(goal).compactMap { $0[1]?.lowercased() } + German.ruledOut(goal)).contains { v in Words.clean(name).contains { $0.hasPrefix(v) } } }
     static func ruledOut(_ step: Step, _ s: Screen, goal: String, seen: [String] = []) -> String? {
-        let verbs = hold.all(goal).compactMap { $0[1]?.lowercased() }
+        let verbs = hold.all(goal).compactMap { $0[1]?.lowercased() } + German.ruledOut(goal)
         guard !verbs.isEmpty else { return nil }
         let name = switch step.act {
         case "click": s.row(step.id)?.name ?? ""
@@ -86,7 +87,7 @@ public enum Gate {
     }
 
     static func label(_ name: String) -> Bool { judged(name) || { let p = plain(name); return p != name && judged(p) }() }
-    private static func judged(_ name: String) -> Bool { strong.has(name) || first.has(name) || grown.has(name) || alone.full(name) != nil || foreign(name) }
+    private static func judged(_ name: String) -> Bool { strong.has(name) || first.has(name) || grown.has(name) || alone.full(name) != nil || foreign(name) || German.risky(name) }
     /// Without what only makes a word look different to a rule: accents, letters of full width, and signs that nobody sees.
     static func plain(_ t: String) -> String {
         var out = String.UnicodeScalarView()
@@ -95,29 +96,29 @@ public enum Gate {
     }
     /// Controls are found by names that are compared loosely: "Délete" finds "Delete". What was judged has to be what is pressed.
     static func sly(_ said: String, _ real: String) -> Bool { heavy(real) && (!heavy(said) || Words.joined(said) != Words.joined(real)) }
-    private static func heavy(_ name: String) -> Bool { label(name) || guards.has(plain(name)) }
+    private static func heavy(_ name: String) -> Bool { label(name) || guards.has(plain(name)) || German.guards.has(plain(name)) }
 
     // What protects, and who can see or get in. A switch or a choice does it at once, so it is asked there however it is worded.
     private static let guards = Rule(#"\b(?:firewall|filevault|gatekeeper|stealth mode|lockdown mode|remote (?:login|management|access|desktop|application scripting|apple events)|(?:screen|file|media|internet|content|printer|location) sharing|two[- ]?(?:factor|step)|2fa|mfa|multi-?factor|passkeys?|security keys?|guest user|automatic(?:ally)? log ?in|developer mode|private (?:account|profile|repository))\b|"#
         + #"^\W*(?:(?:make|set) )?(?:(?:it|this|my \w+) )?(?:to )?public(?! (?:holiday|transport|transit))\b|^\W*(?:every ?(?:one|body)|any(?:one|body))\b"#, .caseInsensitive)
     // Nothing on these pages of the System Settings lets anybody in. On all the others every switch asks, also where a Mac speaks another language and the page is not recognised.
     private static let calm: Set<String> = ["appearance", "desktop dock", "displays", "wallpaper", "screen saver", "sound", "keyboard", "mouse", "trackpad", "notifications", "focus", "control center", "menu bar", "battery", "date time", "language region", "spotlight", "game center", "printers scanners"]
-    private static func protects(_ s: Screen) -> Bool { s.bundle.lowercased() == "com.apple.systempreferences" && !calm.contains(Words.joined(s.title.replacingOccurrences(of: "&", with: " "))) }
+    private static func protects(_ s: Screen) -> Bool { s.bundle.lowercased() == "com.apple.systempreferences" && !calm.union(German.calm).contains(Words.joined(s.title.replacingOccurrences(of: "&", with: " "))) }
     /// `to`: what is chosen in it.
     private static func opens(_ r: Row, _ s: Screen, to value: String = "") -> String? {
         let name = r.name.flat, called = name.isEmpty ? "this one, which has no name," : "“\(name.cut(120))”", at = s.app.isEmpty ? "this app" : s.app
         switch r.kind {
-        case .checkbox: return guards.has(plain(name)) || protects(s) ? "Turn \(r.selected == true ? "off" : "on") \(called) in \(at)" : nil
-        case .radio: return guards.has(plain(name)) || protects(s) ? "Choose \(called) in \(at)" : nil
-        case .popup: return !value.isEmpty && (guards.has(plain(value)) || protects(s)) ? "Choose “\(whole(value, 100))” in \(name.isEmpty ? at : name.cut(60))" : nil
-        case .menu, .row: return (r.kind == .menu || r.web) && name.count < 60 && guards.start(plain(name)) != nil || r.kind == .menu && protects(s) ? "Choose \(called) in \(at)" : nil
+        case .checkbox: return guards.has(plain(name)) || German.guards.has(plain(name)) || protects(s) ? "Turn \(r.selected == true ? "off" : "on") \(called) in \(at)" : nil
+        case .radio: return guards.has(plain(name)) || German.guards.has(plain(name)) || protects(s) ? "Choose \(called) in \(at)" : nil
+        case .popup: return !value.isEmpty && (guards.has(plain(value)) || German.guards.has(plain(value)) || protects(s)) ? "Choose “\(whole(value, 100))” in \(name.isEmpty ? at : name.cut(60))" : nil
+        case .menu, .row: return (r.kind == .menu || r.web) && name.count < 60 && (guards.start(plain(name)) != nil || German.guards.start(plain(name)) != nil) || r.kind == .menu && protects(s) ? "Choose \(called) in \(at)" : nil
         default: return nil
         }
     }
     private static func foreign(_ name: String) -> Bool { abroad.has(name) || abroad.has(name.folding(options: .diacriticInsensitive, locale: nil)) }
     /// A few words that begin with something risky. For things that are not buttons, but may work like one.
     private static func acts(_ name: String) -> Bool { does(name, 4) || { let p = plain(name); return p != name && does(p, 4) }() }
-    private static func does(_ name: String, _ most: Int) -> Bool { name.split(separator: " ").count <= most && (strong.start(name) != nil || first.has(name) || grown.start(name) != nil || foreign(name)) }
+    private static func does(_ name: String, _ most: Int) -> Bool { name.split(separator: " ").count <= most && (strong.start(name) != nil || first.has(name) || grown.start(name) != nil || foreign(name) || German.risky(name)) }
 
     /// What to ask first, or nothing. `typed` is the box last written in, and what. `picked`: something may have been selected since then.
     static func risk(_ step: Step, _ s: Screen, typed: (box: String, text: String)?, spoken: String? = nil, known: @autoclosure () -> String = "", picked: Bool = false) -> String? {
@@ -149,7 +150,7 @@ public enum Gate {
             if ![.link, .row, .tab].contains(r.kind) {
                 let chosen = s.rows.filter { $0.kind == .row && $0.selected == true && !$0.label.isEmpty }
                 let written = s.rows.filter { $0.kind.holdsText && !$0.value.isEmpty && !searches($0.name, $0.hint) }
-                let goes = sends.has(what)
+                let goes = sends.has(what) || German.sends.has(what)
                 if !goes, !chosen.isEmpty { what += ": " + chosen.prefix(3).map { $0.label.cut(80) }.joined(separator: "; ") + (chosen.count > 3 ? " and \(chosen.count - 3) more" : "") }
                 if goes || typed.map({ !$0.text.isEmpty }) ?? false {
                     if written.count == 1 { what += ": “\(whole(s.whole(written[0]), 2000))”" }
@@ -174,7 +175,7 @@ public enum Gate {
     private static let grave = Rule(#"\b(?:allow|access|permission|grant|permanently|can(?:['’]t|not) be undone|install|replace|pay|charged?|subscri\w+|agree|terms|restart|reset|empty|submit|post|share|transfer|quit|control|billed|trial|renews?|upgrade|overwrit\w+|(?:be|go) public|(?:will|may) be (?:lost|deleted|removed|erased|cleared|published)|for good|irreversible|sign(?:ed)? (?:you )?out|log(?:ged)? (?:you )?out|firewall|reboot)\b"#, .caseInsensitive)
     /// "OK" says nothing by itself. What it means stands above it.
     private static func dialog(_ name: String, _ words: [String]) -> String? {
-        guard !label(name), !backs.has(name) || steps.has(name), let about = words.first(where: { label($0) || strong.has($0) || grave.has($0) }) else { return nil }
+        guard !label(name), !backs.has(name) && !German.backs.has(name) || steps.has(name) || German.steps.has(name), let about = words.first(where: { label($0) || strong.has($0) || grave.has($0) || German.grave.has($0) }) else { return nil }
         return "\(name.isEmpty ? "A button" : name.cut(60)), in the dialog “\(whole(about, 400))”"
     }
 
@@ -212,7 +213,7 @@ public enum Gate {
             return r.web && acts(name) ? name : nil
         case .text: return acts(name) ? name : nil          // plain words that can be pressed are a button somebody drew
         case .link:
-            if name.count <= 60 && riskyLink.has(name) || buys.full(name) != nil || arrives(r.url) { return name.isEmpty ? "A link to \(whole(r.url, 100))" : name.cut(200) }
+            if name.count <= 60 && (riskyLink.has(name) || German.riskyLink(name)) || buys.full(name) != nil || arrives(r.url) { return name.isEmpty ? "A link to \(whole(r.url, 100))" : name.cut(200) }
             let goes = URL(string: r.url).map { ["http", "https"].contains($0.scheme?.lowercased() ?? "") && $0.fragment == nil } ?? false
             return !goes && acts(name) ? name : nil         // a link that leads nowhere does something instead
         default:
@@ -227,7 +228,7 @@ public enum Gate {
         // A shortcut is judged by the menu command behind it: ⇧⌘D sends the mail.
         if !c.mods.isDisjoint(with: [.cmd, .ctrl, .alt]) {
             let path = s.command(c), name = path?.last ?? ""
-            if let path, label(name) || path.dropFirst().contains(where: label) { return "\(path.dropFirst().joined(separator: " › ")) (\(keys)) in \(s.app)" + (sends.has(name) && at?.kind.holdsText == true && !at!.value.isEmpty ? ": “\(whole(s.whole(at!)))”" : "") }
+            if let path, label(name) || path.dropFirst().contains(where: label) { return "\(path.dropFirst().joined(separator: " › ")) (\(keys)) in \(s.app)" + ((sends.has(name) || German.sends.has(name)) && at?.kind.holdsText == true && !at!.value.isEmpty ? ": “\(whole(s.whole(at!)))”" : "") }
             if c.key == "q", c.mods.contains(.cmd) { return "Quit \(s.app) (\(keys))" }
             // Nobody knows what an app does with a shortcut that is in none of its menus.
             if path == nil, !c.isPlain, c.key != "return", !c.erases { return "Press \(keys) in \(s.app)" }
@@ -289,8 +290,8 @@ public enum Gate {
     /// A page could talk a model into keeping a note or a routine. What the user did not say needs a yes. Gives the question, or nothing.
     private static let keeps = Rule(#"\b(?:remember\w*|memori[sz]e|note|notes|keep in mind|don['’]t forget|routine|when(?:ever)? i say|every time|from now on|always|never|i['’]?m|i am|i have|my|call me|save)\b"#, .caseInsensitive)
     static func planted(_ step: Step, spoken: String) -> String? {
-        let said = Set(Words.clean(spoken)), wanted = keeps.has(spoken)
-        func new(_ t: String) -> Bool { let w = Set(Words.clean(t).filter { $0.count > 2 && !["the", "and", "has", "are", "was", "for", "user", "user's", "their", "they", "that", "this", "with", "have", "name", "likes"].contains($0) }); return !wanted || w.subtracting(said).count > max(1, w.count / 3) }
+        let said = Set(Words.clean(spoken)), wanted = keeps.has(spoken) || German.keeps.has(spoken)
+        func new(_ t: String) -> Bool { let w = Set(Words.clean(t).filter { $0.count > 2 && !["the", "and", "has", "are", "was", "for", "user", "user's", "their", "they", "that", "this", "with", "have", "name", "likes"].contains($0) && !German.dull.contains($0) }); return !wanted || w.subtracting(said).count > max(1, w.count / 3) }
         switch step.act {
         case "remember": let n = step.string("note") ?? ""; return new(n) ? "Remember “\(whole(n, 300))”" : nil
         case "private" where !step.bool("off") && !step.bool("list"):

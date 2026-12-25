@@ -88,13 +88,14 @@ struct TerpPilotApp: App {
         add(terp.open ? "Stop Listening" : "Talk (\(terp.shortcut))", #selector(talk)); add("Type…", #selector(type))
         if terp.open { add(terp.muted ? "Unmute" : "Mute", #selector(mute)) }
         if terp.phase == .holding {             // the way to answer with the keyboard alone
+            let german = terp.prefs.language == .german
             asked = terp.askedAt; m.addItem(.separator())
             var lines = [""]
             for w in terp.question.flat.split(separator: " ") { if lines.last!.count + w.count > 58 { lines.append("") }; lines[lines.count - 1] += (lines.last!.isEmpty ? "" : " ") + w }
             lines.prefix(12).forEach { m.addItem(withTitle: $0.cut(90), action: nil, keyEquivalent: "") }
-            add("No, Leave It", #selector(no))
+            add(german ? "Nein, lass es" : "No, Leave It", #selector(no))
             // Nobody should agree to something that is not shown.
-            if lines.count > 12 || lines.contains(where: { $0.count > 90 }) { add("Read All of It and Answer…", #selector(home)) } else { add("Yes, Do It", #selector(yes)) }
+            if lines.count > 12 || lines.contains(where: { $0.count > 90 }) { add(german ? "Alles lesen und antworten …" : "Read All of It and Answer…", #selector(home)) } else { add(german ? "Ja, mach das" : "Yes, Do It", #selector(yes)) }
             m.addItem(.separator())
         }
         if terp.busy || terp.speaking { add("Stop What Terp Is Doing", #selector(stop)) }

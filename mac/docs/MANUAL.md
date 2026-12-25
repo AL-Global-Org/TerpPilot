@@ -202,7 +202,7 @@ If Terp disappears, open it again, and look at what your last request has done b
 ## Not in the Mac version yet
 
 The Windows version can also draw diagrams, message your other AI apps, run background agents, edit recordings, use ChatGPT's live voice, let other
-agents in, watch for things and run on a schedule. The Mac app does none of these. It is in English only.
+agents in, watch for things and run on a schedule. The Mac app does none of these. Under Settings → Talking you can choose between English and German (`Deutsch`); instant model-free short commands are English for now, and in German they go to your brain.
 
 ## Work on it
 

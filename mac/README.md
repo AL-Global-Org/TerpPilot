@@ -213,7 +213,7 @@ Measured on one Mac (M5 Ultra, macOS 27.2), in practice windows that the tests o
 
 **Known limits**
 
-- English only.
+- English and German (`Deutsch`) selectable under Settings → Talking (instant model-free short commands are English for now; in German they go to your brain).
 - Apps that draw everything themselves, such as many games, need pictures switched on and a brain that can see them.
 - The app is not notarized, so a copy you give to somebody else is blocked by Gatekeeper on their Mac.
 - Timers ring only while Terp is open.
