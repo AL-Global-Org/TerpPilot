@@ -242,8 +242,9 @@ def take(me, step):
                 continue
             except Left as e:
                 bad += [] if away else [str(e)]         # it was on the page that he has just left again
-            except PermissionError:
-                bad.append("You said no, so I left it.")
+            except PermissionError as e:
+                # his no has no number of an error, Windows' no has one: a file that another program holds, mostly
+                bad.append("You said no, so I left it." if e.errno is None else f"I could not put back {'it' if d.said.endswith('.') else d.said}: Windows did not let me. If it is open in another program, close it there and say undo that again.")
                 continue                # he may still want it later, as after a stop in the middle
             except Exception as e:
                 bad.append(f"I could not put back {'it' if d.said.endswith('.') else d.said}: {str(e).rstrip('.')[:160]}.")
@@ -393,6 +394,17 @@ def setting(host, kind, said, was, read, write, same=lambda a, b: a == b, now=No
         if not until(lambda: same(read(), was), 1):
             raise pc.Trouble("it did not change")
     note(host, kind, said, back)
+
+
+def rings(host, timers, had, new, said):
+    """A timer, a reminder or an alarm was set. had: the list before that. The same one asked for twice is one, see Timers.set, and the first request wanted it already."""
+    if any(t is new for t in had):
+        return note(host, "timer", "", gone("That was set already before you asked, so it stays."))
+
+    def back():
+        if not timers.drop(new):
+            raise Gone(f"{big(new['what'])} has rung already, or is cancelled.")
+    return note(host, "timer", said, back)
 
 
 # ---- windows ------------------------------------------------------------------

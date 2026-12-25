@@ -99,6 +99,16 @@ def firefox():
     finally: page.client, page.native.kind, page.tabs, page.modern, meetings.buttons = was
 
 
+def afterwards():
+    """What was written during his call, and what is left of it to say when that is over. The real part on a stand-in for the host."""
+    told, busy = [], [("call", "Zoom")]
+    him = Fake(addons={}, data=OUT / "none", said="x", live=True, s=Fake(mode=""), push=lambda **k: None, log=lambda *a, **k: None, private=lambda: None, say=lambda text, exact=False, of=None: told.append(text), quote=lambda text, secret=False: told.append(text))
+    m = him.addons["meetings"] = meetings.Meetings(him); m.EVERY = .02; m.busy = lambda: busy[0]
+    def over(): busy[0] = None; until(lambda: not m.waiting); time.sleep(.1); busy[0] = ("call", "Zoom"); return told[:]
+    [m.hold(x) for x in ("Tea.", "Eggs.")]; him.live = False; over(); told.clear(); m.serve(dict(act="missed")); check("typed without a call he reads all that came in, not only the last of it", all(x in m.outcome and x in told[-1] for x in ("Tea.", "Eggs.")) and not m.kept, (told, getattr(m, "outcome", "")))
+    him.live = True; m.serve(dict(act="write")); check("and what is asked next says its own", not m.outcome); m.aloud = []
+
+
 # (what is so, how the program and Windows say it). Nobody's real programs are looked at: these rows take their place.
 STATES = {"a Zoom call": dict(mic=["zoom.exe"]), "a Teams call, through its helper": dict(mic=["msedgewebview2.exe", "ms-teams.exe"]), "a Discord call": dict(mic=["discord.exe"]), "a Slack huddle": dict(mic=["slack.exe"]), "a call in Chrome": dict(mic=["chrome.exe"]), "a call in Edge": dict(mic=["msedge.exe"]),
           "a WhatsApp call": dict(mic=["whatsapp.exe"]), "Zoom, muted, with the microphone closed": dict(windows=[("zoom.exe", "Zoom Meeting", "ConfMultiTabContentWndClass")]), "live in OBS": dict(windows=[("obs64.exe", "OBS", "Qt")], obs="live"), "recording in OBS": dict(windows=[("obs64.exe", "OBS", "Qt")], obs="recording"),
@@ -241,5 +251,5 @@ def desk():
 
 
 if __name__ == "__main__":
-    desk() if "desk" in sys.argv else (words_alone(), firefox(), news())
+    desk() if "desk" in sys.argv else (words_alone(), firefox(), afterwards(), news())
     print("FAILED: " + ", ".join(bad) if bad else "meetings: all good", flush=True); sys.stdout.flush(); os._exit(bool(bad))

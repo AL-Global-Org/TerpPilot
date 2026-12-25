@@ -69,6 +69,10 @@ for c, d in tongue.ALL.items():
         ok(f"{c}: {q!r} does not count as asked", words.puts(q, f"{what} {item}"))
         ok(f"{c}: {q!r} counts as asked before it was all said", not words.puts(q[:q.rindex(".") + 1], f"{what} {item}"))
         ok(f"{c}: a question about something else counts", not words.puts(q, "Delete invoices 2019"))
+    # "¿Pulso Cancelar?" is not about the button that waits, in any language
+    for what in ('Press "Comprar"', "Press Comprar: Total 40 euro", 'Send: "Hola"'):
+        q = tongue.say(app.Session.question(Fake(terppilot=Fake(window=None)), what, "")); back = dict(es="Cancelar", de="Abbrechen", fr="Annuler", it="Annulla", pt="Voltar")[c]; other = back.join(q.rsplit("Comprar" if "Comprar" in q else "Send", 1))
+        ok(f"{c}: {q!r} does not count as asked", words.puts(q, what, q)); ok(f"{c}: {other!r} counts for {what!r}", other != q and not words.puts(other, what, q))
     for where in ("risky", "first", "link"):
         for x in d[where]:
             r = pilot.RISKY_LINK if where == "link" else pilot.FIRST if where == "first" else pilot.STRONG

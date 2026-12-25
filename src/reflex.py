@@ -236,8 +236,13 @@ def lasting(seconds):
     return " ".join(out)
 
 
+# "No full screen" is not "no, full screen". The comma is all there is to tell them apart, so it is looked at before it is gone
+NONE_OF_IT = re.compile(r"(?i)^((?:\W*(?:please|okay|ok|hey|oh|and|so|terp ?pilot|terp)\b)*\W*)no (?=(?:(?:full ?screen(?: mode)?|scrolling|mute|muting|sound|music|(?:dark|light|night|airplane|flight) mode|night light|screen ?shots?|wi-?fi|bluetooth|captions?|subtitles?|dictation)(?:,? (?:please|thanks|thank you|now))*\W*$|(?:alarms?|timers?|reminders?)\b))")
+
+
 def plain(text):
     """The command without the politeness around it, and without a false start."""
+    text = NONE_OF_IT.sub(r"\1i do not want any ", text)
     text = re.sub(r"\bvolume (?:but|too|two) (?=\w)", "volume to ", " ".join(words.clean(words.pluses(text))))        # how "volume to 30" is often misheard
     text = START.sub("", ASKED.sub("", text) + " ").strip()
     while AGAIN.match(text):
