@@ -324,6 +324,7 @@ private func healthAsked(_ t: String) -> [String: String]? { HealthKnack().asked
         #expect(k.question(Step(["do": "health", "what": "printer", "name": "epson"]), spoken: "") == nil)
         f.says["lpstat -l -p"] = "lpstat: No destinations added.\n"
         #expect(try k.serve(s, m).hasPrefix("No printer is set up"))
+        f.says["lpstat -l -p"] = "lpstat: Scheduler is not running.\n"; #expect(throws: Trouble.self) { try k.serve(s, m) }
     }
     @Test func declined() async {
         let f = healthMac(), k = HealthKnack(tools: f)

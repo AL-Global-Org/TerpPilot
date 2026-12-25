@@ -394,7 +394,10 @@ struct HealthKnack: Knack {
     ]
     private func printers(_ stopped: () -> Bool) throws -> [HealthReads.Printer] {
         guard !(tools.real && Self.away) else { throw Trouble("that only works on a Mac") }
-        return HealthReads.printers(try print("/usr/bin/lpstat", ["-l", "-p"], stopped), jobs: try print("/usr/bin/lpstat", ["-o"], stopped))
+        let text = try print("/usr/bin/lpstat", ["-l", "-p"], stopped), all = HealthReads.printers(text, jobs: try print("/usr/bin/lpstat", ["-o"], stopped))
+        // Not understood is not the same as none.
+        guard !all.isEmpty || text.flat.isEmpty || text.contains("No destinations") else { throw Trouble("macOS did not say which printers there are") }
+        return all
     }
     /// The ones that fit the name. "My office printer" is all of them if none is called that.
     static func fitting(_ name: String?, _ all: [HealthReads.Printer]) -> [HealthReads.Printer] {
