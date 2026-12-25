@@ -152,7 +152,7 @@ def number(text):
     return n if 0 <= n <= 100 else None
 
 
-SPAN = r"(?:[\w.]+(?: [\w.]+)? and a half (?:hours?|minutes?|mins?)|(?:half an|an?|[\d.]+|\w+(?: \w+)?) (?:hours?|minutes?|mins?|seconds?|secs?)(?: and a half)?)"
+SPAN = r"(?:[\w.]+(?: [\w.]+)? and a half (?:hours?|minutes?|mins?|seconds?|secs?)|(?:half an|an?|[\d.]+|\w+(?: \w+)?) (?:hours?|minutes?|mins?|seconds?|secs?)(?: and a half)?)"
 SPANS = rf"({SPAN}(?:(?: and)? {SPAN}){{0,2}})"
 CLOCK = [re.compile(x) for x in (
     rf"(?:(?:set|start|make|put on|give me|add|create) )?(?:me )?(?:(?:an?|another|the|my) )?(?:(?P<b>[a-z]+(?: [a-z]+)?) )?timer (?:for|of|to) {SPANS}(?: (?:for|called|named|labeled) (?:the |my |an? )?(?P<a>.+))?",
@@ -175,16 +175,18 @@ def seconds(span):
 
 
 LENGTHS = [(re.compile(x), y) for x, y in ((r"\b(?:an? )?quarter of an hour\b", "15 minutes"), (r"\bthree quarters of an hour\b", "45 minutes"), (r"\bhalf a minute\b", "30 seconds"), (r"\bhalf a hour\b", "30 minutes"),
-                                           (r"\b(?:an? )?couple (?:of )?(?=(?:hour|min|sec))", "2 "), (r"\ba few (?=min)", "5 "), (r"\ba few (?=(?:hour|sec))", "3 "), (r"\b\w+ (?:to|or) (?=\w+ (?:hour|min|sec))", ""))]
+                                           (r"\b(?:an? )?couple (?:of )?(?=(?:hour|min|sec))", "2 "), (r"\ba few (?=min)", "5 "), (r"\ba few (?=(?:hour|sec))", "3 "), (r"\ban? (hour|min|minute|sec|second) or (two|three)\b(?! (?:and a half )?(?:hour|min|sec))", r"\2 \1s"))]
 
 
 def quiet_for(text):
     """"Be quiet for ten minutes": how many seconds, or nothing."""
-    said = " ".join(words.clean(re.sub(r"(\d)[.,](\d)", r"\1point\2", tongue.en(text))))
+    said = re.sub(r"(?<=\d)[.,](?=\d{3}(?!\d))", "", tongue.en(text))         # 1,000 is a thousand, and 1.5 is one and a half
+    said = " ".join(words.clean(re.sub(r"(\d)[.,](\d)", r"\1point\2", said)))
     for rule, short in LENGTHS:
         said = rule.sub(short, said)
-    m = re.search(rf" for (?:(?:the next|the|about|around|like|just|another) )*{SPANS}(?: (?:please|or so|now|thanks))*$", said)
-    return m and seconds(m[1])
+    m = re.search(rf" for (?:(?:[\w']+ ){{1,5}}?(?:to|or) )?(?:(?:the next|the|about|around|like|just|another) )*{SPANS}(?: (?:please|or so|now|thanks))*$", said)        # "thirty minutes to one hour": the longer one
+    n = m and seconds(m[1])
+    return n if n and n <= 86400 else None
 
 
 def clock(said):
