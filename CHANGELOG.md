@@ -18,7 +18,7 @@ Setup works on PCs with an ARM chip and on a new Windows, opening the settings n
 
 ### Known gaps
 
-- The repairs for ARM PCs follow a report from one, made in a virtual PC. We have no ARM PC to try them on.
+- On ARM PCs, setup, the health check, Windows' voices and typing into Notepad are tried on a Windows 11 for ARM without anybody at it. The microphone, a call and a local model have not been tried there.
 - Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
 - If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like, and letters can get lost. That is being repaired for the next larger version.
 
