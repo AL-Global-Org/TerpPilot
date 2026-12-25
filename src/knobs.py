@@ -56,7 +56,7 @@ def flat(text):
 MOD = r"(?:ctrl|control|strg|alt|altgr|option|shift|umschalt|maj|cmd|command|win|windows|super|meta)"
 KEY = r"(?:\S|f\d{1,2}|enter|return|esc|escape|tab|space|spacebar|backspace|del|delete|ins|insert|home|end|pgup|pgdn|page ?(?:up|down)|(?:arrow ?)?(?:up|down|left|right)|plus|minus|entf|einfg|eingabe|leertaste|pos1|ende|suppr|entr\u00e9e)"
 SHORTCUT = re.compile(rf"\s*(?:[(\[](?:(?:{MOD}\s?\+\s?)+{KEY}|f\d{{1,2}}|del|entf|suppr)[)\]]|\s(?:{MOD}\+)+{KEY})$")
-bare = lambda name: name if re.search(r"(?:ctrl|control|strg)\s?\+\s?alt\s?\+\s?(?:del|entf)", name) else re.sub(r"(?:\.{3}|\u2026)$", "", SHORTCUT.sub("", name))       # "Send Ctrl+Alt+Del" sends just that
+bare = lambda name: name if re.search(r"(?:ctrl|control|strg)\s?\+\s?alt\s?\+\s?(?:del|entf|suppr)", name) else re.sub(r"(?:\.{3}|\u2026)$", "", SHORTCUT.sub("", name))       # "Send Ctrl+Alt+Del" sends just that
 
 
 def one(want, names, what="here", loose=False):
@@ -247,11 +247,16 @@ def crowd(window, most=100):
 
 # ---- setting a value ------------------------------------------------------------
 def number(value):
-    m = re.fullmatch(r"\s*(-?[\d.,]+)\s*(%?).*", str(value))
+    m = re.fullmatch(r"\s*(-?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d.])(?:,\d+)?|[\d.,]+))\s*(%?).*", str(value))
     if not m:
         raise ValueError(f"{value!r} is not a number")
-    said = m[1].replace(",", "." if re.fullmatch(r"-?\d+,\d\d?", m[1]) else "")        # 3,5 is three and a half
-    return float(said), bool(m[2])
+    said = re.sub(r"\s", "", m[1]).rstrip(".,")
+    if re.fullmatch(r"-?(?:\d{1,3}(?:\.\d{3})+,\d+|\d{1,3}(?:\.\d{3}){2,}|\d+,\d\d?|0,\d+)", said):      # 1.234,5 and 1.234.567 as half the world writes them, and 3,5 is three and a half
+        said = said.replace(".", "").replace(",", ".")
+    try:
+        return float(said.replace(",", "")), bool(m[2])
+    except ValueError:
+        raise ValueError(f"{value!r} is not a number") from None
 
 
 def put(window, row, value):

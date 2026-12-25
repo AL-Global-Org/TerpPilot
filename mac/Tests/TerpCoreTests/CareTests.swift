@@ -183,17 +183,31 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
 }
 
 @Suite struct HalfASentence {
-    @Test(arguments: [("Open", "Open what?"), ("Go", "Go what?"), ("Go to", "Go to what?"), ("Click on", "Click on what?"), ("okay, open the", "Open what?"), ("Sc", "I only caught “Sc”. Say it again?"), ("to..", "Say that again?"), ("Umm", "Say that again?"), ("uh, hmm", "Say that again?")])
+    @Test(arguments: [("Open", "Open what?"), ("Go", "Go what?"), ("Go to", "Go to what?"), ("Click on", "Click on what?"), ("okay, open the", "Open what?"), ("Sc", "I only caught “Sc”. Say it again?"), ("to..", "Say that again?"), ("Umm", "Say that again?"), ("uh, hmm", "Say that again?"),
+                      ("Can you", "Go on?"), ("Can you?", "Go on?"), ("Could you please", "Go on?"), ("I want you", "Go on?"), ("I want you to", "Go on?"), ("No, I", "Go on?"), ("No I", "Go on?"), ("How about", "Go on?"), ("What about", "Go on?"), ("Hey, can you just", "Go on?"), ("I need you", "Go on?"), ("Let's", "Go on?"), ("Okay, so can you", "Go on?"), ("Maybe we could", "Go on?"), ("I", "Go on?"), ("If you could", "Go on?")])
     func stumps(_ t: String, _ q: String) { #expect(Words.stump(t) == q); #expect(Words.settles(t) > 1.5) }
-    @Test(arguments: ["Open Brave", "Go back", "Homepage", "Browser", "No,", "hi", "OK", "7", "scroll down", "stop", "Add order", "go to the following", "Click on home", "what is this", "search for lofi"])
+    @Test(arguments: ["Open Brave", "Go back", "Homepage", "Browser", "No,", "hi", "OK", "7", "scroll down", "stop", "Add order", "go to the following", "Click on home", "what is this", "search for lofi",
+                      "I want that", "I need it", "Can you hear me", "Are you there?", "Let's do it", "How about no", "What about this one", "I like it", "No, I don't", "I think so", "I did"])
     func enough(_ t: String) { #expect(Words.stump(t) == nil) }
     @Test func joined() {
         #expect(Words.whole("Open", "the browser") == "Open the browser"); #expect(Words.whole("Go to...", "Hacker News") == "Go to Hacker News")
         #expect(Words.whole("Open", "Open Brave") == "Open Brave"); #expect(Words.whole("Open", "never mind") == "never mind"); #expect(Words.whole("Sc", "scroll down") == "scroll down"); #expect(Words.whole("Homepage", "the browser") == "the browser")
+        #expect(Words.whole("I want you to", "open Excel") == "I want you to open Excel")
+        #expect(Words.whole("Can you?", "open Safari") == "Can you open Safari")
+        #expect(Words.whole("How about", "scroll down") == "How about scroll down")
+        #expect(Words.whole("Can you", "never mind") == "never mind")
+        #expect(Words.whole("Can you", "stop") == "stop")
+        #expect(Words.whole("Can you", "I want you") == "I want you")
+        #expect(Words.whole("Can you", "Can you open Safari") == "Can you open Safari")
+        #expect(Words.whole("I want you", "Could you open Excel") == "Could you open Excel")
+        #expect(Words.whole("No, I", "scroll down") == "scroll down")
+        #expect(Words.whole("No, I", "meant Safari") == "No, I meant Safari")
     }
     @Test func noBrainIsAsked() async {
         let (p, b) = pilot(Desk(Fake(form)), [#"{"do":"click","id":2}"#])
         let o = await p.run("Open"); #expect(o?.status == .ask && o?.say == "Open what?"); #expect(b.asked.isEmpty)
+        let o2 = await p.run("I want you"); #expect(o2?.status == .ask && o2?.say == "Go on?"); #expect(b.asked.isEmpty)
+        let o3 = await p.run("Can you"); #expect(o3?.status == .ask && o3?.say == "Go on?"); #expect(b.asked.isEmpty)
     }
 }
 

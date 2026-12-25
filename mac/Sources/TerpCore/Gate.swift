@@ -47,6 +47,24 @@ public enum Gate {
     private static let sends = Rule(#"\b(send|submit|post|publish|share|reply|tweet|repost)\b"#, .caseInsensitive)
 
     private static let hold = Rule(#"\b(?:don['’]?t|do not|never|without)\b(?: \w+){0,2}? (send|post|submit|publish|share|reply|tweet|delete|buy|order|save|clos|quit)"#, .caseInsensitive)
+    private static let machine = #"(?:(?:the|this|my|our) )?(?:mac|macbook(?: pro| air)?|imac|computer|laptop|machine|system|pc|device)"#
+    private static let power: [String: Rule] = {
+        let start = #"(?:(?:ok|okay|please|hey|terp ?pilot|terp|can you|could you|would you|i want you to|now|just|go ahead and) )*"#
+        let end = #"(?: (?:please|now|for me))*"#
+        return [
+            "shut down": Rule(start + #"(?:(?:shut down|power off)(?: \#(machine))?|turn off \#(machine)|shut \#(machine) down|(?:power|turn) \#(machine) off)"# + end),
+            "restart": Rule(start + #"(?:restart|reboot)(?: \#(machine))?"# + end),
+            "log out": Rule(start + #"(?:log|sign)(?: me)? out(?: of \#(machine))?"# + end)
+        ]
+    }()
+
+    /// The current request has to name this action. A mention of a Mac in a
+    /// different clause, a previous turn or a control label cannot supply it.
+    static func powerMismatch(_ step: Step, goal: String) -> String? {
+        guard step.act == "pc", let act = step.string("act")?.lowercased(), let rule = power[act],
+              rule.full(Words.joined(goal)) == nil else { return nil }
+        return "Do not \(act) this Mac. The user did not ask for that system action. Clarify the intended app or service."
+    }
     /// "But don't send it" is kept by this code, whatever a model writes. Gives why, if this step is one the user ruled out.
     /// Did the user say not to do what a button of this name does?
     static func forbids(_ name: String, _ goal: String) -> Bool { hold.all(goal).compactMap { $0[1]?.lowercased() }.contains { says(name, $0) } }
@@ -59,6 +77,7 @@ public enum Gate {
         Words.clean(plain(name.folding(options: .diacriticInsensitive, locale: nil))).contains { w in w.hasPrefix(verb) || kin[verb]?.contains { w.hasPrefix($0) } ?? false }
     }
     static func ruledOut(_ step: Step, _ s: Screen, goal: String, seen: [String] = []) -> String? {
+        if let why = powerMismatch(step, goal: goal) { return why }
         let verbs = hold.all(goal).compactMap { $0[1]?.lowercased() }
         guard !verbs.isEmpty else { return nil }
         let name = switch step.act {

@@ -77,7 +77,10 @@ for what in SEND:
 for what in DELETE:
     for t in ("Send it.", "Yes, send it."): ok(f"{t!r} is a yes to {what!r}", answer(what, t) is None)
     for t in ("Yes.", "Do it.", "Delete it.", "Yes, delete it.", "Yes, remove it."): ok(f"{t!r} is no yes to {what!r}", answer(what, t) is True)
-for what in ("Press OK", "Open https://example.com/a", "Buy the lamp"):
+for what in ("Buy the lamp", 'Press "Pay now"', 'Press "Post"', "Press Submit"):       # nobody buys or posts a thing with "delete it"
+    ok(f"'Delete it.' is a yes to {what!r}", answer(what, "Delete it.") is None and answer(what, "Yes, delete it.") is None)
+    for t in ("Yes.", "Do it.", "Send it."): ok(f"{t!r} is no yes to {what!r}", answer(what, t) is True)
+for what in ("Press OK", "Open https://example.com/a"):
     for t in ("Yes.", "Send it.", "Delete it."): ok(f"{t!r} is no yes to {what!r}", answer(what, t) is True)
 MANY = 'Press "Delete" on each of these 3'
 for t in ("Yes, delete this one.", "Yes, just that one."): ok(f"{t!r} is a yes to all 3", answer(MANY, t, many=True) is None)

@@ -73,10 +73,21 @@ public final class Pilot: @unchecked Sendable {
 
     private let lock = NSRecursiveLock()                // whoever is told something under it may answer with "stop" at once
     private var _halted = false
+    private struct OpenedApp {
+        let key: Int, bundle: String, name: String, at: Date
+    }
+    private var lastApp: OpenedApp?, openedHere: OpenedApp?
+    private var conversation = 0, startedIn = 0
+    private static let quitLast = Rule(#"(?:(?:and|then|now|please|can you|could you|would you|go ahead and) )*(?:shut (?:it|that app|this app) down|shut down (?:that|this) app|quit (?:it|that app|this app)|close (?:that app|this app))(?: (?:now|please|for me))*"#)
+
+    public func forgetOpenedApp() {
+        lock.withLock { lastApp = nil; conversation += 1 }
+    }
     private var asking: Brain?
     private var leave: (() -> Void)?                    // ends the wait for a brain that does not answer any more
     public var halted: Bool { lock.withLock { _halted } }
     public func halt() {
+        forgetOpenedApp()
         let (b, l) = lock.withLock { _halted = true; return (asking, leave) }
         l?()
         b?.stop()
@@ -151,7 +162,10 @@ public final class Pilot: @unchecked Sendable {
     private var firstLook: [Int: Seen] = [:], shownIDs: Set<Int> = [], shownAs: [Int: String] = [:]          // and the controls the brain was shown last
 
     private func finish(_ status: Status, _ say: String, aloud: Bool = true) -> Outcome {
-        lock.withLock { real = job }
+        lock.withLock {
+            real = job
+            lastApp = status == .done && !guest && startedIn == conversation && !self._halted ? openedHere : nil
+        }
         return Outcome(status: status, say: say, steps: steps, ms: Int(1000 * (Date().timeIntervalSince(started) - waited)), usedModel: usedModel, aloud: aloud && !say.isEmpty, undo: lock.withLock { past.last?.job == job }, granted: granted, kept: hushed.isEmpty ? nil : hushed.joined(separator: ". ") + ".")
     }
 
@@ -166,9 +180,29 @@ public final class Pilot: @unchecked Sendable {
         if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false, granted: granted) }
         steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(tongue.command(goal)) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; self.guest = guest; words = guest ? "" : goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; hushed = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; shownIDs = []; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false; after = nil; tallies = []; bulked = []
         screen = desktop.current(); spoken = goal
+        openedHere = nil
+        startedIn = lock.withLock { conversation }
         // What the old request waited for would happen as well as the new one.
         if let fix, let v = vow, fix.steps.contains(v.line) { v.watch.drop(); emit(.drop(v.watch)); vow = nil }
         if let marked { return await rewrite(goal, marked) }
+        if quick && Reflexes.wantsSong(goal) { return nil }     // a title or an artist might follow
+        if !guest, fix == nil, Self.quitLast.full(Words.joined(goal)) != nil {
+            // A partial transcript might still acquire a target or a condition.
+            if quick { return nil }
+            guard !more, let last = lock.withLock({ lastApp }), (0..<30).contains(Date().timeIntervalSince(last.at)),
+                  let s = screen, last.key == s.key, last.bundle == s.bundle, last.name == s.app else {
+                return finish(.ask, "Which app should I quit?")
+            }
+            do {
+                try check()
+                try desktop.quitOpened(s)
+                let line = "Quit \(last.name)"
+                steps.append(line)
+                emit(.step(line, ok: true, ms: Int(1000 * Date().timeIntervalSince(started))))
+                return finish(.done, "", aloud: false)
+            } catch is Halt { return finish(.stopped, "", aloud: false) }
+            catch { return finish(.fail, plainly(error)) }
+        }
         var already: [String] = []
         // The numbers and the grid were put up for the user, so only they choose by them.
         if !guest, let c = lock.withLock({ choice }) {
@@ -363,6 +397,10 @@ public final class Pilot: @unchecked Sendable {
                 try screen?.scroll(to); note("Scrolled \(to)")
             case .app(let name):
                 screen = try desktop.open(name); note("Opened \(screen?.app ?? name)")
+                if let s = screen, !s.bundle.isEmpty, s.bundle != "com.apple.finder",
+                   Words.joined(s.app) == Words.joined(name) || (name == "music" && s.bundle == "com.apple.Music") {
+                    openedHere = OpenedApp(key: s.key, bundle: s.bundle, name: s.app, at: Date())
+                }
             case .go(let url, let name):
                 screen = try desktop.go(url, from: screen); note("Went to \(name)")
             case .search(let box, let what, let address):
@@ -1396,6 +1434,7 @@ public final class Pilot: @unchecked Sendable {
                     else if step.act == "each" { try await each(step) }
                     else if Self.reaching.contains(step.act) { try await reach(step) }
                     else if Self.hosted.contains(step.act) {
+                        if screen == nil, let why = Gate.powerMismatch(step, goal: ruling) { throw Trouble(why) }
                         if let s = screen, let why = Gate.ruledOut(step, s, goal: ruling) { throw Trouble(why) }
                         let step = try services?.ready(step, screen, heard: false) ?? step
                         let grave = Gate.grave(step)

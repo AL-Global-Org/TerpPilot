@@ -400,7 +400,16 @@ After these, end with done and no expect.'''
     # ---- the file ----------------------------------------------------------
     def load(self):
         try:
-            self.state.update(json.loads(self.path.read_text("utf-8")))
+            raw = self.path.read_bytes()
+            kept = json.loads(raw.decode("utf-8"))
+            if odd := [k for k, v in self.state.items() if type(kept.get(k, v)) is not type(v)] if isinstance(kept, dict) else ["all of it"]:
+                raise ValueError(f"not what belongs there: {', '.join(odd)}")
+            self.state.update(kept)
+            whole = lambda x: isinstance(x, dict) and isinstance(x.get("request"), str) and "id" in x and isinstance(x.get("next"), (int, float))
+            if lame := [x for x in self.state["schedules"] if not whole(x)]:            # one row that he or a tool broke, and none of the others would ever run
+                self.state["schedules"] = [x for x in self.state["schedules"] if whole(x)]
+                self.host.log("habit", trouble=f"habits.json has {len(lame)} planned things that cannot be read; the file as it was is habits.unreadable.json")
+                self.path.with_name("habits.unreadable.json").write_bytes(raw)
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError) as e:   # never write over something he may still want to repair
@@ -537,7 +546,7 @@ After these, end with done and no expect.'''
         self.show()
 
     def quick(self, text, window=None):
-        said = key(text)
+        said = re.sub(r"^(?:switch|shut) off (?=.*\b(?:alarm|timer|reminder)s?\b)", "turn off ", re.sub(r"^(?:turn|switch|shut) (.*\b(?:alarm|timer|reminder)s?) off$", r"turn off \1", key(text)))
         if WHAT.fullmatch(said):
             return dict(do="habit", act="list", aloud=True)
         if STOP_WATCHING.fullmatch(said):
@@ -550,11 +559,16 @@ After these, end with done and no expect.'''
             asks, alarm = m.re is ALARMS, m.re is ALARMS or m["kind"] == "alarm"
             name = m["a"] or not asks and m["b"] or ""
             mine = [t for t in self.timers.list if (t.get("kind") == "alarm") == alarm and (asks or alarm or m["kind"] == "reminder" or not t.get("kind")) and (not name or when.called(t, name))]
+            if not asks and m["all"] and m["kind"] == "reminder" and any(not t.get("kind") and not t["what"].startswith("to ") for t in mine):
+                return None                     # "delete all reminders", and one of them may be the timer for the pasta
             if mine and (asks or m["all"] and m["s"] and not name or len(mine) == 1 and not m["s"]):
                 return dict(do="habit", act="timers", ids=[self.timers.name(t) for t in mine], **({} if asks else {"cancel": True}), aloud=True)
         if self.timers and self.timers.list and (m := LEFT.fullmatch(said) or DROP.fullmatch(said)):       # with none of ours running he means one on the screen
             name = m["a"] or m["b"] or ""
             mine = [t for t in self.timers.list if set(name.split()) <= set(key(t["what"]).split())]
+            if m.re is DROP:                    # "cancel the timer", and only the alarm is set: that one stays
+                timer = bool(re.search(r"\btimer\b", said))
+                mine = [t for t in mine if t.get("kind") != "alarm" and not (timer and not name and t.get("kind"))]
             if m.re is LEFT:
                 return dict(do="habit", act="timers", what=name) if mine else None
             return dict(do="habit", act="timers", cancel=mine[0]["what"], aloud=True) if len(mine) == 1 else None
@@ -848,7 +862,7 @@ After these, end with done and no expect.'''
                 raise Trouble("it needs a time, such as 09:00")
             x["at"] = f"{int(m[1]):02}:{m[2]}"
             if days:
-                named = [str(d).casefold()[:3] for d in ([days] if isinstance(days, str) else days)]
+                named = [d.casefold()[:3] for one_ in ([days] if isinstance(days, str) else days) for d in re.findall(r"[^\W\d_]+", str(one_))]        # "mon,thu" and "Monday and Thursday" are two days
                 x["days"] = SPANS.get(days) if isinstance(days, str) and days in SPANS else sorted({DAYS.index(d) for d in named if d in DAYS})
                 if not x["days"]:
                     raise Trouble("it needs days, such as weekdays or mon")
@@ -860,9 +874,9 @@ After these, end with done and no expect.'''
                 raise Trouble("that time is already over")
         self.his("schedule", f"{cap(self.when(x))}, do this", ask)
         if what := self.only_words(ask):
-            what = dict(step, **{"for": what})
+            what, had = dict(step, **{"for": what}), self.timers.list
             new = self.timers.add(60 * float(step["in"]), what["for"], "reminder") if step.get("in") is not None and not step.get("every") else self.timers.set(what)
-            undo.note(self.host, "timer", f"Cancelled: {when.told(new)}.", lambda: self.timers.drop(new) and None)
+            undo.rings(self.host, self.timers, had, new, f"Cancelled: {when.told(new)}.")
             return f"Okay, {when.told(new)}."
         if any(key(y["request"]) == key(ask) and self.when(y) == self.when(x) for y in self.state["schedules"]):
             raise Trouble("that is already scheduled")

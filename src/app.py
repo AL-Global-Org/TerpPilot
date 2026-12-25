@@ -446,14 +446,10 @@ class Session:
         if step.get("cancel"):
             old = self.timers.cancel(step["cancel"], lambda t: self.approve(f"Take this off the schedule, {when.at_times(t)}", t["what"]))
             return undo.note(self, "timer", f"the timer {old['what']}", lambda: self.timers.again(old) and None) and None
-        alarm = step.get("alarm") is True
+        alarm, had = step.get("alarm") is True, self.timers.list
         new = self.timers.set(step) if step.get("at") or step.get("days") or step.get("every") else \
             self.timers.add(60 * float(step.get("minutes") or 0) + float(step.get("seconds") or 0), step.get("for"), "alarm" if alarm else None)
-
-        def back():
-            if not self.timers.drop(new):
-                raise undo.Gone(f"{new['what']} has rung already, or is cancelled.")
-        undo.note(self, "timer", f"Cancelled: {when.told(new)}." if new.get("kind") else f"Cancelled the timer {new['what']}.", back)
+        undo.rings(self, self.timers, had, new, f"Cancelled: {when.told(new)}." if new.get("kind") else f"Cancelled the timer {new['what']}.")
         loud = pc.volume() if alarm else None
         return " ".join(filter(None, (new.get("kind") and f"Okay, {when.told(new)}.", self.timers.trouble, loud and (loud[1] or not loud[0]) and "The PC is muted, so you would not hear it."))) or None
 
@@ -1118,7 +1114,7 @@ class Session:
                 p = self.pending
                 if cut and p.get("full"):
                     p["begun"] = None           # he does not look at the card, so it is asked again, and only then a yes counts
-                elif not p["put"] and not p.get("aside") and words.puts(data["text"], p["question"] if p.get("lent") else f"{p['what']} {p['item']}"):
+                elif not p["put"] and not p.get("aside") and words.puts(data["text"], p["question"] if p.get("lent") else f"{p['what']} {p['item']}", p["question"]):
                     p["begun"] = p.get("begun") or time.perf_counter()
                     p["put"] = p["begun"] if data["final"] or not p.get("full") else None
                 p["heard"] = time.perf_counter()
@@ -2077,7 +2073,7 @@ class Session:
         yes = words.verdict(text)
         if yes is None and p.get("no") and re.fullmatch(re.escape(" ".join(words.clean(p["no"]))) + "(?: it| them)?", " ".join(words.clean(text))):
             yes = False                         # he read the other button aloud: "keep it", "stay signed in"
-        return None if yes and self.beyond(p, text) else yes
+        return None if yes and (self.beyond(p, text) or words.at_odds(text, p.get("what") or "")) else yes
 
     def beyond(self, p, text):
         """Is that a yes to something else than what was asked? "Delete it" to "Should I press Send?" wants the text gone, and "delete this one" is not all the 9 on the list."""

@@ -28,15 +28,16 @@ UNITS |= {f"{ten} {w}": n + UNITS[w] for ten, n in (("twenty", 20), ("thirty", 3
 HOURS = {w: n for w, n in reflex.NUMBERS.items() if 1 <= n <= 12}
 any_of = lambda names: "|".join(sorted(names, key=len, reverse=True))
 SIXTY = rf"(?:{any_of(reflex.TENS)})(?: (?:{any_of(list(reflex.NUMBERS)[1:10])}))?|{any_of(list(reflex.NUMBERS)[1:])}"
+MINUTES = rf"(?:{any_of(reflex.TENS)})(?: (?:{any_of(list(reflex.NUMBERS)[1:10])}))?|{any_of(list(reflex.NUMBERS)[10:])}"       # "seven. Seven o'clock." is not 7:07: that would be "seven oh seven"
 HOUR = rf"\d\d?|{any_of(HOURS)}"
 PART = r"am|pm|in the (?:morning|afternoon|evening)|at night|tonight|this (?:morning|afternoon|evening)"
-TIME = re.compile(rf"(?:(?P<at>at|around|for) )?(?:(?P<noon>noon|midday|midnight)|(?P<h2>{HOUR}) (?P<m>[0-5]\d|(?:oh|o) (?:{any_of(list(reflex.NUMBERS)[1:10])})|{SIXTY})(?= |$)|(?P<both>\d{{3,4}})"
-                  rf"|(?:(?P<off>half|a quarter|quarter|\d\d?|{SIXTY})(?: minutes?)? (?P<way>past|after|to|till|before|of) )?(?P<h>{HOUR}))(?P<oc> o ?'?clock)?(?: (?P<part>{PART}))?(?= |$)")
+TIME = re.compile(rf"(?:(?P<at>at|around|for) (?:(?:like|about|around|roughly) )?)?(?:(?P<noon>noon|midday|midnight)|(?P<h2>{HOUR}) (?P<m>[0-5]\d|(?:oh|o) (?:{any_of(list(reflex.NUMBERS)[1:10])})|{MINUTES})(?= |$)|(?P<both>\d{{3,4}})"
+                  rf"|(?:(?P<off>half|a quarter|quarter|\d\d?|{SIXTY})(?: minutes?)? (?P<way>past|after|to|till|before|of) )?(?:(?P<h>{HOUR})|(?<= )(?P<twelve>noon|midday|midnight)))(?P<oc> o ?'?clock)?(?: (?P<part>{PART}))?(?= |$)")
 DATE = rf"(?P<d>\d\d?(?:st|nd|rd|th)?|{any_of(UNITS)})"
 OF_DAY = r"(?: (?P<of>morning|afternoon|evening|night))?"
-DAY = re.compile("(?:" + "|".join((r"(?P<near>the day after tomorrow|today|tonight|tomorrow|this(?= (?:morning|afternoon|evening)))" + OF_DAY, rf"(?:on )?(?:this )?(?P<week>{'|'.join(DAYS)})" + OF_DAY.replace("<of>", "<of2>"),
-                 rf"(?:on )?(?:the )?(?:(?P<mon>{'|'.join(MONTHS)}) (?:the )?{DATE}|{DATE.replace('<d>', '<d2>')} (?:of )?(?P<mon2>{'|'.join(MONTHS)}))(?: (?P<year>20\d\d))?",
-                 rf"on the {DATE.replace('<d>', '<d3>')}", r"in (?P<n>a|\d+|\w+) (?P<unit>days?|weeks?)")) + ")(?= |$)")
+DAY = re.compile("(?:" + "|".join((r"(?P<near>the day after tomorrow|today|tonight|tomorrow|this(?= (?:morning|afternoon|evening)))" + OF_DAY,
+                 rf"(?:on )?(?:(?P<by>{'|'.join(DAYS)}) )?(?:the )?(?:(?P<mon>{'|'.join(MONTHS)}) (?:the )?{DATE}|{DATE.replace('<d>', '<d2>')} (?:of )?(?P<mon2>{'|'.join(MONTHS)}))(?: (?P<year>20\d\d))?",
+                 rf"(?:(?:on )?(?P<by2>{'|'.join(DAYS)}) (?:the |(?=\d+[snrt]|[a-z]))|on the ){DATE.replace('<d>', '<d3>')}", rf"(?:on )?(?:this )?(?P<week>{'|'.join(DAYS)})" + OF_DAY.replace("<of>", "<of2>"), r"in (?P<n>a|\d+|\w+) (?P<unit>days?|weeks?)")) + ")(?= |$)")
 LIST = rf"(?P<list>(?:{'|'.join(DAYS)})s?(?:(?: and| on)*(?: every| each)? (?:{'|'.join(DAYS)})s?)*)"
 EVERY = re.compile(rf"(?:(?P<all>every ?day|each day|daily|every single day)|(?:every|each) (?P<of>morning|afternoon|evening|night)|(?P<work>(?:every |each |on |all )?weekdays?|(?:every|each) work ?day)|(?P<end>(?:every |on )?weekends?)|"
                    rf"(?:every|each) {LIST}|on (?P<plural>(?:{'|'.join(DAYS)})s(?: and (?:on )?(?:{'|'.join(DAYS)})s)*)){OF_DAY.replace('<of>', '<of2>')}(?= |$)")
@@ -46,15 +47,26 @@ CALLED = r"(?:to|about|that|for|called|named|labeled)"
 ALARMS = [re.compile(x) for x in (r"(?:wake|get) me(?: up)? (?P<rest>.+)", rf"{GO}(?:(?P<b>[a-z]+) )?alarm(?: clock)? (?P<rest>.+)", rf"{GO}(?P<when>.+?) alarm(?: clock)?(?: (?P<a>{CALLED} .+))?",
                                   r"(?P<when>.+) (?:wake|get) me(?: up)?(?: (?P<a>(?:to|for) .+))?")]
 REMINDERS = [re.compile(x) for x in (r"remind me (?P<rest>.+)", rf"{GO}reminder(?: for me)? (?P<rest>.+)", r"(?P<when>.+?) remind me (?P<a>(?:to|about|that) .+)")]
-SPAN = re.compile(rf"(?:in|for) (?P<span>{reflex.SPANS})(?: from now)?")
+SPAN = re.compile(rf"(?:in|for) {reflex.ABOUT}(?P<span>{reflex.SPANS})(?: from(?: now)?)?")        # "now" at the end is gone already, see reflex.END
 VAGUE = re.compile(r"\b(?:this|these|those|every|each|next|weekly|monthly|yearly)\b|\b(?:to|about) (?:that|it)\b")       # the brain sees what he means and can write it down
 OPEN = re.compile(r" (?:in the (?:morning|afternoon|evening)|this (?:morning|afternoon|evening)|at night)$")
+# Behind something that comes back: where it ends, starts or leaves out a day. No line of the list can hold that, and without it, it rings for ever: "for ten days", "until Friday", "except Sunday"
+LIMIT = re.compile(rf"\b(?:the rest of|until|till|except|excluding|unless|apart from|other than|but not|not on|as of|(?<!to )only|today(?!'s)|(?<!for )(?<!plan )tomorrow(?!'s)|tonight|(?:start|beginn)ing|from (?:now|today|tomorrow|{'|'.join(DAYS)})|for (?:the )?(?:(?:next|rest) )?(?:of )?(?:[\w-]+ ){{0,2}}(?:days?|nights?|weeks?|months?|years?)|"
+                   rf"(?:on )?(?:week|work)(?:days?|ends?)|(?:{'|'.join(DAYS)})s?)\b")
+# A day in front of "at 3" that is not understood: with the time alone it would ring today. "A ticket for Friday at five" is meant as it is
+DATED = re.compile(rf"\b(?:(?:by|to|from|on|after|before|until|till|since)(?: the)? (?:{'|'.join(DAYS)}|today|tomorrow|tonight|weekends?)|(?:days?|weeks?|months?) (?:from|after|before) [\w' ]+|new year'?s?(?: eve| day)?|(?:christmas|xmas|boxing|valentine'?s|mother'?s|father'?s)(?: eve| day)?|"
+                   rf"easter(?: \w+)?|halloween|thanksgiving|on (?:[\w']+ ){{0,3}}(?:birthday|anniversary|eve)|(?:day|end|beginning|start|middle) of (?:the |next |this )?(?:month|week|year|{'|'.join(MONTHS)})|(?:in|by|early|late) (?:{'|'.join(MONTHS)})|(?:{'|'.join(DAYS)}|the)(?: the)? (?:\d\d?(?:st|nd|rd|th)|{any_of(UNITS)})|"
+                   rf"(?:{'|'.join(MONTHS)}) (?:the )?\d\d?(?:st|nd|rd|th)?|(?:no|not) later than|(?:on|every|each) (?:(?:{'|'.join(DAYS)}|weekday|weekend) )?(?:mornings?|afternoons?|evenings?|nights?)|in the (?:mornings|afternoons|evenings)|(?:on )?(?:week|school|work)(?:nights|days)|by|until|till|before|after)$")
+FEAST = re.compile(r"\b(?:black|good|cyber|ash|palm|easter|fat|shrove|super bowl) (?:friday|monday|tuesday|wednesday|sunday)\b")       # days with a name of their own: "about Black Friday at 9" is not "Black", on Friday
+HALF = re.compile(r"\b(?:(morning|breakfast)|evening|night|nightly|bedtime|dinner|supper)\b")
+CLOCKED = re.compile(rf"\b(?:{HOUR}|[0-5]\d) (?:am|pm|o'clock)\b|\bat (?:{HOUR})\b")
+SLIP = re.compile(rf"(?:{CLOCKED.pattern}|\b(?:at|for) .*).*\b(?:no|nope|or|sorry|wait|actually|rather|i mean)$|(?<!\w)(?:the|my|our|your|a)$")         # "6 am, no, 7 am", "at 3 or 3:30". And "about my 3 pm" is what it is about
 SPEAKS = re.compile(r"\b(?:wake|get me up|alarm|remind|reminder)\b")
 
 
 def read(text, tail=""):
     """The day and the time in these words, if they are nothing else. tail: at the end of what it is about, where a bare number is no time, and "for four" is only one for an alarm."""
-    got = {}
+    got, text = {}, text if tail else re.sub(r"^for (?!the \w+(?: \w+)?$)", "", re.sub(r"^for the (?=\d)", "on the ", text))        # "a reminder for tomorrow at 4"
     while text:
         for name, rule in (("often", OFTEN), ("every", EVERY), ("day", DAY), ("time", TIME)):
             m = None if name in got else rule.match(text)
@@ -71,13 +83,21 @@ def of_time(m):
     if m["noon"]:
         return (0, 0, "midnight", True) if m["noon"] == "midnight" else (12, 0, "", True)
     n = lambda x: reflex.number(re.sub(r"^oh? ", "", x))
+    if m["twelve"]:                             # "ten to noon"
+        off = 30 if m["off"] == "half" else 15 if "quarter" in m["off"] else n(m["off"])
+        early, night = m["way"] not in ("past", "after"), m["twelve"] == "midnight"
+        return None if not off or off > 59 or m["off"] == "half" and m["way"] != "past" else (23 if night else 11, 60 - off, "", True) if early else (0, off, "midnight", True) if night else (12, off, "", True)
     raw = m["h"] or m["h2"] or m["both"][:-2]
-    h, minute, exact = n(raw), n(m["m"] or (m["both"] or "")[-2:] or "0"), bool(m["m"]) and raw[0] == "0"
+    h, minute, exact = n(raw), n(m["m"] or (m["both"] or "")[-2:] or "0"), raw[0] == "0" and bool(m["m"] or m["both"] and not m["part"])        # "0605" is as sure as "06:05"
     if m["off"]:
         off = 30 if m["off"] == "half" else 15 if "quarter" in m["off"] else n(m["off"])
-        if not off or off > 59 or h > 12 or m["off"] == "half" and m["way"] != "past":
-            return None
+        if not off or off > 59 or h > 12 or m["off"] == "half" and m["way"] != "past" or off < 13 and off not in (5, 10) and m["way"] in ("to", "till") and " minute" not in m[0]:
+            return None                         # "from 6 to 8 pm" is no 7:54
+        if h == 12 and m["way"] not in ("past", "after") and m["part"] in ("am", "pm"):
+            return None                         # "a quarter to 12 pm": before noon, or in the evening?
         h, minute = (h, off) if m["way"] in ("past", "after") else (h - 1 if h > 1 else 12, 60 - off)
+        if h and not n(raw):
+            h = 23                              # "quarter to 0" is before midnight, not before one
     return None if h > 23 or minute > 59 or m["oc"] and h > 12 else (h, minute, m["part"] or "", exact or h > 12 or h == 0)
 
 
@@ -96,7 +116,7 @@ def on_day(m, now):
     if m["n"]:
         n = 1 if m["n"] == "a" else reflex.number(m["n"])
         return today + dt.timedelta(n * (7 if "week" in m["unit"] else 1)) if n else None
-    raw, month = m["d"] or m["d2"] or m["d3"], m["mon"] or m["mon2"]
+    raw, month, by = m["d"] or m["d2"] or m["d3"], m["mon"] or m["mon2"], m["by"] or m["by2"]
     d = UNITS.get(raw) or int(re.sub(r"\D", "", raw))
     for k in range(48):                         # the next one there is: the 31st, or February 29
         y, mo = (today.year + k, MONTHS.index(month) + 1) if month else (today.year + (today.month - 1 + k) // 12, (today.month - 1 + k) % 12 + 1)
@@ -105,7 +125,7 @@ def on_day(m, now):
         except ValueError:
             continue
         if day >= today:
-            return day
+            return day if not by or DAYS[day.weekday()] == by else None        # "Tuesday the 29th", and the 29th is a Friday: one of them is wrong
     return None
 
 
@@ -127,6 +147,11 @@ def meant(got, alarm, wake, now):
         h, sure = h % 12 + 12 * (not half.endswith(morning) and not (night or "evening" in half and h == 12) or night and part not in morning and 5 <= h < 12), True
     elif half and part != "midnight" and (h < 12) != half.endswith(morning) and not (night and h < 5):
         return None                             # "15:00 in the morning"
+    full = tongue.code != "en"                  # his clock counts to 24: the evening is "18 Uhr 45" there and midnight "0 Uhr", so for an alarm 6:45 is the morning and 12 is noon
+    if alarm and not sure and 0 < h < 4 and (every or day and day["near"] != "today"):
+        return None                             # "tomorrow at 3": before the early flight, or in the afternoon?
+    if day and now.hour < 4 and day["near"] in ("tomorrow", "the day after tomorrow"):
+        return None                             # at twenty to one "tomorrow at 8" is mostly after this night, not a day later
     late = night and h < 5                      # the night goes on after midnight
     at = lambda hour: dict(at=f"{hour:02}:{m:02}")
     stamp = lambda d, hour: dt.datetime.combine(d, dt.time(hour, m))
@@ -148,9 +173,12 @@ def meant(got, alarm, wake, now):
             date, hit = date + dt.timedelta(7), h if sure else usual(h, alarm)
         return dict(at(hit), on=date.isoformat()) if hit is not None else None
     soon, other = sorted(min(x for k in (0, 1) if (x := stamp(today + dt.timedelta(k), hour)) > now) for hour in ([h, h] if sure else [h % 12, h % 12 + 12]))
-    hours, full = (soon - now).total_seconds() / 3600, tongue.code != "en"         # full: his clock counts to 24. The evening is "18 Uhr 45" there and midnight "0 Uhr", so 6:45 is the morning and 12 is noon
+    hours = (soon - now).total_seconds() / 3600
     if not sure and ((not 1 <= soon.hour < 17 if full else 17 <= soon.hour < 23) and not (now.hour < 18 and hours <= (2 if wake or full else 8)) if alarm else soon.hour < 6 and hours > 4):
-        soon = other                            # "wake me at seven", said in the evening, is the morning; "remind me at five to call mom" is not the middle of the night
+        soon = other
+    if alarm and not sure and not full and soon.hour == 0:
+        return None                             # "an alarm for 12", said at two: noon or midnight?
+    # "wake me at seven", said in the evening, is the morning; "remind me at five to call mom" is not the middle of the night
     return dict(at(soon.hour), on=soon.date().isoformat())
 
 
@@ -166,7 +194,7 @@ def split(text, alarm):
         return got, ""
     for x in reversed(list(re.finditer(rf" (?={CALLED} )", text))):        # "at a quarter to seven to call mom"
         if got := read(text[:x.start()]):
-            what, more = tail(text[x.end():], alarm)
+            what, more = tail(text[x.end():], alarm, "day" in got or "every" in got)
             if more and "time" in got and ("day" in more or "every" in more) and "time" not in more and not {"day", "every"} & set(got):
                 return None, ""                 # "at five to get ready for the meeting on Friday": is Friday the reminder's or the meeting's?
             return (got | more, named(what)) if more and "often" not in got and set(more) == {"time"} and "time" not in got else (got, named(text[x.end():]))
@@ -174,10 +202,15 @@ def split(text, alarm):
     return got, named(what)
 
 
-def tail(text, alarm):
-    """What it is about, and the time at the end of it. "A ticket for Friday" has none."""
-    for x in re.finditer(r"(?<! for)(?<! by)(?<! on)(?<! of)(?<! at)(?<! to)(?<! the)(?<! before)(?<! after)(?<! until)(?<! from)(?<! since)(?<! next)(?<! last)(?<! about)(?<! with)(?<! and) ", text):
+def tail(text, alarm, dated=False):
+    """What it is about, and the time at the end of it. "A ticket for Friday" has none. dated: the day is known already."""
+    for x in re.finditer(r"(?<! for)(?<! by)(?<! on)(?<! of)(?<! at)(?<! to)(?<! the)(?<! my)(?<! before)(?<! after)(?<! until)(?<! from)(?<! since)(?<! next)(?<! last)(?<! about)(?<! with)(?<! and) ", text):
         if got := read(text[x.end():], "alarm" if alarm else "reminder"):
+            what = text[:x.start()]
+            if FEAST.search(text):
+                return text, None
+            if not alarm and (reflex.WANTS.search(re.sub(rf"^{CALLED}(?<!that) ", "", what)) or not (dated or "day" in got or "every" in got) and DATED.search(what)):
+                return text, None               # "that the call is at 5", "the dentist on New Year's Eve at 3"
             return text[:x.start()], got
     return text, None
 
@@ -186,23 +219,40 @@ def asked(said, now=None):
     """said: reflex.plain() of his words. Two things at once, or anything that is not clear, is for the brain."""
     if not SPEAKS.search(said) or len(said) > 200:
         return None
+    if re.match(r"(?:the|my) ", said):
+        return None                             # "my 7 am alarm": which one he means, and no order to set it
+    if not re.search(r"\b(?:move|change|shift|push|switch|reschedule|from)\b", said):
+        said = re.sub(r"\b(?:(?:every|each|on) )?monday (?:to|through|thru|till|until) friday\b", "every weekday", said)
     said, now = re.sub(r"\b([ap]) m\b", r"\1m", re.sub(r"(?<=\d)(am|pm)\b", r" \1", said)), dt.datetime.fromtimestamp(time.time() if now is None else now)
     for alarm, rule in [(True, x) for x in ALARMS] + [(False, x) for x in REMINDERS]:
         if not (m := rule.fullmatch(said)):
             continue
         d = m.groupdict()
+        first = d.get("b") or ""
+        if first and reflex.NO_NAME.search(first):
+            return None                         # "cancel alarm for 6:30"
         if alarm and "rest" in d and (span := SPAN.fullmatch(d["rest"])) and (seconds := reflex.seconds(span["span"])):
             return dict(seconds=round(seconds), alarm=True) if 60 <= seconds <= 86400 else None        # "wake me in twenty minutes"
-        got, name = split(d["rest"], alarm) if "rest" in d else (read(d["when"]), named(d["a"]))
-        first = d.get("b") or ""
+        got, name = split(re.sub(r"^to (?=\S+(?: \S+){0,3}$)", "for ", d["rest"]) if alarm else d["rest"], alarm) if "rest" in d else (read(d["when"]), named(d["a"]))
         if first in ("daily", "weekday", "weekend") and got:
             got = read("every " + first.replace("daily", "day") + " " + got["time"][0]) if set(got) == {"time"} else None
         elif first and first != "new":
             name = name or first
         if got and "time" in got and not (got["time"]["part"] or got["time"]["noon"]) and OPEN.search(name):
             return None                         # "at nine to call Ana in the evening": is that nine in the evening, or what the call is?
-        if got and (name or alarm) and not (reflex.JOINED.search(name) or VAGUE.search(name) or SPEAKS.search(name) or first in ("recurring", "repeating")):
+        if name and (read(re.sub("^to ", "", name)) or re.match(r"(?:to|through|thru) (?:" + "|".join(DAYS) + r")\b", name) or alarm and DATED.search(name)):
+            return None                         # "for seven, for seven thirty", "at seven Tuesday to Friday"
+        if got and (SLIP.search(name) or "time" not in got and CLOCKED.search(name)):
+            return None                         # "about the 3 pm meeting on Friday": nine in the morning is a guess
+        open_ = lambda text: re.sub(r" for the (?:day|night)$", "", text) if got and "every" in got else text        # "every night at 11 to lock up for the night" has no end, "every hour ... for the night" has one
+        if got and ("every" in got or "often" in got) and (LIMIT.search(open_(name)) or re.search(r"\b(?:until|till|except|unless|for (?!every|each)\w+ (?:days?|weeks?|months?))\b", open_(said)) or "often" in got and re.search(r"\bfor (?:[\w-]+ ){1,2}hours?\b", said)):
+            return None
+        if got and (name or alarm) and not (reflex.unclear(name) or VAGUE.search(name) or SPEAKS.search(name) or first in ("recurring", "repeating")):
             step = meant(got, alarm, "wake me" in said or "get me up" in said, now)
+            if step and "at" in step and (half := HALF.search(name)) and "time" in got and not got["time"]["part"] and (int(step["at"][:2]) < 12) != bool(half[1]):
+                return None                     # "at eight to take my evening pill"
+            if step and alarm and "at" in step and int(step["at"][:2]) > 11 and re.search(r"\d am\b", name) and not got["time"]["part"]:
+                return None                     # "for 5:45 for the 7 am train" is not a quarter to six in the evening
             return step and dict(step, **({"alarm": True} if alarm else {}), **({"for": name} if name else {}))
     return None
 
@@ -236,6 +286,9 @@ def row(step, now):
     except ValueError:
         raise ValueError("that is not a date")
     out["at"] = at(date, clock) if date else following(dict(clock=clock, days=SPANS["daily"]), now)
+    today = date or dt.datetime.fromtimestamp(now).date()
+    if at(today, clock) <= now < (again := at(today, clock, 1)):       # the night the clocks go back has this time twice, and only the first one is over
+        out["at"] = again
     if out["at"] <= now:
         raise ValueError("that time is already over")
     if out["at"] > now + FAR:
@@ -243,8 +296,9 @@ def row(step, now):
     return out
 
 
-def at(date, clock):
-    return dt.datetime.combine(date, dt.time(*map(int, clock.split(":")))).timestamp()
+def at(date, clock, fold=0):
+    """fold=1: the second time it is this late, where the clocks go back."""
+    return dt.datetime.combine(date, dt.time(*map(int, clock.split(":")), fold=fold)).timestamp()
 
 
 def following(t, after):
@@ -310,7 +364,7 @@ def clock(at, day=True, now=None):
     """"6:10 PM", with the day if that is not today."""
     t, today = dt.datetime.fromtimestamp(at), dt.datetime.fromtimestamp(time.time() if now is None else now).date()
     days = (t.date() - today).days * day
-    return t.strftime("%I:%M %p").lstrip("0") + ("" if days == 0 else " tomorrow" if days == 1 else t.strftime(" on %A" if -7 < days < 7 else f" on %B {t.day}" + ("" if t.year == today.year else ", %Y")))
+    return (t.strftime("%I:%M %p").lstrip("0") if tongue.code == "en" else f"{t.hour}:{t.minute:02}") + ("" if days == 0 else " tomorrow" if days == 1 else t.strftime(" on %A" if -7 < days < 7 else f" on %B {t.day}" + ("" if t.year == today.year else ", %Y")))
 
 
 def told(t, now=None):
@@ -331,7 +385,7 @@ def brief(step):
 def called(t, name):
     """Does he mean this one by "7 am", "laundry", "daily"? A number is its time, to the minute."""
     said = [str(reflex.number(x) or x) for x in re.sub(r"\b([ap]) m\b", r"\1m", name).split() if x not in ("the", "my", "o'clock", "clock", "o", "at", "for", "00")]
-    hour, minute, half = clock(t["at"], False).replace(":", " ").casefold().split()
+    hour, minute, half = dt.datetime.fromtimestamp(t["at"]).strftime("%I %M %p").lstrip("0").casefold().split()         # not clock(): that has no AM and PM in other languages
     numbers = [x.lstrip("0") for x in said if x.isdigit()]
     has = set(words.clean(t["what"])) | {half, str(t.get("kind")), "daily" if t.get("days") == SPANS["daily"] else ""} | set(words.clean(often(t)))
     return bool(said) and numbers in ([], [hour] + [minute.lstrip("0")] * (minute != "00")) and {x for x in said if not x.isdigit()} <= has
@@ -339,31 +393,36 @@ def called(t, name):
 
 def yours(what):
     """His words, said back to him: "to call my mom" is "to call your mom"."""
-    turn = {"my": "your", "i": "you", "i'm": "you're", "i've": "you've", "i'll": "you'll", "me": "you", "mine": "yours", "myself": "yourself", "am": "are"}
-    return re.sub(r"(?i)\b(?:i'm|i've|i'll|myself|mine|my|me|i(?! am\b)|i am)\b", lambda m: "you are" if m[0].casefold() == "i am" else turn[m[0].casefold()], what)
+    turn = {"my": "your", "i": "you", "i'm": "you're", "i've": "you've", "i'll": "you'll", "me": "you", "mine": "yours", "myself": "yourself", "i am": "you are", "am i": "are you"}
+    return re.sub(rf"(?i)(?:\d|\b(?:{any_of([*reflex.NUMBERS, *reflex.TENS])}|clock)) am\b|\b(?:am i(?!')|i'm|i've|i'll|myself|mine|my|me|i(?! am\b)|i am)\b", lambda m: turn.get(m[0].casefold(), m[0]), what)        # the "am" of "7 am" stays
 
 
 # ---- his answer ---------------------------------------------------------------
-LEAD = re.compile(r"^(?:(?:ok|okay|alright|all right|hey|terp|terppilot|please|yeah|yep|yes|no|oh|just|and|thanks|thank you|can you|could you|sure|ugh|god|i'm up|i'm awake) )+")
-HEARD = re.compile(r"(?:ok|okay|okey|alright|all right|yes|yeah|yep|yup|sure|fine|cool|thanks|thank you|got it|gotcha|done|on it|will do|i will|i know|i did(?: it| that)?|i(?:'m| am) (?:up|awake|on it|coming|doing it)|i (?:hear|heard) (?:you|it|that)|already did(?: it)?)(?: (?:now|already|thanks|thank you|terp))*")
+LEAD = re.compile(r"^(?:(?:ok|okay|alright|all right|hey|terp ?pilot|terp|please|yeah|yep|yes|no|oh|just|and|thanks|thank you|can you|could you|sure|ugh|god|i'm up|i'm awake) )+")
+HEARD_ = (r"(?:ok|okay|okey|alright|all right|yes|yeah|yep|yup|sure|fine|cool|thanks|thank you|got it|gotcha|done|on it|will do|i will|i know|i did(?: it| that)?|i(?:'m| am) (?:up|awake|on it|coming|doing it|getting up)|i (?:hear|heard) (?:you|it|that)|already (?:did|done|took|taken)(?: (?:it|them|that))?|i'll do it|"
+                   r"i(?:'ve| have)? (?:just |already )?(?:taken|took|had|done|did) (?:it|them|that|(?:my|the|all my|both) (?:(?!wrong |other |extra )\w+ )?(?:pills?|tablets?|medicines?|medication|meds|drops|insulin|vitamins?|antibiotics?)))")
+HEARD = re.compile(rf"{HEARD_}(?: (?:{HEARD_}|now|already|very much|dear|terp))*")       # "okay, I'm up", "I've taken my pill, thank you"
 WHAT = r"(?: (?:it|that|this|(?:(?:the|my|this|that) )?(?:alarm|timer|reminder|ringing|ring|sound|noise|bell|beeping)))"
-OFF = re.compile(rf"(?:stop|hush|cancel|dismiss|silence|end|quiet|enough|shut up|be quiet|shush|turn(?: off)?{WHAT}? ?off|turn off{WHAT}|(?:stop|cancel|dismiss|silence|end|kill|mute|quit){WHAT}|stop ringing|shut{WHAT} (?:up|off))(?: (?:now|please|already|thanks|thank you))*")
-LATER = re.compile(rf"(?:snooze(?:{WHAT})?|(?:remind|wake|tell|ring) me (?:again )?later|later|not now|not yet|again later|a (?:bit|little) (?:more|longer|later))")
+OFF = re.compile(rf"(?:stop|hush|cancel|dismiss|silence|end|quiet|enough|shut up|be quiet|shush|(?:turn|switch)(?: off)?{WHAT}? ?off|(?:turn|switch) off{WHAT}|(?:alarm|timer|reminder) off|(?:stop|cancel|dismiss|silence|end|kill|mute|quit){WHAT}|stop ringing|shut{WHAT} (?:up|off))(?: (?:now|please|already|thanks|thank you))*")
+LATER = re.compile(rf"(?:(?:hit )?snooze(?:{WHAT})?|(?:remind|wake|tell|ring) me (?:again )?later|later|not now|not yet|again later|a (?:bit|little) (?:more|longer|later))")
 IN = re.compile(rf"(?:snooze(?:{WHAT})?|(?:remind|wake|tell|ring|ask) me(?: up)?|give me|i need|again|just)?(?: ?(?:again|for|in|by|another))*(?:^| |(?<= ))(?P<span>{reflex.SPANS})(?: (?:more|longer|again|later|from now))?")
 NAMED = re.compile(r"(?i)\b(?:snooze|alarm|timer|reminder|ringing|beeping)\b")
+MORE = re.compile(rf"snooze(?: for)? (?P<n>\d\d?|{SIXTY})(?: more)?|(?:just )?(?P<n2>\d\d?|{SIXTY}) more")        # "snooze ten": minutes
 SNOOZE = 600
 
 
 def answer(text, plain=True):
     """Seconds until it is to ring again, 0 if he has heard it, None if he says something else. plain: "okay" and "yes" count, because nothing else was asked."""
     said = " ".join(words.clean(tongue.en(text)))
-    bare = re.sub(r"(?: (?:please|thanks|thank you|now|terp|okay|ok))+$", "", LEAD.sub("", said + " ").strip()) or said
+    bare = re.sub(r"(?: (?:please|thanks|thank you|now|terp ?pilot|terp|okay|ok))+$", "", LEAD.sub("", said + " ").strip()) or said
     if plain and (HEARD.fullmatch(said) or HEARD.fullmatch(bare) or words.verdict(text)):
         return 0
     if OFF.fullmatch(bare) or words.is_stop(text):
         return 0
-    if (m := re.fullmatch(r"snooze (?:until|till) (.+)", bare)) and (got := read(re.sub(r"\b([ap]) m\b", r"\1m", m[1]))) and "time" in got and (step := meant(got, True, True, dt.datetime.now())) and "on" in step:
-        return round(row(step, time.time())["at"] - time.time())
+    if (m := re.fullmatch(r"snooze (?:until|till) (.+)", bare)) and (got := read(re.sub(r"\b([ap]) m\b", r"\1m", m[1]))) and "time" in got and (steps := [s for s in (meant(got, x, x, dt.datetime.now()) for x in (True, False)) if s and "on" in s]):
+        return round(min(row(s, time.time())["at"] for s in steps) - time.time())        # the next seven there is, also in the evening
+    if (m := MORE.fullmatch(bare)) and (n := reflex.number(m["n"] or m["n2"])):
+        return 60 * n if n <= 60 else None
     if LATER.fullmatch(bare) or LATER.fullmatch(said):
         return SNOOZE
     m = IN.fullmatch(re.sub(r"\b(\w+) more (?=minutes?\b|hours?\b|mins?\b)", r"\1 ", bare))

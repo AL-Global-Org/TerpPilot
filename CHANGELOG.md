@@ -2,6 +2,95 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.22
+
+Reminders that ring on the right day, and no quick command that acts against what you said.
+
+Short commands are done at once, without asking a model. This time we wrote down hundreds of sentences as people say them when they are tired, change their mind or say two things in one go, and repaired what went wrong. Where a sentence is not certain, a model reads it now, which takes a moment longer.
+
+### Fixed
+
+- **"Close Notepad, don't close the calculator" closed the calculator.** "Pause it. Wait, don't pause it." paused. A sentence with a no, a condition or a correction in it goes to the model as a whole now.
+- **"Open Discord, open Spotify" opened only the last one,** and "search for Adele and turn it up" searched for all of that. Several orders in one sentence are all carried out now.
+- **Reminders on a date.** "Remind me to call the dentist on Tuesday the 29th at 3" rang today at three, and an alarm "for seven Monday to Friday" rang once and was called "to Friday". Dates, weekdays and spans of days are read as you said them. Try this: "Remind me on Tuesday the 29th at three to call the dentist."
+- **Timers.** "Set a half minute timer" ran for 50 minutes, "a timer for 1½ hours" for one hour, and "cancel the timer for ten minutes" started one. "A quarter of an hour", "1.5 hours" and "in ten minutes, remind me to call Sam" are understood at once.
+- **"Cancel the timer" leaves your alarm alone,** and "delete all reminders" your timers.
+- **When two listeners disagree.** The voice heard "lock it" and the ears on this PC "unlock it", and the difference was taken for a slip of the pen. Words that look alike and mean the opposite, and "Tuesday" and "Thursday", count as different now.
+- **Dictation keeps your words.** "Dear Sam comma" was written with a comma and a full stop, "uh-huh" as "-huh", and "the budget is $5,000, actually $4,000 of it is spent" lost its first half. "Stop, stop" and "okay, I'm done now" end a dictation.
+- **Stutters and doubled words.** "S-s-scroll down", "open the the calculator" and "set a, uh, set a timer for five minutes" are done at once.
+- **A finished question is answered sooner.** After "what was that movie called" TerpPilot waited for more, as if you had stopped in the middle.
+- **A pause after "can you" or "I want you".** That was taken as the whole request, and "open Excel" behind it as another one. It waits for the rest now and joins the two.
+- **"Type I'll be back in five"** while numbers are on the screen is a text, and presses no number.
+- **Calendars.** A meeting of a series that was moved or called off stood in your day as before. It is shown where it is now.
+- **What a model answers.** An answer over several lines, one with a bracket missing or with a number in place of a sentence was thrown away, and the step was asked for again. It is read now.
+
+### Known gaps
+
+- "Search mail for invoice" types into the search of the page in front. Say "search my mail for the invoice" for your mail.
+- When a list is sorted anew between looking and pressing, and two rows share a word such as the city, a button like "Edit" can belong to the other row. Deleting, sending and paying show you the name first. That is being repaired.
+- In a chat with an AI, "Sent" can come only when the answer is complete, or after ten seconds. That is repaired in the next larger version.
+- Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
+- If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like, and letters can get lost. That is being repaired for the next larger version.
+
+### Thanks
+
+- [jensenloke](https://github.com/jensenloke) for a careful report about pauses at the start of a sentence. It was about the Mac, and Windows had the same fault.
+
+## 0.4.21
+
+A yes that could count for the wrong question, and a row of small faults that did harm without a word.
+
+### Fixed
+
+- **A yes counts only for the question about this button.** While "Buy now" waited for your yes, the voice could ask "Should I press Cancel?" or "Should I keep the order?", and a yes to that pressed "Buy now". It does not count any more, and the question is asked again. "Yes, delete it" is no yes to a payment either.
+- **"No dark mode", "no wifi", "no captions" and "no screenshot"** switched the thing on or took the picture. They are a no now.
+- **A plan for "Monday and Thursday"** could run on Mondays only. And one broken row in `habits.json` stopped all your plans. Now that row is left out, and the file as it was is kept beside it.
+- **Saving a text of yours** cut the texts you had written into the file yourself: every one after 5000 letters, and all behind the 200th.
+- **Numbers.** "1.234,5" in a slider or a box became 1.2345, "two million" was counted as 2, and "1,000 g" on a list as one gram.
+- **Tables.** A 0 in a cell was read as empty, the column "Age" could be taken for "Package", and a CSV file with old line ends could not be read.
+- **"Dr. Pepper" and "St. Louis ribs"** became two things on the shopping list.
+- **"Install Spotify tomorrow"** looked for a program called "Spotify tomorrow" at once. It is for the schedule.
+- **Undo and alarms.** You asked again for an alarm that was set already, then said "undo that", and the alarm was gone. What was set before stays now.
+- **Undo and a file that is open elsewhere.** It said that you had said no, though nobody had asked. Now it tells you to close the file in the other program and to say "undo that" again.
+- **A reminder with a Turkish "İ" in it** never rang.
+- **"What came in", typed without a call,** showed only its own title. It shows all of it.
+- **Half an answer.** When the line to a local model or another server broke off, the half counted as the whole answer. It is asked again now.
+- **"Weather in Lisbon, I mean Porto"** was looked up as one town, and a game that did not say whether you live was told as "you are dead".
+- **A slider with two handles,** such as a price from and to: when one handle is held up by the other, it is not moved the other way any more.
+- **"Envoyer Ctrl+Alt+Suppr"** in a French menu keeps its whole name, so it can be found.
+- **Tools you connected** refused "show issue 5" when they take a number or a text there.
+- **Cleaning up the log** after 30 days could also drop new lines, when a line had an odd character in it.
+- **The install line** could fail in the first minutes after a new version came out, because GitHub did not name it yet. It looks the version up in the list then.
+
+### Known gaps
+
+- When a list is sorted anew between looking and pressing, and two rows share a word such as the city, a button like "Edit" can belong to the other row. Deleting, sending and paying show you the name first. That is being repaired.
+- In a chat with an AI, "Sent" can come only when the answer is complete, or after ten seconds. That is repaired in the next larger version.
+- Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
+- If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like, and letters can get lost. That is being repaired for the next larger version.
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) for the slider with two handles and the French key.
+
+## 0.4.20
+
+Two presses that should have asked first, and three small things for other programs that use TerpPilot.
+
+### Fixed
+
+- **A wide button with many words asks first.** In windows that paint themselves, such as a remote desktop, "Permanently delete this project and all files" was taken for a box with text in it and pressed without a question.
+- **A "no" with a price is not pressed.** On a cookie notice, "Reject and subscribe for €3" or "Ablehnen und abonnieren" counted as the no, and so did "Allow essential and optional cookies". Only a no that says nothing else counts now. If there is none, TerpPilot says so and leaves the notice alone.
+- **Half an emoji in a window title** ended the connection to Claude Code and Codex until they were started again. Windows and many apps cut long names, and that can be in the middle of an emoji.
+- **Steps that another program pipes to `terppilot.py act -`** keep their umlauts. "Zürich" arrived as "ZÃ¼rich".
+- **The line that adds TerpPilot to Claude Code** did not work from a folder with both a curly apostrophe and a $ or ` in its name.
+
+### Known gaps
+
+- When a list is sorted anew between looking and pressing, and two rows share a word such as the city, a button like "Edit" can belong to the other row. Deleting, sending and paying show you the name first. That is being repaired.
+- Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
+- If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like, and letters can get lost. That is being repaired for the next larger version.
+
 ## 0.4.19
 
 Setup works on PCs with an ARM chip and on a new Windows, opening the settings no longer ends TerpPilot there, and other programs can begin on an empty desktop.

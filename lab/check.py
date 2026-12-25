@@ -26,6 +26,8 @@ TESTS = ["envelope_test.py", "soak_test.py net brain limit disk files sleep call
          "going_test.py", "picture_test.py", "marks_test.py", "docs_test.py", "chords_test.py words", "papers_test.py", "check_test.py", "release_test.py", "dictate_test.py", "styles_test.py", "rewrite_test.py", "planner_test.py", "likely_test.py", "bell_test.py", "programs_test.py", "redpen_test.py", "skills_test.py", "gaming_test.py", "handover_test.py", "panel_test.py"]
 STRICT = {"envelope", "waits", "rules", "asks", "ends", "injection", "doors", "privacy", "outside", "servers", "workers", "tongue", "skills"}            # who may do what, and what needs a yes: these get no second try
 TESTS.append("wake_test.py")
+TESTS.append("harms_test.py")
+TESTS.append("icsdeep_test.py"); TESTS.append("stepsdeep_test.py"); TESTS.append("whendeep_test.py"); TESTS.append("users_route_test.py"); TESTS.append("users_timers_test.py"); TESTS.append("users_dictate_test.py")
 TESTS.insert(9, "terminal_test.py"); STRICT.add("terminal")
 TESTS.insert(9, "mailweb_test.py words")
 TESTS.insert(9, "browsers_test.py"); STRICT.add("browsers")

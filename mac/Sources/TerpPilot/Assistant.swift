@@ -70,7 +70,7 @@ import TerpCore
     @ObservationIgnored private var fixing: Slips.Merged?        // what the job is stopped for
     @ObservationIgnored private var past: (goal: String, out: Pilot.Outcome, fix: Slips.Fix?, at: Date)?
     @ObservationIgnored private var mending: Slips.Fix?          // what the job now was told about the one before
-    @ObservationIgnored private var begun: (text: String, at: Date)?          // "Open", and then a pause
+    @ObservationIgnored private var beginning = Words.Beginning()
     @ObservationIgnored private var heard = ""
     @ObservationIgnored private var changedAt = Date()
     @ObservationIgnored private var tried = ""
@@ -282,13 +282,15 @@ import TerpCore
 
     /// `keep`: the numbers on the screen, for the next time the key is held down.
     func hangUp(keep: Bool = false) {
+        beginning.clear()
+        pilot.forgetOpenedApp()
         if open || opening { waker.before = ears.close() }
         if !keep, job != nil { sheet += 1 }                 // what should be written after this job is not any more: nobody knows where the cursor is then
         round += 1; pen = false; penDone = false; marked = nil; open = false; opening = false; dictating = false; muted = false; ears.muted = false; endAfter = false; settling = false; heard = ""; aiming = nil
         if !busy { phase = .asleep; put("") }
         pilot.stopRolling(); if !keep { pilot.dropChoice() }
     }
-    func mute() { muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(muted ? "Muted" : "Listening") }
+    func mute() { beginning.clear(); pilot.forgetOpenedApp(); muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(muted ? "Muted" : "Listening") }
 
     // MARK: "Hey Terp"
 
@@ -386,12 +388,12 @@ import TerpCore
         let t = heard
         heard = ""; tried = ""; ears.cut(ears.place)
         guard !t.isEmpty else { return }
-        said(t)
+        said(t, spoken: true)
     }
 
     /// A finished short command does not have to wait for the pause after it.
     private func early(_ t: String) {
-        guard job == nil else { return }
+        guard job == nil, !beginning.waiting(), pilot.onGrid(t) || tongue.stump(t) == nil else { return }
         if services.routine(for: t) != nil || Words.mode(tongue.command(t)) != nil || Words.voiceSpeed(tongue.command(t), current: prefs.voiceSpeed) != nil { return commit() }
         if helpers.asked(t) != nil { return }                       // no short command. The pause decides when it is all said
         begin(Slips.settled(t), quick: true)
@@ -409,16 +411,17 @@ import TerpCore
     }
 
     /// From a button: always a new request. It never answers an open question, and is never written down as dictation.
-    func request(_ t: String) { guard phase != .holding else { return }; dictating = false; said(t) }
+    func request(_ t: String) { guard phase != .holding else { return }; beginning.clear(); dictating = false; said(t) }
 
     /// Something was said or typed.
-    func said(_ raw: String) {
+    func said(_ raw: String, spoken: Bool = false) {
         var t = Words.mend(raw)
         guard !Words.clean(t).isEmpty else { return }          // a breath is sometimes written down as "."
         guard prefs.ready else { return show("home") }
         lastWord = Date()
         let known = tongue.command(t)                          // the English for it, if it is a short command in the user's language
         if phase == .holding {
+            beginning.clear()
             let yes = tongue.verdict(t, to: wants), own = job != nil && guest == nil          // a question for another program is not about what the user asked for
             if yes != true, own, let m = Slips.merged(t, into: doing) { asked = m.goal; fixing = m; instead = true; waiting = [Next(goal: m.goal)] + waiting.filter(\.alone); return reply(false) }          // "make that four": a no, and what is meant
             guard let yes else { return put(line, tongue == .en ? "Please say yes or no" : tongue.choice) }
@@ -431,6 +434,7 @@ import TerpCore
             return write(t)
         }
         if Words.isGoodbye(known) && open { voice.hush(); hangUp(); return }
+        if Words.mode(known) != nil { beginning.clear(); pilot.forgetOpenedApp() }
         if let speed = Words.voiceSpeed(known, current: prefs.voiceSpeed) {
             prefs.voiceSpeed = speed
             return tell("Okay, voice speed is now \(String(format: "%.2f", speed))x.")
@@ -443,15 +447,20 @@ import TerpCore
         case nil: break
         }
         if guest != nil, job != nil { endGuest() }          // the user comes first
-        if Slips.isDropped(t) { if !busy, job == nil { put("Okay") }; return }          // "open Notes, no, never mind"
+        if Slips.isDropped(t) { beginning.clear(); if !busy, job == nil { put("Okay") }; return }          // "open Notes, no, never mind"
         t = Slips.settled(t)                                // "open Notes, no, Mail"
         if corrected(t) { return }
+        if tongue == .en, !pilot.onGrid(t) {
+            guard let whole = beginning.take(t, listening: spoken && open && !endAfter) else {
+                if !busy { put(t, "Listening…") }
+                return
+            }
+            t = whole
+        } else { beginning.clear() }
         asked = t
         if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: t)); sub = "Next: \(t.cut(44))"; return }
         if let r = services.routine(for: t) { asked = ""; return run(r) }
-        let all = begun.flatMap { Date().timeIntervalSince($0.at) < 12 ? tongue.whole($0.text, t) : nil } ?? t
-        begun = tongue.stump(all) == nil || pilot.onGrid(all) ? nil : (all, Date())
-        asked = all; begin(all, quick: false)
+        begin(t, quick: false)
     }
 
     /// "No wait, make that four". What waits is changed where it stands, what runs is stopped, and what is done is done anew, by somebody who knows what is there already.
@@ -687,7 +696,7 @@ import TerpCore
 
     func stop() {
         for w in watches where w.presses { remove(w) }      // nothing is pressed after a "stop"
-        late += Turns.lost(waiting); waiting = []; begun = nil; instead = false; fixing = nil; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
+        late += Turns.lost(waiting); waiting = []; beginning.clear(); pilot.forgetOpenedApp(); instead = false; fixing = nil; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
         if pen { hangUp() }
         halting = job != nil; voice.hush(); pilot.stopRolling(); pilot.halt(); pilot.dropChoice()
         if phase == .holding { reply(false) }

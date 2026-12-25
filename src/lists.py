@@ -75,7 +75,8 @@ UNIT = (r"(?:bottles?|cans?|bags?|box(?:es)?|packs?|packets?|packages?|cartons?|
 # "2 inch nails" and "9 am standup" are no two or nine of something: that number belongs to the name. "3 meters of rope" is an amount
 SIZE = (r"(?! ?(?:inch(?:es)?|mm|cm|km|m(?! and\b)|(?:milli|centi|kilo)?met(?:er|re)s?|miles?|feet|foot|ft|yards?|by|gauge|grit|ply|mg|watts?|volts?|amps?|gb|tb|gigabytes?|terabytes?|percent|degrees?|"
         r"am|pm|a\.m|p\.m|o'?clock|minutes?|mins?|hours?|days?|weeks?|months?|years?)\b(?! of\b))")
-AMOUNT = rule(rf"(?P<n>half a dozen|a dozen|a couple(?: of)?|an?(?= {UNIT}\b)|(?:\d+(?:[.,]\d+)?|{'|'.join([*reflex.NUMBERS, *reflex.TENS])}){SIZE})(?:(?P<more> more)?(?: (?P<unit>{UNIT})(?: of)?(?= ))?|(?P<short>kg|g|l|ml|oz|lbs?)(?: of)?) (?P<thing>.+)")
+DOT = r"(?<!\b(?i:dr|mr|ms|st|mt))(?<!\b(?i:mrs))\."         # the end of a sentence, and not the one in "Dr. Pepper"
+AMOUNT = rule(rf"(?P<n>half a dozen|a dozen|a couple(?: of)?|an?(?= {UNIT}\b)|(?:\d{{1,3}}(?:,\d{{3}})+(?![.,]?\d)|\d+(?:[.,]\d+)?|{'|'.join([*reflex.NUMBERS, *reflex.TENS])}){SIZE})(?:(?P<more> more)?(?: (?P<unit>{UNIT})(?: of)?(?= ))?|(?P<short>kg|g|l|ml|oz|lbs?)(?: of)?) (?P<thing>.+)")
 WORTH = {"half a dozen": 6, "a dozen": 12, "a couple": 2, "a couple of": 2, "a": 1, "an": 1, **reflex.NUMBERS, **reflex.TENS}
 SECRET = "that looks like a password, a key or a card number, and I never keep those"
 
@@ -108,7 +109,7 @@ def amount(item):
     if not m:
         return None, "", False, item
     said = m["n"].casefold()
-    return WORTH.get(said) or float(said.replace(",", ".")), single((m["unit"] or m["short"] or "").casefold()), bool(m["more"]), m["thing"]
+    return WORTH.get(said) or float(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", said).replace(",", ".")), single((m["unit"] or m["short"] or "").casefold()), bool(m["more"]), m["thing"]
 
 
 def key(item):
@@ -158,9 +159,9 @@ def pieces(text, name):
     if name == NOTES:
         return [cap(text)]
     if shop:                                    # he paused, and it was written down as sentences: "Milk. Eggs."
-        text = re.sub(r"\.\s+[A-Z](?=[a-z])", lambda m: m[0].lower(), text)
+        text = re.sub(DOT + r"\s+[A-Z](?=[a-z])", lambda m: m[0].lower(), text)
     hold = TWO.sub(lambda m: re.sub(r"(?i) and ", "\0", m[0]), text)
-    gap = r"(?:\s*[,;]\s+(?:and (?:also |then )?|also |plus )?" + r"|\.\s+(?:and |also )*" * shop + r"|\s+(?:and(?: also| then)?|plus|as well as)\s+)"
+    gap = r"(?:\s*[,;]\s+(?:and (?:also |then )?|also |plus )?" + ("|" + DOT + r"\s+(?:and |also )*") * shop + r"|\s+(?:and(?: also| then)?|plus|as well as)\s+)"
     if not shop and DOER.match(hold):
         gap += rf"(?={DOER.pattern})"           # "call mom and dad, and pay the rent" are two things to do
     out = [clean(x.replace("\0", " and "), shop) for x in re.split(gap, hold, flags=re.I)]

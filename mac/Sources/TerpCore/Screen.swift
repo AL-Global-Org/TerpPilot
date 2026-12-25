@@ -174,6 +174,7 @@ public protocol Desktop: AnyObject {
     func has(_ app: String) -> Bool
     func isRunning(_ app: String) -> Bool
     func quit(_ app: String) throws
+    func quitOpened(_ target: Screen) throws
     /// Opening something can take a while. It is given up as soon as this says so.
     func until(_ stop: @escaping () -> Bool)
     /// The front window of an app, which is started if it has none.
@@ -183,6 +184,12 @@ public protocol Desktop: AnyObject {
 }
 public extension Desktop {
     func peek(_ number: Int) throws -> Screen { throw Trouble("I can only read the window in front here") }
+    func quitOpened(_ target: Screen) throws {
+        let name = Words.joined(target.app)
+        guard let now = current(), now.key == target.key, now.bundle == target.bundle,
+              !name.isEmpty, isRunning(name) else { throw Trouble("the app in front changed") }
+        try quit(name)
+    }
     func until(_ stop: @escaping () -> Bool) {}
     func window(of app: String) throws -> Screen { try open(app) }
     func whole(_ number: Int) throws -> Screen { throw Trouble("I can only see windows here") }

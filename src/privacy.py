@@ -36,6 +36,7 @@ FILES = [("calls", "call logs", True), ("agents.jsonl", "what other programs did
          ("window", "the same, without Electron", False), ("windows.json", "how your Windows settings were before I changed them", False), ("addons", "add-ons he put there", False)]
 FILES.append(("games.key", "the key with which your games tell me your numbers", True))
 FILES.append(("trouble.txt", "what went wrong in the window of the bar", True))
+FILES.append(("weather.json", "your town, for the weather", True))
 
 # ---- secrets --------------------------------------------------------------
 BOX = re.compile(r"(?i)pass ?(?:word|code|phrase)|\bpin\b|\bcv[vc]2?\b|security code|card (?:number|no)|\botp\b|one[- ]time|verification code|(?:2fa|two[- ]factor|authenticat\w+|auth) code|"
@@ -218,7 +219,8 @@ CLOSED = "it is private: he asked for {} to be left alone"
 def cut(path, stays):
     """Rewrite a file with only the lines that stay. Gives how many went."""
     try:
-        lines = path.read_text("utf-8", "replace").splitlines(True)
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()               # not splitlines: that also cuts at U+2028 and U+0085, which stand in JSON as they are, and half a line has no time of its own and would go
     except FileNotFoundError:
         return 0
     left = [x for x in lines if stays(x)]
