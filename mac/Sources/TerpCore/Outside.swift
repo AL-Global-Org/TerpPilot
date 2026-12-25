@@ -248,11 +248,11 @@ public struct Caller: Equatable, Sendable {
     private static let windows: Set<String> = ["Terminal", "iTerm", "iTerm2", "Ghostty", "kitty", "WezTerm", "Alacritty", "Warp", "tmux", "screen", "launchd"]          // somebody typed it there: nobody in particular
     private static let number = Rule(#"v?\d[\w.+-]*"#), taken = Rule(#"\b(?:terp|terppilot|terp ?pilot|user|you|me|owner|macos|apple|system)\b"#, .caseInsensitive)
 
-    /// `paths`: the file of the process at the other end, of the one that started it, and so on. `own`: Terp's, which only passes on.
+    /// `paths`: the file of the process at the other end, of the one that started it, and so on. `own`: Terp's, which only passes on, also where macOS runs it from another folder.
     /// `line`: which connection this is. A program that cannot be told from others is let in only for that one.
     public static func behind(_ paths: [String], own: String, line: Int) -> Caller {
         let last = { (p: String) in p.components(separatedBy: "/").last ?? p }
-        guard let p = paths.first(where: { !$0.isEmpty && $0 != own && !shells.contains(last($0)) }), !windows.contains(last(p)) else { return Caller(key: "line \(line)", name: "A program", path: "") }
+        guard let p = paths.first(where: { !$0.isEmpty && last($0) != last(own) && !shells.contains(last($0)) }), !windows.contains(last(p)) else { return Caller(key: "line \(line)", name: "A program", path: "") }
         let n = called(p), any = runners.full(last(p)) != nil
         return Caller(key: any ? "line \(line) \(p)" : p, name: taken.has(n) || n.isEmpty ? "A program" : n, path: p)
     }

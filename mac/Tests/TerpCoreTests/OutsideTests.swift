@@ -112,6 +112,7 @@ private func refused(_ h: Outside.Heard) -> Bool { (said(h)["result"] as? [Strin
         let c = who([own, "/bin/zsh", "/Users/a/.local/share/claude/versions/2.1.4", "/bin/zsh"])
         #expect(c.name == "claude" && c == who([own, "/Users/a/.local/share/claude/versions/2.1.4"], 2))
         #expect(who([own, "/Applications/Cursor.app/Contents/MacOS/Cursor"]).name == "Cursor")
+        #expect(who(["/private/var/x/TerpPilot.app/Contents/MacOS/TerpPilot", "/usr/local/bin/node"], 1).key != who(["/private/var/x/TerpPilot.app/Contents/MacOS/TerpPilot", "/usr/local/bin/node"], 2).key)
         #expect(who([own, "/opt/homebrew/bin/codex"]).name == "codex")
     }
     /// Whoever runs anybody's code, or cannot be told, is let in only for this one connection.

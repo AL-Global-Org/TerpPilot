@@ -123,7 +123,7 @@ enum OutsideBridge {
         signal(SIGPIPE, SIG_IGN)
         let state = State(), path = OutsideServer.place(Store().folder), out = NSLock()
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        func say(_ t: String) { out.withLock { _ = OutsideSocket.write(STDOUT_FILENO, Data((t + "\n").utf8)) } }
+        @Sendable func say(_ t: String) { out.withLock { _ = OutsideSocket.write(STDOUT_FILENO, Data((t + "\n").utf8)) } }
         /// The running app, if it lets anybody in.
         func reach() -> Int32? {
             if let fd = state.lock.withLock({ state.fd >= 0 ? state.fd : nil }) { return fd }
