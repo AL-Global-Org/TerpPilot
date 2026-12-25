@@ -193,7 +193,7 @@ import TerpCore
         if prefs.outside != old.outside { openGate() }
         if prefs.language != old.language { hangUp(); speakIn(prefs.language) }          // the ears open again in the new one
     }
-    private func speakIn(_ t: Tongue) { ears.tongue = t; pilot.tongue = t; Task.detached(priority: .utility) { t.warm() } }
+    private func speakIn(_ t: Tongue) { ears.tongue = t; waker.tongue = t; pilot.tongue = t; Task.detached(priority: .utility) { t.warm() } }
     private func refresh() {
         alarms = services.alarms; notes = services.notes; routines = services.routines
         guard privates != services.closed.all else { return }
@@ -272,7 +272,7 @@ import TerpCore
 
     /// `keep`: the numbers on the screen, for the next time the key is held down.
     func hangUp(keep: Bool = false) {
-        if open || opening { ears.close() }
+        if open || opening { waker.before = ears.close() }
         if !keep, job != nil { sheet += 1 }                 // what should be written after this job is not any more: nobody knows where the cursor is then
         round += 1; pen = false; penDone = false; marked = nil; open = false; opening = false; dictating = false; muted = false; ears.muted = false; endAfter = false; settling = false; heard = ""; aiming = nil
         if !busy { phase = .asleep; put("") }
@@ -287,16 +287,17 @@ import TerpCore
         case .none, .forget: break
         case .woke(let t): if !busy { failed = false; took = ""; line = t.isEmpty ? "Yes?" : t; sub = ""; yours = !t.isEmpty; shownAt = Date() }
         case .waits: NSSound(named: "Tink")?.play()
-        case .gaveUp: if !busy { put("") }
+        case .gaveUp: if !busy, !speaking { put("") }          // not what is being read out
         case .request(let t): obey(Words.mend(t))
         }
     }
     /// The words count as if they were typed, so they are never a yes. Then the microphone opens for "stop" and for answers, and closes when the job is over.
     private func obey(_ t: String) {
-        if Words.isStop(t) { return stop() }
+        if tongue.isStop(t) { return stop() }
+        let known = tongue.command(t)
         if phase == .holding { call(); endAfter = true; woken = true; return put(line, "Say yes or no") }
-        if Words.isGoodbye(t) || Words.verdict(t) != nil { return busy ? () : put("") }
-        if Words.mode(t) == .dictate {
+        if Words.isGoodbye(known) || tongue.verdict(t) != nil { return busy ? () : put("") }
+        if Words.mode(known) == .dictate {
             call()
             let mine = round
             Task { while self.opening && mine == self.round { try? await Task.sleep(for: .milliseconds(50)) }; if mine == self.round, self.open { self.request(t) } }

@@ -10,6 +10,12 @@ import TerpCore
     private let sieve = WakeSieve(), ears: Ears
     private var turn = WakeTurn(), on = false, quiet = false, round = 0, again = Date.distantPast, asked = Date.distantPast
 
+    /// What the user speaks, so that the request behind the phrase is written down in it.
+    var tongue: Tongue { get { ears.tongue } set { if newValue != ears.tongue { ears.tongue = newValue; close() } } }          // it opens again by itself
+    /// Other ears that are still closing. The microphone is open for one of the two only.
+    var before: Task<Void, Never>?
+    private var closing: Task<Void, Never>?
+
     init() {
         ears = Ears(sieve: sieve)
         ears.heard = { [weak self] t, age in Task { @MainActor in if let self, self.on, !self.quiet, age == self.ears.age { self.got(self.turn.heard(t, at: Self.now)) } } }
@@ -38,7 +44,7 @@ import TerpCore
     private func open() {
         on = true; round += 1; quiet = false; ears.muted = false; turn = WakeTurn(); sieve.rest()
         ears.expect([Wake.phrase])
-        let mine = round, start = ears.open()
+        let mine = round, start = ears.open(after: before)
         Task {
             let got = await start.value
             guard mine == self.round else { return }
@@ -46,12 +52,13 @@ import TerpCore
         }
     }
     @discardableResult func close() -> Task<Void, Never>? {
-        guard on else { return nil }
+        guard on else { return closing }
         on = false; round += 1
         let was = turn.called
         turn = WakeTurn(); sieve.rest(); changed(false)
         if was { news(.gaveUp) }
-        return ears.close()
+        closing = ears.close()
+        return closing
     }
     private func forget() { if turn.called { news(.gaveUp) }; turn = WakeTurn(); sieve.rest(); ears.cut(tell: false) }
 
