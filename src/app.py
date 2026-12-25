@@ -85,6 +85,7 @@ import when
 import words
 from host import ADDONS, Host
 from stage import film, shell
+import terppilot
 from desktop import Desktop
 from ears import Ears
 from likely import Around
@@ -950,6 +951,12 @@ class Session:
         except RuntimeError as e:
             self.log("note", text=str(e))
 
+    quiet_till = None                   # when "be quiet for ten minutes" is over. Nothing: until he says so
+
+    def talk_again(self, till):
+        if self.mode == "hush" and self.quiet_till == till:     # he has not asked for something else since. While he dictates it stays as it is: see dictated()
+            self.set_mode("", "Talking again")
+
     def moded(self, text, source):
         """Words that change how it listens, or that belong to the mode it is in. True when they are dealt with."""
         ask = words.mode(text)
@@ -973,12 +980,20 @@ class Session:
             return True
         if ask == "hold" and (self.active or self.pending or self.terppilot.roll.on or held.on()):
             return False                    # "hold on" while it works means stop
-        if ask in ("hush", "hold", "dictate") and ask != self.mode:
+        for_ = reflex.quiet_for(text) if ask == "hush" else None
+        if ask in ("hush", "hold", "dictate") and (ask != self.mode or for_):
             why = ask == "dictate" and (self.no_ears() or self.dictate())
             if why:
                 self.speak(tongue.say(why) + ".")
                 return True
-            self.set_mode(ask, dict(hush="Quiet. Still working", hold="On hold. Say \"I'm back\"", dictate="Dictating. Say \"done\" to end")[ask])
+            line = for_ and for_ <= 86400 and time.strftime("Quiet until %I:%M %p" if tongue.code == "en" else "Quiet until %H:%M", time.localtime(time.time() + for_)).replace(" 0", " ")
+            self.set_mode(ask, line or dict(hush="Quiet. Still working", hold="On hold. Say \"I'm back\"", dictate="Dictating. Say \"done\" to end")[ask])
+            if ask == "hush":
+                self.quiet_till = for_ and time.time() + for_
+            if for_:
+                t = threading.Timer(for_, self.talk_again, (self.quiet_till,))
+                t.daemon = True
+                t.start()
             if ask == "dictate" and (rest := words.behind(text)):       # "type what I say: dear Anna ..."
                 self.dictation.add(rest)
             return True
@@ -1016,7 +1031,8 @@ class Session:
         """It is over."""
         if self.dictation.on:                   # that was the one before: he holds the key again already, so the microphone stays open
             return self.dictation.tell(line or "Listening", sub)
-        self.set_mode(self.before_it, line, sub)
+        over = self.before_it == "hush" and self.quiet_till and time.time() >= self.quiet_till
+        self.set_mode("" if over else self.before_it, line, sub)
 
     def key_held(self, down):
         """The key for dictation, from any app. Held: what he says is typed when he lets go. Only tapped: it goes on until the next tap."""
@@ -2061,7 +2077,17 @@ class Session:
         yes = words.verdict(text)
         if yes is None and p.get("no") and re.fullmatch(re.escape(" ".join(words.clean(p["no"]))) + "(?: it| them)?", " ".join(words.clean(text))):
             yes = False                         # he read the other button aloud: "keep it", "stay signed in"
-        return yes
+        return None if yes and self.beyond(p, text) else yes
+
+    def beyond(self, p, text):
+        """Is that a yes to something else than what was asked? "Delete it" to "Should I press Send?" wants the text gone, and "delete this one" is not all the 9 on the list."""
+        card, what = p.get("card") or {}, p.get("what") or ""
+        if card.get("many") and re.search(r"\bone\b", " ".join(words.clean(text))) and not what.endswith((" this one", " this row")):
+            return True
+        label = re.sub(r"^(?:Press|Answer) |[\"\u201c\u201d]", "", re.split(r': "|(?<=\w) "', what.replace('Press "', "Press ", 1))[0])         # not what is written in the message
+        asked, said = {card.get("does"), effects.DOES.get(effects.effect(label))}, effects.effect(text)
+        drops, sends = effects.DOES["delete"], {effects.DOES["send"], effects.DOES["post"]}
+        return said == "delete" and bool(sends & asked) and drops not in asked or said in ("send", "post") and drops in asked and not sends & asked
 
     def by_hand(self, p):
         """Somebody in a video or a call can be heard, so a spoken yes may be theirs. A no counts whoever says it."""
@@ -3256,7 +3282,7 @@ class Server:
         beats = asyncio.create_task(self.beat(ws)) if role == "shell" else None         # kept in a name, or it might be cleared away while it runs
         if role == "panel":
             hears = await asyncio.get_running_loop().run_in_executor(None, self.other_ears)       # the first look loads the speech library, and that takes seconds
-            await ws.send_json(dict(t="settings", **self.settings, tongues=tongue.choices(), wrong=tongue.WRONG, ears=hears, client=str(HERE / "terppilot.py")))
+            await ws.send_json(dict(t="settings", **self.settings, tongues=tongue.choices(), wrong=tongue.WRONG, ears=hears, connect=terppilot.connect()))
             for m in list(self.latest.values()):
                 await ws.send_json(m)
         async for m in ws:

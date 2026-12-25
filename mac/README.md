@@ -83,10 +83,23 @@ You rarely need the window. A small bubble floats over whatever you are doing. D
 
 ## Install
 
-There is no ready-made download yet, so you build it yourself. You need:
+You need a Mac with Apple silicon and **macOS 26** or later.
 
-- a Mac with Apple silicon and **macOS 26** or later
-- **Xcode 26** or later
+1. Download the DMG from [TerpPilot for Mac 0.1.1](https://github.com/OnlyTerp/TerpPilot/releases/tag/mac-v0.1.1), open it and drag TerpPilot to Applications.
+2. Open TerpPilot. macOS blocks it the first time, because the app is not notarized by Apple.
+3. Go to **System Settings → Privacy & Security**, scroll down to TerpPilot and click **Open Anyway**.
+
+The first start walks you through three things:
+
+1. **Accessibility**, so that Terp can read and press the buttons in your windows. macOS 27 calls it **Device Control and Data Access**, and from 27.3 on **System & App Protection Override**. There you add TerpPilot yourself with the plus button, see the [manual](docs/MANUAL.md#start).
+2. **Microphone**, open only while you talk to it, unless you switch on "Hey Terp".
+3. **A brain.** Apple's model needs no account. You can change this at any time in Settings.
+
+Then press **⌃⌥L** and say "open Calculator".
+
+### Build it yourself
+
+This needs **Xcode 26** or later.
 
 ```bash
 git clone https://github.com/OnlyTerp/TerpPilot.git
@@ -95,15 +108,7 @@ cd TerpPilot/mac
 open /Applications/TerpPilot.app
 ```
 
-The first start walks you through three things:
-
-1. **Accessibility**, so that Terp can read and press the buttons in your windows.
-2. **Microphone**, open only while you talk to it, unless you switch on "Hey Terp".
-3. **A brain.** Apple's model needs no account. You can change this at any time in Settings.
-
-Then press **⌃⌥L** and say "open Calculator".
-
-**After you build it again,** macOS sees a new app and drops the permissions. Quit Terp, open it, press **Allow** and switch it on in the list once more. Terp removes its old entry by itself. If it still shows
+**After you install a new version or build it again,** macOS sees a new app and drops the permissions. Quit Terp, open it, press **Allow** and switch it on in the list once more. Terp removes its old entry by itself. If it still shows
 **Allow**, remove TerpPilot from the list with the minus button and add it again. Signing with your own certificate avoids all this; see the [manual](docs/MANUAL.md#start).
 
 ## What you can say
@@ -229,7 +234,7 @@ One thing to know: a model of your own, in your own network and without a key, g
 
 - Questions, settings and most phrases are in English. Everyday commands also work in German, Spanish, French, Portuguese and Italian.
 - Apps that draw everything themselves, such as many games, need pictures switched on and a brain that can see them.
-- The app is not notarized, so a copy you give to somebody else is blocked by Gatekeeper on their Mac.
+- The app is not notarized, so macOS blocks a downloaded copy until you click [Open Anyway](#install).
 - Timers, alarms and plans work only while the Mac is awake and Terp is open.
 
 ## Work on it

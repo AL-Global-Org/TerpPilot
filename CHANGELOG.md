@@ -2,6 +2,56 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.19
+
+Setup works on PCs with an ARM chip and on a new Windows, opening the settings no longer ends TerpPilot there, and other programs can begin on an empty desktop.
+
+### Fixed
+
+- **Opening the settings ended TerpPilot on ARM PCs.** To list Windows' voices it let one of them say a letter, and Windows' oldest one crashes on such a PC when an Intel program uses it. The settings read the list now, no voice speaks for it, and on ARM PCs that voice is left out.
+- **Setup on ARM PCs** got the Python for ARM and then did not take it, because not all packages are made for it. It gets the one for Intel and AMD now, which runs there too.
+- **Setup for typing only** did not install Microsoft's Visual C++ runtime where it was missing, and then ended with an error. It installs it now, as it does with a voice.
+- **"Press Ctrl+Alt+L and talk"** was the last line of setup with the voice off as well. Then it says now: press Ctrl+Alt+K and type.
+- **A script that ran `start.cmd` and read its output** waited until TerpPilot was closed. It goes on at once now.
+- **The line that adds TerpPilot to Claude Code** named any Python, and most lack the packages for it. The settings and `python src/terppilot.py --help` give it with TerpPilot's own Python and the whole paths. That also works for a folder with a `$` or with letters of another alphabet in its name. If you added it before and it does not start, remove it and add it again with the new line. Started with another Python, it says that and shows the line.
+- **`act open Notepad` from another program** failed when no window was open, or all were minimized. It opens the app now. A step that needs a window still says that there is none.
+
+### Known gaps
+
+- On ARM PCs, setup, the health check, Windows' voices and typing into Notepad are tried on a Windows 11 for ARM without anybody at it. The microphone, a call and a local model have not been tried there.
+- Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
+- If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like, and letters can get lost. That is being repaired for the next larger version.
+
+### Thanks
+
+- [coygeek](https://github.com/coygeek) for seven reports from a new Windows on ARM, each with the cause.
+
+## 0.4.18
+
+One press of enter counts once, what is yours is no longer looked for on websites, and quiet for ten minutes is ten minutes.
+
+### New
+
+- **"Be quiet for ten minutes" ends by itself.** Before, TerpPilot was quiet until you told it to talk again, however long you had said. The bar shows until when. It works in all six languages. Try this: "Be quiet for ten minutes."
+
+### Fixed
+
+- **"Search my files for the lease" is no longer typed into a website.** With a page open that has a search box, such as YouTube or X, your words went into that box, "my files for the lease" and all. What is yours, your files, mails, notes, a chat or a program on this PC, is now looked for there. And "search the web for ..." searches the web, not the site you are on.
+- **One press of enter counted twice in a browser.** A page got the letter of the key a second time, so a form could be sent twice, a button pressed twice, and a box ticked and unticked again. The same happened with space, and with a key that is held down.
+- **Half a sentence is no yes.** "Yes, and ...", "yeah, right" and "yes, delete one" counted as leave for what it had just asked you, such as sending or deleting. It asks again now. "Delete it" is no answer to a question about sending any more, and a long "Nooo" is a no.
+- **"Be quiet when I'm in a game"** made it quiet at once, and for good. When, if and after are for later now.
+- **"Go to the tab with my mail" when no mail is open.** TerpPilot looked into every tab and stopped at the first page that has a box for an e-mail address. Now it says that none of your tabs is your mail.
+- **Moving a read-only file to another drive** copied it and then ended with an error, because Windows does not remove a file with that mark. It moves now, as it does in Explorer. If the old file is in use, you hear that the copy is there and the old one still is, too.
+
+### Known gaps
+
+- Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
+- If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like, and letters can get lost. That is being repaired for the next larger version.
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) for finding out why one press of enter counted twice, with a test that shows it.
+
 ## 0.4.17
 
 Presses in small tools made with Python no longer get lost, a form is never sent with the choice of the row before, two videos no longer play at once, and TerpPilot sees when what you asked for was open already.

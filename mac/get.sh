@@ -116,11 +116,13 @@ main() {
     2. Open System Settings, Privacy & Security, and scroll down to Security.
     3. Next to TerpPilot, click Open Anyway, and confirm it.
   You do this once for each version. Do not switch Gatekeeper off for it. If you would rather not, build it yourself:
-  https://github.com/$repo/tree/main/mac#install
+  https://github.com/$repo/tree/main/mac#build-it-yourself
 TEXT
   fi
-  # macOS 27.3 split the page for apps that press buttons. HandsPane.swift says the same in the app.
-  local pane="Accessibility"; if [[ "$(printf '27.3\n%s\n' "$os" | sort -V | head -n 1)" == "27.3" ]]; then pane="System & App Protection Override"; fi
+  # macOS has renamed the page for apps that press buttons twice. HandsPane.swift says the same in the app.
+  local pane="Accessibility"
+  from() { [[ "$(printf '%s\n%s\n' "$1" "$os" | sort -V | head -n 1)" == "$1" ]]; }
+  if from 27.3; then pane="System & App Protection Override"; elif from 27; then pane="Device Control and Data Access"; fi
   if [[ -n "$had" ]]; then say "If it cannot press buttons any more, switch TerpPilot off and on again in System Settings, Privacy & Security, $pane."; fi
   say "Then press Control-Option-L and say: open Calculator"
   # macOS may run a marked app from a hidden copy until somebody has moved it in the Finder.
