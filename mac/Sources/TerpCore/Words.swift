@@ -48,7 +48,7 @@ public enum Words {
     private static let doubts = Rule(#"^(?:(?:wait|uh|um|oh|hey) )*(?:are |is |will |did |do )?(?:you|it|that) (?:really )?(?:sure|right|correct)\b"#)
     private static let deeds: [Set<String>] = [["send", "post", "share", "publish", "submit", "reply"], ["delete", "remove", "erase", "trash", "discard", "clear", "empty"], ["buy", "pay", "order", "purchase"]]
     /// "Send it" is no yes to a question about deleting.
-    private static func fits(_ said: [String], _ question: String) -> Bool {
+    static func fits(_ said: [String], _ question: String) -> Bool {
         let about = Set(clean(question.contains("in the dialog") ? question : String(question.prefix { $0 != ":" && $0 != "“" })))          // not what stands in the message itself
         return deeds.allSatisfy { $0.isDisjoint(with: said) || !$0.isDisjoint(with: about) }
     }

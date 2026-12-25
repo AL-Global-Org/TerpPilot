@@ -41,6 +41,7 @@ struct Preferences: Codable, Equatable {
     var brain = BrainKind.apple
     var chatgptModel = "", claudeModel = "claude-sonnet-5-6", thinkerModel = "claude-opus-5-6", geminiModel = "gemini-4-hydrogen-low", geminiThinker = "gemini-4-neon-medium", serverAddress = "http://127.0.0.1:11434/v1", serverModel = "", serverSees = false, serverThinks = false
     var speaks = true, voice = ""
+    var language = Tongue.en            // what the user speaks, and what the brains answer in
     var shortcut = 0
     var bar = false                     // stays on screen while Terp is asleep
     var spot: Spot?                     // where the user dragged it
@@ -54,7 +55,7 @@ struct Preferences: Codable, Equatable {
         let c = try d.container(keyedBy: CodingKeys.self)
         func get<T: Decodable>(_ k: CodingKeys, _ v: inout T) { if let x = try? c.decode(T.self, forKey: k) { v = x } }
         get(.ready, &ready); get(.brain, &brain); get(.chatgptModel, &chatgptModel); get(.claudeModel, &claudeModel); get(.thinkerModel, &thinkerModel); get(.geminiModel, &geminiModel); get(.geminiThinker, &geminiThinker); get(.serverAddress, &serverAddress); get(.serverModel, &serverModel); get(.serverSees, &serverSees); get(.serverThinks, &serverThinks)
-        get(.speaks, &speaks); get(.voice, &voice); get(.shortcut, &shortcut); get(.bar, &bar); get(.spot, &spot); get(.pointer, &pointer); get(.recorded, &recorded); get(.pictures, &pictures); get(.outside, &outside)
+        get(.speaks, &speaks); get(.voice, &voice); get(.language, &language); get(.shortcut, &shortcut); get(.bar, &bar); get(.spot, &spot); get(.pointer, &pointer); get(.recorded, &recorded); get(.pictures, &pictures); get(.outside, &outside)
     }
 }
 
@@ -111,18 +112,21 @@ final class Shortcut {
     private var queued: [ObjectIdentifier] = [], last = Date.distantPast
     override init() { super.init(); mouth.delegate = self }
 
-    static var all: [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.identifier.contains("eloquence") }
+    static func all(_ t: Tongue) -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter { t.fits($0.language) && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.identifier.contains("eloquence") }
             .sorted { ($0.quality.rawValue, $1.name) > ($1.quality.rawValue, $0.name) }
     }
-    static func best(_ id: String) -> AVSpeechSynthesisVoice? {
-        AVSpeechSynthesisVoice(identifier: id) ?? all.first { $0.quality != .default } ?? AVSpeechSynthesisVoice(language: "en-US")
+    /// The chosen one, if it speaks that language.
+    static func best(_ id: String, _ t: Tongue) -> AVSpeechSynthesisVoice? {
+        if let v = AVSpeechSynthesisVoice(identifier: id), t.fits(v.language) { return v }
+        let better = all(t).first { $0.quality != .default }
+        return better ?? AVSpeechSynthesisVoice(language: t.region.replacingOccurrences(of: "_", with: "-"))
     }
     private static let marks = Rule(#"[*_`#]+"#), links = Rule(#"https?://\S+"#)
     /// Several in a row are spoken one after the other.
-    func say(_ text: String, voice: String) {
+    func say(_ text: String, voice: String, _ t: Tongue) {
         let u = AVSpeechUtterance(string: Self.marks.replace(Self.links.replace(text, "a link"), ""))
-        u.voice = Self.best(voice); u.rate = 0.52; u.postUtteranceDelay = 0
+        u.voice = Self.best(voice, t); u.rate = 0.52; u.postUtteranceDelay = 0
         guard !u.speechString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let id = ObjectIdentifier(u), long = 12 + Double(u.speechString.count) * 0.13
         said[id] = u; queued.append(id)
