@@ -46,6 +46,8 @@ public final class Pilot: @unchecked Sendable {
         public var undo = false
         /// What the user said yes to in it, and in the request that it corrects.
         public var granted: [String] = []
+        /// What the history and the talk keep instead of `say`, if that was private.
+        public var kept: String? = nil
     }
 
     public let desktop: Desktop
@@ -129,7 +131,7 @@ public final class Pilot: @unchecked Sendable {
     private var fix: Slips.Fix?, granted: [String] = []     // this job corrects another one, and what was said yes to in both
     private var held = false                                // this job has asked for a yes
     private var last: Press?                                // what was pressed last, and the window before it
-    private var told: [String] = [], served = 0, usedModel = false
+    private var told: [String] = [], hushed: [String] = [], served = 0, usedModel = false
     private var after: (goal: String?, used: Watch?)?       // what the user wants once that has happened, for a brain that says how to see it
     private var heard = ""                              // everything that came back in this job
     /// What a brain was told besides the window. None of it may leave in a web address unasked.
@@ -144,7 +146,7 @@ public final class Pilot: @unchecked Sendable {
     private var firstLook: [Int: Seen] = [:], shownIDs: Set<Int> = [], shownAs: [Int: String] = [:]          // and the controls the brain was shown last
 
     private func finish(_ status: Status, _ say: String, aloud: Bool = true) -> Outcome {
-        Outcome(status: status, say: say, steps: steps, ms: Int(1000 * (Date().timeIntervalSince(started) - waited)), usedModel: usedModel, aloud: aloud && !say.isEmpty, undo: lock.withLock { past.last?.job == job }, granted: granted)
+        Outcome(status: status, say: say, steps: steps, ms: Int(1000 * (Date().timeIntervalSince(started) - waited)), usedModel: usedModel, aloud: aloud && !say.isEmpty, undo: lock.withLock { past.last?.job == job }, granted: granted, kept: hushed.isEmpty ? nil : hushed.joined(separator: ". ") + ".")
     }
 
     /// Carry out one goal. With `quick`, only what needs no model is done; otherwise nothing happens and nothing is returned.
@@ -156,7 +158,7 @@ public final class Pilot: @unchecked Sendable {
         lock.withLock { if !more { job += 1 } }
         self.fix = fix; granted = fix?.granted ?? []
         if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false, granted: granted) }
-        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(tongue.command(goal)) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; self.guest = guest; words = guest ? "" : goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false; after = nil; tallies = []; bulked = []
+        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(tongue.command(goal)) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; self.guest = guest; words = guest ? "" : goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; hushed = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false; after = nil; tallies = []; bulked = []
         screen = desktop.current(); spoken = goal
         if let marked { return await rewrite(goal, marked) }
         var already: [String] = []
@@ -1177,6 +1179,8 @@ public final class Pilot: @unchecked Sendable {
     private var aged = false                // something was pressed since the last look
     private var past: [(job: Int, back: () throws -> Void)] = [], job = 0, sealed: String?
     private func seal(_ what: String) { lock.withLock { past = []; sealed = what } }
+    /// What was kept is deleted, so "undo" must not bring it back.
+    public func dropPast() { seal("what was deleted") }
     public func keep(_ back: @escaping () throws -> Void) { lock.withLock { past.append((job, back)); sealed = nil; if past.count > 60 { past.removeFirst() } } }
 
     private func serve(_ step: Step) async throws {
@@ -1204,7 +1208,7 @@ public final class Pilot: @unchecked Sendable {
             }
             guard let services else { throw Trouble("\(step.act) is not available here") }
             let back = try services.serve(step, screen)
-            if !back.isEmpty { told.append(String(back.prefix(4000))); heard += " " + back }
+            if !back.isEmpty { told.append(String(back.prefix(4000))); heard += " " + back; if Knacks.of(step.act)?.quiet(step) == true { hushed.append(step.told(nil)) } }
         }
         let line = step.told(nil)
         steps.append(line); ran.append(step); served += 1

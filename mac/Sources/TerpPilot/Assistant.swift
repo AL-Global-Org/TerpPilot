@@ -123,6 +123,10 @@ import TerpCore
         helpers.finished = { [weak self] words in Task { @MainActor in self?.announce(words) } }
         services.stopped = { [weak pilot] in pilot?.halted ?? true }
         services.keep = { [weak pilot] in pilot?.keep($0) }
+        services.erased = { [weak self, weak pilot] since in
+            if since == nil { pilot?.dropPast() }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.forgot(since) } }          // before the job counts as over, and is written down
+        }
         services.changed = { [weak self] in Task { @MainActor in self?.refresh() } }
         pilot.emit = { [weak self] e in DispatchQueue.main.async { MainActor.assumeIsolated { self?.on(e) } } }          // in this order, and all of them before the job counts as over
         pilot.approve = { [weak self] what in await self?.ask(what) ?? false }
@@ -630,8 +634,9 @@ import TerpCore
         let words = o.say.isEmpty ? o.status == .stopped ? "Stopped" : o.steps.last ?? "Done" : o.say
         failed = o.status == .error
         line = words; sub = ""; yours = false; shownAt = Date(); undoable = o.undo && o.status != .stopped; undoAt = Date(); streamed = ""
-        talk += ["user: \(goal)", "assistant: \(words)"]; talk = talk.suffix(12)
-        history.insert(Record(goal: goal, say: words, status: o.status, steps: o.steps, ms: o.ms, usedModel: o.usedModel, app: app), at: 0)
+        let kept = o.kept ?? words                        // what was read from the clipboard or a document is shown, and not written down
+        talk += ["user: \(goal)", "assistant: \(kept)"]; talk = talk.suffix(12)
+        history.insert(Record(goal: goal, say: kept, status: o.status, steps: o.steps, ms: o.ms, usedModel: o.usedModel, app: app), at: 0)
         if history.count > 500 { history.removeLast(history.count - 500) }
         store.save("history", history)
         overlay.rest()
@@ -857,6 +862,11 @@ import TerpCore
     func remove(_ a: Alarm) { services.remove(alarm: a.id) }
     func keep(_ r: Routine) { services.put(r) }
     func run(_ r: Routine) { guard !busy, job == nil else { return }; if waiting.isEmpty { voice.hush(); put(r.name.capital) }; waiting += steps(of: r); next() }          // after what is still to be done
+    /// The files are changed already. This is what the app still has of it.
+    private func forgot(_ since: Date?) {
+        history = store.load("history", []); talk = []; written = [:]; stale = true; renewIfStale()
+        helpers.forget(since: since)
+    }
     func clearHistory() { history = []; talk = []; brains.reset(); store.save("history", history) }
     func renew() { brains.reset() }
     /// TerpPilot ends, and whatever it started with it.

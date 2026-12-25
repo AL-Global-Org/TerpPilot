@@ -158,6 +158,7 @@ struct ListsKnack: Knack {
     }
 
     /// What is on a list stays out of the history.
+    func quiet(_ step: Step) -> Bool { step.act == "pin" ? step.string("note") == nil && !Pins.isOff(step) : (step.string("act") ?? "read") == "read" }
     func told(_ step: Step) -> String {
         if step.act == "pin" { return Pins.isOff(step) ? "Took a note away" : step.string("note") == nil ? "Looked at the notes" : "Kept a note" }
         switch step.string("act") ?? "read" {

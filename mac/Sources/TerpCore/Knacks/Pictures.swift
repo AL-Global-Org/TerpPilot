@@ -15,6 +15,7 @@ struct PicturesKnack: Knack {
         guard ["read", "copy"].contains(Self.act(step)), !Self.reads.has(Words.joined(spoken)) else { return nil }
         return Self.act(step) == "copy" ? "Read the words in the pictures that are selected in the Finder, and put them on the clipboard" : "Read the words in the pictures that are selected in the Finder, and give them to the model"
     }
+    func quiet(_ step: Step) -> Bool { Self.act(step) == "read" }
     func told(_ step: Step) -> String {
         ["small": "Made smaller copies", "jpeg": "Made JPEGs", "png": "Made PNGs", "pdf": "Made a PDF", "turn": "Turned copies", "place": "Took the location out", "pages": "Counted the pages", "read": "Read the picture", "copy": "Copied the words"][Self.act(step)] ?? "Looked at the pictures"
     }

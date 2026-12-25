@@ -19,6 +19,7 @@ struct PapersKnack: Knack {
         if !want.isEmpty, Self.speaks(of: spoken), shared > 0, shared >= 2 * (want.count - shared) { return nil }
         return "Look through your documents for “\(want.joined(separator: " ").cut(120))” and give what is found to the model"
     }
+    func quiet(_ step: Step) -> Bool { true }
     func told(_ step: Step) -> String { "Looked in your documents" }
 
     func serve(_ step: Step, _ m: Moment) throws -> String {

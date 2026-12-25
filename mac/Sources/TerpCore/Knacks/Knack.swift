@@ -18,6 +18,8 @@ public protocol Knack: Sendable {
     func question(_ step: Step, spoken: String) -> String?
     /// What it did, for the bar and the history.
     func told(_ step: Step) -> String
+    /// Is what it says private, such as the clipboard? It is shown and said, but the history and the talk that a brain is given keep only `told`.
+    func quiet(_ step: Step) -> Bool
     /// Does it, and gives what to say, or "". Throws `Trouble` if it did not work, and `Pass` if a brain should try.
     func serve(_ step: Step, _ m: Moment) throws -> String
     /// What a brain should know about it, or "".
@@ -30,6 +32,7 @@ public extension Knack {
     func ready(_ step: Step, _ m: Moment, heard: Bool) throws -> Step { step }
     func question(_ step: Step, spoken: String) -> String? { nil }
     func told(_ step: Step) -> String { step.act.capital }
+    func quiet(_ step: Step) -> Bool { false }
     func facts(_ m: Moment) -> String { "" }
     func due(_ m: Moment) -> [Due] { [] }
 }
@@ -56,9 +59,11 @@ public struct Moment {
     public let practice: Bool
     /// Is this app, site or name one that the user keeps private?
     public let isPrivate: (String) -> Bool
+    /// Around whatever takes away what Terp keeps: the app holds a part of it in memory, and drops that, too. Since when, or nothing for all of it.
+    public let erase: (Date?, () throws -> Void) throws -> Void
 
-    public init(screen: Screen? = nil, store: Store, practice: Bool = true, isPrivate: @escaping (String) -> Bool = { _ in false }, stopped: @escaping () -> Bool = { false }, keep: @escaping (@escaping () throws -> Void) -> Void = { _ in }) {
-        self.screen = screen; self.store = store; self.practice = practice; self.isPrivate = isPrivate; self.stopped = stopped; self.keep = keep
+    public init(screen: Screen? = nil, store: Store, practice: Bool = true, isPrivate: @escaping (String) -> Bool = { _ in false }, stopped: @escaping () -> Bool = { false }, keep: @escaping (@escaping () throws -> Void) -> Void = { _ in }, erase: @escaping (Date?, () throws -> Void) throws -> Void = { _, work in try work() }) {
+        self.screen = screen; self.store = store; self.practice = practice; self.isPrivate = isPrivate; self.stopped = stopped; self.keep = keep; self.erase = erase
     }
     public func check() throws { if stopped() { throw Halt() } }
 }
@@ -66,6 +71,7 @@ public struct Moment {
 public enum Knacks {
     /// Asked in this order.
     public static let all: [any Knack] = [
+        PrivacyKnack(),
         AgendaKnack(),
         ListsKnack(),
         WeatherKnack(),

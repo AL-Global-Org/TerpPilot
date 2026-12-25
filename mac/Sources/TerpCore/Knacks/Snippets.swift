@@ -97,6 +97,7 @@ struct SnippetsKnack: Knack {
         default: return nil
         }
     }
+    func quiet(_ step: Step) -> Bool { ["clipboard": ["read", "paste"], "snippet": ["read", "save"]][step.act]?.contains(step.string("act") ?? "") == true }
     func told(_ step: Step) -> String {
         let act = step.string("act") ?? "", n = "“\((step.string("name") ?? "").flat.cut(40))”"
         if step.act == "clipboard" { return ["read": "Looked at the clipboard", "clear": "Cleared the clipboard", "paste": "Typed the clipboard as plain text"][act] ?? "Clipboard" }
