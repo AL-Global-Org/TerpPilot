@@ -11,6 +11,8 @@ Presses in small tools made with Python no longer get lost, a form is never sent
 - **Several buttons in a row in small tools made with Tk,** Python's own windows. A quarter of a second after a press, such a program looks where the mouse really is, finds it somewhere else and forgets a press that is just going on. TerpPilot often presses the next button at just that moment, so it could stop half way with "nothing in the picture changed". Now it lets that moment pass, and wakes the program up before it presses.
 - **Two videos at once.** If the video you asked for was open in another tab already, TerpPilot went there and played it, and the one you came from went on playing behind it. Now that one is paused in its own tab as soon as the new one is seen to play. If you only go to another tab, your video goes on as before.
 - **"I'll do the first one, you do the rest" with a list to choose from.** Some forms empty their boxes after each entry and keep what was chosen. A row that had nothing for that field was sent with the choice of the row before. Now it is left out, and the card names it.
+- **Sliders that a website has made itself.** Many sites draw their own slider with a square handle. At a scaling of 125 such a handle can be one point higher than wide, and TerpPilot took the slider for an upright one, pulled the handle up and down, and said "the slider stands at 12 percent, not 40". Now it asks the page which way the slider goes. Upright ones work too, and one that stands at its end comes back from there.
+- **A menu entry is found by its name also when its shortcut is part of it,** as in "Rename (F2)" or "Pin Ctrl+Shift+P". Many programs that are made of a web page write it like that. Before, it was told that there is no such entry and had to try again.
 - **"Go to Wikipedia and look up black holes" when that article is open already.** Nothing was left to press, so TerpPilot ended with "The window does not show it, though". Now it looks whether the address or the title says what you asked for.
 - **"Remember that my favorite restaurant is closed on Mondays"** took the place of which one it is. How something is just now is a fact of its own now.
 - "Oh là, stop !" stops in French, as "Oh non, stop !" did.
@@ -19,6 +21,10 @@ Presses in small tools made with Python no longer get lost, a form is never sent
 ### Known gaps
 
 - Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) for the repairs of the sliders and of the menu names, each with its tests.
 
 ## 0.4.16
 
@@ -36,7 +42,6 @@ On screens where Windows shows everything at its normal size, clicks in windows 
 - **Names far down in a list that loads more,** such as contacts, orders or a feed. The browser says up to half a second late that it has scrolled. TerpPilot took that for the end of the list and jumped on, past names it had never read. In our test about one search in three ended after 15 seconds with "I looked up and down this window and did not see" the name. Now the browser is asked to say it at once: every name in the test is read, and a name in the middle of the list is there after 2 seconds instead of 6.
 - **"Start scrolling" with something lying over the page.** A browser gives the turn of a wheel to whatever can be seen at that spot. If a floating video or a note lay over the middle of the page, it did not move, and TerpPilot said "it does not scroll any further that way". Now it turns the wheel where the page can be seen. On a slow PC it also waits longer before it says so.
 - **Needless questions before "Next" and "OK".** On a page that does not say what belongs together, TerpPilot takes the words that stand above a button for its question. How far up it looks was measured for scaling 150. At scaling 100 it reached much further up the page, so it could ask "Press Next: Delete all albums?" although that question had its own OK. Now the distance follows the scaling of the screen, and "Next" or "Done" no longer takes a question whose own OK stands right at it. Four more distances follow the scaling as well, in date boxes, in links over two lines, in what it learns by watching you, and in the marks on spelling mistakes.
-- **Sliders that a website has made itself.** Many sites draw their own slider with a square handle. At a scaling of 125 such a handle can be one point higher than wide, and TerpPilot took the slider for an upright one, pulled the handle up and down, and said "the slider stands at 12 percent, not 40". Now it asks the page which way the slider goes. Upright ones work too, and one that stands at its end comes back from there.
 - **Thin lines on a normal screen.** After drawing a thin, short line on a page at scaling 100, TerpPilot could say that nothing on the page had moved, although the line was there. Now it looks at every point of the page for lines.
 - **"Click the second video" could press an advert.** If one slid into that place at that very moment, it opened in a new tab, and the video after it. A video on YouTube is now opened by its link, never by the place where it lies.
 - **The clipboard, when two parts of TerpPilot need it at the same moment.** One of them could close it for the other, and then a paste went missing. Now they take turns.
