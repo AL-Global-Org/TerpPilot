@@ -69,7 +69,7 @@ public final class Ears: @unchecked Sendable {
     private var engine: AVAudioEngine?, analyzer: SpeechAnalyzer?, feed: AsyncStream<AnalyzerInput>.Continuation?, reader: Task<Void, Never>?
     private var converter: AVAudioConverter?, single: AVAudioConverter?, format: AVAudioFormat?
     private struct Piece { let raw: String, text: String, start: CMTime, end: CMTime }          // as it was heard, and what of it was not dealt with yet
-    private var kept: [Piece] = [], seen: [Piece] = [], from = CMTime.zero, hard = CMTime.zero, clock = CMTime.zero, told = CMTime.zero, _muted = false, cuts = 0
+    private var kept: [Piece] = [], seen: [Piece] = [], from = CMTime.zero, hard = CMTime.zero, clock = CMTime.zero, told = CMTime.zero, _muted = false, cuts = 0, telling = Telling()
     private var line: Task<Void, Never>?, watch: NSObjectProtocol?, hints: [String] = []
     public var muted: Bool { get { lock.withLock { _muted } } set { lock.withLock { _muted = newValue }; if newValue { levels.rest() } } }
 
@@ -109,7 +109,7 @@ public final class Ears: @unchecked Sendable {
         try? await a.setContext(Self.context(lock.withLock { hints }))
         try await a.prepareToAnalyze(in: f)
         let (stream, put) = AsyncStream<AnalyzerInput>.makeStream()
-        lock.withLock { analyzer = a; feed = put; format = f; kept = []; seen = []; from = .zero; hard = .zero; clock = .zero; told = .zero }
+        lock.withLock { analyzer = a; feed = put; format = f; kept = []; seen = []; from = .zero; hard = .zero; clock = .zero; told = .zero; telling = Telling() }
         reader = Task { [weak self] in
             do { for try await r in t.results { self?.got(String(r.text.characters), r.range, r.isFinal) } }
             catch is CancellationError {} catch { self?.broke("I stopped hearing you. Try again.") }
@@ -127,13 +127,11 @@ public final class Ears: @unchecked Sendable {
             let piece = Piece(raw: raw, text: text, start: range.start, end: range.end)
             seen.append(piece); if seen.count > 400 { seen.removeFirst(200) }
             let now = (kept.map(\.text).joined() + text).flat
-            if final, !Words.clean(text).isEmpty { kept.append(piece) }
-            return (now, cuts)
+            if final, !kept.isEmpty || !Words.clean(text).isEmpty { kept.append(piece) }
+            let tell = telling.hear(now), age = cuts
+            return tell.map { ($0, age) }
         }
-        if let (all, age) = new {
-            let trimmed = all.replacingOccurrences(of: #"^[\.\s,]+"#, with: "", options: .regularExpression)
-            if !Words.clean(trimmed).isEmpty { heard(Words.mend(trimmed), age) }
-        }
+        if let (all, age) = new { heard(all, age) }
     }
 
     /// What of this piece was not dealt with yet. It may have begun before that, so that old words are in it.
@@ -161,15 +159,14 @@ public final class Ears: @unchecked Sendable {
     /// `question`: nothing that began before now may count.
     /// Gives what is left. `tell`: also through `heard`.
     @discardableResult public func cut(_ place: CMTime? = nil, question: Bool = false, tell: Bool = true) -> String {
-        let (a, at, rest, age) = lock.withLock { () -> (SpeechAnalyzer?, CMTime, String, Int) in
+        let (a, at, more, age) = lock.withLock { () -> (SpeechAnalyzer?, CMTime, String, Int) in
             // What was told may end a little after the sound that was counted.
             let now = max(clock, told); from = max(from, min(place ?? now, now)); cuts += 1
             kept = place == nil ? [] : kept.compactMap { p in left(p.raw, p.start, p.end, true).map { Piece(raw: p.raw, text: $0, start: p.start, end: p.end) } }
             if let i = seen.lastIndex(where: { $0.end <= from }), i > 0 { seen.removeFirst(i) }
             if question { hard = from }
-            return (analyzer, min(from, clock), kept.map(\.text).joined().flat, cuts)
+            return (analyzer, min(from, clock), telling.cut(kept.map(\.text).joined().flat), cuts)
         }
-        let more = rest.isEmpty ? "" : Words.mend(rest)
         if tell, !more.isEmpty { heard(more, age) }
         Task { try? await a?.finalize(through: at) }
         return more
@@ -218,8 +215,7 @@ public final class Ears: @unchecked Sendable {
         Self.fitBuffer(b, to: f, converter: &converter, single: &single)
     }
     static func fitBuffer(_ b: AVAudioPCMBuffer, to f: AVAudioFormat, converter: inout AVAudioConverter?, single: inout AVAudioConverter?) -> AVAudioPCMBuffer? {
-        if f.channelCount == 1, b.format.channelCount > 1 {
-            guard let mono = Self.firstChannel(b) else { return nil }
+        if f.channelCount == 1, b.format.channelCount > 1, let mono = Self.firstChannel(b) {          // whole numbers instead of Float32 go the ordinary way
             if mono.format == f { return mono }
             if single?.inputFormat != mono.format { single = AVAudioConverter(from: mono.format, to: f); single?.primeMethod = .none }
             return single.flatMap { Self.convert(mono, $0, f) }

@@ -70,4 +70,28 @@ import Testing
         e.got(".. Can you play the video?", CMTimeRange(start: CMTime(seconds: 0.4, preferredTimescale: 100), end: CMTime(seconds: 1.5, preferredTimescale: 100)), true)
         #expect(box.last == "Can you play the video?")
     }
+    @Test func aWithdrawnYesIsToldAsNothing() {
+        final class Box: @unchecked Sendable {
+            private let lock = NSLock()
+            private var items: [String] = []
+            func add(_ s: String) { lock.withLock { items.append(s) } }
+            var all: [String] { lock.withLock { items } }
+        }
+        let e = Ears(), box = Box()
+        e.heard = { t, _ in box.add(t) }
+        let range = CMTimeRange(start: CMTime(seconds: 0.1, preferredTimescale: 100), end: CMTime(seconds: 0.5, preferredTimescale: 100))
+        e.got("Yes.", range, false)
+        e.got(".", range, false)
+        e.got(".", range, true)
+        #expect(box.all == ["Yes.", ""])
+    }
+    @Test func wholeNumbersOfTwoChannelsAreStillConverted() throws {
+        let from = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 48_000, channels: 2, interleaved: true))
+        let b = try #require(AVAudioPCMBuffer(pcmFormat: from, frameCapacity: 1024))
+        b.frameLength = 1024
+        let to = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true))
+        var conv: AVAudioConverter?, single: AVAudioConverter?
+        let out = Ears.fitBuffer(b, to: to, converter: &conv, single: &single)
+        #expect(out != nil && single == nil)
+    }
 }
