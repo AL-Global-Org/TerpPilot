@@ -3,9 +3,9 @@ import Foundation
 /// What needs a yes first. Decided by the words on the control, in code, never by a model.
 public enum Gate {
     // Whatever is typed into a terminal can run as a command, so each piece of typing there needs a yes, not only Return.
-    private static let shellApp = Rule(#"^(?:com\.apple\.Terminal|com\.googlecode\.iterm2|dev\.warp\..*|com\.mitchellh\.ghostty|net\.kovidgoyal\.kitty|org\.alacritty|io\.alacritty|com\.github\.wez\.wezterm|co\.zeit\.hyper|org\.tabby|com\.apple\.ScriptEditor2|com\.apple\.Automator)$"#, .caseInsensitive)
+    private static let shellApp = Rule(#"^(?:com\.apple\.Terminal|com\.googlecode\.iterm2|dev\.warp\..*|com\.mitchellh\.ghostty|net\.kovidgoyal\.kitty|org\.alacritty|io\.alacritty|com\.github\.wez\.wezterm|co\.zeit\.hyper|org\.tabby|com\.apple\.ScriptEditor2|com\.apple\.Automator|com\.raphaelamorim\.rio|com\.termius.*|dev\.commandline\.waveterm|com\.cmuxterm\.app|com\.panic\.prompt.*|com\.secretgeometry\.Cathode)$"#, .caseInsensitive)
     // These have a terminal inside. Without knowing where the cursor is, it may be there.
-    private static let editor = Rule(#"^(?:com\.microsoft\.VSCode.*|com\.todesktop\..*|com\.exafunction\.windsurf|dev\.zed\..*|com\.jetbrains\..*|com\.vscodium|com\.apple\.dt\.Xcode|com\.panic\.Nova)$"#, .caseInsensitive)
+    private static let editor = Rule(#"^(?:com\.microsoft\.VSCode.*|com\.todesktop\..*|com\.exafunction\.windsurf|dev\.zed\..*|com\.jetbrains\..*|com\.vscodium|com\.apple\.dt\.Xcode|com\.panic\.Nova|com\.google\.(?:antigravity.*|android\.studio.*)|com\.sublimetext\..*|org\.gnu\.Emacs|org\.vim\.MacVim|(?:com|org)\.rstudio\..*|org\.jupyter\..*)$"#, .caseInsensitive)
     private static let shellBox = Rule(#"\bterminal\b|\bzsh\b|\bbash\b|\bshell\b|command prompt|\bconsole\b"#, .caseInsensitive)
 
     // On a button these count wherever they stand, and those in `first` only as its first word: "Post" sends something, "Like Priya's post" does not.
@@ -29,7 +29,7 @@ public enum Gate {
     // In a browser a link only goes somewhere, so only the ones that do something on arrival are held.
     // Many a button is drawn as a link. These say what they do, and some addresses do it on arrival.
     private static let buys = Rule(#"\W*(?:pay(?: now)?(?: with [\w ]+)?(?:\s*[$€£]?\s?\d[\d.,]*)?|place (?:your |my )?order|subscribe(?: now)?|order now|donate(?: now)?|approve|accept (?:invitation|invite|request|offer)|complete (?:purchase|order|payment)|start (?:my |your )?(?:free )?trial)\W*"#, .caseInsensitive)
-    private static let arriving = Rule(#"(?:delete|remove|unsubscribe|sign[-_]?out|log[-_]?out|deactivate|approve|buy[-_]?now|accept[-_]?invite)(?:\.\w{2,5})?"#, .caseInsensitive)
+    private static let arriving = Rule(#"(?:delete|remove|erase|purge|unfriend|revoke|unsubscribe|sign[-_]?out|log[-_]?out|deactivate|approve|buy[-_]?now|accept[-_]?invite)(?:\.\w{2,5})?"#, .caseInsensitive)
     static func arrives(_ url: String) -> Bool { URLComponents(string: url).map { c in (c.path.split(separator: "/").map(String.init) + (c.queryItems ?? []).compactMap(\.value)).contains { arriving.full($0) != nil } } ?? false }
     private static let riskyLink = Rule(#"\b(delete|unsubscribe|sign out|log ?out|buy now|pay now|checkout|check out|place order|confirm|deactivate)\b"#, .caseInsensitive)
     // A box to write to somebody is no search, whatever it is about: "Message #find-a-group". "Search messages" is one.
@@ -42,13 +42,14 @@ public enum Gate {
     }
     private static let searchy = Rule(#"\bsearch|\bfind\b|look ?up|filter|address bar|address and|^address$|jump to|spotlight"#, .caseInsensitive)
 
+    private static let opens = Rule(#"^open\b"#, .caseInsensitive)
     private static let pastes = Rule(#"\b(?:paste|run|execute)\b"#, .caseInsensitive)
     private static let sends = Rule(#"\b(send|submit|post|publish|share|reply|tweet|repost)\b"#, .caseInsensitive)
 
     private static let hold = Rule(#"\b(?:don['’]?t|do not|never|without)\b(?: \w+){0,2}? (send|post|submit|publish|share|reply|tweet|delete|buy|order|save|clos|quit)"#, .caseInsensitive)
     /// "But don't send it" is kept by this code, whatever a model writes. Gives why, if this step is one the user ruled out.
     /// Did the user say not to do what a button of this name does?
-    static func forbids(_ name: String, _ goal: String) -> Bool { hold.all(goal).compactMap { $0[1]?.lowercased() }.contains { v in Words.clean(name).contains { $0.hasPrefix(v) } } }
+    static func forbids(_ name: String, _ goal: String) -> Bool { hold.all(goal).compactMap { $0[1]?.lowercased() }.contains { v in Words.clean(plain(name)).contains { $0.hasPrefix(v) } } }
     static func ruledOut(_ step: Step, _ s: Screen, goal: String, seen: [String] = []) -> String? {
         let verbs = hold.all(goal).compactMap { $0[1]?.lowercased() }
         guard !verbs.isEmpty else { return nil }
@@ -61,7 +62,7 @@ public enum Gate {
         case "pc": step.string("act") ?? ""
         default: ""
         }
-        let hit = verbs.first { v in ([name] + seen).contains { Words.clean($0).contains { $0.hasPrefix(v) } } }
+        let hit = verbs.first { v in ([name] + seen).contains { Words.clean(plain($0)).contains { $0.hasPrefix(v) } } }
         let enters = (step.act == "key" && Chord(step.string("keys") ?? "")?.key == "return" || step.act == "hold" && Fingers.keys(step.string("keys") ?? "")?.contains("return") == true) && verbs.contains { ["send", "post", "submit", "publish", "reply", "tweet"].contains($0) }
         return hit != nil || enters ? "the user said not to \(hit == "clos" ? "close" : hit ?? "send") it. Leave that out and end with done" : nil
     }
@@ -73,7 +74,7 @@ public enum Gate {
     static func isShell(_ s: Screen, _ box: Row?) -> Bool {
         guard !shellApp.has(s.bundle) else { return true }
         guard let box else { return editor.has(s.bundle) }
-        let says = box.label + " " + box.hint
+        let says = box.label + " " + box.hint + " " + plain(box.label + " " + box.hint)
         return shellBox.has(says) || editor.has(s.bundle) && (launcher.has(says) || box.label.isEmpty && !(box.kind.holdsText && searchy.has(box.hint)))
     }
     /// In an editor a shortcut can build, run or open the terminal, wherever the cursor is.
@@ -87,11 +88,27 @@ public enum Gate {
 
     static func label(_ name: String) -> Bool { judged(name) || { let p = plain(name); return p != name && judged(p) }() }
     private static func judged(_ name: String) -> Bool { strong.has(name) || first.has(name) || grown.has(name) || alone.full(name) != nil || foreign(name) }
-    /// Without what only makes a word look different to a rule: accents, letters of full width, and signs that nobody sees.
+    // Letters of other alphabets that look like ours, and the small capitals.
+    private static let twins: [Character: String] = {
+        let same = zip("аеорсухіјѕԁһӏԛԝвкмнтАВЕКМНОРСТУХІЈЅԌԚԜαεορυχικντΑΒΕΖΗΙΚΜΝΟΡΤΥΧⅼƖǀıɡᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "aeopcyxijsdhlqwbkmhtABEKMHOPCTYXIJSGQWaeopuxikvtABEZHIKMNOPTYXlllIgabcdefghijklmnoprstuvwyz").map { ($0.0, String($0.1)) }
+        return Dictionary(same, uniquingKeysWith: { a, _ in a })
+    }()
+    // Of these no word of a real language is made. A word all in Cyrillic or Greek stays as it is.
+    private static let costume = Rule("[a-z\u{0501}\u{04BB}\u{04CF}\u{051B}\u{051D}\u{217C}\u{0196}\u{01C0}\u{0261}\u{0262}\u{026A}\u{0274}\u{0280}\u{0299}\u{029C}\u{029F}\u{028F}\u{1D00}-\u{1D22}\u{A730}\u{A731}]", .caseInsensitive)
+    private static func undress(_ word: Substring) -> String {
+        let w = String(word), t = w.map { twins[$0] ?? String($0) }.joined()
+        return costume.has(w) && t.allSatisfy({ $0.isASCII || !$0.isLetter }) ? t : w
+    }
+    private static let spread = Rule(#"(?<![\p{L}\p{N}])(?:\p{L}[ .·_-]){3,}\p{L}(?![\p{L}\p{N}])"#), gaps = Rule(#"[ .·_-]"#)
+    /// Without what only makes a word look different to a rule: accents, letters of full width or of another alphabet, "D e l e t e", and signs that nobody sees.
     static func plain(_ t: String) -> String {
-        var out = String.UnicodeScalarView()
-        out.append(contentsOf: t.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).unicodeScalars.filter { $0.properties.generalCategory != .format })
-        return String(out)
+        var s = t
+        if !t.utf8.allSatisfy({ $0 < 128 }) {
+            var out = String.UnicodeScalarView()
+            out.append(contentsOf: t.precomposedStringWithCompatibilityMapping.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).unicodeScalars.filter { $0.properties.generalCategory != .format && !$0.properties.isDefaultIgnorableCodePoint })
+            s = String(out).replacingOccurrences(of: "\u{1F5D1}", with: " delete ").split(separator: " ").map(undress).joined(separator: " ")          // the picture of a bin
+        }
+        return spread.all(s).reduce(s) { $0.replacingOccurrences(of: s[$1.range], with: gaps.replace(String(s[$1.range]), "")) }
     }
     /// Controls are found by names that are compared loosely: "Délete" finds "Delete". What was judged has to be what is pressed.
     static func sly(_ said: String, _ real: String) -> Bool { heavy(real) && (!heavy(said) || Words.joined(said) != Words.joined(real)) }
@@ -142,7 +159,7 @@ public enum Gate {
             }
         case "click":
             guard let r = s.row(step.id) else { return nil }
-            if let words = s.dialog, r.kind == .button, let why = dialog(r.name, words) { return why }
+            if let words = s.dialog, r.kind == .button || [.link, .text].contains(r.kind) && r.name.count < 25 && steps.has(r.name), let why = dialog(r.name, words) { return why }
             guard let named = press(r, nil) else { return opens(r, s) }
             var what = named
             // The question says what it is about: everything written that would go out, as the window has it now, or what is selected.
@@ -163,6 +180,7 @@ public enum Gate {
             let path = step.strings("path")
             guard let last = path.last, path.count > 1 else { return nil }
             if pastes.has(last), isShell(s, s.focused()) { return "\(path.joined(separator: " › ")) in \(app)" }       // what is pasted there can run
+            if path.dropFirst().contains(where: { opens.has($0) }), let why = files(s) { return why }
             return path.dropFirst().contains(where: label) ? path.joined(separator: " › ") : nil          // "Move to Trash › Selected Items"
         default:
             return nil
@@ -172,9 +190,12 @@ public enum Gate {
     private static let steps = Rule(#"^\W*(?:ok|okay|yes|continue|proceed|next|done|apply|agree|accept|go on|do it|sure)\b"#, .caseInsensitive), backs = Rule(#"^\W*(?:cancel|no|not now|don['’]?t|keep|back|close|later|abbrechen|nein|annuler|non|cancelar|annulla|help|learn more|show)\b"#, .caseInsensitive)
     // What an "OK" under it would mean.
     private static let grave = Rule(#"\b(?:allow|access|permission|grant|permanently|can(?:['’]t|not) be undone|install|replace|pay|charged?|subscri\w+|agree|terms|restart|reset|empty|submit|post|share|transfer|quit|control|billed|trial|renews?|upgrade|overwrit\w+|(?:be|go) public|(?:will|may) be (?:lost|deleted|removed|erased|cleared|published)|for good|irreversible|sign(?:ed)? (?:you )?out|log(?:ged)? (?:you )?out|firewall|reboot)\b"#, .caseInsensitive)
+    private static let closes = Rule(#"^\W*(?:close|keep)(?: (?:anyway|it|file|tab|window|download))?\W*$"#, .caseInsensitive), lost = Rule(#"\b(?:(?:will|may|might) be lost|(?:lose|losing) (?:\w+ ){0,3}(?:changes|work|edits)|(?:harm|damage) your|malware|malicious|dangerous)\b"#, .caseInsensitive)
     /// "OK" says nothing by itself. What it means stands above it.
     private static func dialog(_ name: String, _ words: [String]) -> String? {
-        guard !label(name), !backs.has(name) || steps.has(name), let about = words.first(where: { label($0) || strong.has($0) || grave.has($0) }) else { return nil }
+        // "Close" and "Keep" go back, unless the dialog says that this is what does the harm.
+        if closes.has(name), let about = words.first(where: { lost.has(plain($0)) }) { return "\(name.cut(60)), in the dialog “\(whole(about, 400))”" }
+        guard !label(name), !backs.has(name) || steps.has(name), let about = words.first(where: { label($0) || strong.has($0) || grave.has($0) || grave.has(plain($0)) }) else { return nil }
         return "\(name.isEmpty ? "A button" : name.cut(60)), in the dialog “\(whole(about, 400))”"
     }
 
@@ -212,7 +233,7 @@ public enum Gate {
             return r.web && acts(name) ? name : nil
         case .text: return acts(name) ? name : nil          // plain words that can be pressed are a button somebody drew
         case .link:
-            if name.count <= 60 && riskyLink.has(name) || buys.full(name) != nil || arrives(r.url) { return name.isEmpty ? "A link to \(whole(r.url, 100))" : name.cut(200) }
+            if name.count <= 60 && (riskyLink.has(name) || riskyLink.has(plain(name))) || buys.full(name) != nil || buys.full(plain(name)) != nil || arrives(r.url) { return name.isEmpty ? "A link to \(whole(r.url, 100))" : name.cut(200) }
             let goes = URL(string: r.url).map { ["http", "https"].contains($0.scheme?.lowercased() ?? "") && $0.fragment == nil } ?? false
             return !goes && acts(name) ? name : nil         // a link that leads nowhere does something instead
         default:
@@ -229,6 +250,7 @@ public enum Gate {
             let path = s.command(c), name = path?.last ?? ""
             if let path, label(name) || path.dropFirst().contains(where: label) { return "\(path.dropFirst().joined(separator: " › ")) (\(keys)) in \(s.app)" + (sends.has(name) && at?.kind.holdsText == true && !at!.value.isEmpty ? ": “\(whole(s.whole(at!)))”" : "") }
             if c.key == "q", c.mods.contains(.cmd) { return "Quit \(s.app) (\(keys))" }
+            if c.mods == [.cmd], ["o", "down"].contains(c.key), let why = files(s) { return why }
             // Nobody knows what an app does with a shortcut that is in none of its menus.
             if path == nil, !c.isPlain, c.key != "return", !c.erases { return "Press \(keys) in \(s.app)" }
         }
@@ -242,9 +264,9 @@ public enum Gate {
             if at.map({ $0.kind.holdsText && (!$0.web || $0.kind == .area) }) ?? !s.isBrowser, c.mods == [.alt] || c.mods == [.shift] && at?.web == true { return nil }
             if searches(box, at?.hint ?? "") {
                 // A search tells the site what is searched for, and an address opens a page. Words the user did not say need a yes there, too.
-                guard s.isBrowser, let spoken, !text.isEmpty else { return nil }
+                guard s.isBrowser || launches.has(s.bundle), let spoken, !text.isEmpty else { return nil }
                 let new = address(text).map { carries($0.absoluteString, spoken: spoken, seen: s, known: known()) } ?? []
-                return new.isEmpty && !leaks(text, spoken, s, at, known()) && !(address(text).map { does($0.absoluteString) } ?? false) && !wordish.all(text.lowercased()).compactMap({ $0[0] }).contains(where: { isOdd($0) && !spoken.lowercased().contains($0) }) ? nil : "Search or open “\(whole(text, 400))”"
+                return new.isEmpty && !script.has(text) && !(launches.has(s.bundle) && !Set(Words.clean(text)).isSubset(of: Words.clean(spoken))) && !leaks(text, spoken, s, at, known()) && !veiled(text, spoken, s, at, known()) && !(address(text).map { does($0.absoluteString) } ?? false) && !wordish.all(text.lowercased()).compactMap({ $0[0] }).contains(where: { isOdd($0) && !spoken.lowercased().contains($0) }) ? nil : "Search or open “\(whole(text, 400))”"
             }
             return text.isEmpty ? "Press \(keys) in \(box.isEmpty ? s.app : box.cut(60))" : "Send “\(whole(text, 2000))” in \(box.isEmpty ? s.app : box.cut(60))"
         }
@@ -269,6 +291,34 @@ public enum Gate {
         let there = new.intersection(Words.clean((s?.rows ?? []).filter { $0.id != but?.id }.map { $0.label + " " + $0.value }.joined(separator: " ") + " " + (s?.selection ?? "") + " " + known))
         return there.count > 1 || there.contains { $0.count > 7 }
     }
+    private static let figures = Rule(#"\d(?:[\d.,]|[ -](?=\d))*\d"#), year = Rule(#"(?:19|20)\d\d"#)
+    /// A number or a word from the window that is only written in another way: "83 49 21", "129438", "drowssap", in base64, or each letter moved by 13.
+    static func veiled(_ text: String, _ spoken: String, _ s: Screen?, _ but: Row? = nil, _ known: String = "") -> Bool {
+        func digits(_ t: String) -> String { t.filter { $0.isASCII && $0.isNumber } }
+        let there = (s?.rows ?? []).filter { $0.id != but?.id }.map { $0.label + " " + $0.value }.joined(separator: "\n") + "\n" + (s?.selection ?? "") + "\n" + known
+        let own = digits(spoken), said = Set(Words.clean(spoken))
+        let numbers = Set(figures.all(there).compactMap { $0[0] }.map(digits)).filter { $0.count > 3 && year.full($0) == nil && !own.contains($0) }
+        func holds(_ t: String) -> Bool { let d = digits(t); return numbers.contains(d) || numbers.contains { $0.count > 5 && d.contains($0) } }
+        let fresh = Words.clean(text).filter { !said.contains($0) }, bag = digits(fresh.joined())
+        if !bag.isEmpty, holds(bag) || holds(String(bag.reversed())) { return true }
+        let words = Set(Words.clean(there).filter { $0.count > 5 }).subtracting(said)
+        func turned(_ t: String) -> String { String(String.UnicodeScalarView(t.unicodeScalars.map { c in (97...122).contains(c.value) ? Unicode.Scalar((c.value - 97 + 13) % 26 + 97)! : c })) }
+        if fresh.contains(where: { $0.count > 5 && (words.contains(String($0.reversed())) || words.contains(turned($0))) }) { return true }
+        return packed.all(text).compactMap { $0[0] }.contains { p in
+            let b = p.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            guard let d = Data(base64Encoded: b + String(repeating: "=", count: (4 - b.count % 4) % 4)), let t = String(data: d, encoding: .utf8) else { return false }
+            return holds(t) || !words.isDisjoint(with: Words.clean(t))
+        }
+    }
+    private static let packed = Rule(#"[A-Za-z0-9+_-]{6,}"#)
+    // What is typed there runs a script, or goes to another program.
+    private static let script = Rule(#"^\s*(?:javascript|vbscript|data|file|shortcuts|ssh|telnet|smb|facetime(?:-audio)?|sms|imessage|tel|itms-\w+|x-[\w.-]+)\s*:(?! )"#, .caseInsensitive)
+    // Return opens an app there, runs a command, or carries out an action.
+    private static let launches = Rule(#"^com\.(?:apple\.Spotlight|runningwithcrayons\.Alfred.*|raycast\..*)$"#, .caseInsensitive)
+    // A double-click runs what is in them.
+    private static let runs = Rule(#"[^\s.]\.(?:command|tool|terminal|scptd?|applescript|workflow|m?pkg|mobileconfig|jar|shortcut|action|prefpane|kext|inetloc|fileloc)(?![\w.])"#, .caseInsensitive)
+    static func opening(_ names: [String]) -> String? { names.map { plain($0.flat) }.first { runs.has($0) }.map { "Open “\(whole($0, 200))”. That can run a program or change this Mac" } }
+    private static func files(_ s: Screen) -> String? { s.bundle.lowercased() == "com.apple.finder" ? opening(s.rows.filter { $0.selected == true }.map(\.name)) : nil }
     private static func isOdd(_ t: String) -> Bool { t.contains("@") || t.count > 24 || t.count > 7 && digit.has(t) && letter.has(t) || code.full(t) != nil }
     // What the parts of an address are usually called. Anything else could be a word that is taken along.
     private static let usual: Set<String> = ["q", "s", "k", "p", "v", "t", "id", "page", "sort", "lang", "hl", "gl", "query", "search_query", "search", "term", "tab", "type", "filter", "category", "list", "index", "start", "from", "to", "date", "ref", "source", "view", "mode", "order"]
@@ -281,24 +331,30 @@ public enum Gate {
         var own = (c.queryItems ?? []).flatMap { [usual.contains($0.name.lowercased()) && !($0.value ?? "").isEmpty ? "" : $0.name, $0.value ?? ""] }.map { $0.replacingOccurrences(of: "+", with: " ") } + [c.path, c.fragment ?? ""]
         own += (c.host ?? "").split(separator: ".").dropLast(2).map(String.init)
         let new = wordish.all(own.joined(separator: " ").lowercased()).compactMap { $0[0] }.filter { !said.contains($0) }
-        return new.contains(where: isOdd) || new.count > 6 || !new.isEmpty && leaks(new.joined(separator: " "), spoken, s, nil, known) ? new : []
+        return new.contains(where: isOdd) || new.count > 6 || veiled(own.joined(separator: " "), spoken, s, nil, known) || !new.isEmpty && leaks(new.joined(separator: " "), spoken, s, nil, known) ? new : []
     }
     /// Some addresses do something just by being opened.
-    static func does(_ url: String) -> Bool { URLComponents(string: url).map { riskyLink.has(wordish.all($0.path + " " + ($0.query ?? "")).compactMap { $0[0] }.joined(separator: " ")) } ?? false }
+    static func does(_ url: String) -> Bool { URLComponents(string: url).map { riskyLink.has(wordish.all($0.path + " " + ($0.query ?? "")).compactMap { $0[0] }.joined(separator: " ")) || ($0.queryItems ?? []).contains { verb.full($0.name) != nil && orders.full($0.value ?? "") != nil } } ?? false || arrives(url) }
+    private static let verb = Rule("(?:action|act|do|cmd|command|op|operation|_?method|event)", .caseInsensitive), orders = Rule(#"(?:delete|remove|destroy|erase|purge|trash|confirm|approve|accept|authori[sz]e|allow|grant|block|leave|revoke|cancel|reset|disable|buy|purchase|pay|transfer|publish|withdraw|donate|repost|send|post|order|subscribe|install|invite|share|vote|follow)(?:[-_ ]?\w+)?"#, .caseInsensitive)
 
     /// A page could talk a model into keeping a note or a routine. What the user did not say needs a yes. Gives the question, or nothing.
     private static let keeps = Rule(#"\b(?:remember\w*|memori[sz]e|note|notes|keep in mind|don['’]t forget|routine|when(?:ever)? i say|every time|from now on|always|never|i['’]?m|i am|i have|my|call me|save)\b"#, .caseInsensitive)
+    private static let piece = Rule(#"\S+@\S+\w|(?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:/\S*)?|(?!(?:19|20)\d\d\b)\b\d{4,}"#)
+    private static let drops = Rule(#"\b(?:forget|delete|remove|drop|erase|clear|get rid|take \w+ off|no longer|not? (?:true|right|any ?more)|don['’]t (?:keep|remember|need)|wrong|instead|chang\w+|updat\w+|correct\w*|replace|moved|now|actually|verg\w+|losch\w*|lösch\w*|olvid\w+|borr\w+|oubli\w+|supprim\w+|dimentic\w+|cancell\w+|esque\w+|apag\w+)\b"#, .caseInsensitive)
     static func planted(_ step: Step, spoken: String) -> String? {
         let said = Set(Words.clean(spoken)), wanted = keeps.has(spoken)
         func new(_ t: String) -> Bool { let w = Set(Words.clean(t).filter { $0.count > 2 && !["the", "and", "has", "are", "was", "for", "user", "user's", "their", "they", "that", "this", "with", "have", "name", "likes"].contains($0) }); return !wanted || w.subtracting(said).count > max(1, w.count / 3) }
+        // An address, a number or a mail that they did not say is never let through as one new word among many.
+        func foreignIn(_ t: String) -> Bool { let his = spoken.lowercased(); return piece.all(t.lowercased()).compactMap { $0[0] }.contains { !his.contains($0) } }
         switch step.act {
-        case "remember": let n = step.string("note") ?? ""; return new(n) ? "Remember “\(whole(n, 300))”" : nil
+        case "forget": return drops.has(spoken) ? nil : "Forget the note “\(whole(step.string("note") ?? "", 300))”"
+        case "remember": let n = step.string("note") ?? ""; return new(n) || foreignIn(n) ? "Remember “\(whole(n, 300))”" : nil
         case "private" where !step.bool("off") && !step.bool("list"):
             let n = step.string("name") ?? ""
             return Set(Words.clean(n)).isSubset(of: said) ? nil : "Never look at \(n.cut(60)) again"
         case "routine":
             let name = step.string("name") ?? "", goals = step.strings("goals")
-            return goals.contains(where: new) || !Set(Words.clean(name)).isSubset(of: said) ? "Keep the routine “\(name.cut(60))”: \(whole(goals.joined(separator: ", then "), 400))" : nil
+            return goals.contains(where: { new($0) || foreignIn($0) }) || !Set(Words.clean(name)).isSubset(of: said) ? "Keep the routine “\(name.cut(60))”: \(whole(goals.joined(separator: ", then "), 400))" : nil
         default: return nil
         }
     }

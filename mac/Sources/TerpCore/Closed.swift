@@ -20,7 +20,8 @@ public struct Shut: Codable, Sendable, Equatable, Identifiable {
     static func isSite(_ t: String) -> Bool { address.full(t) != nil }
     /// "https://www.chase.com/login" is chase.com.
     static func site(_ url: String) -> String {
-        let h = (URLComponents(string: url.contains("//") ? url : "https://" + url)?.host ?? "").lowercased()
+        var h = (URLComponents(string: url.contains("//") ? url : "https://" + url)?.host ?? "").lowercased()
+        if h.hasSuffix(".") { h.removeLast() }          // "chase.com." is the same site
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
 

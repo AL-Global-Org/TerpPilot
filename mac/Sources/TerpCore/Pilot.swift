@@ -162,12 +162,12 @@ public final class Pilot: @unchecked Sendable {
         var already: [String] = []
         if let c = lock.withLock({ choice }) {
             let i = !guest && Date() < c.until ? Reflexes.pick(tongue.counted(goal), of: c.rows.count, sure: quick) : nil
-            let deed = i == nil && Date() < c.until ? Reflexes.deed(goal, of: c.rows.count) : nil
+            let deed = !guest && i == nil && Date() < c.until ? Reflexes.deed(goal, of: c.rows.count) : nil
             if !quick || i != nil || deed != nil || Date() >= c.until { dropNumbers() }          // half a sentence does not take them away
             if let i { emit(.began); return await picked(c.rows[i], c.screen) }
             if let deed { emit(.began); return await dealt(deed, c) }
         }
-        if let m = lock.withLock({ mesh }) {
+        if let m = guest ? nil : lock.withLock({ mesh }) {
             if Date() < m.until, let word = Reflexes.onGrid(goal) { emit(.began); return await gridded(word, m) }
             if !quick || Date() >= m.until { dropNumbers() }
         }
@@ -195,6 +195,8 @@ public final class Pilot: @unchecked Sendable {
             catch is Declined { return finish(.declined, "Okay, I still don't look there.") }
             catch { return finish(.fail, plainly(error)) }
         }
+        // What is waited for goes on as the user's own request, and nobody would know any more that it was not.
+        if guest, ([goal] + parts).contains(where: { Reflexes.react($0) != nil }) { return finish(.fail, "Waiting for something is only for the user themselves.") }
         // "As soon as it says Uploaded, open Twitch." Only the user's own sentence gets here, never a step of a brain.
         if let r = Knacks.asked(goal) == nil ? Reflexes.react(goal) : nil { return quick ? nil : await react(r, talk) }
         // What comes after waiting would run now, not then.
@@ -1029,7 +1031,7 @@ public final class Pilot: @unchecked Sendable {
         if case .click = t, !playing, aged, let now = await sight(s), there(now) != seen { throw Trouble("something else is at that place now. Look at the window again") }
         if let why = Gate.ruledOut(step, s, goal: spoken, seen: seen) { throw Trouble(why) }
         if pressing, !playing, seen.isEmpty, on.flat.isEmpty { throw Trouble("say in \"on\" what is at that place") }
-        var why = careful ?? (pressing ? Gate.reach(seen, on: on, playing: playing, dialog: s.dialog) : nil)
+        var why = careful ?? (pressing ? Gate.reach(seen, on: on, playing: playing, dialog: s.dialog) ?? (step.string("how") == "double" && !playing ? Gate.opening(seen + [on]) : nil) : nil)
         if case .hold(let keys, _) = t { why = try keysNeed(keys, step.string("keys") ?? "", s) }
         if let why {
             let first = t.places.first, spot = first.map { CGRect(x: $0.x - 22, y: $0.y - 14, width: 44, height: 28) }
