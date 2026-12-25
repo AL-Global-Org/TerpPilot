@@ -32,6 +32,8 @@ enum BrainKind: String, Codable, CaseIterable, Identifiable {
     /// Brains whose sign-in Terp can start.
     var login: Login? { switch self { case .claude: ClaudeBrain.login; case .antigravity: AntigravityBrain.login; default: nil } }
     var staysHere: Bool { self == .apple }
+    /// Can it look something up on the web?
+    var searches: Bool { self != .apple && self != .server }
 }
 
 struct Preferences: Codable, Equatable {
