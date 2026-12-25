@@ -84,7 +84,7 @@ You rarely need the window. A small bubble floats over whatever you are doing. D
 
 You need a Mac with Apple silicon and **macOS 26** or later.
 
-1. Download the DMG from [TerpPilot for Mac 0.1.0](https://github.com/OnlyTerp/TerpPilot/releases/tag/mac-v0.1.0), open it and drag TerpPilot to Applications.
+1. Download the DMG from [TerpPilot for Mac 0.1.1](https://github.com/OnlyTerp/TerpPilot/releases/tag/mac-v0.1.1), open it and drag TerpPilot to Applications.
 2. Open TerpPilot. macOS blocks it the first time, because the app is not notarized by Apple.
 3. Go to **System Settings → Privacy & Security**, scroll down to TerpPilot and click **Open Anyway**.
 
