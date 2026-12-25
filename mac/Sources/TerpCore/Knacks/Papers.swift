@@ -267,12 +267,13 @@ struct PapersKnack: Knack {
     /// Keys, cards and social security numbers are neither read out nor sent.
     private static let keys = Rule(#"-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END [\w ]*-----|$)|\b(?:sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bA(?:KIA|SIA)[A-Z0-9]{16}\b|\bxox[a-z]-[\w-]{10,}|\bAIza[\w-]{30,}|\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?|\b[0-9a-f]{64}\b|\b\d{3}-\d{2}-\d{4}\b"#)
     private static let card = Rule(#"(?<![\d.])[2-6]\d(?:[ -]?\d){11,14}(?![\d.])"#)
+    private static let labelled = Rule(#"(\b(?:password|passcode|passphrase|passwort|pwd|pin(?: code)?|cvv|cvc)\b(?:\s?[:=]\s{0,3}|\s+is\s+(?=\S*\d)))\S{3,}"#, .caseInsensitive)
     private static func luhn(_ t: String) -> Bool {
         let d = t.compactMap(\.wholeNumberValue).reversed()
         return d.enumerated().map { i, x in i % 2 == 0 ? x : 2 * x > 9 ? 2 * x - 9 : 2 * x }.reduce(0, +) % 10 == 0
     }
     static func safe(_ text: String) -> String {
-        var t = keys.replace(text, "(left out)")
+        var t = labelled.replace(keys.replace(text, "(left out)"), "$1(left out)")
         for m in card.all(t).reversed() where luhn(String(t[m.range])) { t.replaceSubrange(m.range, with: "(left out)") }
         return t
     }

@@ -12,7 +12,7 @@ struct PicturesKnack: Knack {
 
     /// Copies take nothing away. But what stands in a picture goes to the model, and the clipboard is the user's: a page may have talked it into that.
     func question(_ step: Step, spoken: String) -> String? {
-        guard ["read", "copy"].contains(Self.act(step)), !Self.reads.has(Words.joined(spoken)) else { return nil }
+        guard ["read", "copy"].contains(Self.act(step)), !(Self.reads.has(Words.joined(spoken)) && Self.seen.has(Words.joined(spoken))) else { return nil }
         return Self.act(step) == "copy" ? "Read the words in the pictures that are selected in the Finder, and put them on the clipboard" : "Read the words in the pictures that are selected in the Finder, and give them to the model"
     }
     func told(_ step: Step) -> String {
@@ -91,6 +91,8 @@ struct PicturesKnack: Knack {
     /// Every sentence in here has one of these.
     private static let hint = Rule(#"\b(?:make|get|shrink|compress|resize|scale|reduce|bring|downsize|rotate|turn|convert|change|save|export|create|build|combine|merge|join|stitch|put|take|strip|remove|delete|erase|clear|drop|leave|pages|how|read|what|what's|copy|grab|extract|pull)\b"#)
     private static let reads = Rule(#"\b(?:read|reads|say|says|text|words|written|writing|copy|clipboard|transcribe|ocr|extract)\b"#)
+    /// "What does this page say" is no leave to read the user's pictures.
+    private static let seen = Rule(#"\b(?:photos?|pictures?|images?|pics?|photographs?|screen ?shots?|scans?|heics?|jpe?gs?|pngs?|finder|select\w*|ocr|transcribe)\b"#)
 
     static func wish(_ said: String) -> [String: String]? {
         guard said.count < 130, said.contains(" "), hint.start(said) != nil else { return nil }
@@ -326,7 +328,10 @@ struct PicturesKnack: Knack {
     /// Never over something that is there, and looked at again before it counts.
     private static func save(_ d: Data, _ to: String, _ t: Tools) throws -> String {
         guard !d.isEmpty else { throw Trouble("nothing came out of it") }
-        do { try d.write(to: URL(fileURLWithPath: to), options: .withoutOverwriting) } catch { throw Trouble("macOS did not let me save beside it. Is the disk full, or the folder locked?") }
+        do { try d.write(to: URL(fileURLWithPath: to), options: .withoutOverwriting) } catch {
+            // A half one, because the disk is full. 516: the name was taken just now, so it is somebody else's.
+            if (error as NSError).code != 516, FileManager.default.fileExists(atPath: to) { try? t.trash(to) }
+            throw Trouble("macOS did not let me save beside it. Is the disk full, or the folder locked?") }
         guard size(to) == d.count, t.opens(to) else { try? t.trash(to); throw Trouble("the new file could not be opened again, so I put it in the Trash") }
         return to
     }
@@ -373,7 +378,7 @@ struct PicturesKnack: Knack {
         return aloud(text, one: use.count == 1)
     }
     static func aloud(_ text: String, one: Bool) -> String {
-        let s = text.flat, much = s.count > 500
+        let s = PapersKnack.safe(text).flat, much = s.count > 500
         return "\(one ? "It says" : "They say"): “\(much ? s.cut(500) : s)”" + (much ? " There is more. Say “copy the text in this picture” to have all of it." : "")
     }
 }
