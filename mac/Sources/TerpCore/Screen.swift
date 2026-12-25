@@ -184,6 +184,8 @@ public extension Desktop {
 
 /// Sound, timers, memory and the like. Each call reads back what it did, and throws if it did not take.
 public protocol Services: AnyObject {
+    /// The step with what it is really about, before the user is asked. `heard`: their own words made it, and no model.
+    func ready(_ step: Step, _ screen: Screen?, heard: Bool) throws -> Step
     /// Gives words worth telling, or "".
     func serve(_ step: Step, _ screen: Screen?) throws -> String
     /// Facts for the brain: timers, notes, the time.
@@ -191,4 +193,7 @@ public protocol Services: AnyObject {
     /// Is this on the list of what the user keeps private? "This" is about the window.
     func isPrivate(_ name: String, _ screen: Screen?) -> Bool
 }
-public extension Services { func isPrivate(_ name: String, _ screen: Screen?) -> Bool { false } }
+public extension Services {
+    func isPrivate(_ name: String, _ screen: Screen?) -> Bool { false }
+    func ready(_ step: Step, _ screen: Screen?, heard: Bool) throws -> Step { step }
+}

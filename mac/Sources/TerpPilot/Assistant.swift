@@ -27,6 +27,7 @@ import TerpCore
     private(set) var undoable = false                            // for a few seconds after something that can be taken back
     private(set) var watches: [Watch] = []
     var typing = false
+    var given: String?                                           // words from a link or another program, on their way into the text box
     private(set) var history: [Record]
     private(set) var alarms: [Alarm]
     private(set) var notes: [String]
@@ -317,6 +318,17 @@ import TerpCore
         guard job == nil else { return }
         if services.routine(for: t) != nil || Words.mode(t) != nil { return commit() }
         begin(t, quick: true)
+    }
+
+    /// From a link or another program. A text is only shown in the box: the user reads it and sends it, or not.
+    func enter(_ door: Door, from browser: Bool) {
+        guard prefs.ready else { return show("home") }
+        guard phase != .holding else { return }               // nothing comes between a question and its answer
+        switch door {
+        case .ask(let t): typing = true; if !t.isEmpty { given = t }
+        // A page could open the microphone and then talk to it through the speakers.
+        case .listen: if browser { tell("A web page wanted me to listen. Press \(shortcut) if you want to talk", aloud: false) } else { call() }
+        }
     }
 
     /// From a button: always a new request. It never answers an open question, and is never written down as dictation.

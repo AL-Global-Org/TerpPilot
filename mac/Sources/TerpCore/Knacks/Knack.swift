@@ -12,6 +12,8 @@ public protocol Knack: Sendable {
     /// The step for these words, without a model, or nothing. `said` is plain: small letters, no signs, no politeness. `text` is as it was heard.
     /// All of the sentence has to be understood. Half of it is the brain's business.
     func asked(_ said: String, _ text: String) -> [String: String]?
+    /// Makes a step definite before anything is asked: the exact name of what is meant, for instance. `heard`: the user's own words made it, and no model.
+    func ready(_ step: Step, _ m: Moment, heard: Bool) throws -> Step
     /// What to ask before it, or nothing. `spoken`: what the user said, so that a step a page has talked a model into can be told from one they wanted.
     func question(_ step: Step, spoken: String) -> String?
     /// What it did, for the bar and the history.
@@ -25,6 +27,7 @@ public protocol Knack: Sendable {
 }
 public extension Knack {
     var guide: String { "" }
+    func ready(_ step: Step, _ m: Moment, heard: Bool) throws -> Step { step }
     func question(_ step: Step, spoken: String) -> String? { nil }
     func told(_ step: Step) -> String { step.act.capital }
     func facts(_ m: Moment) -> String { "" }
@@ -84,6 +87,7 @@ public enum Knacks {
         CalendarKnack(),
         DoctorKnack(),
         DiagramKnack(),
+        ShortcutsKnack(),
     ]
 
     static let acts = all.reduce(into: Set<String>()) { $0.formUnion($1.acts) }

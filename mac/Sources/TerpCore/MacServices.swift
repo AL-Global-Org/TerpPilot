@@ -40,6 +40,7 @@ public final class MacServices: Services, @unchecked Sendable {
         return s
     }
 
+    public func ready(_ step: Step, _ screen: Screen?, heard: Bool) throws -> Step { try Knacks.of(step.act)?.ready(step, moment(screen), heard: heard) ?? step }
     public func serve(_ step: Step, _ screen: Screen?) throws -> String {
         let back = try carry(step, screen)
         if ["timer", "remember", "forget", "routine", "private"].contains(step.act), lock.withLock({ unsaved }) { throw Trouble("that could not be saved on this Mac. Is the disk full?") }
