@@ -52,7 +52,7 @@ struct TerpPilotApp: App {
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { open(nav.at.rawValue); return false }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
 
-    func applicationWillTerminate(_ n: Notification) { terp?.renew(); MacServices.endCommands() }          // nothing that Terp started stays behind
+    func applicationWillTerminate(_ n: Notification) { terp?.quit(); MacServices.endCommands() }          // nothing that Terp started stays behind
     func open(_ page: String) {
         nav.at = Nav.Place(rawValue: page) ?? .home
         if window == nil {

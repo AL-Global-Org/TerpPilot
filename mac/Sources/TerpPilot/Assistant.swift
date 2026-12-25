@@ -32,6 +32,7 @@ import TerpCore
     private(set) var notes: [String]
     private(set) var routines: [Routine]
     private(set) var privates: [Shut]
+    private(set) var helped: [Helper] = []                       // what helpers work on, and what they found
     var prefs: Preferences { didSet { if prefs != oldValue { store.save("settings", prefs); applied(oldValue) } } }
     private(set) var shortcutTaken = false
     let permits = Permits(), overlay = Overlay()
@@ -54,6 +55,7 @@ import TerpCore
     @ObservationIgnored private let desktop: MacDesktop
     @ObservationIgnored private let pilot: Pilot
     @ObservationIgnored private let key = Shortcut()
+    @ObservationIgnored private let helpers: Helpers
     @ObservationIgnored private var brains = Brains()
     @ObservationIgnored private var talk: [String] = []
     @ObservationIgnored private var begun: (text: String, at: Date)?          // "Open", and then a pause
@@ -100,7 +102,11 @@ import TerpCore
         alarms = services.alarms; notes = services.notes; routines = services.routines; privates = services.closed.all
         services.app = { [weak desktop] in desktop?.named($0) }
         pilot = Pilot(desktop: desktop, services: services, planner: { try await brains.planner() }, thinker: { try await brains.thinker(web: $0) })
+        helpers = Helpers(store: store) { try brains.helper($0) }
         brains.use(prefs)
+        helped = helpers.all
+        helpers.changed = { [weak self] _ in Task { @MainActor in if let self { self.helped = self.helpers.all } } }
+        helpers.finished = { [weak self] words in Task { @MainActor in self?.announce(words) } }
         services.stopped = { [weak pilot] in pilot?.halted ?? true }
         services.keep = { [weak pilot] in pilot?.keep($0) }
         services.changed = { [weak self] in Task { @MainActor in self?.refresh() } }
@@ -316,6 +322,7 @@ import TerpCore
     private func early(_ t: String) {
         guard job == nil else { return }
         if services.routine(for: t) != nil || Words.mode(t) != nil { return commit() }
+        if helpers.asked(t) != nil { return }                       // no short command. The pause decides when it is all said
         begin(t, quick: true)
     }
 
@@ -389,6 +396,7 @@ import TerpCore
     // MARK: a job
 
     private func begin(_ goal: String, quick: Bool, of: Int? = nil) {
+        if let o = helpers.asked(goal) { chain = of; return help(o, goal) }
         let more = of != nil && of == chain; chain = of
         voice.hush(); pilot.arm(); halting = false; trying = quick; streamed = ""
         let place = ears.place, pen = writer
@@ -409,6 +417,48 @@ import TerpCore
             finish(goal, o, app, quick && !shown && o.status != .stopped ? place : nil)
         }
     }
+
+    /// For the helpers. They work beside everything else, so nothing waits for them.
+    private func help(_ o: Helpers.Order, _ goal: String) {
+        voice.hush(); trying = false; trial = nil; failed = false; undoable = false; rested()
+        guard Helpers.points(o) else { return helped(goal, helpers.obey(o, searches: prefs.brain.searches)) }
+        put("One moment")
+        let desktop = desktop
+        Task {                                              // "these three laptops": what is in front goes along, unless it is private
+            let window = await Task.detached { () -> String? in
+                guard let s = desktop.current()?.twin(), (try? s.read()) != nil else { return nil }
+                return "\(s.title) in \(s.app)\n\(s.text.flat)"
+            }.value
+            guard let window else { return tell("I can't read the window in front, so I don't know what you mean. Name it, and I'll have a helper look.", bad: true) }
+            helped(goal, helpers.obey(o, window: window, searches: prefs.brain.searches))
+        }
+    }
+    private func helped(_ goal: String, _ r: Helpers.Reply) {
+        var say = r.say, out: String?
+        switch r.deed {
+        case .none: break
+        case .read: out = r.helper.map { Helpers.spoken($0.answer) }
+        case .copy: if let h = r.helper { copy(h) }
+        case .save: if let h = r.helper { do { say = "I saved it in Downloads as \(try keep(h).lastPathComponent)." } catch { say = "\(error)".capital + "." } }
+        case .show: show("helpers")
+        }
+        // What a helper found is from the web. It is read out, and not passed on to the brain that writes steps.
+        talk += ["user: \(goal)", "assistant: \(say)"]; talk = talk.suffix(12)
+        history.insert(Record(goal: goal, say: say, status: .answer, steps: [], ms: 0, usedModel: false, app: ""), at: 0)
+        if history.count > 500 { history.removeLast(history.count - 500) }
+        store.save("history", history)
+        put(say)
+        if let out { voice.say(out, voice: prefs.voice) } else { speak(say) }          // asked for out loud, so it is said also when the voice is off
+        if !speaking { finishPush() }
+    }
+    func read(_ h: Helper) { voice.hush(); voice.say(Helpers.spoken(h.answer), voice: prefs.voice) }
+    func copy(_ h: Helper) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(h.answer, forType: .string) }
+    @discardableResult func keep(_ h: Helper) throws -> URL { try Helpers.save(h, in: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")) }
+    /// From the window: says there what became of it.
+    func save(_ h: Helper) { do { let at = try keep(h); NSWorkspace.shared.activateFileViewerSelecting([at]) } catch { tell("\(error)".capital + ".", bad: true, aloud: false) } }
+    func stop(_ h: Helper) { helpers.stop([h.id]) }
+    func again(_ h: Helper) { let r = helpers.obey(.again(h.id)); put(r.say) }
+    func remove(_ h: Helper) { helpers.remove(h.id) }
 
     /// A short command that takes a while, such as looking down a long page: it gets the Stop button, and what is said from here on stands by itself.
     private func promote(_ goal: String, _ place: CMTime, _ began: Date) {
@@ -567,6 +617,8 @@ import TerpCore
     func run(_ r: Routine) { guard !busy, job == nil else { return }; if waiting.isEmpty { voice.hush(); put(r.name.capital) }; waiting += steps(of: r); next() }          // after what is still to be done
     func clearHistory() { history = []; talk = []; brains.reset(); store.save("history", history) }
     func renew() { brains.reset() }
+    /// TerpPilot ends, and whatever it started with it.
+    func quit() { helpers.close(); brains.reset() }
     func test() async -> String? {
         let server = prefs.serverAddress + prefs.serverModel
         do {
@@ -609,14 +661,14 @@ final class Brains: @unchecked Sendable {
     func done() { lock.withLock { [plans, thinks, webs].compactMap { $0 as? AntigravityBrain } }.forEach { $0.fresh() } }
     private var count = 0
 
-    private func make(_ p: Preferences, _ thinking: Bool, web: Bool) throws -> Brain {
-        let rules = thinking ? Prompts.thinker : Prompts.planner
+    private func make(_ p: Preferences, _ thinking: Bool, web: Bool, rules own: String? = nil) throws -> Brain {
+        let rules = own ?? (thinking ? Prompts.thinker : Prompts.planner), once = own != nil
         if let no = p.brain.missing { throw Down(no) }
         switch p.brain {
         case .apple: return AppleBrain(plans: !thinking)
         case .chatgpt: return CodexBrain(model: p.chatgptModel.isEmpty ? nil : p.chatgptModel, rules: rules, web: web)
-        case .claude: return ClaudeBrain(model: thinking ? p.thinkerModel : p.claudeModel, rules: rules, web: web)
-        case .antigravity: return AntigravityBrain(model: thinking ? p.geminiThinker : p.geminiModel, rules: rules, web: web)
+        case .claude: return ClaudeBrain(model: thinking ? p.thinkerModel : p.claudeModel, rules: rules, web: web, once: once)
+        case .antigravity: return AntigravityBrain(model: thinking ? p.geminiThinker : p.geminiModel, rules: rules, web: web, once: once)
         case .anthropic:
             let key = Keychain.get("anthropic")
             guard !key.isEmpty else { throw Down("Add your Anthropic key in Settings first.") }
@@ -641,6 +693,18 @@ final class Brains: @unchecked Sendable {
         }
     }
     func planner() async throws -> Brain { try get(\.plans, false, web: false) }
+    /// One of its own for a helper, so that it and the user's next request never wait for each other. `who`: the assistant they named.
+    func helper(_ who: String?) throws -> Helpers.Mind {
+        var p = lock.withLock { prefs }
+        switch who {
+        case "claude": if p.brain != .anthropic { p.brain = .claude }
+        case "chatgpt": p.brain = .chatgpt
+        case "gemini": p.brain = .antigravity
+        default: break
+        }
+        let web = p.brain.searches
+        return Helpers.Mind(try make(p, true, web: web, rules: Helpers.rules(web: web)), web: web)
+    }
     func thinker(web: Bool) async throws -> Brain { try get(web ? \.webs : \.thinks, true, web: web) }
     /// The first answer takes longest, so what can be done before is done when a call opens.
     @discardableResult func warm() -> Task<Void, Never> { Task.detached { [self] in try? await planner().warm() } }

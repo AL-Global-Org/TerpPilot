@@ -3,9 +3,9 @@ import TerpCore
 
 @MainActor @Observable final class Nav {
     enum Place: String, CaseIterable, Identifiable {
-        case home, history, routines, memory, settings
+        case home, history, helpers, routines, memory, settings
         var id: String { rawValue }
-        var icon: String { switch self { case .home: "waveform"; case .history: "clock"; case .routines: "repeat"; case .memory: "bookmark"; case .settings: "gearshape" } }
+        var icon: String { switch self { case .home: "waveform"; case .history: "clock"; case .helpers: "person.2"; case .routines: "repeat"; case .memory: "bookmark"; case .settings: "gearshape" } }
     }
     var at = Place.home
 }
@@ -23,6 +23,7 @@ struct MainView: View {
                         switch nav.at {
                         case .home: Home(terp: terp)
                         case .history: HistoryPage(terp: terp)
+                        case .helpers: HelpersPage(terp: terp)
                         case .routines: RoutinesPage(terp: terp)
                         case .memory: MemoryPage(terp: terp)
                         case .settings: SettingsPage(terp: terp)
@@ -266,6 +267,81 @@ private struct HistoryRow: View {
                     ForEach(Array(r.steps.enumerated()), id: \.offset) { i, s in HStack(alignment: .firstTextBaseline, spacing: 9) { Text("\(i + 1)").modifier(Small()).frame(width: 16, alignment: .trailing); Text(s).font(.system(size: 13.5)).foregroundStyle(Look.ink.opacity(0.85)) } }
                     Button("Do it again", action: again).buttonStyle(Pill(tall: 30)).padding(.top, 6)
                 }.padding(.leading, 78).transition(.opacity)
+            }
+        }
+    }
+}
+
+// MARK: helpers
+
+struct HelpersPage: View {
+    var terp: Assistant
+    @State private var open: Set<UUID> = []
+    private func toggle(_ id: UUID) { withAnimation(Look.ease) { if open.remove(id) == nil { open.insert(id) } } }
+    var body: some View {
+        Page(title: "Helpers") {
+            if terp.helped.isEmpty { Empty(title: "Somebody to look it up", hint: "Say “have an agent compare the three best standing desks” and go on with your work. Terp tells you when the answer is ready. Helpers only search and write: they can’t open, change or send anything on this Mac.") }
+            else {
+                Block { ForEach(terp.helped) { h in HelperRow(terp: terp, h: h, open: open.contains(h.id)) { toggle(h.id) } } }
+                Text(terp.prefs.brain.searches ? "Up to three work at once, with the brain you chose, and count against its plan. Answers are kept on this Mac." : "The brain you chose can’t search the web, so helpers answer from what it knows. Answers are kept on this Mac.")
+                    .font(.system(size: 13)).foregroundStyle(Look.dim).lineSpacing(2).padding(.top, 14).padding(.leading, 2)
+            }
+        }
+    }
+}
+
+private struct HelperRow: View {
+    var terp: Assistant, h: Helper, open: Bool, toggle: () -> Void
+    private var under: String {
+        switch h.state {
+        case .waiting: return "Waiting for a place"
+        case .working: return "Working"
+        case .done: return h.web ? "Ready" : "Ready, written without the web"
+        case .failed: return h.trouble
+        case .stopped: return "Stopped"
+        case .cut: return "Cut off when TerpPilot closed"
+        }
+    }
+    private var tone: Color {
+        switch h.state {
+        case .working, .done: return Look.lime
+        case .failed: return Look.red
+        default: return Look.off
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Button(action: toggle) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(h.title.capital).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                            Text(under).font(.system(size: 13.5)).foregroundStyle(tone).lineLimit(open ? nil : 1)
+                        }
+                        Spacer(minLength: 8)
+                    }.contentShape(.rect)
+                }.buttonStyle(.plain)
+                if h.active { Button("Stop") { terp.stop(h) }.buttonStyle(Pill(tall: 30)).accessibilityLabel("Stop the \(h.title)") }
+                else if h.readable { Button("Copy") { terp.copy(h) }.buttonStyle(Pill(tall: 30)).accessibilityLabel("Copy the \(h.title)") }
+                else { Button("Try again") { terp.again(h) }.buttonStyle(Pill(tall: 30)).accessibilityLabel("Try the \(h.title) again") }
+            }
+            if open { more.transition(.opacity) }
+        }
+    }
+    private var more: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("You asked: \(h.task)").font(.system(size: 13.5)).foregroundStyle(Look.dim).textSelection(.enabled)
+            ForEach(Array(h.notes.enumerated()), id: \.offset) { _, n in Text("And: \(n)").font(.system(size: 13.5)).foregroundStyle(Look.dim) }
+            if !h.answer.isEmpty { Text(verbatim: h.answer).font(.system(size: 14.5)).lineSpacing(3).textSelection(.enabled) }          // as it is: nothing in it can be clicked
+            if !h.active {
+                HStack(spacing: 8) {
+                    if h.readable {
+                        if terp.speaking { Button("Stop reading") { terp.stop() }.buttonStyle(Pill(tall: 30)) } else { Button("Read aloud") { terp.read(h) }.buttonStyle(Pill(tall: 30)) }
+                        Button("Save as text") { terp.save(h) }.buttonStyle(Pill(tall: 30))
+                    }
+                    Spacer(minLength: 8)
+                    Button("Remove") { terp.remove(h) }.buttonStyle(Pill(tall: 30)).accessibilityLabel("Remove the \(h.title)")
+                }
             }
         }
     }
