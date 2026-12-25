@@ -47,6 +47,7 @@ public struct AgendaKnack: Knack {
     private static let noLabel: Set<String> = ["cancel", "delete", "remove", "clear", "stop", "change", "move", "turn", "snooze", "skip", "no", "not", "recurring", "repeating", "that", "this", "next", "which", "what", "every", "each", "is", "open", "on", "off", "first", "last", "one"]
     private static let vague = Rule(#"\b(?:this|these|those|every|each|next|weekly|monthly|yearly)\b|\b(?:to|about) (?:that|it)\b|^(?:that|it)$"#)          // a brain sees what is meant and can write it down
     private static let open = Rule(#" (?:in the (?:morning|afternoon|evening)|this (?:morning|afternoon|evening)|at night)$"#)
+    private static let theirs = Rule(#"^to (?:(?:my|the|our|apple|apple's) )+calendar\b| (?:in|on|to|into) (?:(?:my|the|our|apple|apple's) )*calendar(?: app)?$"#)          // Apple's Calendar is meant
     private static let wakes = Rule(#"\b(?:wake me|get me up)\b"#)
 
     // What can be asked for at a time. "Add", "create" and "write" are not here: "tomorrow at nine, add a meeting" is about the calendar now.
@@ -141,7 +142,7 @@ public struct AgendaKnack: Knack {
                 got.every = AgendaTime.spans[label == "daily" ? label : label + "s"]
             } else if !label.isEmpty, label != "new" { if name.isEmpty { name = label } }
             if let t = got.time, t.part.isEmpty, !t.noon, Self.open.has(name) { return nil }          // "at nine to call Ana in the evening": is that nine in the evening, or what the call is?
-            guard alarm || !name.isEmpty, !Self.vague.has(name), !Self.speaks.has(name), !Self.more.has(name), let when = AgendaTime.meant(got, alarm: alarm, wake: wake, now: now(), calendar()) else { return nil }
+            guard alarm || !name.isEmpty, !Self.vague.has(name), !Self.theirs.has(name), !Self.speaks.has(name), !Self.more.has(name), let when = AgendaTime.meant(got, alarm: alarm, wake: wake, now: now(), calendar()) else { return nil }
             var step = when; step["do"] = "alarm"; step["kind"] = alarm ? "alarm" : "reminder"
             if !name.isEmpty { step["for"] = Self.asHeard(name, text) }
             return step
@@ -409,9 +410,10 @@ public struct AgendaKnack: Knack {
         let t = now(), cal = calendar(), store = m.store
         if let name = step.string("left") { return try Self.remaining(store.load("timers", [Alarm]()), name, now: t) }
         var book = store.load(Self.file, PlanBook())
-        if let kind = step.string("list") { return Self.told(book.plans, store.load("timers", [Alarm]()), Plan.Kind(rawValue: kind), now: t, cal) }
+        if let kind = step.string("list") { return Self.told(book.plans, store.load("timers", [Alarm]()), Plan.Kind(rawValue: kind), now: t, cal) + (kind == "reminder" ? Self.apple : "") }
         func save() throws { guard store.save(Self.file, book) else { throw Trouble("that could not be saved on this Mac. Is the disk full?") } }
         if let c = step.string("cancel") {
+            guard c.count <= 300 else { throw Trouble("that name is too long") }          // every part of it is tried as a time
             let kind = Plan.Kind(rawValue: step.string("kind") ?? "")
             let hit = Self.find(c, kind, book.plans, now: t, cal), all = Words.joined(c) == "all"
             if hit.isEmpty {          // what was asked for with "in ten minutes" is a timer, and the brain can drop that
@@ -495,6 +497,8 @@ public struct AgendaKnack: Knack {
         return when == nil ? [] : some.filter { fits($0, when, rest) }
     }
 
+    /// There are two places for reminders, and these are not all of them.
+    static let apple = " Apple's Reminders app has its own. For those, ask what's in Reminders."
     static func told(_ plans: [Plan], _ timers: [Alarm], _ kind: Plan.Kind?, now: Date, _ cal: Calendar) -> String {
         var some = plans.filter { kind == nil || $0.kind == kind }.sorted { $0.at < $1.at }.map { named($0, now: now, cal) }
         if kind != .alarm { some += timers.filter { $0.at > now && ($0.what.hasPrefix("to ") || kind == nil) }.map { "a reminder \(AgendaTime.said($0.at, now: now, cal))" + ($0.what.isEmpty ? "" : $0.what.hasPrefix("to ") ? " \(yours($0.what))" : ": \($0.what)") } }

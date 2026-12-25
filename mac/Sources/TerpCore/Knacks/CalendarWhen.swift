@@ -63,7 +63,7 @@ struct CalendarWhen: Equatable {
         let p = c.dateComponents([.year, .month, .day], from: t)
         return p.year == y && p.month == m && p.day == d ? c.startOfDay(for: t) : nil
     }
-    static func between(_ a: Date, _ b: Date, _ c: Calendar) -> Int { c.dateComponents([.day], from: c.startOfDay(for: a), to: c.startOfDay(for: b)).day ?? 0 }
+    static func between(_ a: Date, _ b: Date, _ c: Calendar) -> Int { AgendaTime.days(a, b, c) }
     /// 0 is Monday.
     static func weekdayOf(_ d: Date, _ c: Calendar) -> Int { (c.component(.weekday, from: d) + 5) % 7 }
 

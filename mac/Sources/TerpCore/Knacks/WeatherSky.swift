@@ -37,6 +37,10 @@ struct WeatherSky {
     init?(_ a: Answer, _ town: WeatherPlace, _ units: WeatherUnits) {
         let h = a.hourly, n = h.time.count
         guard n > 0, [h.temperature_2m.count, h.apparent_temperature.count, h.precipitation_probability.count, h.weather_code.count, h.wind_speed_10m.count].allSatisfy({ $0 == n }), a.daily.sunrise.count == a.daily.time.count, a.daily.sunset.count == a.daily.time.count else { return nil }
+        // A number that no weather has would stop the whole app as soon as it is made a whole one.
+        func odd(_ x: Double?) -> Bool { x.map { !(abs($0) < 100_000) } ?? false }
+        let now = a.current, many = h.temperature_2m + h.apparent_temperature + h.precipitation_probability + h.weather_code + h.wind_speed_10m
+        guard !many.contains(where: odd), ![now.temperature_2m, now.apparent_temperature, now.weather_code, now.wind_speed_10m, a.utc_offset_seconds].contains(where: odd) else { return nil }
         self.town = town; self.units = units; shift = a.utc_offset_seconds
         var all: [Hour] = []
         for i in 0..<n {
@@ -59,7 +63,7 @@ struct WeatherSky {
     /// "2026-12-25T14:00" or "2026-12-25".
     static func time(_ s: String) -> Date? {
         let n = s.split(whereSeparator: { "-T:".contains($0) }).map { Int($0) }
-        guard n.count >= 3, !n.contains(nil), let y = n[0], let m = n[1], let d = n[2], (1...12).contains(m), (1...31).contains(d) else { return nil }
+        guard n.count >= 3, !n.contains(nil), let y = n[0], let m = n[1], let d = n[2], (1900...2999).contains(y), (1...12).contains(m), (1...31).contains(d) else { return nil }
         return calendar.date(from: DateComponents(year: y, month: m, day: d, hour: n.count > 3 ? n[3] : 0, minute: n.count > 4 ? n[4] : 0))
     }
     static func midnight(_ d: Date) -> Date { Date(timeIntervalSince1970: (d.timeIntervalSince1970 / day).rounded(.down) * day) }

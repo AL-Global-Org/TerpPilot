@@ -23,7 +23,7 @@ struct ApplesWhen: Equatable {
     /// "today", "tomorrow at 5 PM", "Friday 1 January".
     func spoken(_ now: Date, _ c: Calendar) -> String {
         guard let at = c.date(from: DateComponents(year: year, month: month, day: day)) else { return text }
-        let far = c.dateComponents([.day], from: c.startOfDay(for: now), to: at).day ?? 0
+        let far = AgendaTime.days(now, at, c)
         var s = ["yesterday", "today", "tomorrow"].indices.contains(far + 1) ? ["yesterday", "today", "tomorrow"][far + 1] : ""
         if s.isEmpty {
             s = Self.days[(c.component(.weekday, from: at) + 5) % 7].capital + " \(day) " + Self.months[month - 1].capital
@@ -66,7 +66,7 @@ struct ApplesWhen: Equatable {
             var out = ApplesWhen(d.at, c, timed: false); out.minute = d.part.flatMap { [9, 15, 18, 20].indices.contains($0) ? [9, 15, 18, 20][$0] * 60 : nil }
             return out
         }
-        if let t = time(s, late: false) {
+        if let t = time(s, nil) {
             var out = ApplesWhen(now, c, timed: false); out.minute = t
             if let at = c.date(from: out.parts), at <= now, let next = c.date(byAdding: .day, value: 1, to: now) { out = ApplesWhen(next, c, timed: false); out.minute = t }
             return out
@@ -76,8 +76,10 @@ struct ApplesWhen: Equatable {
         for i in 1..<w.count {
             let a = w[..<i].joined(separator: " "), b = w[i...].joined(separator: " ")
             for (x, y) in [(a, b), (b, a)] {
-                guard let d = day(x, now, c), let t = time(y, late: (d.part ?? 0) > 0) else { continue }
-                var out = ApplesWhen(d.at, c, timed: false); out.minute = t
+                guard let d = day(x, now, c), var t = time(y, d.part), let at = t < 1440 ? d.at : c.date(byAdding: .day, value: 1, to: d.at) else { continue }
+                var out = ApplesWhen(at, c, timed: false); out.minute = t % 1440; t %= 1440
+                // "Today at eight", said at ten in the morning.
+                if d.part == nil, t < 720, c.isDate(at, inSameDayAs: now), !half.has(y), let past = c.date(from: out.parts), past <= now { out.minute = t + 720 }
                 return out
             }
         }
@@ -133,19 +135,30 @@ struct ApplesWhen: Equatable {
 
     private static let past = Rule(#"(half past|(?:a )?quarter past|(?:a )?quarter to) (\w+)"#)
     private static let clock = Rule(#"(at |by |around )?(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: (\d\d|ten|fifteen|twenty|thirty|forty|fifty|(?:twenty|thirty|forty|fifty) five))?( o'clock)?(?: ?([ap]) ?m)?"#)
-    /// Minutes since midnight. Without "am" or "pm" it is a time at which people are up. `late`: afternoon or evening was said.
-    private static func time(_ words: String, late: Bool) -> Int? {
+    private static let half = Rule(#"[ap] ?m$|^(?:at |by |around )?0"#)
+    /// Minutes since midnight, and more than a day of them after a night's end: "tonight at one". Without "am" or "pm" it is a time at which people are up. `part` as above, if it was said.
+    private static func time(_ words: String, _ part: Int?) -> Int? {
         let led = Rule("^(?:at|by|around) ").replace(words, "")
         if led == "noon" || led == "midday" { return 720 }
-        func up(_ h: Int) -> Int { h < 12 && (late || h < 7) ? h + 12 : h }
+        func up(_ h: Int) -> Int {
+            if h == 0 { return part == 3 ? 24 : 0 }
+            guard h <= 12 else { return h }
+            switch part {
+            case 0: return h % 12
+            case 1: return h % 12 + 12
+            case 2: return h + 12
+            case 3: return h == 12 ? 24 : h < 5 ? h + 24 : h + 12
+            default: return h < 7 ? h + 12 : h
+            }
+        }
         if led != words, let m = past.full(led), let h = Reflexes.number(m[2] ?? ""), (1...12).contains(h) {
-            return m[1] == "half past" ? up(h) * 60 + 30 : (m[1] ?? "").hasSuffix("past") ? up(h) * 60 + 15 : up(h) * 60 - 15
+            return m[1] == "half past" ? up(h) * 60 + 30 : (m[1] ?? "").hasSuffix("past") ? up(h) * 60 + 15 : up(h > 1 ? h - 1 : 12) * 60 + 45
         }
         guard let m = clock.full(words), let h = Reflexes.number(m[2] ?? ""), h < 24, m[1] != nil || m[4] != nil || m[5] != nil else { return nil }
         let i = m[3].flatMap { Reflexes.number($0) } ?? 0
         guard i < 60 else { return nil }
         guard let half = m[5] else { return up(h) * 60 + i }
         guard (1...12).contains(h) else { return nil }
-        return (h % 12 + (half == "p" ? 12 : 0)) * 60 + i
+        return (h % 12 + (half == "p" ? 12 : part == 3 && h % 12 < 5 ? 24 : 0)) * 60 + i
     }
 }

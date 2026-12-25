@@ -75,7 +75,8 @@ enum ApplesMac {
         if stopped() { throw Halt() }
         try save(s, r)
         let id = r.calendarItemIdentifier
-        guard let back = EKEventStore().calendarItem(withIdentifier: id) as? EKReminder, back.title == title else { throw Unsure("Reminders did not show it afterwards. Please look whether it is there") }
+        let fresh = EKEventStore()          // kept until the end, because a reminder is empty without its store
+        guard let back = fresh.calendarItem(withIdentifier: id) as? EKReminder, withExtendedLifetime(fresh, { back.title == title }) else { throw Unsure("Reminders did not show it afterwards. Please look whether it is there") }
         return (id, into.title ?? "")
     }
     private static func save(_ s: EKEventStore, _ r: EKReminder) throws {
@@ -89,7 +90,8 @@ enum ApplesMac {
         let s = EKEventStore(), r = try item(s, id)
         r.isCompleted = done
         try save(s, r)
-        guard try item(EKEventStore(), id).isCompleted == done else { throw Trouble("Reminders did not keep that") }
+        let fresh = EKEventStore(), now = try item(fresh, id), kept = withExtendedLifetime(fresh) { now.isCompleted == done }
+        guard kept else { throw Trouble("Reminders did not keep that") }
     }
     /// Takes back one that was added here, as long as it is still what it was.
     static func remove(_ id: String, _ title: String) throws {
