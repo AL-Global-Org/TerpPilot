@@ -2593,7 +2593,7 @@ class TerpPilot:
                         self.learn(hit.value, page)
                 if hit.kind != "click":
                     page.click(hit.value)
-                elif not getattr(page, "press", lambda r: False)(hit.value):
+                elif not getattr(page, "video", lambda r: False)(hit.value) and not getattr(page, "press", lambda r: False)(hit.value):
                     page.tap(*spot)
                 self.pressed = press
                 there = press and press.stands(hit.value, hit.value, page.url)
@@ -2834,7 +2834,8 @@ class TerpPilot:
                     return None
                 step, pressed = dict(do="click", id=value["id"]), True
                 key = next(m[1] for _, item in reflex.ITEMS for m in [item.search(value["value"])] if m)
-                page.tap(*spot)
+                if not getattr(page, "video", lambda r: False)(value):
+                    page.tap(*spot)
                 self.first = spent()
                 if not until(lambda: key in page.steady().url, 1.5):
                     self.check()

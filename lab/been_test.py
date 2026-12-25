@@ -52,6 +52,24 @@ L.steps = []
 for goal in SHUT: check(f"no tab was closed: {goal}", not L.only_goes(goal))
 
 
+# ---- "click the second video", and at that moment an advert slides in where it lies
+import page as web
+ONE, LIST = "https://www.youtube.com/watch?v=aB3dE5gH7jK&pp=x", "https://www.youtube.com/results?search_query=lofi"
+class Link:                                     # what the browser gives for a link: now is where it leads at this moment, None that it has gone
+    def __init__(s, now): s.now = now
+    def GetCurrentPropertyValue(s, _):
+        if s.now is None: raise web.comtypes.COMError(-1, "gone", None)
+        return s.now
+    def GetCurrentPattern(s, _): return s
+    def QueryInterface(s, _): return s
+    def Invoke(s): did.append("its link")
+for name, at, value, now, want in (("a video", LIST, ONE, ONE, "its link"), ("the row is an advert by now", LIST, ONE, "https://ads.example/click", ONE), ("the row has gone", LIST, ONE, None, ONE), ("a channel", LIST, "https://www.youtube.com/@somebody", "x", "the place"), ("a video on another page", "https://news.example", ONE, ONE, "the place")):
+    did, p = [], web.Page.__new__(web.Page); p.url, p.stir, p.reach, p.tap, p.visit = at, lambda: None, lambda r: (1, 1), lambda *a: did.append("the place"), did.append
+    p.click(dict(web=True, role="Hyperlink", value=value, label="x", el=Link(now))); check(f"{name}: pressed by {'its address' if want == ONE else want}", did == [want], did)
+code = Path(pilot.__file__).read_text("utf-8"); taps = [m.start() for m in __import__("re").finditer(r"page\.tap\(\*spot\)", code)]
+check("nothing on a page is pressed by its place before it was tried by its link", all('"video"' in code[at - 260:at] or "button[0]" in code[at - 260:at] for at in taps) and len(taps) == 3, len(taps))
+
+
 # ---- "I'm back, open the calculator": on hold only this PC hears him, so the rest of the sentence has to come from here
 import app, time, words
 class Call(app.Session):
