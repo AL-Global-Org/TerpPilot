@@ -88,29 +88,75 @@ def wants_words(text):
         r"(?i)\b(?:tell (?:me|us)|what|what'?s|which|who|who'?s|when|where|why|how|read|explain|summari[sz]e|sum up|short version|tldr|describe|check|is there|are there|do i|did|let me know|find out|look up|count|say(?! (?:hi|hello|hey|yo|thanks|thank|sorry|good|happy)\b))\b", text)) or tongue.has("asks", text)      # "tell him hi" is something to do
 
 
+# Words that sound or look alike, or are small, and mean something else: one listener has the one, the other listener the other.
+RIVALS = [set(x.split()) for x in ("on off", "up down", "in out", "left right", "ascending descending", "tuesday thursday", "fourth fourteenth fortieth", "fifth fifteenth fiftieth", "sixth sixteenth sixtieth", "seventh seventeenth seventieth", "eighth eighteenth eightieth")]
+
+
+def rivals(x, y):
+    """"off" and "on", "mute" and "unmute", "could" and "couldn't"."""
+    long, short = sorted((x, y), key=len, reverse=True)
+    return x != y and {x, y} != {"to", "into"} and (any(x in s and y in s for s in RIVALS) or long in [p + short for p in ("un", "dis", "in", "re")] + [short + "n't"])
+
+
+NOTS = re.compile(r"\b(?:(can|wo|do|does|did|is|are|was|were|could|would|should|has|have|had)n'?t|ca(?:n'?t|nnot))\b")
+
+
+def nots(said):
+    """The words, with "can't", "cant" and "cannot" as "can not"."""
+    return NOTS.sub(lambda m: {None: "can", "wo": "will"}.get(m[1], m[1]) + " not", " ".join(said)).split()
+
+
 def heard_better(first, second):
     """Two listeners wrote down the same request. Does the second one have something that matters and the first one does not?
     "40 sounds 12" and "47 times 12" are two different sums; "lofi" and "lo-fi" are the same music."""
     a, b = numbers(first), numbers(second)
-    whole = "".join(a)
-    near = lambda x: x in a or not x.isdigit() and (len(x) > 1 and x in whole or any(not y.isdigit() and (difflib.SequenceMatcher(None, x, y).ratio() >= .8 or x[:4] == y[:4] and len(y) > 3) for y in a))
-    return any(not near(x) for x in b if x not in SMALL | FILLER | {"percent", "dollars", "times", "plus", "minus", "divided", "by"}) or [x for x in a if x.isdigit()] != [x for x in b if x.isdigit()] and any(x.isdigit() for x in b)
+    if nots(a) == nots(b):
+        return False
+    whole, gone = "".join(a), set(a) - set(b)
+    turns = lambda x: x not in a and "".join(b) != whole and any(rivals(x, y) for y in gone)      # "un-read" and "unread", "in to" and "into" are only written apart
+    fits = lambda x: bool(re.search(rf"(?<!\d){x}(?!\d)", whole)) if re.search(r"\d", x) else len(x) > 1 and x in whole      # "4th" is no piece of "14th"
+    near = lambda x: x in a or not x.isdigit() and not turns(x) and (fits(x) or any(not re.search(r"\d", x + y) and (difflib.SequenceMatcher(None, x, y).ratio() >= .8 or x[:4] == y[:4] and len(y) > 3) for y in a))
+    return any(not near(x) for x in b if x not in SMALL | FILLER | {"percent", "dollars", "times", "plus", "minus", "divided", "by"} or turns(x)) or [x for x in a if x.isdigit()] != [x for x in b if x.isdigit()] and any(x.isdigit() for x in b)
 
 
-TURNS = {"no", "not", "don't", "dont", "never", "wait", "stop", "cancel", "instead", "except", "without", "unless"}
+TURNS = {"no", "not", "don't", "dont", "never", "wait", "stop", "cancel", "instead", "except", "without", "unless", "cannot"}
+
+
+def takes_back(a, b):
+    """Is there a no in one of them and not in the other? "I can come" and "I can't come" are nearly the same words. "Can't" and "cannot" are the same no: taken for two, what was done already ran again."""
+    diff = set(nots(a)) ^ set(nots(b))
+    return bool(diff & TURNS) or any(w.endswith("n't") for w in diff) or tongue.has("no", " ".join(diff))
+
+
+PAIRS = [{"on", "off"}, {"up", "down"}, {"in", "out"}, {"left", "right"}, {"to", "from"}, {"ascending", "descending"}]
+
+
+def turned(text):
+    """Every no in it with the word it is about. As a set, "send it, do not close it" and "do not send it, do not close it" would have the same ones."""
+    said = [x for x in nots(numbers(text)) if x not in FILLER]
+    return [(x, y) for x, y in zip(said, said[1:] + [""]) if x in TURNS or x.endswith("n't") or tongue.has("no", x)]
+
+
+def opposite(a, b):
+    """Is a word of the one turned around in the other? "mute" and "unmute", "move" and "remove" are nearly the same letters, and "on" is too small a word to be missed."""
+    if "".join(a) == "".join(b):            # "re-open" and "reopen", "in to" and "into" are only written apart
+        return False
+    a, b = set(a) - set(b), set(b) - set(a)
+    undone = lambda x, y: {x, y} != {"to", "into"} and any(x.startswith(p) and (x[len(p):] == y or len(y) > 3 and x[len(p):][:4] == y[:4]) for p in ("un", "dis", "de", "re", "in"))
+    return any({x, y} in PAIRS or undone(x, y) or undone(y, x) for x in a for y in b)
 
 
 def same_request(first, second):
     """May the first writing of a request stand for the second one? Never if the second says more, says something else, or takes anything back."""
     a, b = clean(first), clean(second)
-    return a == b or .7 * len(a) <= len(b) <= len(a) + 2 and not (set(b) ^ set(a)) & TURNS and not tongue.has("no", " ".join(set(b) ^ set(a))) and not heard_better(first, second)
+    return a == b or numbers(first) == numbers(second) or .7 * len(a) <= len(b) <= len(a) + 2 and turned(first) == turned(second) and not opposite(a, b) and not takes_back(a, b) and not heard_better(first, second)
 
 
 def truer(best, other):
     """Two listeners wrote down the same short moment, and the first one is the better one and knew what was on the screen: "Click Kubek" and "Click back".
     Should its words stand for the other's? Never when that one heard a no or a stop, and never for a longer request."""
     a, b = clean(best), clean(other)
-    return bool(a and b) and len(b) <= 7 and abs(len(a) - len(b)) <= 2 and a != b and not is_stop(other) and not (set(b) ^ set(a)) & TURNS and (
+    return bool(a and b) and len(b) <= 7 and abs(len(a) - len(b)) <= 2 and a != b and not is_stop(other) and not takes_back(a, b) and not opposite(a, b) and (
         a[0] == b[0] or difflib.SequenceMatcher(None, "".join(a), "".join(b)).ratio() >= .5)
 
 
