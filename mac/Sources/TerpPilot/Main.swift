@@ -387,7 +387,7 @@ private struct RoutineSheet: View {
     /// Some words mean something else already, and two routines cannot share a name.
     private var clash: String? {
         let n = Words.clean(r.name).joined(separator: " ")
-        return taken.contains(n) ? "There is a routine with that name." : !n.isEmpty && (Words.isStop(n) || Words.verdict(n) != nil || Words.mode(n) != nil) ? "Those words mean something else already." : nil
+        return taken.contains(n) ? "There is a routine with that name." : !n.isEmpty && (Words.isStop(n) || Words.verdict(n) != nil || Words.mode(n) != nil || Words.voiceSpeed(n, current: 1) != nil) ? "Those words mean something else already." : nil
     }
     private var good: Bool { clash == nil && !Words.clean(r.name).isEmpty && goals.contains { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty } }
     var body: some View {
