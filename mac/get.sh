@@ -119,7 +119,9 @@ main() {
   https://github.com/$repo/tree/main/mac#install
 TEXT
   fi
-  if [[ -n "$had" ]]; then say "If it cannot press buttons any more, switch TerpPilot off and on again in System Settings, Privacy & Security, Accessibility."; fi
+  # macOS 27.3 split the page for apps that press buttons. HandsPane.swift says the same in the app.
+  local pane="Accessibility"; if [[ "$(printf '27.3\n%s\n' "$os" | sort -V | head -n 1)" == "27.3" ]]; then pane="System & App Protection Override"; fi
+  if [[ -n "$had" ]]; then say "If it cannot press buttons any more, switch TerpPilot off and on again in System Settings, Privacy & Security, $pane."; fi
   say "Then press Control-Option-L and say: open Calculator"
   # macOS may run a marked app from a hidden copy until somebody has moved it in the Finder.
   say "If its permissions do not hold, quit it, drag it from Applications to the desktop and back, and open it again."; echo

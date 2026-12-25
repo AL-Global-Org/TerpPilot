@@ -123,6 +123,9 @@ fresh; try "a broken signature" 1 "signature" "" UNSIGNED=1
 fresh; try "no mark, no app" 1 "marked as a download" "" NOMARK=1
 fresh; try "an old macOS" 1 "needs macOS 26" "" OS=15.6
 fresh; try "macOS 27" 0 "is in" 0.10.0 OS=27.0
+for v in 27.2.1:Accessibility 27.3:Override 27.10:Override 28.0:Override; do
+  fresh; made "$box/Apps/TerpPilot.app" 0.9.9; try "the page of permissions in macOS ${v%%:*}" 0 "${v##*:}." 0.10.0 OS="${v%%:*}"
+done
 fresh; try "an unknown macOS" 1 "needs macOS 26" "" OS=
 fresh; try "an Intel Mac" 1 "Apple silicon" "" ARM=
 fresh; try "not a Mac" 1 "for a Mac" "" KERNEL=Linux

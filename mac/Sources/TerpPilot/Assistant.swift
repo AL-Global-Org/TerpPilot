@@ -21,8 +21,7 @@ import TerpCore
     private(set) var quiet = false
     private(set) var dictating = false
     private(set) var failed = false
-    /// What comes next. `of`: the run of a routine it belongs to. `fix`: it corrects the request before.
-    struct Next: Equatable { var goal: String, of: Int? = nil, after: Watch? = nil, fix: Slips.Fix? = nil }          // `after`: what had to happen first
+    typealias Next = Turn
     private(set) var waiting: [Next] = []
     private(set) var undoable = false                            // for a few seconds after something that can be taken back
     private(set) var watches: [Watch] = []
@@ -332,7 +331,7 @@ import TerpCore
             return
         }
         guard text != heard else { return }
-        if dictating, heard.isEmpty { aiming = job == nil ? Task.detached { [desktop] in desktop.current()?.key } : nil }
+        if dictating, heard.isEmpty { aiming = job == nil || unasked ? Task.detached { [desktop] in desktop.current()?.key } : nil }
         if heard.isEmpty { readAhead() }
         heard = text; changedAt = Date(); lastWord = Date()
         if phase == .listening { line = text; sub = ""; yours = true; took = ""; shownAt = Date() }
@@ -362,7 +361,7 @@ import TerpCore
         if !watches.isEmpty, !looking, !locked, Date().timeIntervalSince(lookedAt) > 0.25 { lookOut() }
         if undoable, Date().timeIntervalSince(undoAt) > 9 { undoable = false }
         if let t = trial, let b = t.began, !t.shown, phase == .listening, Date().timeIntervalSince(b) > 0.3 { promote(t.goal, t.place, b) }
-        if !waiting.isEmpty, job == nil, !busy, !speaking { next() }
+        if turn != nil, job == nil, !busy, !speaking { next() }
         if phase == .holding, Date().timeIntervalSince(askedAt) > 180 { reply(false) }          // an old question is not answered by accident
         if !busy, !speaking, !locked, !talking, !late.isEmpty { let l = late.joined(separator: ". "); late = []; put(l); speak(l) }
         if !heard.isEmpty, open, !speaking {
@@ -421,9 +420,9 @@ import TerpCore
         let known = tongue.command(t)                          // the English for it, if it is a short command in the user's language
         if phase == .holding {
             let yes = tongue.verdict(t, to: wants), own = job != nil && guest == nil          // a question for another program is not about what the user asked for
-            if yes != true, own, let m = Slips.merged(t, into: doing) { asked = m.goal; fixing = m; instead = true; waiting = [Next(goal: m.goal)] + waiting.filter { $0.after != nil }; return reply(false) }          // "make that four": a no, and what is meant
+            if yes != true, own, let m = Slips.merged(t, into: doing) { asked = m.goal; fixing = m; instead = true; waiting = [Next(goal: m.goal)] + waiting.filter(\.alone); return reply(false) }          // "make that four": a no, and what is meant
             guard let yes else { return put(line, tongue == .en ? "Please say yes or no" : tongue.choice) }
-            if !yes, !tongue.onlyAnswer(t), !tongue.isStop(t) { instead = true; asked = t; waiting = [Next(goal: t)] + waiting.filter { $0.after != nil } }        // "no, send it to Ada instead"
+            if !yes, !tongue.onlyAnswer(t), !tongue.isStop(t) { instead = true; asked = t; waiting = [Next(goal: t)] + waiting.filter(\.alone) }        // "no, send it to Ada instead"
             return reply(yes)
         }
         if tongue.isStop(t) { return stop() }
@@ -458,7 +457,7 @@ import TerpCore
     /// "No wait, make that four". What waits is changed where it stands, what runs is stopped, and what is done is done anew, by somebody who knows what is there already.
     private func corrected(_ t: String) -> Bool {
         if job != nil, Slips.isOnlyCue(t) { sub = "Say what should change"; return true }
-        if let n = waiting.lastIndex(where: { $0.of == nil && $0.after == nil && $0.goal == asked }) {          // behind it may stand what was waited for
+        if let n = waiting.lastIndex(where: { $0.of == nil && !$0.alone && $0.goal == asked }) {          // behind it may stand what was waited for
             guard let m = Slips.merged(t, into: asked) else { return false }
             waiting[n].goal = m.goal; asked = m.goal; if fixing != nil { fixing = m } else if !m.exact { waiting[n].fix = Slips.Fix.unclear }
             sub = "Next: \(m.goal.cut(44))"; return true
@@ -482,7 +481,7 @@ import TerpCore
     /// `held`: with the key for dictation, which has a book of its own.
     private func write(_ t: String, held: Bool = false) {
         let desktop = desktop, tongue = tongue, before = writer, work = job, mine = sheet, book = held ? 0 : self.book
-        let aim = job == nil ? aiming ?? Task.detached { desktop.current()?.key } : nil; aiming = nil          // where it was said. It is not written anywhere else
+        let aim = job == nil || unasked ? aiming ?? Task.detached { desktop.current()?.key } : nil; aiming = nil          // where it was said. It is not written anywhere else
         if job == nil { pilot.arm() }                       // from here on, "stop" is for this
         writer = Task.detached {
             await before?.value; await work?.value          // in the order they were said, and never into the middle of a job
@@ -564,7 +563,8 @@ import TerpCore
     // MARK: a job
 
     /// `marked`: the goal says how to change this selected text.
-    private func begin(_ goal: String, quick: Bool, of: Int? = nil, after: Watch? = nil, fix: Slips.Fix? = nil, more: Bool = false, marked: String? = nil) {
+    private func begin(_ goal: String, quick: Bool, of: Int? = nil, after: Watch? = nil, fix: Slips.Fix? = nil, more: Bool = false, marked: String? = nil, alone: Bool = false) {
+        unasked = alone
         if marked == nil, let o = helpers.asked(goal) { chain = of; return help(o, goal) }
         rewrote = marked == nil && !quick ? .distantPast : marked == nil ? rewrote : Date()
         let more = more || of != nil && of == chain; chain = of; doing = goal; mending = fix
@@ -658,9 +658,7 @@ import TerpCore
         store.save("history", history)
         overlay.rest()
         if o.aloud || o.voice != nil { speak(o.voice ?? o.say, by: o.usedModel ? tongue : .en) }
-        // The steps of a routine build on each other, so nothing goes on after one that did not work.
-        if [.stopped, .declined, .error, .ask].contains(o.status), !instead { waiting = o.status == .stopped ? [] : waiting.filter { $0.after != nil } }          // what was waited for has nothing to do with this job
-        else if let chain, ![.done, .answer].contains(o.status) { waiting.removeAll { $0.of == chain } }
+        let left = Turns.left(waiting, o.status, chain: chain, corrected: instead); waiting = left.waits; late += left.lost
         past = (goal, o, mending, Date())
         if let m = fixing, instead, let i = waiting.firstIndex(where: { $0.goal == m.goal }) { waiting[i].fix = Slips.fix(goal, steps: o.steps, granted: o.granted, over: isOver(o), exact: m.exact, before: mending) }
         fixing = nil; instead = false
@@ -670,22 +668,26 @@ import TerpCore
     }
     /// The key was let go, and everything said has been dealt with: the microphone closes.
     private func finishPush() {
-        func free() -> Bool { endAfter && !settling && job == nil && !busy && !speaking && waiting.isEmpty }
+        func free() -> Bool { endAfter && !settling && job == nil && !busy && !speaking && turn == nil }
         if free(), !heard.isEmpty { commit() }
         if free() { let l = line == "Listening" ? "" : line, t = took, u = undoable; hangUp(keep: true); undoable = u; line = l; took = t; shownAt = Date() }
     }
     /// An answer is spoken to its end before the next thing begins.
     private func next() {
-        if let n = waiting.first, n.of == nil, let r = services.routine(for: n.goal) { waiting.replaceSubrange(0..<1, with: steps(of: r)) }
         guard !waiting.isEmpty, job == nil, !speaking, !pen else { return }          // a question of a job must not hear what is dictated with the key
-        let n = waiting.removeFirst()
-        begin(n.goal, quick: false, of: n.of, after: n.after, fix: n.fix, more: n.fix?.isOne == true)
+        guard let i = turn else { return finishPush() }
+        if waiting[i].of == nil, let r = services.routine(for: waiting[i].goal) { let due = waiting[i].alone; waiting.replaceSubrange(i...i, with: steps(of: r, due: due)); return next() }
+        let n = waiting.remove(at: i)
+        begin(n.goal, quick: false, of: n.of, after: n.after, fix: n.fix, more: n.fix?.isOne == true, alone: n.alone)
     }
-    private func steps(of r: Routine) -> [Next] { runs += 1; return r.goals.map { Next(goal: $0, of: runs) } }
+    /// The one whose turn it is. What is due by itself waits until nobody dictates or speaks.
+    private var turn: Int? { Turns.next(waiting, writing: dictating || !heard.isEmpty) }
+    @ObservationIgnored private var unasked = false              // the job that runs began by itself, so what is dictated meanwhile still goes where it was said
+    private func steps(of r: Routine, due: Bool = false) -> [Next] { runs += 1; return r.goals.map { Next(goal: $0, of: runs, due: due) } }
 
     func stop() {
         for w in watches where w.presses { remove(w) }      // nothing is pressed after a "stop"
-        waiting = []; begun = nil; instead = false; fixing = nil; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
+        late += Turns.lost(waiting); waiting = []; begun = nil; instead = false; fixing = nil; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
         if pen { hangUp() }
         halting = job != nil; voice.hush(); pilot.stopRolling(); pilot.halt(); pilot.dropChoice()
         if phase == .holding { reply(false) }
@@ -856,7 +858,7 @@ import TerpCore
                 switch d {
                 case .say(let t): announce(t)
                 case .ring(let t): for k in 0..<3 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(k) * 1.1) { NSSound(named: "Glass")?.play() } }; announce(t)
-                case .run(let goal): if locked { late.append("I did not do this, because the Mac was locked: \(goal.cut(80))") } else { waiting.append(Next(goal: goal)) }          // after what is still to be done
+                case .run(let goal): if locked { late.append("I did not do this, because the Mac was locked: \(goal.cut(80))") } else { waiting.append(Next(goal: goal, due: true)) }          // after what is still to be done
                 }
             }
         }
