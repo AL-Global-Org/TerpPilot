@@ -45,7 +45,7 @@ AT = {
     "remind me every day at 7 to only drink water": ("12-26 07:00", "to only drink water", [0, 1, 2, 3, 4, 5, 6]), "remind me every day at 10 to post today's photo": ("12-26 10:00", "to post today's photo", [0, 1, 2, 3, 4, 5, 6]), "remind me at 7 to say never mind": ("12-25 19:00", "to say never mind"),
     "remind me at 6 to cancel it": ("12-25 18:00", "to cancel it"), "remind me at 7 to wait for Tom": ("12-25 19:00", "to wait for Tom"), "remind me to watch the 8 o'clock news at 5 to 8": ("12-25 19:55", "to watch the 8 o'clock news"), "remind me about the 8 o'clock news at 7:55": ("12-25 19:55", "the 8 o'clock news"),
     "set an alarm for 5:45 am for the 7 am train": ("12-26 05:45", "the 7 am train", None), "remind me about my 6 o'clock at 5:30": ("12-25 17:30", "my 6 o'clock"), "remind me about Monday night football at 8": ("12-25 20:00", "Monday night football"), "remind me about the good food on Friday at 10": ("12-25 22:00", "the good food"),
-    "Remind me at six to call my dear friend": ("12-25 18:00", "to call my dear friend"), "remind me every hour to drink water": ("12-25 15:00", "to drink water"),
+    "Remind me at eight to take my pills please dear": ("12-25 20:00", "to take my pills"), "Remind me at six to call my dear friend": ("12-25 18:00", "to call my dear friend"), "remind me every hour to drink water": ("12-25 15:00", "to drink water"),
 }
 FOR = {
     "Set a timer for ten minutes. Ten minutes.": (600, None), "Set a timer for an hour. An hour.": (3600, None), "Remind me in ten minutes, ten minutes to call mom.": (600, "to call mom"), "Set a timer for one hour thirty minutes.": (5400, None),
@@ -54,7 +54,7 @@ FOR = {
     "set a timer for a half hour": (1800, None), "set a half hour timer for the bread": (1800, "bread"), "set a timer for 1.5 hours": (5400, None), "remind me in a half hour to flip it": (1800, "to flip it"),
     "Set a timer, ten minutes.": (600, None), "timer 12 minutes": (720, None), "set up a timer for ten minutes": (600, None), "set another timer for ten minutes": (600, None), "start a pasta timer for ten minutes": (600, "pasta"), "set the timer to 12 minutes": (720, None),
     "set a timer for ten minutes for the no knead bread": (600, "no knead bread"), "set a timer for ten minutes for Sam's no bake cookies": (600, "Sam's no bake cookies"), "Set a timer for ten minutes for Mr. Smith.": (600, "Mr. Smith"),
-    "set a timer for ten minutes for the pasta not the sauce": (600, "pasta not the sauce"), "remind me in ten minutes to say no to Pam": (600, "to say no to Pam"),
+    "set a timer for ten minutes for the pasta not the sauce": (600, "pasta not the sauce"), "remind me in ten minutes to say no to Pam": (600, "to say no to Pam"), "Set a timer for ten minutes for the tea please dear": (600, "tea"),
 }
 BRAIN = """
 Remind me about the concert on New Year's Eve at 3. | Remind me about the concert the day after Christmas at 3. | Remind me about the party on Emma's birthday at 3. | Remind me about the dentist a week from Tuesday at 3. | Remind me to pay the piano teacher at the end of the month at 9.

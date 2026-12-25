@@ -225,7 +225,9 @@ HOLD = re.compile(START + r"(?:(?:(?:hold on|hang on|give me)(?: (?:a|one|for a|
 BACK = re.compile(START + r"(?:i'm back|(?:i am|we're) back|back|keep going|go on|go ahead|continue|(?:where were we|you there)|i'm here)\b")
 # Everything he says goes into the box under his cursor until he says he is done.
 DICTATE = re.compile(START + r"(?:type (?:everything|what|whatever) i say|(?:start|take|begin) (?:a )?dictat\w+|dictation(?: mode)?|write down everything i say|let me dictate|i'm (?:gonna|going to) dictate)\b")
-DONE = re.compile(r"^(?:(?:okay|ok|alright|and|now|yeah|terp ?pilot|terp) )*(?:(?:i'm |we're |that's it |all )?done(?: (?:dictating|typing|with that))?|(?:stop|end|finish) (?:dictating|dictation|typing)|dictation off|that's (?:it|all))$")
+DONE = re.compile(r"^(?:(?:okay|ok|alright|and|now|yeah|um|uh|so|well(?! done$)|please|you can|terp ?pilot|terp) )*(?:(?:that's (?:it|all) )?(?:i'm |i am |we're |all )?done(?: (?:dictating|typing|with that))?|(?:i'm|i am) finished(?: (?:dictating|typing))?|"
+                  r"(?:stop|end|finish|quit|exit|leave|(?:turn|switch) off) (?:the )?(?:dictating|dictation(?: mode)?|typing|writing)|(?:(?:turn|switch) (?:the )?)?dictation(?: mode)? off|that's (?:it|all)|"
+                  r"(?:(?<=okay )|(?<=ok )|(?<=alright )|(?<=terp )|(?<=pilot ))stop)(?: (?:now|please|thanks|thank you|terp ?pilot|terp))*$")
 
 
 # What people say while somebody else talks, or once they have heard it. It asks for nothing.
@@ -381,10 +383,27 @@ TOWARDS = re.compile(r"(?i)^(?!\W*(?:what|who|where|which|how|when)\b)(?!.*\b(?:
 ALOUD = re.compile(r"(?i)^(.*\w)\W+(?:what(?:'s| is| was) (?:(?:his|her|its|the|their) (?:name|word)|(?:it|he|she|that) called)(?: again)?|let me (?:think|see)|how do (?:you|i) (?:say|call) (?:it|that|this)|who was it)\W*$")
 
 
+# "The tab I'm on", "the project we talked about", "what you're looking for", "what is it made of", "what does it look like", "fill it in", "click on About": all of it, though such a word ends it. In a message
+# it proves nothing: "tell Ann I'm in" may go on with "Paris".
+STRANDED = re.compile(r"(?i)^(?!.*\b(?:type|write|say|tell (?!me\b)|send|message|text|email|reply|answer|post|ask|note|remember|remind)\b)(?:"
+                      r".*\b(?:(?:the|this|that|my|these|those) (?:\w+ ){1,3}|what )(?:i|you|we|he|she|they|it)(?:['\u2019](?:m|re|s|ve)| am| are| is| was| were| have)?(?: just| been| currently)* "
+                      r"(?:(?:(?<=m )|(?<=re )|(?<=['\u2019]s )|(?<=is )|(?<=was ))(?:in|on|at)|(?:talk(?:ed|ing)|spoke|told (?:you|me|him|her|them)) about|work(?:ed|ing) (?:on|in|with)|look(?:ed|ing) (?:at|for)|listen(?:ed|ing) to|wait(?:ed|ing) for|live in)|"
+                      r"\W*(?:what|who|where)(?:['\u2019]s| is| are| was| were) (?:this|that|it|these|those|he|she|they|you)(?: (?:made|look(?:ing)?|wait(?:ing)?|work(?:ing)?|talking|listening))? (?:for|of|with|from|to|about|on|at)|"
+                      r"\W*what(?:['\u2019]s| is| was) (?:it|this|that|he|she|(?:the )?\w+) like|\W*(?:what|how) (?:does|do|did) (?:the )?\w+ (?:look|sound|feel|taste|smell) like|"
+                      r".*\bfill (?:it|this|that|them|these|those) in|\W*(?:please )?(?:read|hang) on|.*\b(?:click|press|tap|hit|select|choose)(?: on)?(?: the)? about)\W*$")
+# The same last words, and it is all of it: "tell me what it says", "what does my day look like", "how do you spell because?". Not "what to do if it says", and with dots behind it he is still thinking.
+OPENS = r"(?:(?!(?:if|when|to|do|does|did|about|happens?|that|which|who|where|and|or|but|because|in|on|at|from|with|inside|a|an|as)\b)[\w']+ )"
+ALL_SAID = re.compile(rf"(?i)(?:\bwhat(?:(?:'s| is| are| was| were)(?: that| those)?)? {OPENS}{{1,4}}(?:says|saying|called|named|titled)|\bwhat (?:(?:does|do|did|will|would|should) )?{OPENS}{{1,4}}(?:looks?|sounds?|feels?|tastes?|smells?) like|"
+                   r"\bwhat(?:'s| is| was| are| were) (?:it|this|that|he|she|they) like|\bwhat (?:this|that|it|these|those)(?: \w+)? (?:is|are|was) for|\bwhat(?:'s| is| are| was) (?:this|that|it|these|those)(?: \w+)? for|"
+                   r"\bhow (?:do|would|should) (?:you|i|we) (?:spell|pronounce) (?!(?:the|a|an|my|your|um|uh|uhm)\W?$)[\w']+)[.!?]?$")
+
+
 def trails(text):
     """"Can you search for some...": the rest is still to come."""
     if re.match(r"(?i)\W*(?:what|who|where|which)\b.* (?:for|like|with|of|to|called|named)\?$", re.split(r"(?<=[.!?])\s+", text.strip())[-1]):
         return False                            # "what is this for?" is all of it
+    if (STRANDED.match(text.strip()) or ALL_SAID.search(text.strip())) and not re.search(r"(?:\.\.|\u2026)\W*$", text):
+        return False
     return bool(TRAILS.search(text.strip()) or TOWARDS.search(text.strip()) or tongue.has("more", text))
 
 

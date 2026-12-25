@@ -62,7 +62,7 @@ MODEL = [
     "Search for the field trip form and print it", "search youtube for lofi and turn down the volume", "search for solana and close this tab", "search for sol, then close the youtube tab",
     # second wave: taken back with other words, at the end of two orders. Closing it first would be too late to listen
     *(f"close the calculator and open Discord{x}" for x in (", just kidding", " just kidding", ", cancel that", ", stop", " on second thought don't", ", on second thought leave it", ", keep the calculator", ", hang on, leave it open", ", hold on", " oh wait leave it open", ", ah leave it open", ". Oops, not that.")),
-    "no full screen, thanks", "Search for Rome or rather Milan", "search for cats, okay", "search for cats, that's it", "Search for cats. Stop.", "search bing for cats", "search mail for invoice",
+    "no full screen, thanks", "Search for Rome or rather Milan", "search for cats, okay", "search for cats, that's it", "Search for cats. Stop.", "search bing for cats",
     # and more that is no chatter in front
     "In a bit. Close the calculator.", "Soon. Close the calculator.", "On Friday. Open Discord.", "On weekdays. Open Discord.", "Next week. Open Discord.", "Each evening. Open Discord.", "In case it rains. Open Discord.", "At the end of the video. Close this tab.",
     "Repeat after me. Close the calculator.", "Say I say party. Open Discord.", "Let's say he calls. Close the calculator.", "I don't want you to do this. Close the calculator.", "You should never do this. Close the calculator.", "As he said. Close the calculator.",
@@ -85,7 +85,7 @@ AT_ONCE = {
     "launch Discord": ["app discord"], "Open You Tube": ["tab A song - YouTube"], "Open Discord please dear": ["app discord"], "Set a timer for ten minutes for the tea please dear": ["timer 10 minutes, for tea"], "No, full screen.": ["full full screen"], "no, pause it": ["pc pause"], "no louder": ["pc louder"], "no, the home button": ["click Home"], "exit full screen": ["unfull normal size"],
     "Close this tab. Close this tab.": ["pc close tab"], "Next song. Next song.": ["pc next"] * 2, "Louder. Louder.": ["pc louder"] * 2,
     "Search for lofi hip hop. Thank you for watching.": ["search results for lofi hip hop"], "Search for lofi hip hop. Bye.": ["search results for lofi hip hop"], "Pause. Thank you for watching.": ["pc pause"], "Search for thank you for watching.": ["search results for thank you for watching"],
-    "Search for the um the dinosaur song": ["search results for the dinosaur song"], "Direct massages.": ["click Direct Messages"], "Stationary": ["click Stationery"], "Christian": ["click Christian"]}
+    "Search for the um the dinosaur song": ["search results for the dinosaur song"], "Stationary": ["click Stationery"], "Christian": ["click Christian"]}
 AT_ONCE |= {
     # chatter in front that only looks like a condition
     "Like I said. Open Discord.": ["app discord"], "That's not what I said. Open Discord.": ["app discord"], "This Friday is my birthday. Open Discord.": ["app discord"], "Everybody is asleep. Turn it down.": ["pc quieter"], "I don't want this. Close the calculator.": ["close calculator"],
@@ -98,12 +98,10 @@ for x in ("hold on by wilson phillips", "leave the door open", "keep the faith",
     AT_ONCE["Search for " + x] = ["search results for " + x.lower()]
 AT_ONCE |= {"Search the web for free icon packs.": ["site google results for free icon packs"], "search Amazon for a used thinkpad": ["site amazon results for a used thinkpad"], "search for lofi and play the first one": ["search results for lofi", "model"]}
 
-# Not in this version yet. They do nothing wrong: the model does them, or he gets results for a word too many
-LATER = {'search mail for invoice', 'google error, uh google error 0x80070005', 'search for Drop the, um, search for Drop the Mic', 'volume to... volume to forty', 'set a timer for ten minutes, um, set a timer for ten minutes and mute it', 'launch Discord', 'Open You Tube', 'Open Discord please dear', 'Set a timer for ten minutes for the tea please dear', 'Search for lofi hip hop. Thank you for watching.', 'Search for lofi hip hop. Bye.', 'Pause. Thank you for watching.', 'Search for the um the dinosaur song', 'Direct massages.', 'start Word', 'start up the calculator', 'fire up Discord please', 'open Discord and start Spotify', 'search here for refund', 'google search cats', 'google search for cats', 'google for cats'}
-MODEL, AT_ONCE = [x for x in MODEL if x not in LATER], {x: y for x, y in AT_ONCE.items() if x not in LATER}
-
 bad = [(t, got, "should be for the model") for t in MODEL if (got := does(t)) != ["model"]] + [(t, got, "should be", want) for t, want in AT_ONCE.items() if (got := does(t)) != want]
 # what add-ons are asked with, and that nobody asks them when all of it is taken back
+for said, want in {"install, uh install VLC": "install VLC", "uninstall, um, uninstall Spotify": "uninstall Spotify", "add an event... add an event called dinner on Monday at 8": "add an event called dinner on Monday at 8", "did I install, uh, install VLC": "did I install install VLC"}.items():
+    if reflex.smooth(said) != want: bad.append((said, reflex.smooth(said), "should be", want))
 for said in ("watch me do this, never mind", "switch the sound to my headphones, no, don't", "Install VLC. No, wait.", "add an event Friday titled budget review, scratch that"):
     if not reflex.TAKES_BACK.search(said): bad.append((said, "is not taken back"))
 for said in ("play Never Mind", "never mind", "No. Stop.", "tell Sam I said no", "stop, please", "note to self: say never mind", 'type "yes, never mind"'):
