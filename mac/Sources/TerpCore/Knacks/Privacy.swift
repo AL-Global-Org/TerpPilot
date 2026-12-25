@@ -137,7 +137,7 @@ struct PrivacyKnack: Knack {
         let speech: String
         if let server = s.speechServer, server.enabled {
             let name = URL(string: server.address)?.host.map { " at \($0)" } ?? ""
-            speech = "You chose a speech server\(name). It can receive your voice during calls, even for short commands. Listening for Hey Terp stays on this Mac. "
+            speech = "You chose a speech server\(name). It can receive your voice during calls, even for short commands. Listening for Hey Terp and for your answers to approval prompts stays on this Mac. "
         } else { speech = "Apple turns your voice into text on this Mac. " }
         let brain: String
         if s.brain == "apple" || s.brain == "server" && here { brain = "The model you chose runs on this Mac, so the text it reads and what is in your windows stay here." }

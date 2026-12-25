@@ -172,6 +172,46 @@ import Testing
         }
     }
 
+    @Test(arguments: ["answer", "reconfigure", "localFailure"])
+    func confirmationCannotComeFromTheServer(_ action: String) async {
+        let events = Events()
+        let ears = Ears(recognize: { _, _, _ in events.add("remote"); return "yes" }, local: { _ in
+            events.add("local")
+            if action == "localFailure" { throw Down("unavailable") }
+            return "no"
+        })
+        ears.heard = { text, _ in events.add(text) }
+        ears.onServerNotice = { _, _ in events.add("notice") }
+        ears.configureSpeechServer(SpeechServerConfig(enabled: true), key: "")
+        #expect(ears.beginBatch())
+        let sound = [Float](repeating: 0.2, count: 4000)
+        let before = ears.age
+        ears.cut(question: true)
+        ears.cut() // Discard the sound of the question itself.
+        ears.capture(sound, age: before)
+        ears.capture(sound, age: ears.age)
+        await ears.flush()
+        if action == "localFailure" {
+            #expect(events.log == ["local", "notice"])
+            ears.capture(sound, age: ears.age)
+            await ears.flush()
+            #expect(events.log == ["local", "notice", "local", "notice"])
+            return
+        }
+        #expect(events.log == ["local", "no"])
+        if action == "reconfigure" { ears.configureSpeechServer(SpeechServerConfig(), key: "") }
+        let during = ears.age
+        ears.capture(sound, age: during) // A button beats an unfinished utterance.
+        ears.answered()
+        ears.capture(sound, age: during)
+        await ears.flush()
+        #expect(events.log == ["local", "no"])
+        ears.capture(sound, age: ears.age)
+        await ears.flush()
+        if action == "reconfigure" { #expect(events.log == ["local", "no", "local", "no"]) }
+        else { #expect(events.log == ["local", "no", "remote", "yes"]) }
+    }
+
     @Test func previousYesIsDiscardedEvenWhenServerIgnoresCancellation() async {
         let events = Events()
         let ears = Ears(recognize: { _, _, _ in

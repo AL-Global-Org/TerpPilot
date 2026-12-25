@@ -139,6 +139,7 @@ import TerpCore
             Task { @MainActor in
                 guard let self, self.ears.age == age else { return }
                 if self.heardAge != age { self.heard = ""; self.tried = "" }
+                if self.phase == .holding { self.sub = "I couldn't hear that. Use the buttons to answer."; return }
                 self.put(note)
             }
         }
@@ -765,6 +766,7 @@ import TerpCore
     func click(_ yes: Bool, asked: Date? = nil) { if let asked, asked != askedAt { return }; if !yes || Date().timeIntervalSince(askedAt) > 0.6 { reply(yes) } }
     func reply(_ yes: Bool) {
         guard let a = answer else { return }
+        ears.answered(); heard = ""; tried = ""
         answer = nil; question = ""; phase = .working; line = yes ? "On it" : "Leaving it"; sub = ""
         voice.hush(); a.resume(returning: yes)
     }

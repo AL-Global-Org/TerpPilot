@@ -194,8 +194,8 @@ The rules are in the app's code. No model can change them, and no text on a page
 
 | What | Where it goes |
 |---|---|
-| Your voice | Apple transcribes it on this Mac by default. An optional speech server receives audio and returns text, including spoken confirmations. Choose one you trust. App names and screen labels used as recognition hints stay on this Mac. |
-| Short commands | Nowhere, apart from the few that ask the internet: weather, updates, "is my internet working", opening a page |
+| Your voice | Apple transcribes it on this Mac by default. An optional speech server receives audio and returns text. Choose one you trust. Spoken answers to approval prompts, app names and screen labels used as recognition hints stay on this Mac. |
+| Short commands | Handled locally after transcription, except for requests that use the internet, such as weather, updates or opening a page. |
 | Your request, recent talk, the text of the window in front, the titles of your other windows, your notes, routines and timers | To the brain you chose. With Apple's model, nowhere |
 | What a terminal command prints, after your yes | To the brain you chose |
 | "What's the weather?" | The name of your town, to Open-Meteo |
