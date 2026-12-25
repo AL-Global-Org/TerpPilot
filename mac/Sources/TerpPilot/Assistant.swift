@@ -60,7 +60,8 @@ import TerpCore
     @ObservationIgnored private var woken = false                // this call began with the phrase
     @ObservationIgnored private let desktop: MacDesktop
     @ObservationIgnored private let pilot: Pilot
-    @ObservationIgnored private let key = Shortcut(), penKey = Shortcut(2)
+    @ObservationIgnored private let key = Shortcut()
+    @ObservationIgnored private let penKey = Shortcut(2)
     @ObservationIgnored private let helpers: Helpers
     @ObservationIgnored private var brains = Brains()
     @ObservationIgnored private var talk: [String] = [] { didSet { if talk.isEmpty { past = nil } } }
@@ -536,7 +537,10 @@ import TerpCore
     }
     /// A text was changed with the key not long ago, and nothing was done since.
     private var canUndo: Bool { Date().timeIntervalSince(rewrote) < 300 }
-    @ObservationIgnored private var pen = false, penDone = false, penAt = Date.distantPast, rewrote = Date.distantPast
+    @ObservationIgnored private var pen = false
+    @ObservationIgnored private var penDone = false
+    @ObservationIgnored private var penAt = Date.distantPast
+    @ObservationIgnored private var rewrote = Date.distantPast
     @ObservationIgnored private var marked: Task<(key: Int, text: String)?, Never>?          // what was selected when the key went down
     private(set) var penName = ""                               // empty: every one of these keys is taken
 
@@ -601,10 +605,10 @@ import TerpCore
         if history.count > 500 { history.removeLast(history.count - 500) }
         store.save("history", history)
         put(say)
-        if let out { voice.say(out, voice: prefs.voice) } else { speak(say) }          // asked for out loud, so it is said also when the voice is off
+        if let out { voice.say(out, voice: prefs.voice, tongue) } else { speak(say) }          // asked for out loud, so it is said also when the voice is off
         if !speaking { finishPush() }
     }
-    func read(_ h: Helper) { voice.hush(); voice.say(Helpers.spoken(h.answer), voice: prefs.voice) }
+    func read(_ h: Helper) { voice.hush(); voice.say(Helpers.spoken(h.answer), voice: prefs.voice, tongue) }
     func copy(_ h: Helper) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(h.answer, forType: .string) }
     @discardableResult func keep(_ h: Helper) throws -> URL { try Helpers.save(h, in: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")) }
     /// From the window: says there what became of it.
