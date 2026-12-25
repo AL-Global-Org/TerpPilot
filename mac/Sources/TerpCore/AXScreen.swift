@@ -223,6 +223,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
                 if let f = n.frame?.intersection(clip), !f.isNull, f.width * f.height > (leaf.map { $0.area.width * $0.area.height } ?? 0) { leaf = Page(area: f, off: leaf?.off ?? []) }
             }
             if let f = n.frame, f.width > 1, f.height > 1 {
+                clip = Lay.clip(n.role, web: web, f, clip)
                 // Out of sight. What is in a page's group may stand a little outside of it, but not a whole window away.
                 if web, !f.intersects(clip), f.maxX > clip.minX, f.minX < clip.maxX, (leaf?.off.count ?? 999) < 500 { leaf?.off.append((e, f)) }
                 if !f.intersects(clip), !["AXGroup", "AXCell"].contains(n.role) || !f.intersects(clip.insetBy(dx: -clip.width, dy: -clip.height)) { return }
@@ -519,7 +520,8 @@ public final class AXScreen: Screen, @unchecked Sendable {
     public func type(_ text: String) throws {
         try check(); try mine(); try neverSecret()
         let single = text.contains(where: \.isNewline) && inPage && ["AXTextField", "AXComboBox"].contains(AX.element(root, kAXFocusedUIElementAttribute).flatMap { AX.string($0, kAXRoleAttribute) } ?? "")
-        let text = (single ? Self.oneLine(text) : text).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")          // typed as it is, it would be Return
+        let tabs = text.contains("\t") && !inPage && AX.element(root, kAXFocusedUIElementAttribute).flatMap { AX.string($0, kAXRoleAttribute) } == kAXTextAreaRole
+        let text = Lay.typed(single ? Self.oneLine(text) : text, tabs: tabs)
         let newLine = text.contains("\n") ? inPage ? "shift+return" : "alt+return" : ""
         for (n, line) in text.components(separatedBy: "\n").enumerated() {
             if n > 0 { try key(newLine); try neverSecret() }        // a new line, never "send"
@@ -802,8 +804,13 @@ public final class AXScreen: Screen, @unchecked Sendable {
 
     public var place: CGRect? { AX.frame(window) }
     public func move(to r: CGRect) throws {
-        AX.move(window, to: r)
-        let got = AX.frame(window) ?? .zero
+        var got = CGRect.zero
+        // A browser that was asked for its page (AXEnhancedUserInterface) glides there, so what it says at first is somewhere on the way.
+        for _ in 0..<2 {
+            AX.move(window, to: r); got = .null
+            for _ in 0..<10 { let f = AX.frame(window) ?? .zero; if f == got { break }; got = f; Thread.sleep(forTimeInterval: 0.05) }
+            if abs(got.minX - r.minX) < 2, abs(got.minY - r.minY) < 2, abs(got.width - r.width) < 2, abs(got.height - r.height) < 2 { return }
+        }
         // Many windows have a smallest or largest size, but they have to end up in that place.
         if abs(got.minX - r.minX) > 40 || abs(got.minY - r.minY) > 40 { throw Trouble("that window does not let itself be moved") }
     }
@@ -849,9 +856,9 @@ public final class AXScreen: Screen, @unchecked Sendable {
         (pid == getpid() ? nil : Front.name(at)) ?? rows.filter { ($0.kind.pressable || $0.kind.holdsText) && $0.frame.contains(at) }.min { $0.frame.size.area < $1.frame.size.area }?.name
     }
     public func raise() {
+        AX.set(window, kAXMinimizedAttribute, kCFBooleanFalse)          // first out of the Dock: what lies there cannot come to the front
         AX.perform(window, kAXRaiseAction)
-        AX.set(window, kAXMinimizedAttribute, kCFBooleanFalse)
-        NSRunningApplication(processIdentifier: pid)?.activate()
+        Front.activate(pid)
     }
 }
 /// For the parts of AppKit that belong to the main thread.

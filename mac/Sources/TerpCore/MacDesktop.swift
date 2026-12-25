@@ -71,9 +71,12 @@ public final class MacDesktop: Desktop, @unchecked Sendable {
         }
     }
 
-    private func running() -> [NSRunningApplication] {
+    /// The first window that is not down in the Dock: that one is in the list, too, but nobody sees what is done in it.
+    private func up(_ pid: pid_t) -> AXUIElement? { listed(pid).first { AX.get($0, kAXMinimizedAttribute) as? Bool != true } }
+
+    private func running(hidden: Bool = false) -> [NSRunningApplication] {
         if let only { return NSRunningApplication(processIdentifier: only).map { [$0] } ?? [] }
-        return NSWorkspace.shared.runningApplications.compactMap(Self.others).filter { !$0.isHidden }
+        return NSWorkspace.shared.runningApplications.compactMap(Self.others).filter { hidden || !$0.isHidden }
     }
 
     public func current() -> Screen? {
@@ -83,7 +86,7 @@ public final class MacDesktop: Desktop, @unchecked Sendable {
         guard let pid = only ?? Self.others(NSWorkspace.shared.frontmostApplication)?.processIdentifier ?? pid else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.8)
-        let w = [kAXFocusedWindowAttribute, kAXMainWindowAttribute].lazy.compactMap { AX.element(app, $0) }.first(where: Self.isWindow) ?? listed(pid).first
+        let w = [kAXFocusedWindowAttribute, kAXMainWindowAttribute].lazy.compactMap { AX.element(app, $0) }.first(where: Self.isWindow) ?? up(pid)
         if let w { return screen(pid, w) }
         // A game may show a window and tell accessibility nothing about it.
         guard let a = NSRunningApplication(processIdentifier: pid) else { return nil }
@@ -193,14 +196,14 @@ public final class MacDesktop: Desktop, @unchecked Sendable {
 
     public func has(_ app: String) -> Bool { only == nil && (["browser", "my browser"].contains(Words.joined(app)) || Self.folders[Self.plain(app)] != nil || match(app) != nil) }
 
-    private func found(_ name: String) -> NSRunningApplication? {
-        let want = Self.plain(name)
-        return running().first { Words.joined($0.localizedName ?? "") == want } ?? match(name).flatMap { m in running().first { $0.bundleURL?.resolvingSymlinksInPath().path == m.1.resolvingSymlinksInPath().path } }
+    private func found(_ name: String, hidden: Bool = false) -> NSRunningApplication? {
+        let want = Self.plain(name), all = running(hidden: hidden)
+        return all.first { Words.joined($0.localizedName ?? "") == want } ?? match(name).flatMap { m in all.first { $0.bundleURL?.resolvingSymlinksInPath().path == m.1.resolvingSymlinksInPath().path } }
     }
-    public func isRunning(_ app: String) -> Bool { only == nil && found(app) != nil }
+    public func isRunning(_ app: String) -> Bool { only == nil && found(app, hidden: true) != nil }
 
     public func quit(_ app: String) throws {
-        guard only == nil, let a = found(app) else { throw Trouble("\(app) is not open") }
+        guard only == nil, let a = found(app, hidden: true) else { throw Trouble("\(app) is not open") }
         guard a.bundleIdentifier != "com.apple.finder" else { throw Trouble("the Finder stays open") }
         a.terminate()                                       // politely: an app with unsaved work still asks
         let end = Date().addingTimeInterval(3)
@@ -233,20 +236,22 @@ public final class MacDesktop: Desktop, @unchecked Sendable {
     }
 
     public func window(of name: String) throws -> Screen {
-        if only == nil, let a = found(name), let w = listed(a.processIdentifier).first(where: { AX.get($0, kAXMinimizedAttribute) as? Bool != true }) { return screen(a.processIdentifier, w) }
+        if only == nil, let a = found(name), let w = up(a.processIdentifier) { return screen(a.processIdentifier, w) }
         return try open(name)
     }
 
     /// Until that app is in front and has a window.
     private func wait(_ bundle: String, _ most: Double) throws -> Screen {
-        let end = Date().addingTimeInterval(most)
+        let end = Date().addingTimeInterval(most), patient = Date().addingTimeInterval(min(1, most / 2))
         while Date() < end {
             try check()
             if let a = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first {
                 brief.withLock { front = a.processIdentifier }
                 let app = AXUIElementCreateApplication(a.processIdentifier)
                 AXUIElementSetMessagingTimeout(app, 0.5)
-                if let w = AX.element(app, kAXFocusedWindowAttribute) ?? AX.element(app, kAXMainWindowAttribute) ?? listed(a.processIdentifier).first { return screen(a.processIdentifier, w) }
+                if let w = AX.element(app, kAXFocusedWindowAttribute) ?? AX.element(app, kAXMainWindowAttribute) ?? up(a.processIdentifier) { return screen(a.processIdentifier, w) }
+                // Most apps bring a window back by themselves when they are opened. If all of them stay in the Dock, one is fetched.
+                if Date() > patient, let w = listed(a.processIdentifier).first { AX.set(w, kAXMinimizedAttribute, kCFBooleanFalse); return screen(a.processIdentifier, w) }
                 // It runs, but without access its windows cannot be seen. Opening it still worked.
                 if !AXIsProcessTrusted(), a.isFinishedLaunching { return bare(a) }
             }

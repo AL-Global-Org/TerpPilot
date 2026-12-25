@@ -125,11 +125,16 @@ enum Front {
     /// The largest window of a program, also of one that tells accessibility nothing.
     static func largest(_ pid: pid_t) -> Shown? { list().filter { $0.pid == pid && (0..<1000).contains($0.layer) && $0.at.width >= 120 && $0.at.height >= 90 }.max { $0.at.size.area < $1.at.size.area } }
 
+    /// Since macOS 14 `activate` is only a request, and may be passed over when it comes from an app that is not in front itself. Accessibility has a switch of its own for it.
+    static func activate(_ pid: pid_t) {
+        NSRunningApplication(processIdentifier: pid)?.activate()
+        if pid != getpid() { AX.set(AXUIElementCreateApplication(pid), kAXFrontmostAttribute, kCFBooleanTrue) }
+    }
     /// Real keys go to whoever is in front, so that has to be the right program. It is brought there, once.
     static func bring(_ pid: pid_t, _ name: String, _ check: () throws -> Void) throws {
         func here() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
         guard pid != getpid(), !here() else { return }
-        NSRunningApplication(processIdentifier: pid)?.activate()
+        activate(pid)
         for _ in 0..<25 { try check(); Thread.sleep(forTimeInterval: 0.04); if here() { Thread.sleep(forTimeInterval: 0.08); return } }
         throw Trouble("\(name) does not come to the front")
     }

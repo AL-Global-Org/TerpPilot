@@ -74,10 +74,11 @@ public final class Closed: @unchecked Sendable {
     /// The address of the page in this window. Nothing of the page itself is read.
     static func page(_ w: AXUIElement) -> String {
         var next = [w], n = 0
-        while !next.isEmpty, n < 400 {
+        let end = Date().addingTimeInterval(3)              // a browser that hangs takes 1.5 s for each question
+        while !next.isEmpty, n < 400, Date() < end {
             var below: [AXUIElement] = []
             for e in next {
-                n += 1; if n > 400 { break }
+                n += 1; if n > 400 || Date() > end { break }
                 if AX.string(e, kAXRoleAttribute) == "AXWebArea" { return (AX.get(e, "AXURL") as? URL)?.absoluteString ?? AX.string(e, "AXURL") ?? "" }
                 below += AX.elements(e, kAXChildrenAttribute).prefix(60)
             }
