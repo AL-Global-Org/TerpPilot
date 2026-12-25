@@ -166,7 +166,12 @@ struct Clock: View {
         level = .statusBar; isOpaque = false; backgroundColor = .clear; hasShadow = false; isReleasedWhenClosed = false; hidesOnDeactivate = false; becomesKeyOnlyIfNeeded = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         ignoresMouseEvents = true
-        contentView = NSHostingView(rootView: CapsuleBar(terp: terp) { [weak self] in self?.pill = $0; self?.feel() })
+        let host = NSHostingView(rootView: CapsuleBar(terp: terp) { [weak self] rect in
+            guard let self, self.pill != rect else { return }
+            self.pill = rect; self.feel()
+        })
+        host.sizingOptions = []
+        contentView = host
         // Another display, or one less: the bar must not stay where no screen is.
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.place() } }
         observe()
