@@ -42,7 +42,7 @@ public enum Gate {
     }
     private static let searchy = Rule(#"\bsearch|\bfind\b|look ?up|filter|address bar|address and|^address$|jump to|spotlight"#, .caseInsensitive)
 
-    private static let opens = Rule(#"^open\b"#, .caseInsensitive)
+    private static let unlocks = Rule(#"^open\b"#, .caseInsensitive)
     private static let pastes = Rule(#"\b(?:paste|run|execute)\b"#, .caseInsensitive)
     private static let sends = Rule(#"\b(send|submit|post|publish|share|reply|tweet|repost)\b"#, .caseInsensitive)
 
@@ -180,7 +180,7 @@ public enum Gate {
             let path = step.strings("path")
             guard let last = path.last, path.count > 1 else { return nil }
             if pastes.has(last), isShell(s, s.focused()) { return "\(path.joined(separator: " › ")) in \(app)" }       // what is pasted there can run
-            if path.dropFirst().contains(where: { opens.has($0) }), let why = files(s) { return why }
+            if path.dropFirst().contains(where: { unlocks.has($0) }), let why = files(s) { return why }
             return path.dropFirst().contains(where: label) ? path.joined(separator: " › ") : nil          // "Move to Trash › Selected Items"
         default:
             return nil
