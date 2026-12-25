@@ -1,0 +1,361 @@
+import Foundation
+
+/// The language the user speaks with Terp.
+///
+/// A short command becomes the English one: "abre YouTube" is "open YouTube", and from there on everything works as it always did.
+/// What is not in the tables stays as it was said, and the brain understands it anyway. Stop, yes and no are never translated and never guessed:
+/// only the words in the table count, and a yes only in the language that is set. In English every question here goes to the same code as before.
+public enum Tongue: String, Codable, CaseIterable, Sendable {
+    case en, de, es, fr, pt, it
+
+    /// Its own name, for the settings.
+    public var name: String { switch self { case .en: "English"; case .de: "Deutsch"; case .es: "Español"; case .fr: "Français"; case .pt: "Português"; case .it: "Italiano" } }
+    public var english: String { switch self { case .en: "English"; case .de: "German"; case .es: "Spanish"; case .fr: "French"; case .pt: "Portuguese"; case .it: "Italian" } }
+    /// What to listen for if the Mac itself runs in another language.
+    public var region: String { switch self { case .en: "en_US"; case .de: "de_DE"; case .es: "es_ES"; case .fr: "fr_FR"; case .pt: "pt_BR"; case .it: "it_IT" } }
+    /// Is this language or voice, "pt-BR" or "de_AT", one of it?
+    public func fits(_ code: String) -> Bool { code.lowercased().prefix { $0.isLetter } == rawValue }
+    /// Shown under a question.
+    public var choice: String { switch self { case .en: "Say yes or no"; case .de: "Say “ja” or “nein”"; case .es: "Say “sí” or “no”"; case .fr: "Say “oui” or “non”"; case .pt: "Say “sim” or “não”"; case .it: "Say “sì” or “no”" } }
+    public var sample: String {
+        switch self {
+        case .en: "Hi, this is how I sound."; case .de: "Hallo, so klinge ich."; case .es: "Hola, así sueno yo."; case .fr: "Bonjour, voici ma voix."; case .pt: "Olá, é assim que eu falo."; case .it: "Ciao, questa è la mia voce."
+        }
+    }
+    /// What a brain is told with each request. Nothing for English.
+    var note: String { self == .en ? "" : "\n(The user speaks \(english). Write everything meant for them, such as \"say\", in \(english), also where you were told English. Names on the screen, steps and commands stay as they are.)" }
+
+    // Made ready once, with the first use.
+    private static let german = Lingo(.de), spanish = Lingo(.es), french = Lingo(.fr), portuguese = Lingo(.pt), italian = Lingo(.it)
+    var lingo: Lingo? { switch self { case .en: nil; case .de: Self.german; case .es: Self.spanish; case .fr: Self.french; case .pt: Self.portuguese; case .it: Self.italian } }
+    /// It takes a moment, so it is done before the first command.
+    public func warm() { _ = lingo }
+
+    // MARK: commands
+
+    /// The English command for these words, or the words as they are.
+    public func command(_ text: String) -> String {
+        guard let got = lingo?.turned(text), !got.isEmpty, got.allSatisfy(\.known) else { return text }
+        return got.map(\.text).joined(separator: " and ")
+    }
+    /// What was asked for, one thing after the other. In another language only if the first is a command; what comes behind a search has to be one too.
+    func parts(_ text: String) -> [String] {
+        if let got = lingo?.turned(text), let first = got.first, first.known, got.allSatisfy(\.known) || !first.text.hasPrefix("search ") { return got.map(\.text) }
+        return Reflexes.parts(text)
+    }
+    /// "Nummer drei" as "3", for the numbers on the screen. Anything else as it was.
+    func counted(_ text: String) -> String { lingo?.counted(text) ?? text }
+
+    // MARK: stop, yes and no
+
+    /// English stops work in every language, for whoever falls back into it.
+    public func isStop(_ text: String) -> Bool { Words.isStop(text) || lingo?.stops(text) ?? false }
+    public func isEnough(_ text: String) -> Bool { Words.isEnough(command(text)) || isStop(text) }
+    /// "Para" stops, but it is also how "para mañana" begins. While a sentence is still being heard, it needs a moment of quiet.
+    public func isOpen(_ stop: String) -> Bool { (self == .es || self == .pt) && Lingo.plain(stop) == "para" && !Words.isStop(stop) }
+
+    /// True for a clear yes to this question, false for a clear no, nil for anything else.
+    public func verdict(_ text: String, to question: String? = nil) -> Bool? {
+        guard let lingo else { return Words.verdict(text, to: question) }
+        if isStop(text) { return false }
+        guard let v = lingo.verdict(text) else { return nil }
+        return v && !(question.map { Words.fits(lingo.deeds(text), $0) } ?? true) ? nil : v
+    }
+    /// Nothing in it but an answer. "Nein, das andere" is an answer and a new request.
+    public func onlyAnswer(_ text: String) -> Bool { lingo.map { !$0.goesElsewhere(text) } ?? Words.onlyAnswer(text) }
+
+    // MARK: how a sentence is meant
+
+    /// How many seconds of quiet mean that this is all.
+    public func settles(_ text: String) -> Double { isOpen(text) ? 0.4 : lingo?.settles(text) ?? Words.settles(text) }
+    /// Only the start of a request. Known in English only: elsewhere the brain asks.
+    public func stump(_ text: String) -> String? { self == .en ? Words.stump(text) : nil }
+    public func whole(_ begun: String, _ rest: String) -> String { self == .en ? Words.whole(begun, rest) : rest }
+    /// One spoken phrase as it should be written, or nil for "scratch that".
+    public func dictated(_ text: String) -> String? {
+        guard let lingo else { return Words.dictated(text) }
+        return command(text) == "scratch that" ? nil : lingo.breaks(text)
+    }
+    func wantsWords(_ text: String) -> Bool { lingo?.wantsWords(text) ?? Words.wantsWords(text) }
+    func isLater(_ text: String) -> Bool { Reflexes.isLater(text) || lingo?.isLater(text) ?? false }
+    func goesOn(_ text: String) -> Bool { Reflexes.goesOn(text) || (lingo?.turned(text).count ?? 0) > 1 }
+}
+
+/// One language, made ready for comparing. A port of src/tongue.py.
+final class Lingo: @unchecked Sendable {
+    struct Piece: Equatable { let text: String, known: Bool }
+
+    private let table: TongueTable, tongue: Tongue
+    private let front: Rule, back: Rule, yes: Rule, no: Rule, nay: Rule, sounds: Rule, agrees: Rule, nope: Rule, instead: Rule, hail: Rule, between: Rule, answer: Rule
+    private let orders: Rule, tells: Rule, asks: Rule, asking: Rule, points: Rule, more: Rule, the: Rule, article: Rule, then: Rule, join: Rule, last: Rule, later: Rule
+    private let numbers: [String: Int], stops: Set<String>, lines: [(Rule, String)]
+    private var fixed: [String: String] = [:]          // whole sentences, and those with something in them to fill in
+    private struct Open { let pattern: String, slots: [String], english: String, starts: String, ends: String }
+    private var open: [Open] = []
+
+    private static let name = "terp?[ -]?pilot|terp"          // its own name, however the ears write it
+    private static let calls: [String] = [TongueTable.de, .es, .fr, .pt, .it].flatMap(\.calls)
+
+    // MARK: how words are compared
+
+    /// Without capitals and accents, letter by letter, so that it stays as long as it was. Short words keep their accents: "sí" is a yes, "si" is an if.
+    private static func fold(_ word: Substring) -> [(Unicode.Scalar, Int)] {
+        let all = Array(word.unicodeScalars), short = all.count < 4
+        return all.map { c in
+            let low = c.properties.lowercaseMapping.unicodeScalars, one = low.count == 1 ? low.first! : c
+            return (short ? one : String(Character(one)).decomposedStringWithCanonicalMapping.unicodeScalars.first ?? one, UTF16.width(c))
+        }
+    }
+    private static let word = try! NSRegularExpression(pattern: #"[\p{L}\p{N}\p{M}]+(?:'[\p{L}\p{N}\p{M}]*)*"#)
+    /// The words as they are compared, one space between them, and where in the text each letter of that stands.
+    static func flat(_ text: String) -> (said: String, at: [Int]) {
+        var out = String.UnicodeScalarView(), at: [Int] = []
+        for m in word.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let r = Range(m.range, in: text) else { continue }
+            if !at.isEmpty { out.append(" "); at.append(m.range.location) }
+            var i = m.range.location
+            for (c, width) in fold(text[r]) { out.append(c); for _ in 0..<UTF16.width(c) { at.append(i) }; i += width }
+        }
+        return (String(out), at)
+    }
+    static func tidy(_ text: String) -> String { text.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "ʼ", with: "'") }
+    static func plain(_ text: String) -> String { flat(tidy(text)).said }
+
+    private static func esc(_ s: String) -> String { NSRegularExpression.escapedPattern(for: s) }
+    /// One of these, the longest first. None at all matches nothing.
+    private static func either(_ all: [String]) -> String { all.isEmpty ? "(?!)" : Set(all.map(plain)).sorted { ($0.count, $0) > ($1.count, $1) }.map(esc).joined(separator: "|") }
+    /// The same for what can stand several times in a row. Without those that are only others of them in a row, "halt stopp" beside "halt" and "stopp": with each of these the time to find out that it is something else doubles.
+    private static func row(_ all: [String]) -> String {
+        let every = Set(all.map(plain))
+        return either(every.filter { p in Rule("(?:(?:\(either(Array(every.subtracting([p])))))(?: |$))+").full(p) == nil })
+    }
+    /// All the sentences a pattern stands for.
+    private static let group = Rule(#"\[([^\]\[()]*)\]|\(([^\]\[()]*)\)"#)
+    static func spread(_ pattern: String) -> [String] {
+        guard let m = group.find(pattern) else { return [pattern] }
+        let ways = (m[1] ?? m[2] ?? "").components(separatedBy: "|") + (m[1] == nil ? [] : [""])
+        return ways.flatMap { spread(pattern[..<m.range.lowerBound] + $0 + pattern[m.range.upperBound...]) }
+    }
+
+    init(_ t: Tongue) {
+        let d: TongueTable = switch t { case .de: .de; case .es: .es; case .fr: .fr; case .pt: .pt; default: .it }
+        table = d; tongue = t
+        let polite = Self.row(d.please), either = Self.either, row = Self.row, calls = Self.calls, name = Self.name
+        front = Rule("(?:(?:\(polite)) )+(?=\\S)"); back = Rule("(?: (?:\(polite)))+$")
+        yes = Rule("(?=(?:.* )?(?:\(either(d.yes)))(?: |$))(?:(?:\(row(d.yes + d.please)))(?: |$))+"); no = Rule("\\b(?:\(either(d.no)))\\b")
+        nay = Rule("(?:(?:\(row(d.no + d.stop + d.please + d.sounds + calls)))(?: |$))+")
+        sounds = Rule("^(?:(?:\(row(d.sounds))) )+")
+        agrees = Rule("(?:^| )(?:\(either(d.agrees)))$"); nope = Rule("(?:\(Self.esc(Self.plain(d.no[0]))) )+")
+        instead = Rule("(?:\(either(d.instead)))(?: |$)")
+        hail = Rule("^(?:(?:\(polite)) )*?((?:\(either(calls))) )?(\(name))(?: |$)")
+        between = Rule("(?: (?:\(polite)))+(?= )")
+        answer = Rule("(?:(?:\(row(d.yes + d.please + d.no + d.stop)))(?: |$))+")
+        orders = Rule("(?:\(either(d.orders)))(?: |$)"); tells = Rule("(?:\(either(d.tells)))(?: |$)")
+        asks = Rule("(?:^| )(?:\(either(d.asks)))(?: |$)"); asking = Rule("(?:\(either(d.asks)))(?: |$)")
+        points = Rule("(?:^| )(?:\(either(d.points)))(?: |$)"); more = Rule("(?:^| )(?:\(either(d.more)))$")
+        let articles = d.the.map { Self.esc(Self.plain($0)) + ($0.hasSuffix("'") ? "" : " ") }.joined(separator: "|")
+        the = Rule("(?:\(articles))"); article = Rule("^(?:(?:(?:\(polite)) )+(?=\\S)|(?:\(articles)))*")
+        then = Rule(" (?:\(either(d.and))) (?=(?:(?:\(polite)) )*(?:\(either(d.orders + d.asks)))(?: |$))")
+        join = Rule("\\b(?:\(either(d.and)))\\b"); last = Rule("(?:\(either(d.and)))")
+        later = Rule("(?:\(either(d.later.flatMap(Self.spread))))(?: |$)")
+        let n = Dictionary(d.numbers.map { (Self.plain($0.key), $0.value) }) { a, _ in a }
+        numbers = n; stops = Set(d.stop.map(Self.plain))
+        func marks(_ all: [String]) -> Rule { Rule("[ ,.]*\\b(?:\(all.map(Self.esc).joined(separator: "|")))\\b[,.]? *", .caseInsensitive) }
+        lines = [(marks(d.paragraph), "\n\n"), (marks(d.line), "\n")]
+        let slots = ["n": "(\\d+|\(either(Array(n.keys))))", "x": "(\\S+(?: \\S+){0,4})", "words": "(\\S.*)", "site": "(\(Reflexes.engines.keys.sorted { $0.count > $1.count }.joined(separator: "|")))"]
+        let slot = Rule(#"\{(\w+)\}"#)
+        for (english, patterns) in d.does {
+            for p in patterns.flatMap({ Self.spread(Self.tidy($0)) }).map(\.flat).sorted(by: { $0.count > $1.count }) {          // "press the button {x}" before "press {x}"
+                let found = slot.all(p)
+                if found.isEmpty { let k = Self.plain(p); if fixed[k] == nil { fixed[k] = english }; continue }
+                // What stands between the slots, folded, with the spaces around it as they were: "d'{words}" has none.
+                let bits = slot.split(p).map { b -> String in
+                    let f = Self.plain(b)
+                    return f.isEmpty ? (b.isEmpty ? "" : " ") : (b.first == " " ? " " : "") + f + (b.last == " " ? " " : "")
+                }
+                var rule = Self.esc(bits[0]), names: [String] = []
+                for (m, b) in zip(found, bits.dropFirst()) { let s = m[1] ?? ""; names.append(s); rule += (slots[s] ?? "(?!)") + Self.esc(b) }
+                open.append(Open(pattern: rule, slots: names, english: english, starts: bits[0], ends: bits.last ?? ""))
+            }
+        }
+    }
+
+    // MARK: one command
+
+    /// Without the politeness around it, and how much of that was in front.
+    private func peel(_ said: String) -> (String, Int) {
+        var t = said, first = 0
+        if let m = front.start(said) { first = said[..<m.range.upperBound].utf16.count; t = String(said[m.range.upperBound...]) }
+        if let m = back.find(t), m.range.lowerBound > t.startIndex { t = String(t[..<m.range.lowerBound]) }
+        return (t, first)
+    }
+    private func bare(_ said: String) -> String { peel(hail.start(said).map { String(said[$0.range.upperBound...]) } ?? said).0 }
+
+    /// The text from this place on, counted in the units of `flat`.
+    private static func cut(_ text: String, _ from: Int, _ to: Int? = nil) -> String {
+        let s = text as NSString, a = min(from, s.length), b = min(to ?? s.length, s.length)
+        return s.substring(with: NSRange(location: a, length: max(0, b - a)))
+    }
+    /// What is wanted, without the name in front: "Hey TerpPilot, YouTube öffnen". Nothing if there is no such name, or if it may be the thing that is talked about: "TerpPilot aktualisieren".
+    private func uncalled(_ text: String) -> String? {
+        let (said, at) = Self.flat(text)
+        guard let m = hail.start(said), m.range.upperBound < said.endIndex else { return nil }
+        let end = said[..<m.range.upperBound].utf16.count, a = end - 1 - (m[2] ?? "").utf16.count, rest = String(said[m.range.upperBound...])
+        guard a >= 0, end - 2 < at.count, end < at.count else { return nil }
+        func empty(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespaces).isEmpty }
+        let marked = !empty(Self.cut(text, at[end - 2] + 1, at[end])), greeted = m[1] != nil && a >= 2 && empty(Self.cut(text, at[a - 2] + 1, at[a]))
+        return marked || greeted || orders.start(rest) != nil ? Self.cut(text, at[end]) : nil
+    }
+
+    private static let ends = CharacterSet(charactersIn: " .,!?;:…\"“”„«»")
+    /// The English command for one of this language, or nothing.
+    func command(_ raw: String) -> String? {
+        let text = Self.tidy(raw)
+        if let left = uncalled(text), let done = command(left) { return done }
+        let (whole, at) = Self.flat(text), (said, first) = peel(whole)
+        if let f = fixed[whole] ?? fixed[said] { return f }          // "ya está" as well, though "ya" is only polite elsewhere
+        for o in open where said.hasPrefix(o.starts) && said.hasSuffix(o.ends) {
+            guard let r = try? NSRegularExpression(pattern: "^(?:\(o.pattern))$"), let m = r.firstMatch(in: said, range: NSRange(said.startIndex..., in: said)) else { continue }
+            var english = o.english
+            for (i, slot) in o.slots.enumerated() {
+                let r = m.range(at: i + 1)
+                guard r.location != NSNotFound else { return nil }
+                var got = (said as NSString).substring(with: r), a = first + r.location
+                let b = first + r.location + r.length
+                if slot == "n" || slot == "site" { english = english.replacingOccurrences(of: "{\(slot)}", with: numbers[got].map(String.init) ?? got); continue }
+                if slot == "x" {                                 // "the browser" is the browser
+                    if let s = article.start(got), s.range.upperBound > got.startIndex { a += got[..<s.range.upperBound].utf16.count; got = String(got[s.range.upperBound...]) }
+                    if no.has(got) || join.has(got) || points.has(got) { return nil }          // more than a name, or a name that is none
+                } else if asking.start(got) != nil || o.english == "search for {words}" && the.start(got) != nil { return nil }          // an answer is wanted, or a thing of theirs, not a page of results
+                if got.isEmpty || more.has(got) || a >= at.count { return nil }          // not over yet
+                let name = Self.cut(text, at[a], b < at.count ? at[b] : nil).trimmingCharacters(in: Self.ends)          // as it was written: "C++" stays that
+                english = english.replacingOccurrences(of: "{\(slot)}", with: name)
+            }
+            return english
+        }
+        return nil
+    }
+
+    // MARK: one after the other
+
+    private static let stopsAt = Rule(#"(?<=[.!?…])\s+"#)
+    private let lock = NSLock()
+    private var before: [String: [Piece]] = [:]
+    /// One request after the other, each in English if it is a command here, and whether it is. Asked for again and again while a sentence grows.
+    func turned(_ text: String) -> [Piece] {
+        if let p = lock.withLock({ before[text] }) { return p }
+        let p = text.count > 400 ? [Piece(text: text, known: false)] : pieces(text)
+        lock.withLock { if before.count > 200 { before = [:] }; before[text] = p }
+        return p
+    }
+    private func pieces(_ text: String) -> [Piece] {
+        var out: [String] = []
+        for part in Self.stopsAt.split(Self.tidy(text).trimmingCharacters(in: .whitespacesAndNewlines)) {
+            let (said, at) = Self.flat(part)
+            if said.isEmpty || hail.full(said) != nil || front.full(said + " ") != nil { continue }
+            func place(_ i: String.Index) -> Int { said[..<i].utf16.count }
+            var from = 0
+            for m in then.all(said) { out.append(Self.cut(part, at[from], at[place(m.range.lowerBound)])); from = place(m.range.upperBound) }
+            let left = Self.cut(part, at[from])
+            // "YouTube öffnen und nach unten scrollen": where the verb comes last, both halves have to be commands
+            var halves: [String]?
+            if command(left) == nil {
+                for m in join.all(said) where place(m.range.lowerBound) > from && m.range.upperBound < said.endIndex {
+                    let x = Self.cut(part, at[from], at[place(m.range.lowerBound)]), y = Self.cut(part, at[place(m.range.upperBound)])
+                    if command(x) != nil, command(y) != nil { halves = [x, y]; break }
+                }
+            }
+            out += halves ?? [left]
+        }
+        return out.map { p in command(p).map { Piece(text: $0, known: true) } ?? Piece(text: p.trimmingCharacters(in: CharacterSet(charactersIn: " ,;")), known: false) }
+    }
+    func counted(_ text: String) -> String {
+        var t = bare(Self.plain(text))
+        for w in table.number.map(Self.plain).sorted(by: { $0.count > $1.count }) where t.hasPrefix(w + " ") { t = String(t.dropFirst(w.count + 1)); break }
+        return Int(t).map(String.init) ?? numbers[t].map(String.init) ?? text
+    }
+
+    // MARK: stop, yes and no
+
+    private static let named = Rule("\\b(?:\(name))\\b", .caseInsensitive), split = Rule(#"[,.;:!…—]+"#), twice = Rule(#"^(\S.*?)(?: \1)+$"#)
+    func stops(_ text: String) -> Bool {
+        let cut = Self.named.replace(text, " , ")                // as good as a mark: "Hey TerpPilot stopp", "Não TerpPilot, para"
+        if text.count > 160 { return false }
+        func ends(_ x: String) -> Bool { [peel(x).0, peel(between.replace(x, "")).0].contains { stops.contains(Self.twice.start($0)?[1] ?? $0) } }          // "para para para", "hör bitte auf"
+        func quiet(_ x: String) -> String { sounds.replace(x, "") }          // "äh stopp"
+        let said = Self.plain(cut)
+        if stops.contains(said) || ends(quiet(said)) { return true }
+        // "Nein, stopp!" is one. Without a mark between them "não para" is "don't stop".
+        let all = Self.split.split(cut).map(Self.plain).filter { !$0.isEmpty }
+        guard let last = all.last, ends(quiet(last)) else { return false }
+        return all.dropLast().allSatisfy { nay.full($0) != nil }
+    }
+
+    func verdict(_ text: String) -> Bool? {
+        let first = Self.plain(text), count = first.split(separator: " ").count
+        if first.isEmpty { return nil }
+        if count > 8 { return first.hasPrefix(Self.plain(table.no[0]) + " ") ? false : nil }          // "nein, schick es stattdessen an ..."
+        let left = spared(text), said = Self.plain(left)
+        if no.has(said) { return false }
+        // "¿Sí?" is a question, and "sí, y" is not over.
+        guard yes.full(said) != nil, !left.contains("?"), !left.contains("¿"), last.full(String(said.split(separator: " ").last ?? "")) == nil else { return nil }
+        return true
+    }
+    /// Without what has a no in it and is none, at the end: "ja, warum nicht", "sí, ¿por qué no?". What is left says whether that is a yes.
+    private func spared(_ text: String) -> String {
+        let t = Self.tidy(text), (said, at) = Self.flat(t)
+        guard let m = agrees.find(said) else { return text }
+        var i = said[..<m.range.lowerBound].utf16.count
+        if said[m.range.lowerBound] == " " { i += 1 }
+        let behind = Self.cut(t, at[i]).trimmingCharacters(in: CharacterSet(charactersIn: " .?!"))
+        return behind.contains(where: { ".?!".contains($0) }) ? text : Self.cut(t, 0, at[i]).replacingOccurrences(of: "¿", with: "").replacingOccurrences(of: "¡", with: "")
+    }
+    private static let sent = Rule(#"\b(?:schick|sende|envia|mandal|envoie|enviar|mandar|invial)\w*"#), gone = Rule(#"\b(?:losch|borr|elimin|supprim|apag|exclu|cancell)\w*"#)
+    /// What a yes says that is to be done, in English: "schick es ab" is no yes to a question about deleting.
+    func deeds(_ text: String) -> [String] { let t = Self.plain(text); return (Self.sent.has(t) ? ["send"] : []) + (Self.gone.has(t) ? ["delete"] : []) }
+
+    /// Does this no go on with something else? "Nein, das andere", "no, para Ana", "non, ouvre juste le dossier".
+    func goesElsewhere(_ text: String) -> Bool {
+        if answer.full(Self.plain(text)) != nil || verdict(text) == true { return false }
+        let t = Self.tidy(text)
+        var at = t.startIndex, begins = true
+        for part in Self.marks.split(t) {
+            defer { begins = false }
+            if let r = t.range(of: part, range: at..<t.endIndex) { if at > t.startIndex { begins = !t[at..<r.lowerBound].contains(",") }; at = r.upperBound }
+            if elsewhere(part, begins) { return true }
+        }
+        return false
+    }
+    private static let marks = Rule(#"[.,;:!?…—]+\s*"#)
+    private static let soon: Set<String> = ["hold on a second", "that's enough", "done", "i'm back", "hang up"]
+    /// `begins`: its first word has a capital anyway.
+    private func elsewhere(_ part: String, _ begins: Bool) -> Bool {
+        var said = Self.plain(part), stripped = false
+        for r in [front, nope, sounds, front, nope, sounds] { if let m = r.start(said) { said = String(said[m.range.upperBound...]).trimmingCharacters(in: .whitespaces); if r === nope { stripped = true } } }
+        if said.isEmpty || sounds.full(said + " ") != nil || answer.full(Self.plain(part)) != nil || command(part).map(Self.soon.contains) ?? false { return false }
+        let m = instead.start(said)                             // "lieber die blaue", but not "lieber nicht"
+        if no.has(m.map { String(said[$0.range.upperBound...]) } ?? said) { return false }
+        if m != nil { return true }
+        if tells.start(said) != nil { return false }
+        if orders.start(said) != nil || the.start(said) != nil { return true }
+        let words = part.split(whereSeparator: \.isWhitespace).suffix(said.split(separator: " ").count)
+        return words.count < 4 && words.dropFirst(begins && !stripped ? 1 : 0).prefix(2).contains { $0.first?.isUppercase ?? false }          // "ad Anna", "Freitag"
+    }
+
+    // MARK: how a sentence is meant
+
+    func settles(_ text: String) -> Double {
+        let said = Self.plain(text), t = text.trimmingCharacters(in: .whitespaces)
+        if t.hasSuffix("...") || t.hasSuffix("…") || more.has(said) && fixed[said] == nil && verdict(text) == nil { return 1.8 }
+        if text.contains("?") { return 0.7 }
+        return tells.start(bare(said)) != nil ? 1.4 : 0.75
+    }
+    func wantsWords(_ text: String) -> Bool {
+        if turned(text).allSatisfy(\.known) { return false }
+        let said = Self.plain(text)
+        return text.contains("?") && front.start(said) == nil || asks.has(said)
+    }
+    func isLater(_ text: String) -> Bool { later.start(bare(Self.plain(text))) != nil }
+    /// "Neue Zeile" while something is dictated.
+    func breaks(_ text: String) -> String { lines.reduce(text.trimmingCharacters(in: .whitespaces)) { $1.0.replace($0, $1.1) } }
+}

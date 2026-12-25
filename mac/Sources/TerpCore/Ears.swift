@@ -47,7 +47,7 @@ public final class Levels: @unchecked Sendable {
     }
 }
 
-/// Hears English on this Mac. No sound leaves it. The microphone is open between `start` and `stop`, and never otherwise.
+/// Hears the user's language on this Mac. No sound leaves it. The microphone is open between `start` and `stop`, and never otherwise.
 public final class Ears: @unchecked Sendable {
     public let levels = Levels()
     /// Everything heard since the last `cut`, again and again while it grows.
@@ -66,22 +66,32 @@ public final class Ears: @unchecked Sendable {
 
     public init() {}
 
-    public static func locale() async -> Locale? {
-        let mine = Locale.current.language.languageCode?.identifier == "en" ? Locale.current : Locale(identifier: "en_US")
-        if let l = await SpeechTranscriber.supportedLocale(equivalentTo: mine) { return l }
-        return await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en_US"))
+    private var _tongue = Tongue.en
+    /// Counts from the next time the microphone opens.
+    public var tongue: Tongue { get { lock.withLock { _tongue } } set { lock.withLock { _tongue = newValue } } }
+
+    /// Nothing if macOS cannot hear that language here. Never another language instead.
+    public static func locale(_ t: Tongue = .en) async -> Locale? {
+        let usual = Locale(identifier: t.region)
+        let mine = Locale.current.language.languageCode?.identifier == t.rawValue ? Locale.current : usual
+        for want in [mine, usual] {
+            if let l = await SpeechTranscriber.supportedLocale(equivalentTo: want), t.fits(l.identifier) { return l }
+        }
+        return nil
     }
 
     /// Makes sure the speech model is on this Mac. macOS downloads it once.
-    public static func prepare() async throws {
-        guard SpeechTranscriber.isAvailable, let l = await locale() else { throw Down("This Mac cannot turn speech into text by itself. You can still type.") }
+    public static func prepare(_ tongue: Tongue = .en) async throws {
+        guard SpeechTranscriber.isAvailable else { throw Down("This Mac cannot turn speech into text by itself. You can still type.") }
+        guard let l = await locale(tongue) else { throw Down("macOS cannot turn spoken \(tongue.english) into text on this Mac. You can still type, or choose another language in Settings.") }
         let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
         if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
     }
 
     private func listen() async throws -> AVAudioFormat {
-        try await Self.prepare()
-        guard let l = await Self.locale() else { throw Down("English speech is not available on this Mac.") }
+        let tongue = tongue
+        try await Self.prepare(tongue)
+        guard let l = await Self.locale(tongue) else { throw Down("\(tongue.english) speech is not available on this Mac.") }
         let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
         let a = SpeechAnalyzer(modules: [t], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
         guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else { throw Down("The speech model did not load.") }

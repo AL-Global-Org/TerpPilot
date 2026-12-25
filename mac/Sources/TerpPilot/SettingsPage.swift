@@ -19,9 +19,15 @@ private struct Line<Right: View>: View {
 }
 
 struct SettingsPage: View {
+    private var spoken: String {
+        let t = terp.prefs.language
+        if deaf { return "macOS cannot turn spoken \(t.english) into text on this Mac. You can still type it." }
+        return t == .en ? "What you speak with Terp, and what it answers in." : "Say yes and no in \(t.english), and short commands too. Terp's own short lines and this window stay English."
+    }
     @Bindable var terp: Assistant
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var voices: [AVSpeechSynthesisVoice] = []
+    @State private var deaf = false                 // this Mac cannot hear the chosen language
     var body: some View {
         Page(title: "Settings") {
             Heading(text: "Brain").padding(.top, -26)
@@ -31,10 +37,13 @@ struct SettingsPage: View {
                 Line(title: "Shortcut", about: terp.shortcutTaken ? "Another app uses this one. Choose a different one." : "Works in every app. Tap to talk, or hold it while you speak.") {
                     Picker("Shortcut", selection: $terp.prefs.shortcut) { ForEach(Shortcut.choices.indices, id: \.self) { Text(Shortcut.choices[$0].name).tag($0) } }.labelsHidden().fixedSize()
                 }
+                Line(title: "Language", about: spoken) {
+                    Picker("Language", selection: $terp.prefs.language) { ForEach(Tongue.allCases, id: \.self) { Text($0.name).tag($0) } }.labelsHidden().fixedSize()
+                }
                 Line(title: "Answer out loud", about: "The speaker button on the bar does the same.") { Toggle("Answer out loud", isOn: $terp.prefs.speaks).labelsHidden().toggleStyle(Switch()) }
                 if terp.prefs.speaks {
-                    Line(title: "Voice", about: "Better ones are free in System Settings, Accessibility, Spoken Content.") {
-                        Picker("Voice", selection: Binding(get: { Voice.best(terp.prefs.voice)?.identifier ?? "" }, set: { terp.prefs.voice = $0; terp.sample($0) })) {
+                    Line(title: "Voice", about: voices.isEmpty ? "This Mac has no \(terp.prefs.language.english) voice yet. They are free in System Settings, Accessibility, Spoken Content." : "Better ones are free in System Settings, Accessibility, Spoken Content.") {
+                        Picker("Voice", selection: Binding(get: { Voice.best(terp.prefs.voice, terp.prefs.language)?.identifier ?? "" }, set: { terp.prefs.voice = $0; terp.sample($0) })) {
                             ForEach(voices, id: \.identifier) { Text($0.name).tag($0.identifier) }
                         }.labelsHidden().fixedSize()
                     }
@@ -57,7 +66,13 @@ struct SettingsPage: View {
             Text("Terp asks before it sends, posts, deletes, buys or allows something, and before it types into a terminal. That is decided by its code, not by a model, and it can't be turned off.")
                 .font(.system(size: 13)).foregroundStyle(Look.dim).lineSpacing(3).padding(.top, 14).padding(.horizontal, 2)
         }
-        .onAppear { voices = Voice.all; terp.permits.look(); login = SMAppService.mainApp.status == .enabled }
+        .task(id: terp.prefs.language) {
+            let t = terp.prefs.language
+            voices = Voice.all(t); deaf = false
+            let none = await Ears.locale(t) == nil
+            if t == terp.prefs.language { deaf = none }
+        }
+        .onAppear { terp.permits.look(); login = SMAppService.mainApp.status == .enabled }
     }
 }
 

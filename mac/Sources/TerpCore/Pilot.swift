@@ -103,6 +103,10 @@ public final class Pilot: @unchecked Sendable {
 
     // MARK: one job
 
+    private var _tongue = Tongue.en
+    /// The language of the user. Short commands in it are turned into the English ones, and the brains are told to answer in it.
+    public var tongue: Tongue { get { lock.withLock { _tongue } } set { lock.withLock { _tongue = newValue } } }
+
     private var filled: [(box: String, text: String)] = []       // the fields written in for this job
     private var steps: [String] = [], ran: [Step] = [], started = Date(), waited = 0.0
     private var screen: Screen?, spoken = "", words = ""       // this goal, and with it what the user said before
@@ -142,17 +146,17 @@ public final class Pilot: @unchecked Sendable {
         if !armed { arm() }
         lock.withLock { if !more { job += 1 } }
         if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false) }
-        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false
+        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(tongue.command(goal)) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false
         screen = desktop.current(); spoken = goal
         var already: [String] = []
         if let c = lock.withLock({ choice }) {
-            let i = Date() < c.until ? Reflexes.pick(goal, of: c.rows.count, sure: quick) : nil
+            let i = Date() < c.until ? Reflexes.pick(tongue.counted(goal), of: c.rows.count, sure: quick) : nil
             if !quick || i != nil || Date() >= c.until { dropNumbers() }          // half a sentence does not take them away
             if let i { emit(.began); return await picked(c.rows[i], c.screen) }
         }
         if !quick { endGuide() }
-        if Reflexes.onward.full(Reflexes.plain(goal)) == nil { sought = nil }
-        let parts = Reflexes.parts(goal).isEmpty ? [goal] : Reflexes.parts(goal)
+        if Reflexes.onward.full(Reflexes.plain(tongue.command(goal))) == nil { sought = nil }
+        let split = tongue.parts(goal), parts = split.isEmpty ? [goal] : split
         if quick && parts.count > 1 { return nil }
         if !quick, let k = Reflexes.kept(goal), k.act != "private" || k.bool("list") || k.bool("sure") || (k.bool("off") ? services?.isPrivate(k.string("name") ?? "", screen) == true : desktop.has(k.string("name") ?? "")) {
             do {
@@ -169,10 +173,12 @@ public final class Pilot: @unchecked Sendable {
             catch { return finish(.fail, plainly(error)) }
         }
         // What comes after waiting would run now, not then.
-        if parts.dropLast().contains(where: Reflexes.isLater) { return finish(.fail, "I can tell you when something has happened, but I can't go on by myself then. Ask me only to tell you, and give me the rest afterwards.") }
+        if parts.dropLast().contains(where: tongue.isLater) { return finish(.fail, "I can tell you when something has happened, but I can't go on by myself then. Ask me only to tell you, and give me the rest afterwards.") }
         for (i, part) in parts.enumerated() {               // "open Hacker News and tell me the top story": the first half needs no thought
             if i < parts.count - 1, Reflexes.rolls(Reflexes.plain(part)) { break }
-            guard let done = await reflex(part) else { break }
+            var tried = await reflex(part)
+            if tried == nil, parts.count == 1, part != goal, !halted { tried = await reflex(goal) }          // "Fertig" may also be what the button says
+            guard let done = tried else { break }
             if done.status != .done { return done }
             already.append(part)
             if already.count == parts.count { return done }
@@ -180,7 +186,7 @@ public final class Pilot: @unchecked Sendable {
         if quick { return halted ? finish(.stopped, "", aloud: false) : nil }
         stopRolling()
         // Half a sentence goes to no brain: it would make something up.
-        if already.isEmpty, let what = Words.stump(goal) { return finish(.ask, what) }
+        if already.isEmpty, let what = tongue.stump(goal) { return finish(.ask, what) }
         do { return try await plan(goal, talk, already) }
         catch is Halt { return finish(.stopped, "", aloud: false) }
         catch let d as Declined { return finish(.declined, "Okay, I left it: \(d.what.cut(60)).") }
@@ -398,10 +404,10 @@ public final class Pilot: @unchecked Sendable {
     /// Numbers are on the screen, and one of them is expected.
     /// And it is complete: after "twenty" there may still come a "three".
     public func chooses(_ text: String) -> Bool {
-        lock.withLock { choice.map { c in Date() < c.until && Reflexes.pick(text, of: c.rows.count, sure: true).map { c.rows.count < 10 || $0 > 9 && ($0 + 1) % 10 != 0 } ?? false } ?? false }
+        lock.withLock { choice.map { c in Date() < c.until && Reflexes.pick(tongue.counted(text), of: c.rows.count, sure: true).map { c.rows.count < 10 || $0 > 9 && ($0 + 1) % 10 != 0 } ?? false } ?? false }
     }
     /// It may be the beginning of a number. Then only the pause decides.
-    public func mayChoose(_ text: String) -> Bool { lock.withLock { choice.map { Date() < $0.until } ?? false } && Reflexes.maybePick(text) }
+    public func mayChoose(_ text: String) -> Bool { lock.withLock { choice.map { Date() < $0.until } ?? false } && Reflexes.maybePick(tongue.counted(text)) }
     public func dropChoice() { dropNumbers(); endGuide() }
     /// Another window is in front now, so the numbers there stand beside nothing.
     public func lookAgain() { if let c = lock.withLock({ choice }), desktop.current()?.key != c.screen.key { dropNumbers() } }
@@ -1077,7 +1083,7 @@ public final class Pilot: @unchecked Sendable {
     private func listen(_ brain: Brain, _ question: String, _ shot: Data?) -> (AsyncStream<Piece>, () -> Void) {
         let (stream, put) = AsyncStream<Piece>.makeStream()
         let steps = Steps { put.yield(.step($0)) }
-        let beat = Beat()
+        let beat = Beat(), question = question + tongue.note
         let job = Task.detached {
             do { _ = try await brain.ask(question, picture: shot) { beat.now(); steps.add($0) }; steps.end(); put.yield(.end) }
             catch { put.yield(.failed(error)) }
@@ -1108,9 +1114,9 @@ public final class Pilot: @unchecked Sendable {
         }
         var repairs = 0, failed = false, unproven = false
         // "Type it and save it" is not over once it is typed. It is asked once, because one step can be all of it.
-        var halves = Reflexes.goesOn(goal) && !Reflexes.isLater(goal)
+        var halves = tongue.goesOn(goal) && !tongue.isLater(goal)
         var one: Bool { already.count + ran.count == 1 }
-        let waits = Reflexes.isLater(goal)           // "tell me when …": only look, and do nothing now
+        let waits = tongue.isLater(goal)           // "tell me when …": only look, and do nothing now
 
         var turn = -1
         while turn < (eyes ? 30 : 6) {                        // by pictures it goes in smaller steps
@@ -1157,7 +1163,7 @@ public final class Pilot: @unchecked Sendable {
             var kind = ending?.act ?? ""
             // Once it watches, nothing is left to do but wait, however often a model wants to look again.
             if trouble == nil, already.isEmpty, !failed, ["", "look", "see"].contains(kind), !ran.isEmpty, ran.allSatisfy({ $0.act == "watch" }) { return finish(.done, Self.promise) }
-            if kind == "answer", trouble == nil, ran.count > served, !Words.wantsWords(goal), !failed { trouble = "you did something, so end with done and a check that shows it worked" }
+            if kind == "answer", trouble == nil, ran.count > served, !tongue.wantsWords(goal), !failed { trouble = "you did something, so end with done and a check that shows it worked" }
             if kind == "answer" && failed && trouble == nil { trouble = "you said this was done and the check failed, so end with done and a check that holds now, or with fail" }
             if kind == "done", trouble == nil, halves, one {
                 halves = false; asked = "only one step was done so far, and the goal has more than one part. Do the rest now. If that step was all of it, end the same way again"
@@ -1185,11 +1191,11 @@ public final class Pilot: @unchecked Sendable {
                     catch let h as Halt { throw h } catch { trouble = "\(error)" }
                 case "done":
                     if already.isEmpty, !ran.isEmpty, ran.allSatisfy({ $0.act == "watch" }) { return finish(.done, Self.promise) }
-                    if ran.isEmpty, already.isEmpty, !e.say.isEmpty, Words.wantsWords(goal) { return finish(.answer, e.say) }        // a question, and nothing was touched
+                    if ran.isEmpty, already.isEmpty, !e.say.isEmpty, tongue.wantsWords(goal) { return finish(.answer, e.say) }        // a question, and nothing was touched
                     let expect = (e.raw["expect"] as? [Any] ?? [e.raw["expect"]].compactMap { $0 }).compactMap { $0 as? [String: Any] ?? ($0 as? String).map { ["shows": $0] } }.map(Step.init)
                     if expect.isEmpty && served == ran.count && served > 0 {
                         let back = told.joined(separator: " ")
-                        if back.isEmpty || !Words.wantsWords(goal) && !ran.contains { $0.act == "run" } || !e.say.isEmpty && told.isEmpty { return finish(.done, e.say.isEmpty ? steps.last ?? "" : e.say) }
+                        if back.isEmpty || !tongue.wantsWords(goal) && !ran.contains { $0.act == "run" } || !e.say.isEmpty && told.isEmpty { return finish(.done, e.say.isEmpty ? steps.last ?? "" : e.say) }
                         kind = "look"                       // something came back that the brain has not seen yet
                         break
                     }
@@ -1347,7 +1353,7 @@ public final class Pilot: @unchecked Sendable {
         lock.withLock { asking = brain }
         defer { lock.withLock { asking = nil } }
         if needs == "window", let t = screen?.selection { q += "\nSelected in it: " + String(t.prefix(brain.room / 4)).json }
-        let (question, seen) = (q, shot), told = Told()
+        let (question, seen) = (q + tongue.note, shot), told = Told()
         let answer: String
         do {
             answer = try await patient(240) { [weak self] in
