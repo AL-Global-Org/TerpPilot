@@ -145,14 +145,19 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
         let s = Fake(form); s.app = "Music"
         let shut = Step(["do": "pc", "act": "shut down"])
         let reboot = Step(["do": "pc", "act": "restart"])
+        let logout = Step(["do": "pc", "act": "log out"])
         #expect(Gate.ruledOut(shut, s, goal: "and shut it down") != nil)
         #expect(Gate.ruledOut(shut, s, goal: "shut it down") != nil)
         #expect(Gate.ruledOut(shut, s, goal: "shut down Apple Music") != nil)
+        #expect(Gate.ruledOut(shut, s, goal: "turn off") != nil)
         #expect(Gate.ruledOut(reboot, s, goal: "restart it") != nil)
+        #expect(Gate.ruledOut(logout, s, goal: "log out of Gmail") != nil)
+        #expect(Gate.ruledOut(logout, s, goal: "log out of it") != nil)
         #expect(Gate.ruledOut(shut, s, goal: "shut down the Mac") == nil)
         #expect(Gate.ruledOut(shut, s, goal: "shut down my computer") == nil)
         #expect(Gate.ruledOut(shut, s, goal: "shut down") == nil)
         #expect(Gate.ruledOut(reboot, s, goal: "restart this laptop") == nil)
+        #expect(Gate.ruledOut(logout, s, goal: "log out of my Mac") == nil)
     }
     @Test func shutItDownBlocksModelShutdownInPilot() async {
         let s = Fake(form); s.app = "Music"

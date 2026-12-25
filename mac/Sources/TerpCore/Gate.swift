@@ -47,16 +47,16 @@ public enum Gate {
 
     private static let hold = Rule(#"\b(?:don['’]?t|do not|never|without)\b(?: \w+){0,2}? (send|post|submit|publish|share|reply|tweet|delete|buy|order|save|clos|quit)"#, .caseInsensitive)
     private static let machine = Rule(#"\b(?:mac|macbook|imac|computer|laptop|machine|system|pc|device)\b"#, .caseInsensitive)
-    private static let barePower = Rule(#"^(?:(?:ok|okay|please|hey|terp ?pilot|terp|can you|could you|now|just|go ahead and) )*(?:shut down|power off|turn off|restart|reboot)(?: (?:please|now))?$"#, .caseInsensitive)
+    private static let barePower = Rule(#"^(?:(?:ok|okay|please|hey|terp ?pilot|terp|can you|could you|now|just|go ahead and) )*(?:shut down|power off|restart|reboot|log out)(?: (?:please|now))?$"#, .caseInsensitive)
     /// "But don't send it" is kept by this code, whatever a model writes. Gives why, if this step is one the user ruled out.
     /// Did the user say not to do what a button of this name does?
     static func forbids(_ name: String, _ goal: String) -> Bool { hold.all(goal).compactMap { $0[1]?.lowercased() }.contains { v in Words.clean(name).contains { $0.hasPrefix(v) } } }
     static func ruledOut(_ step: Step, _ s: Screen, goal: String, seen: [String] = []) -> String? {
-        // "and shut it down" after opening Music is about Music, not this Mac. Require naming the Mac/computer/laptop (or a bare power command).
-        if step.act == "pc", let a = step.string("act")?.lowercased(), ["shut down", "restart"].contains(a),
+        // "and shut it down" after opening Music is about Music, not this Mac; "log out of Gmail" is not logging out of macOS.
+        if step.act == "pc", let a = step.string("act")?.lowercased(), ["shut down", "restart", "log out"].contains(a),
            !machine.has(goal), barePower.full(Words.joined(goal)) == nil {
             let app = s.app.isEmpty ? "the open app" : s.app
-            return "the user said “\(goal.cut(60))” without naming this Mac, so do not \(a) this Mac. Quit \(app) if they meant that app, or ask whether to quit \(app) or \(a) this Mac"
+            return "the user said “\(goal.cut(60))” without naming this Mac, so do not \(a) this Mac. Act on \(app) if they meant that app, or ask whether to \(a == "log out" ? "sign out of \(app)" : "quit \(app)") or \(a) this Mac"
         }
         let verbs = hold.all(goal).compactMap { $0[1]?.lowercased() }
         guard !verbs.isEmpty else { return nil }
