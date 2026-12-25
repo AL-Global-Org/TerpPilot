@@ -101,7 +101,7 @@ def firefox():
 
 def afterwards():
     """What was written during his call, and what is left of it to say when that is over. The real part on a stand-in for the host."""
-    import pc; told, busy = [], [("call", "Zoom")]
+    told, busy = [], [("call", "Zoom")]
     him = Fake(addons={}, data=OUT / "none", said="x", live=True, s=Fake(mode=""), push=lambda **k: None, log=lambda *a, **k: None, private=lambda: None, say=lambda text, exact=False, of=None: told.append(text), quote=lambda text, secret=False: told.append(text))
     m = him.addons["meetings"] = meetings.Meetings(him); m.EVERY = .02; m.busy = lambda: busy[0]
     def over(): busy[0] = None; until(lambda: not m.waiting); time.sleep(.1); busy[0] = ("call", "Zoom"); return told[:]
