@@ -10,7 +10,7 @@ struct PrivacyKnack: Knack {
     // MARK: how it is said
 
     private static let yours = "(?:on|about|of|from) (?:me|us)"
-    private static let some = Rule(#"\b(?:forget|delete|erase|wipe|clear|remove|leaves?|goes?|send|have|know|keep|kept|store|stored|saved?)\b"#)
+    private static let some = Rule(#"\b(?:forget|delete|erase|wipe|clear|remove|leaves?|go|goes|send|have|know|keep|kept|store|stored|saved?)\b"#)
     private static let all = Rule("(?:delete|erase|wipe|forget|clear|remove) (?:(?:everything|all|all of it|all (?:of )?the (?:data|stuff)|anything|whatever)(?: that)? (?:you(?:'ve| have| ever)? ?(?:know|got|saved|kept|stored|remember|collected|recorded)?(?: \(yours))|about me)|(?:all )?(?:of )?(?:your|the) (?:whole |entire )?(?:memory|logs?|data|history) \(yours))")
     private static let done = #"(?:i|we|you)(?: have|'ve)? (?:just )?(?:said|did|heard|asked|talked about)(?: and did)?"#
     private static let span = Rule("forget (?:about )?(?:(?:everything|all|what|whatever|anything)(?: that)? (?:\(done) )?(?:(?:in|from|for|during|of|since) )?)?(?:(?:the )?(?:last|past) (.{2,24})|(today))")
