@@ -42,6 +42,8 @@ public final class Pilot: @unchecked Sendable {
         public var voice: String? = nil
         /// Can it be taken back?
         public var undo = false
+        /// What the user said yes to in it, and in the request that it corrects.
+        public var granted: [String] = []
     }
 
     public let desktop: Desktop
@@ -117,6 +119,7 @@ public final class Pilot: @unchecked Sendable {
     private var draft: (screen: Screen, id: Int, was: String, mine: String)?           // the last thing done, if that was writing in a box. Only that can be erased without a model
     private var prior: [Int: String] = [:]              // how each control looked before the last press
     private var marking: String?, shownMark = false, moved = false      // the selected text, as the brain was shown it. It is looked up again only after a step that can change it
+    private var fix: Slips.Fix?, granted: [String] = []     // this job corrects another one, and what was said yes to in both
     private var held = false                                // this job has asked for a yes
     private var last: Press?                                // what was pressed last, and the window before it
     private var told: [String] = [], served = 0, usedModel = false
@@ -133,15 +136,16 @@ public final class Pilot: @unchecked Sendable {
     private var firstLook: [Int: Seen] = [:], shownIDs: Set<Int> = [], shownAs: [Int: String] = [:]          // and the controls the brain was shown last
 
     private func finish(_ status: Status, _ say: String, aloud: Bool = true) -> Outcome {
-        Outcome(status: status, say: say, steps: steps, ms: Int(1000 * (Date().timeIntervalSince(started) - waited)), usedModel: usedModel, aloud: aloud && !say.isEmpty, undo: lock.withLock { past.last?.job == job })
+        Outcome(status: status, say: say, steps: steps, ms: Int(1000 * (Date().timeIntervalSince(started) - waited)), usedModel: usedModel, aloud: aloud && !say.isEmpty, undo: lock.withLock { past.last?.job == job }, granted: granted)
     }
 
     /// Carry out one goal. With `quick`, only what needs no model is done; otherwise nothing happens and nothing is returned.
-    /// `armed`: `arm` was called when the job was given. `more`: it belongs to the request before, as the steps of a routine do.
-    public func run(_ goal: String, talk: [String] = [], quick: Bool = false, armed: Bool = false, more: Bool = false) async -> Outcome? {
+    /// `fix`: it corrects the request before. `armed`: `arm` was called when the job was given. `more`: it belongs to the request before, as the steps of a routine do.
+    public func run(_ goal: String, talk: [String] = [], quick: Bool = false, armed: Bool = false, more: Bool = false, fix: Slips.Fix? = nil) async -> Outcome? {
         if !armed { arm() }
         lock.withLock { if !more { job += 1 } }
-        if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false) }
+        self.fix = fix; granted = fix?.granted ?? []
+        if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false, granted: granted) }
         steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false
         screen = desktop.current(); spoken = goal
         var already: [String] = []
@@ -152,6 +156,12 @@ public final class Pilot: @unchecked Sendable {
         }
         if !quick { endGuide() }
         if Reflexes.onward.full(Reflexes.plain(goal)) == nil { sought = nil }
+        // A half that was done before the correction would be done once more.
+        if let fix, fix.thinks {
+            if quick { return nil }
+            stopRolling()
+            return await planned(goal, talk, [])
+        }
         let parts = Reflexes.parts(goal).isEmpty ? [goal] : Reflexes.parts(goal)
         if quick && parts.count > 1 { return nil }
         if !quick, let k = Reflexes.kept(goal), k.act != "private" || k.bool("list") || k.bool("sure") || (k.bool("off") ? services?.isPrivate(k.string("name") ?? "", screen) == true : desktop.has(k.string("name") ?? "")) {
@@ -181,6 +191,9 @@ public final class Pilot: @unchecked Sendable {
         stopRolling()
         // Half a sentence goes to no brain: it would make something up.
         if already.isEmpty, let what = Words.stump(goal) { return finish(.ask, what) }
+        return await planned(goal, talk, already)
+    }
+    private func planned(_ goal: String, _ talk: [String], _ already: [String]) async -> Outcome {
         do { return try await plan(goal, talk, already) }
         catch is Halt { return finish(.stopped, "", aloud: false) }
         catch let d as Declined { return finish(.declined, "Okay, I left it: \(d.what.cut(60)).") }
@@ -562,14 +575,15 @@ public final class Pilot: @unchecked Sendable {
 
     private func ask(_ what: String, at frame: CGRect?) async throws {
         try check()
-        let t = Date()
+        let t = Date(), question = Slips.again(what, fix?.granted ?? [])
         if let frame { emit(.touch(frame, amber: true)) }
-        emit(.hold(what)); held = true
-        let yes = await approve(what)
+        emit(.hold(question)); held = true
+        let yes = await approve(question)
         emit(.released)
         waited += Date().timeIntervalSince(t)
         try check()
         if !yes { throw Declined(what: what) }
+        granted.append(what)
     }
 
     // MARK: the hands
@@ -1097,7 +1111,7 @@ public final class Pilot: @unchecked Sendable {
         let brain = try await patient(60) { [planner] in try await planner() }
         try check()
         brain.fresh()
-        let note = already.isEmpty ? "" : "\nThis part was done just now, do only the rest: \(already.map(\.json).joined(separator: ", "))"
+        let note = (already.isEmpty ? "" : "\nThis part was done just now, do only the rest: \(already.map(\.json).joined(separator: ", "))") + (fix?.note ?? "")
         let recent = talk.isEmpty ? "" : "\nRecent talk (oldest first): " + talk.suffix(8).map { $0.cut(400).json }.joined(separator: ", ")
         var (window, shot) = await view(goal, brain)
         var prompt = "Goal: \(goal.json)\(note)\(recent)\n\n\(window)\(places())"

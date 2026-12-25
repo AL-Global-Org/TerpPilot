@@ -21,8 +21,8 @@ import TerpCore
     private(set) var quiet = false
     private(set) var dictating = false
     private(set) var failed = false
-    /// What comes next. `of`: the run of a routine it belongs to.
-    struct Next: Equatable { var goal: String, of: Int? = nil }
+    /// What comes next. `of`: the run of a routine it belongs to. `fix`: it corrects the request before.
+    struct Next: Equatable { var goal: String, of: Int? = nil, fix: Slips.Fix? = nil }
     private(set) var waiting: [Next] = []
     private(set) var undoable = false                            // for a few seconds after something that can be taken back
     private(set) var watches: [Watch] = []
@@ -55,7 +55,12 @@ import TerpCore
     @ObservationIgnored private let pilot: Pilot
     @ObservationIgnored private let key = Shortcut()
     @ObservationIgnored private var brains = Brains()
-    @ObservationIgnored private var talk: [String] = []
+    @ObservationIgnored private var talk: [String] = [] { didSet { if talk.isEmpty { past = nil } } }
+    @ObservationIgnored private var asked = ""                   // the last request the user gave. Only that one is corrected by "no, make that four"
+    @ObservationIgnored private var doing = ""                   // what the job now is about
+    @ObservationIgnored private var fixing: Slips.Merged?        // what the job is stopped for
+    @ObservationIgnored private var past: (goal: String, out: Pilot.Outcome, fix: Slips.Fix?, at: Date)?
+    @ObservationIgnored private var mending: Slips.Fix?          // what the job now was told about the one before
     @ObservationIgnored private var begun: (text: String, at: Date)?          // "Open", and then a pause
     @ObservationIgnored private var heard = ""
     @ObservationIgnored private var changedAt = Date()
@@ -291,7 +296,7 @@ import TerpCore
         if !heard.isEmpty, open, !speaking {
             let still = Date().timeIntervalSince(changedAt)
             // A no counts at once. After a yes there may still come a "wait".
-            if phase == .holding { let v = Words.verdict(heard, to: question); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }
+            if phase == .holding { let v = Slips.hangs(heard) ? nil : Words.verdict(heard, to: question); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }
             else if trying {}                               // the short command decides first, or it would be done twice
             else if !busy, !dictating, tried != heard, still > 0.32, pilot.chooses(heard) || !pilot.mayChoose(heard) && (Reflexes.shaped(heard) || services.routine(for: heard) != nil) {
                 tried = heard; early(heard)
@@ -316,7 +321,7 @@ import TerpCore
     private func early(_ t: String) {
         guard job == nil else { return }
         if services.routine(for: t) != nil || Words.mode(t) != nil { return commit() }
-        begin(t, quick: true)
+        begin(Slips.settled(t), quick: true)
     }
 
     /// From a button: always a new request. It never answers an open question, and is never written down as dictation.
@@ -324,13 +329,15 @@ import TerpCore
 
     /// Something was said or typed.
     func said(_ raw: String) {
-        let t = Words.mend(raw)
+        var t = Words.mend(raw)
         guard !Words.clean(t).isEmpty else { return }          // a breath is sometimes written down as "."
         guard prefs.ready else { return show("home") }
         lastWord = Date()
         if phase == .holding {
-            guard let yes = Words.verdict(t, to: question) else { return put(line, "Please say yes or no") }
-            if !yes, !Words.onlyAnswer(t), !Words.isStop(t) { instead = true; waiting = [Next(goal: t)] }        // "no, send it to Ada instead"
+            let yes = Words.verdict(t, to: question)
+            if yes != true, let m = Slips.merged(t, into: doing) { asked = m.goal; fixing = m; instead = true; waiting = [Next(goal: m.goal)]; return reply(false) }          // "make that four": a no, and what is meant
+            guard let yes else { return put(line, "Please say yes or no") }
+            if !yes, !Words.onlyAnswer(t), !Words.isStop(t) { instead = true; asked = t; waiting = [Next(goal: t)] }        // "no, send it to Ada instead"
             return reply(yes)
         }
         if Words.isStop(t) { return stop() }
@@ -346,12 +353,39 @@ import TerpCore
         case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put("Dictating", "Say “done” to end"); return
         case nil: break
         }
+        if Slips.isDropped(t) { if !busy, job == nil { put("Okay") }; return }          // "open Notes, no, never mind"
+        t = Slips.settled(t)                                // "open Notes, no, Mail"
+        if corrected(t) { return }
+        asked = t
         if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: t)); sub = "Next: \(t.cut(44))"; return }
-        if let r = services.routine(for: t) { return run(r) }
+        if let r = services.routine(for: t) { asked = ""; return run(r) }
         let all = begun.flatMap { Date().timeIntervalSince($0.at) < 12 ? Words.whole($0.text, t) : nil } ?? t
         begun = Words.stump(all) == nil ? nil : (all, Date())
-        begin(all, quick: false)
+        asked = all; begin(all, quick: false)
     }
+
+    /// "No wait, make that four". What waits is changed where it stands, what runs is stopped, and what is done is done anew, by somebody who knows what is there already.
+    private func corrected(_ t: String) -> Bool {
+        if job != nil, Slips.isOnlyCue(t) { sub = "Say what should change"; return true }
+        if !waiting.isEmpty {
+            guard let n = waiting.indices.last, waiting[n].of == nil, waiting[n].goal == asked, let m = Slips.merged(t, into: asked) else { return false }
+            waiting[n].goal = m.goal; asked = m.goal; if fixing != nil { fixing = m } else if !m.exact { waiting[n].fix = Slips.Fix.unclear }
+            sub = "Next: \(m.goal.cut(44))"; return true
+        }
+        if job != nil {
+            guard doing == asked, !halting else { return false }
+            guard let m = Slips.merged(t, into: doing) else { return false }
+            asked = m.goal; fixing = m; instead = true; waiting = [Next(goal: m.goal)]
+            voice.hush(); pilot.halt(); line = m.goal; sub = "Changing it"; yours = true
+            return true
+        }
+        guard let p = past, p.goal == asked, p.out.status != .ask, Date().timeIntervalSince(p.at) < 45, let m = Slips.merged(t, into: p.goal) else { return false }
+        asked = m.goal
+        begin(m.goal, quick: false, fix: Slips.fix(p.goal, steps: p.out.steps, granted: p.out.granted, over: isOver(p.out), exact: m.exact, before: p.fix))
+        return true
+    }
+
+    private func isOver(_ o: Pilot.Outcome) -> Bool { ![.stopped, .declined, .error, .fail].contains(o.status) }
 
     private func write(_ t: String) {
         let desktop = desktop, before = writer, work = job, mine = sheet, book = book
@@ -388,8 +422,8 @@ import TerpCore
 
     // MARK: a job
 
-    private func begin(_ goal: String, quick: Bool, of: Int? = nil) {
-        let more = of != nil && of == chain; chain = of
+    private func begin(_ goal: String, quick: Bool, of: Int? = nil, fix: Slips.Fix? = nil, more: Bool = false) {
+        let more = more || of != nil && of == chain; chain = of; doing = goal; mending = fix
         voice.hush(); pilot.arm(); halting = false; trying = quick; streamed = ""
         let place = ears.place, pen = writer
         trial = quick ? (goal, place, nil, false) : nil
@@ -397,22 +431,23 @@ import TerpCore
         let past = talk, app = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
         job = Task {
             await pen?.value                                // what was dictated before is written first
-            let o = await Task.detached { [pilot] in await pilot.run(goal, talk: past, quick: quick, armed: true, more: more) }.value
+            let o = await Task.detached { [pilot] in await pilot.run(goal, talk: past, quick: quick, armed: true, more: more, fix: fix) }.value
             brains.done()
             await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }          // everything it told on the way has arrived by now
             let shown = trial?.shown == true
             job = nil; trying = false; trial = nil; renewIfStale()
             guard let o else {                              // not a short command after all; the pause decides
-                if halting { halting = false; rested(); overlay.clear(); put(open ? "Stopped" : ""); finishPush() } else if shown || busy { begin(goal, quick: false) }
+                if halting { halting = false; rested(); overlay.clear(); put(open ? "Stopped" : ""); finishPush() } else if shown || busy { begin(goal, quick: false, fix: fix) }
                 return
             }
+            if quick { asked = goal }
             finish(goal, o, app, quick && !shown && o.status != .stopped ? place : nil)
         }
     }
 
     /// A short command that takes a while, such as looking down a long page: it gets the Stop button, and what is said from here on stands by itself.
     private func promote(_ goal: String, _ place: CMTime, _ began: Date) {
-        trial?.shown = true; undoable = false; phase = .working; since = began; took = ""; failed = false
+        trial?.shown = true; asked = goal; undoable = false; phase = .working; since = began; took = ""; failed = false
         if yours || line.isEmpty { line = goal; sub = ""; yours = true }
         trying = false; after(place)                        // from here on, what is said waits its turn
     }
@@ -436,7 +471,9 @@ import TerpCore
         // The steps of a routine build on each other, so nothing goes on after one that did not work.
         if [.stopped, .declined, .error, .ask].contains(o.status), !instead { waiting = [] }
         else if let chain, ![.done, .answer].contains(o.status) { waiting.removeAll { $0.of == chain } }
-        instead = false
+        past = (goal, o, mending, Date())
+        if let m = fixing, instead, let i = waiting.firstIndex(where: { $0.goal == m.goal }) { waiting[i].fix = Slips.fix(goal, steps: o.steps, granted: o.granted, over: isOver(o), exact: m.exact, before: mending) }
+        fixing = nil; instead = false
         if let place { after(place) }                       // last, so that a "stop" in it has the last word
         if waiting.isEmpty { if !speaking { finishPush() }; if open { names() } } else { next() }
     }
@@ -451,12 +488,12 @@ import TerpCore
         if let n = waiting.first, n.of == nil, let r = services.routine(for: n.goal) { waiting.replaceSubrange(0..<1, with: steps(of: r)) }
         guard !waiting.isEmpty, job == nil, !speaking else { return }
         let n = waiting.removeFirst()
-        begin(n.goal, quick: false, of: n.of)
+        begin(n.goal, quick: false, of: n.of, fix: n.fix, more: n.fix?.isOne == true)
     }
     private func steps(of r: Routine) -> [Next] { runs += 1; return r.goals.map { Next(goal: $0, of: runs) } }
 
     func stop() {
-        waiting = []; instead = false; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
+        waiting = []; instead = false; fixing = nil; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
         halting = job != nil; voice.hush(); pilot.stopRolling(); pilot.halt(); pilot.dropChoice()
         if phase == .holding { reply(false) }
         if job == nil { overlay.clear(); put(open ? "Stopped" : "") } else { line = "Stopping"; yours = false }
@@ -472,7 +509,7 @@ import TerpCore
         case .unmark: overlay.unmark()
         case .numbers(let all): overlay.numbers(all)
         case .said(let s):
-            guard phase == .working, !halting else { return }
+            guard phase == .working, !halting, fixing == nil else { return }
             streamed += (streamed.isEmpty ? "" : " ") + s; line = streamed; sub = ""; yours = false; shownAt = Date(); speak(s)
         case .watch(let w): watches.removeAll { $0.same(as: w) }; watches.append(w)
         case .unwatch: watches = []

@@ -106,7 +106,7 @@ public enum Words {
 
     /// How many seconds of quiet mean that this is all. After half a sentence more is likely to come.
     public static func settles(_ text: String) -> Double {
-        if half.has(text) || stump(text) != nil { return 1.8 }
+        if half.has(text) || stump(text) != nil || Slips.hangs(text) { return 1.8 }
         if text.contains("?") || wish.has(text) { return 0.7 }
         return telling.has(text) ? 1.4 : 0.75
     }
