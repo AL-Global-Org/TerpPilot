@@ -150,6 +150,7 @@ import TerpCore
     @ObservationIgnored private var looked = Date.distantPast
     func start() {
         Keys.learn(); DiagramWindow.shared.start()
+        Task.detached(priority: .utility) { Knacks.warm() }          // or the first command would wait for hundreds of regular expressions
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"), object: nil, queue: .main) { _ in MainActor.assumeIsolated { Keys.learn() } }
         // Nobody is there to talk to: the microphone closes, and nothing waits for a yes.
         let away: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.waker.close(); if self.job != nil || self.speaking || self.dictating { self.stop() }; self.hangUp() } }

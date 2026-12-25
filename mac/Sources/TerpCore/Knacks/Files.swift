@@ -25,6 +25,7 @@ public struct FilesKnack: Knack {
     private static let any = "(?:it|them|\(these))"
     private static let finder = "( (?:in|from) (?:the )?finder)?"
     private static let zips = Rule("(?:zip|compress)(?: up)? \(any)(?: up)?(?: (?:in|into|to|as) (?:an? |one )?(?:single )?(?:zip|zip file|archive))?\(finder)(?: (?:and (?:call|name) (?:it|them)|called|named|as) (.+))?|(?:make|create) an? (?:zip|zip file|archive) (?:of|from|with|out of) \(any)\(finder)(?: (?:and (?:call|name) it|called|named) (.+))?|put \(any) (?:in|into) an? (?:new )?(?:zip|zip file|archive)\(finder)(?: (?:called|named) (.+))?")
+    private static let shrinks = Rule(#"^compress (?!.*\b(?:zip|archive)\b).*\b(?:pdfs?|pictures?|photos?|images?|screenshots?)\b"#)
     private static let doubles = Rule("(?:duplicate|make (?:a |another )?(?:copy|duplicate) of) \(any)\(finder)")
     private static let paths = Rule("copy (?:(?:the |its |their )?(?:full |file )*paths?(?: (?:of|to|for|from) \(any))?|(?:this|that|the) (?:file|folder)(?:'?s)? (?:full )?path)\(finder)(?: to (?:the |my )?clipboard)?")
     private static let sizes = Rule("(?:how (?:big|large|heavy) (?:is|are) (?:they|\(any))|what(?:'s| is) the (?:file )?size of \(any)|what size (?:is|are) (?:they|\(any))|how much space (?:does|do) (?:they|\(any)) take(?: up)?)\(finder)")
@@ -114,7 +115,8 @@ public struct FilesKnack: Knack {
         if let m = Self.doubles.full(said) { return step("duplicate", ["finder": far(m)]) }
         if let m = Self.paths.full(said) { return step("path", ["finder": far(m)]) }
         if let m = Self.sizes.full(said) { return step("size", ["finder": far(m)]) }
-        if let m = Self.zips.full(said) {
+        // "Compress this PDF" is meant to make it smaller, and the pictures do that.
+        if let m = Self.zips.full(said), !Self.shrinks.has(said) {
             guard let n = rest(m).first else { return step("zip", ["finder": far(m)]) }
             return Self.name(n, text).map { step("zip", ["finder": far(m), "name": $0]) }
         }
