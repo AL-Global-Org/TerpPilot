@@ -27,7 +27,7 @@ public enum Outside {
         public init(_ text: String, bad: Bool = false) { self.text = text; self.bad = bad }
     }
 
-    /// Newest first. The one with several messages in one line (2025-03-26) is left out on purpose.
+    /// Newest first. 2026-07-28 has no handshake; its programs hear that there is no server/discover here, and fall back to these. The one with several messages in one line (2025-03-26) is left out on purpose.
     public static let versions = ["2025-11-25", "2025-06-18", "2024-11-05"]
     /// Of one message, and of one goal.
     public static let most = 64 * 1024, longest = 2000
@@ -112,11 +112,13 @@ public enum Outside {
         good(id, ["content": [["type": "text", "text": r.text]], "isError": r.bad])
     }
     public static func fault(_ id: ID?, _ code: Int, _ why: String) -> String {
-        line(["jsonrpc": "2.0", "id": id?.raw ?? NSNull(), "error": ["code": code, "message": why]])
+        var o: [String: Any] = ["jsonrpc": "2.0", "error": ["code": code, "message": why]]
+        if let id { o["id"] = id.raw }                     // MCP leaves it out where it is not known. A null is no valid message there
+        return line(o)
     }
     private static func good(_ id: ID, _ what: [String: Any]) -> String { line(["jsonrpc": "2.0", "id": id.raw, "result": what]) }
     private static func line(_ o: [String: Any]) -> String {
-        (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? #"{"error":{"code":-32603,"message":"That answer could not be written"},"id":null,"jsonrpc":"2.0"}"#
+        (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? #"{"error":{"code":-32603,"message":"That answer could not be written"},"jsonrpc":"2.0"}"#
     }
 
     static let about = """
@@ -186,6 +188,7 @@ public enum Outside {
     }
     /// Thousands of brackets inside of each other would only serve to bring a reader down.
     static func shallow(_ d: Data) -> Bool {
+        guard !d.contains(0), String(data: d, encoding: .utf8) != nil else { return false }          // the reader would take UTF-16 as well, where the brackets below cannot be counted
         var deep = 0, inside = false, skip = false
         for b in d {
             if skip { skip = false; continue }
@@ -243,19 +246,22 @@ public struct Caller: Equatable, Sendable {
     public let key: String
     public let name: String, path: String
 
-    private static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "fish", "tcsh", "csh", "ksh", "env", "login", "nc", "socat", "script", "sudo", "xargs", "nohup", "npx", "uv", "uvx"]          // they do what somebody else says
-    private static let runners = Rule(#"(?:node|nodejs|deno|bun|python[\d.]*|ruby|perl|php|java|osascript|swift|electron|tclsh|lua)"#, .caseInsensitive)          // they run anybody's code
-    private static let windows: Set<String> = ["Terminal", "iTerm", "iTerm2", "Ghostty", "kitty", "WezTerm", "Alacritty", "Warp", "tmux", "screen", "launchd"]          // somebody typed it there: nobody in particular
+    private static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "fish", "tcsh", "csh", "ksh", "env", "login", "nc", "socat", "script", "sudo", "xargs", "nohup", "npx", "bunx", "uv", "uvx", "busybox", "make", "expect", "awk", "gawk", "ssh", "timeout", "tee"]          // they do what somebody else says
+    private static let runners = Rule(#"(?:node|nodejs|deno|bun|python|pypy|ruby|perl|php|java|osascript|swift|swift-frontend|electron|tclsh|wish|lua|luajit)[\d.-]*"#, .caseInsensitive)          // they run anybody's code
+    private static let windows: Set<String> = ["terminal", "iterm", "iterm2", "ghostty", "kitty", "wezterm", "wezterm-gui", "wezterm-mux-server", "alacritty", "warp", "hyper", "tabby", "tmux", "screen", "zellij", "launchd"]          // somebody typed it there: nobody in particular
     private static let number = Rule(#"v?\d[\w.+-]*"#), taken = Rule(#"\b(?:terp|terppilot|terp ?pilot|user|you|me|owner|macos|apple|system)\b"#, .caseInsensitive)
 
     /// `paths`: the file of the process at the other end, of the one that started it, and so on. `own`: Terp's, which only passes on, also where macOS runs it from another folder.
     /// `line`: which connection this is. A program that cannot be told from others is let in only for that one.
     public static func behind(_ paths: [String], own: String, line: Int) -> Caller {
         let last = { (p: String) in p.components(separatedBy: "/").last ?? p }
-        guard let p = paths.first(where: { !$0.isEmpty && last($0) != last(own) && !shells.contains(last($0)) }), !windows.contains(last(p)) else { return Caller(key: "line \(line)", name: "A program", path: "") }
+        // Where macOS cannot say which file it is, it stays unknown. The next one up is somebody else.
+        guard let p = paths.first(where: { $0.isEmpty || last($0) != last(own) && !shells.contains(last($0)) }), !p.isEmpty, !window(p, last(p).lowercased()) else { return Caller(key: "line \(line)", name: "A program", path: "") }
         let n = called(p), any = runners.full(last(p)) != nil
-        return Caller(key: any ? "line \(line) \(p)" : p, name: taken.has(n) || n.isEmpty ? "A program" : n, path: p)
+        return Caller(key: any ? "line \(line) \(p)" : p, name: taken.has(n) || n.isEmpty ? "A program" : n, path: Outside.clean(p))          // the path stands in the question, so it cannot bring lines of its own
     }
+    /// iTerm keeps its shells in iTermServer-3.5.0, and Warp's own file is called "stable".
+    private static func window(_ path: String, _ name: String) -> Bool { windows.contains(name) || name.hasPrefix("itermserver") || path.contains("/Warp.app/") }
     /// "Cursor" for /Applications/Cursor.app/Contents/…, and "claude" for …/claude/versions/2.1.4
     private static func called(_ path: String) -> String {
         let all = path.components(separatedBy: "/").filter { !$0.isEmpty }

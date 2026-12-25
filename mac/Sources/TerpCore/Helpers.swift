@@ -35,15 +35,15 @@ public final class Helpers: @unchecked Sendable {
         func take(_ b: Brain) throws { if lock.withLock({ if !over { brains.append(b) }; return over }) { b.close(); throw Halt() } }
         func end() { let all = lock.withLock { over = true; defer { brains = [] }; return brains }; clock?.cancel(); all.forEach { $0.close() } }
     }
-    private let lock = NSLock(), store: Store, make: @Sendable (String?) async throws -> Mind, patience: Double
+    private let lock = NSLock(), store: Store, make: @Sendable (String?, Bool) async throws -> Mind, patience: Double
     private var list: [Helper], runs: [UUID: Run] = [:], windows: [UUID: String] = [:]
     /// All of them, after every change, the newest first.
     public var changed: @Sendable ([Helper]) -> Void = { _ in }
     /// One has come to its end by itself. The words are for saying.
     public var finished: @Sendable (String) -> Void = { _ in }
 
-    /// `make`: a new brain, for an assistant the user named ("claude", "chatgpt", "gemini") or for nobody in particular. `patience`: seconds until one is given up.
-    public init(store: Store, patience: Double = 600, make: @escaping @Sendable (String?) async throws -> Mind) {
+    /// `make`: a new brain, for an assistant the user named ("claude", "chatgpt", "gemini") or for nobody in particular, and whether it may search the web. `patience`: seconds until one is given up.
+    public init(store: Store, patience: Double = 600, make: @escaping @Sendable (String?, Bool) async throws -> Mind) {
         self.store = store; self.make = make; self.patience = patience
         list = store.load("helpers", [])
         for i in list.indices where list[i].active { list[i].state = .cut }
@@ -99,9 +99,10 @@ public final class Helpers: @unchecked Sendable {
         if let h { finished(h.state == .done ? "The \(h.title) is ready." : "The \(h.title) did not work. \(h.trouble)") }
     }
 
+    /// With a window goes no web: a page it finds could talk it into searching for what stands in the window, and a search is seen by others.
     private func answer(_ h: Helper, _ window: String?, _ run: Run) async throws -> (String, Bool) {
         guard h.who.count > 1 else {
-            let m = try await make(h.who.first)
+            let m = try await make(h.who.first, window == nil)
             try run.take(m.brain)
             return (try await m.brain.ask(Self.question(h, window, web: m.web, room: m.brain.room), picture: nil) { _ in }, m.web)
         }
@@ -110,7 +111,7 @@ public final class Helpers: @unchecked Sendable {
             for (i, who) in h.who.enumerated() {
                 g.addTask {
                     do {
-                        let m = try await make(who)
+                        let m = try await make(who, window == nil)
                         try run.take(m.brain)
                         return (i, .success((try await m.brain.ask(Self.question(h, window, web: m.web, room: m.brain.room), picture: nil) { _ in }, m)))
                     } catch { return (i, .failure(error)) }
@@ -196,6 +197,7 @@ public final class Helpers: @unchecked Sendable {
             var s = who.count > 1 ? "I'm asking " + Self.and(who.map { Self.names[$0] ?? $0 }) : "A helper is on it"
             s += waits ? ", as soon as another one is done." : ". I'll tell you when it's ready."
             if who.isEmpty, !searches { s += " The brain you chose can't search the web, so it answers from what it knows." }
+            else if window != nil { s += " So that nothing in your window gets out, it does not search the web." }
             return Reply(s, .none, h)
         case .tell(let id, let note):
             guard let h = known(id) else { return gone }

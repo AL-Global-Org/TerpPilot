@@ -6,7 +6,7 @@ import TerpCore
 /// It carries bytes. What they mean is in `Outside`, and what may be done with them in `Reception`.
 final class OutsideServer: @unchecked Sendable {
     private let path: String, reception: Reception, lock = NSLock()
-    private var door: Int32 = -1, lines: [Int: Line] = [:], count = 0
+    private var door: Int32 = -1, made: ino_t = 0, lines: [Int: Line] = [:], count = 0
     private static let most = 8          // connections at once
 
     init(folder: URL, house: Reception.House) {
@@ -26,7 +26,8 @@ final class OutsideServer: @unchecked Sendable {
         guard fd >= 0 else { return "macOS did not let me open a way in for other agents." }
         guard OutsideSocket.with(path, { Darwin.bind(fd, $0, $1) }) == 0, chmod(path, 0o600) == 0, Darwin.listen(fd, 8) == 0 else { Darwin.close(fd); return "macOS did not let me open a way in for other agents." }
         _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
-        lock.withLock { door = fd }
+        let mine: ino_t = lstat(path, &info) == 0 ? info.st_ino : 0
+        lock.withLock { door = fd; made = mine }
         let t = Thread { [weak self] in
             defer { Darwin.close(fd) }                      // here and nowhere else, so that its number means nothing else while this waits on it
             while self?.isDoor(fd) == true {
@@ -43,7 +44,8 @@ final class OutsideServer: @unchecked Sendable {
     func stop() {
         let (fd, all) = lock.withLock { () -> (Int32, [Line]) in let x = (door, Array(lines.values)); door = -1; lines = [:]; return x }
         guard fd >= 0 else { return }
-        unlink(path)                                        // nobody finds it from here on
+        var info = stat()                                   // a copy that was started meanwhile, such as after an update, has put its own there
+        if lstat(path, &info) == 0, info.st_ino == lock.withLock({ made }) { unlink(path) }          // nobody finds it from here on
         all.forEach { $0.hangUp() }
         let r = reception
         Task { await r.close() }
@@ -67,6 +69,7 @@ final class OutsideServer: @unchecked Sendable {
         let who = Caller.behind(OutsideSocket.family(fd), own: Bundle.main.executablePath ?? "", line: line.number)
         let t = Thread { [weak self] in
             self?.listen(line, who)
+            line.flush()
             line.hangUp(); line.release()
             guard let self else { return }
             _ = self.lock.withLock { self.lines.removeValue(forKey: line.number) }
@@ -99,17 +102,20 @@ final class OutsideServer: @unchecked Sendable {
     }
 
     /// One connection. Its number of the file is closed only once nobody uses it any more, or macOS could have given it to something else.
+    /// What goes out has a queue of its own: a program that does not read holds up nobody else, and never the window.
     private final class Line: @unchecked Sendable {
         let fd: Int32, number: Int
-        private let lock = NSLock()
+        private let lock = NSLock(), out = DispatchQueue(label: "agent.out")
         private var open = true, running = 0
         init(_ fd: Int32, _ number: Int) { self.fd = fd; self.number = number }
-        func say(_ t: String) { lock.withLock { if open, !OutsideSocket.write(fd, Data((t + "\n").utf8)) { open = false; Darwin.shutdown(fd, SHUT_RDWR) } } }
+        func say(_ t: String) { out.async { [self] in if lock.withLock({ open }), !OutsideSocket.write(fd, Data((t + "\n").utf8), within: 10) { hangUp() } } }
+        /// Waits for what was said. Only for the thread that reads.
+        func flush() { out.sync {} }
         func begin() -> Bool { lock.withLock { if running >= 6 { return false }; running += 1; return true } }
         func over() { lock.withLock { running -= 1 } }
-        func hangUp() { lock.withLock { if open { open = false; Darwin.shutdown(fd, SHUT_RDWR) } } }
+        func hangUp() { lock.withLock { if open { open = false; _ = Darwin.shutdown(fd, SHUT_RDWR) } } }
         /// By the thread that reads, when it is done.
-        func release() { lock.withLock { open = false; Darwin.close(fd) } }
+        func release() { hangUp(); out.async { [self] in Darwin.close(fd) } }
     }
 }
 
@@ -186,11 +192,12 @@ private enum OutsideSocket {
             return nil
         }
     }
-    static func write(_ fd: Int32, _ d: Data) -> Bool {
-        let b = [UInt8](d)
+    static func write(_ fd: Int32, _ d: Data, within: Double = .infinity) -> Bool {
+        let b = [UInt8](d), from = Date()
         var at = 0
         while at < b.count {
-            let from = at, n = b.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + from, b.count - from) }
+            if Date().timeIntervalSince(from) > within { return false }          // also one that reads a byte now and then
+            let start = at, n = b.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + start, b.count - start) }
             if n > 0 { at += n } else if n < 0, errno == EINTR { continue } else { return false }
         }
         return true
