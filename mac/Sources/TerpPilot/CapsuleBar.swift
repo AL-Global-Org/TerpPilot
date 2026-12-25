@@ -9,6 +9,7 @@ struct CapsuleBar: View {
     var place: (CGRect) -> Void = { _ in }
     @State private var over = false
     @State private var text = ""
+    @State private var foreign = false           // the words in the box came from a link. Return alone does not send them: it may have been meant for another app
     @State private var box = false               // the text box is there, also for a moment after typing has ended
     @State private var leaving: Task<Void, Never>?
     @FocusState private var writing: Bool
@@ -62,6 +63,7 @@ struct CapsuleBar: View {
         .animation(Look.ease, value: tiny).animation(Look.ease, value: asking).animation(Look.ease, value: terp.typing).animation(Look.ease, value: terp.phase).animation(Look.ease, value: words)
         .accessibilityElement(children: .contain).accessibilityLabel("TerpPilot")
         .onChange(of: terp.typing && !asking, initial: true) { _, on in swap(on) }
+        .onChange(of: terp.given, initial: true) { _, _ in take() }
     }
 
     private var row: some View {
@@ -69,7 +71,7 @@ struct CapsuleBar: View {
             Mark(mood: terp.mood, levels: terp.levels, speaking: terp.speaking)
             if !tiny {
                 if box {
-                    TextField("Tell Terp what to do", text: $text).textFieldStyle(.plain).font(.system(size: 15)).focused($writing).onSubmit(send).onExitCommand { leave() }
+                    TextField("Tell Terp what to do", text: $text).textFieldStyle(.plain).font(.system(size: 15)).focused($writing).onSubmit { if !foreign { send() } }.onExitCommand { leave() }
                         .onAppear { writing = true }
                 } else {
                     VStack(alignment: .leading, spacing: 1) {
@@ -83,7 +85,7 @@ struct CapsuleBar: View {
                 }
                 if terp.undoable && !terp.busy && !terp.typing { Button("Undo") { terp.undo() }.buttonStyle(Pill()).transition(.opacity) }
                 if terp.phase == .working || terp.speaking && !asking { Button("Stop") { terp.stop() }.buttonStyle(Pill()) }
-                else if terp.typing && !asking { Button("Send", action: send).buttonStyle(Pill(kind: .main)).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty) }
+                else if terp.typing && !asking { Button(foreign ? "Send ⌘↩" : "Send", action: send).buttonStyle(Pill(kind: .main)).keyboardShortcut(foreign ? KeyboardShortcut(.return, modifiers: .command) : nil).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty) }
                 else if !terp.open && !asking && terp.phase != .opening { Button("Talk") { terp.call() }.buttonStyle(Pill(kind: .main)) }
             }
         }
@@ -118,14 +120,21 @@ struct CapsuleBar: View {
     }
 
     private func send() {
-        let t = text; text = ""
+        let t = text; text = ""; foreign = false
         leave(); terp.said(t)
     }
     private func leave() { writing = false; terp.typing = false }
+    /// What the user is writing is not replaced.
+    private func take() {
+        guard let t = terp.given else { return }
+        terp.given = nil
+        if text.isEmpty || foreign { text = t; foreign = true }
+    }
     /// First the text box gives up the keyboard, then it goes, whoever closes it. Together, macOS once ended the app over it.
     private func swap(_ on: Bool) {
         if on { box = true; writing = true; return }
         writing = false
+        if foreign, !terp.typing { text = ""; foreign = false }
         Task { try? await Task.sleep(for: .milliseconds(60)); if !(terp.typing && !asking) { box = false } }
     }
 }

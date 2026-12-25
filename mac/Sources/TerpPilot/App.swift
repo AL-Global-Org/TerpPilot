@@ -47,8 +47,19 @@ struct TerpPilotApp: App {
         // Opened by hand: show the window. Opened at login: stay in the menu bar.
         let byLogin = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         let quietly = byLogin || CommandLine.arguments.contains("--quiet")            // --quiet: start in the menu bar only
-        if !quietly || !terp.prefs.ready { open("home") } else { NSApp.setActivationPolicy(.accessory) }
+        let first = doors; doors = []
+        if !quietly && first.isEmpty || !terp.prefs.ready { open("home") } else { NSApp.setActivationPolicy(.accessory) }
+        first.forEach { terp.enter($0.door, from: $0.browser) }
     }
+    /// terppilot://ask?text=… and terppilot://listen, see Door. If the link starts Terp, it comes before the rest is there.
+    func application(_ a: NSApplication, open urls: [URL]) {
+        let sender: Int32? = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
+        let app: NSRunningApplication? = sender.flatMap { NSRunningApplication(processIdentifier: $0) }
+        let browser: Bool = app?.bundleIdentifier.map { MacDesktop.isBrowser($0) } ?? false
+        guard let door = urls.lazy.compactMap({ Door($0) }).first else { return }          // one at a time
+        if let terp { terp.enter(door, from: browser) } else { doors = [(door, browser)] }
+    }
+    private var doors: [(door: Door, browser: Bool)] = []
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { open(nav.at.rawValue); return false }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
 
