@@ -146,7 +146,7 @@ public enum Gate {
 
     /// In Terp's own window are the switches that say what it may do and look at, whatever is written on them. A page could talk the brain into turning them, so nothing there happens without a yes.
     static func isOwn(_ bundle: String) -> Bool { !bundle.isEmpty && (bundle.lowercased() == "com.onlyterp.terppilot" || bundle == Bundle.main.bundleIdentifier) }
-    private static func own(_ step: Step, _ s: Screen) -> String? {
+    static func own(_ step: Step, _ s: Screen) -> String? {
         guard isOwn(s.bundle) else { return nil }
         let name = s.row(step.id)?.name.flat ?? "", at = "in my own window, where my settings are"
         switch step.act {
@@ -154,6 +154,8 @@ public enum Gate {
         case "set": return "Set \(name.isEmpty ? "a control without a name" : "“\(whole(name, 200))”") to “\(whole(step.string("value") ?? ""))” \(at)"
         case "type", "replace": return "Type “\(whole(step.string("text") ?? ""))” \(at)"
         case "key": return "Press \(step.string("keys") ?? "a key") \(at)"
+        case "point" where step.string("how") != "hover", "drag": return "\(step.act == "drag" ? "Drag" : "Press") \((step.string("on") ?? "").flat.isEmpty ? "a place" : "“\(whole(step.string("on") ?? "", 200))”") \(at)"
+        case "hold": return "Hold \(step.string("keys") ?? "a key") \(at)"
         case "menu": return "Choose \(step.strings("path").joined(separator: " › ")) \(at)"
         default: return nil
         }

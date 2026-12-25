@@ -97,6 +97,16 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
             _ = await p.run("clean this up"); #expect(n.all.first == "Delete" && s.touched.isEmpty == changes)
         }
     }
+    /// The switches that say what Terp may do are there. A place or a held key is no way around the question.
+    @Test(arguments: [#"{"do":"point","x":500,"y":500,"on":"Pictures of windows"}"#, #"{"do":"drag","from":[500,500],"to":[520,500],"on":"Pictures of windows"}"#, #"{"do":"hold","keys":"space"}"#], [false, true]) func itsOwnWindowAsks(_ j: String, _ play: Bool) async {
+        for (bundle, yes) in [("com.onlyterp.TerpPilot", false), ("com.onlyterp.TerpPilot", true), ("test.chess", false)] {
+            let s = blank(), n = Notes(), lines = (play ? [#"{"do":"play","goal":"win"}"#] : []) + [j, j]; s.bundle = bundle
+            let (p, _) = pilot(Desk(s), lines); p.sight = { _ in see([("Pictures of windows", 500, 500)]) }; p.approve = { n.add($0); return yes }
+            _ = await p.run(play ? "play this game for me" : "switch on the pictures")
+            if bundle == "test.chess" { #expect(!s.touched.isEmpty && n.all.isEmpty) }
+            else { #expect(n.all.first?.contains("in my own window") == true); #expect(s.touched.isEmpty == !yes) }
+        }
+    }
     @Test func theUserSaidNotTo() async {
         let s = blank(), (p, _) = pilot(Desk(s), [#"{"do":"point","x":500,"y":500,"on":"Send"}"#]); p.sight = { _ in see([("Send", 500, 500)]) }; p.approve = { _ in true }
         _ = await p.run("draw a cat but don't send it"); #expect(s.touched.isEmpty)

@@ -1050,6 +1050,7 @@ public final class Pilot: @unchecked Sendable {
         if pressing, !playing, seen.isEmpty, on.flat.isEmpty { throw Trouble("say in \"on\" what is at that place") }
         var why = careful ?? (pressing ? Gate.reach(seen, on: on, playing: playing, dialog: s.dialog) ?? (step.string("how") == "double" && !playing ? Gate.opening(seen + [on]) : nil) : nil)
         if case .hold(let keys, _) = t { why = try keysNeed(keys, step.string("keys") ?? "", s) }
+        if why == nil { why = Gate.own(step, s) }          // also while playing
         if let why {
             let first = t.places.first, spot = first.map { CGRect(x: $0.x - 22, y: $0.y - 14, width: 44, height: 28) }
             let was = pressing && careful == nil ? "" : try signature(Step(["do": "key"]), s)
