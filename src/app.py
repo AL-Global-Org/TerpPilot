@@ -2076,7 +2076,17 @@ class Session:
         yes = words.verdict(text)
         if yes is None and p.get("no") and re.fullmatch(re.escape(" ".join(words.clean(p["no"]))) + "(?: it| them)?", " ".join(words.clean(text))):
             yes = False                         # he read the other button aloud: "keep it", "stay signed in"
-        return yes
+        return None if yes and self.beyond(p, text) else yes
+
+    def beyond(self, p, text):
+        """Is that a yes to something else than what was asked? "Delete it" to "Should I press Send?" wants the text gone, and "delete this one" is not all the 9 on the list."""
+        card, what = p.get("card") or {}, p.get("what") or ""
+        if card.get("many") and re.search(r"\bone\b", " ".join(words.clean(text))) and not what.endswith((" this one", " this row")):
+            return True
+        label = re.sub(r"^(?:Press|Answer) |[\"\u201c\u201d]", "", re.split(r': "|(?<=\w) "', what.replace('Press "', "Press ", 1))[0])         # not what is written in the message
+        asked, said = {card.get("does"), effects.DOES.get(effects.effect(label))}, effects.effect(text)
+        drops, sends = effects.DOES["delete"], {effects.DOES["send"], effects.DOES["post"]}
+        return said == "delete" and bool(sends & asked) and drops not in asked or said in ("send", "post") and drops in asked and not sends & asked
 
     def by_hand(self, p):
         """Somebody in a video or a call can be heard, so a spoken yes may be theirs. A no counts whoever says it."""
