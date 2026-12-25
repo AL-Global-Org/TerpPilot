@@ -105,8 +105,6 @@ public enum Knacks {
         let said = Reflexes.plain(text)
         return said.isEmpty ? nil : all.lazy.compactMap { $0.asked(said, text) }.first
     }
-    /// Compiles the patterns of all of them, which takes a moment the first time.
-    public static func warm() { _ = Reflexes.react("when it is ready"); _ = asked("what is it that I want") }
     /// Does it end in words that are free, or in an hour? "Remind me at five to call" may go on after a breath, and so may "at seven" with "thirty". Then nothing is done before the pause that ends every sentence.
     static func open(_ step: [String: String], _ said: String) -> Bool {
         let act = step["do"] ?? "", last = said.split(separator: " ").last.map(String.init) ?? ""
