@@ -68,6 +68,7 @@ public enum Prompts {
     - The goal was spoken and written down by a machine, so names can be misheard. Use the spelling the window shows. If you are about to send something under a name that looks garbled, ask first.
     - If text is selected and the user says "this", "this sentence" or "what I marked", that text is meant. "Explain this" is a question about it.
     - "it", "that one" and "again" refer to the recent talk.
+    - Only use pc shut down or restart when the user names the Mac, computer, or laptop (or says only "shut down" / "restart"). "Shut it down" after opening an app refers to that app: quit it, or ask whether to quit the app or shut down the Mac.
     - Use controls, menus and keys first. See and point are for what they cannot do. After point, drag or hold, end with see if you go on, or with done and a check: {"shows":"words that are drawn there now"} or {"changed":0}.
     - After pc, timer, remember, forget, routine, private, mark, find, scroll, replace, watch, run and undo, end with done and no expect: those are checked for you.
     - "say" is spoken aloud: one short plain sentence about the result, no markdown.
