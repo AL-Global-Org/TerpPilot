@@ -109,6 +109,8 @@ import TerpCore
         pilot.room = { [weak self] w in await MainActor.run { self.map { $0.watches.count < 12 || $0.watches.contains { $0.same(as: w) } } ?? false } }
         ears.heard = { [weak self] t, age in Task { @MainActor in if age == self?.ears.age { self?.hear(t) } } }
         ears.broke = { [weak self] why in Task { @MainActor in self?.hangUp(); self?.tell(why, bad: true) } }
+        ears.onServerNotice = { [weak self] note in Task { @MainActor in self?.put(note) } }
+        applySpeechServer()
         voice.changed = { [weak self] on in self?.sounding(on) }
         key.down = { [weak self] in Task { @MainActor in self?.keyDown() } }
         key.up = { [weak self] in Task { @MainActor in self?.keyUp() } }
@@ -162,8 +164,13 @@ import TerpCore
         if prefs.brain != old.brain || prefs.serverAddress != old.serverAddress { talk = [] }
         if old.speaks && !prefs.speaks { voice.hush() }          // also in the middle of a sentence
         if prefs.shortcut != old.shortcut { shortcutTaken = !key.use(prefs.shortcut) }
+        if prefs.speechServer != old.speechServer { applySpeechServer() }
         overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded
         brains.use(prefs)
+    }
+    func applySpeechServer() {
+        ears.speechServer = prefs.speechServer
+        ears.speechServerKey = prefs.speechServer.enabled ? Keychain.get(Keychain.speechServer(prefs.speechServer.address)) : ""
     }
     private func refresh() {
         alarms = services.alarms; notes = services.notes; routines = services.routines

@@ -64,6 +64,17 @@ public final class Ears: @unchecked Sendable {
     public var heard: @Sendable (String, Int) -> Void = { _, _ in }
     public var age: Int { lock.withLock { cuts } }
     public var broke: @Sendable (String) -> Void = { _ in }
+    /// Called once when a configured speech server fails and Apple's built-in recognition takes over.
+    public var onServerNotice: @Sendable (String) -> Void = { _ in }
+    /// Optional local/LAN speech server (`/v1/audio/transcriptions`). Apple's recognition stays the default and automatic fallback.
+    public var speechServer: SpeechServerConfig {
+        get { lock.withLock { _speechServer } }
+        set { lock.withLock { _speechServer = newValue; serverNoticed = false }; serverBuffer.markHealthy(); serverBuffer.reset() }
+    }
+    public var speechServerKey: String {
+        get { lock.withLock { _speechServerKey } }
+        set { lock.withLock { _speechServerKey = newValue } }
+    }
 
     private let lock = NSLock(), converting = NSLock()
     private var engine: AVAudioEngine?, analyzer: SpeechAnalyzer?, feed: AsyncStream<AnalyzerInput>.Continuation?, reader: Task<Void, Never>?
@@ -71,7 +82,9 @@ public final class Ears: @unchecked Sendable {
     private struct Piece { let raw: String, text: String, start: CMTime, end: CMTime }          // as it was heard, and what of it was not dealt with yet
     private var kept: [Piece] = [], seen: [Piece] = [], from = CMTime.zero, hard = CMTime.zero, clock = CMTime.zero, told = CMTime.zero, _muted = false, cuts = 0, telling = Telling()
     private var line: Task<Void, Never>?, watch: NSObjectProtocol?, hints: [String] = []
-    public var muted: Bool { get { lock.withLock { _muted } } set { lock.withLock { _muted = newValue }; if newValue { levels.rest() } } }
+    private var _speechServer = SpeechServerConfig(), _speechServerKey = "", serverNoticed = false, serverPending = false, serverText = ""
+    private let serverBuffer = ServerSpeechBuffer()
+    public var muted: Bool { get { lock.withLock { _muted } } set { lock.withLock { _muted = newValue }; if newValue { levels.rest(); serverBuffer.reset() } } }
 
     public init() {}
 
@@ -147,9 +160,10 @@ public final class Ears: @unchecked Sendable {
     /// `question`: nothing that began before now may count.
     /// Gives what is left. `tell`: also through `heard`.
     @discardableResult public func cut(_ place: CMTime? = nil, question: Bool = false, tell: Bool = true) -> String {
+        serverBuffer.reset()
         let (a, at, more, age) = lock.withLock { () -> (SpeechAnalyzer?, CMTime, String, Int) in
             // What was told may end a little after the sound that was counted.
-            let now = max(clock, told); from = max(from, min(place ?? now, now)); cuts += 1
+            let now = max(clock, told); from = max(from, min(place ?? now, now)); cuts += 1; serverText = ""
             kept = place == nil ? [] : kept.compactMap { p in left(p.raw, p.start, p.end, true).map { Piece(raw: p.raw, text: $0, start: p.start, end: p.end) } }
             if let i = seen.lastIndex(where: { $0.end <= from }), i > 0 { seen.removeFirst(i) }
             if question { hard = from }
@@ -173,10 +187,23 @@ public final class Ears: @unchecked Sendable {
     }
 
     private func take(_ b: AVAudioPCMBuffer) {
-        guard let (f, put) = lock.withLock({ format.flatMap { f in feed.map { (f, $0) } } }) else { return }
         let quiet = muted
         if !quiet, let c = b.floatChannelData { levels.take(UnsafeBufferPointer(start: c[0], count: Int(b.frameLength)), rate: b.format.sampleRate) }
         guard !quiet else { return }
+
+        let (cfg, key, appleReady) = lock.withLock { (_speechServer, _speechServerKey, format.flatMap { f in feed.map { (f, $0) } }) }
+        let useServer = cfg.enabled && !cfg.address.trimmingCharacters(in: .whitespaces).isEmpty && !serverBuffer.inCooldown()
+        if useServer {
+            if let mono = Self.extractMonoFloats(b) {
+                let pcm16 = SpeechServer.resampleTo16k(mono, from: b.format.sampleRate)
+                if let utterance = serverBuffer.append(pcm16) {
+                    sendToSpeechServer(utterance, config: cfg, apiKey: key)
+                }
+            }
+            return
+        }
+
+        guard let (f, put) = appleReady else { return }
         converting.lock(); defer { converting.unlock() }
         var out = b
         if b.format != f {
@@ -186,6 +213,59 @@ public final class Ears: @unchecked Sendable {
         guard out.frameLength > 0 else { return }
         lock.withLock { clock = clock + CMTime(value: CMTimeValue(out.frameLength), timescale: CMTimeScale(f.sampleRate)) }
         put.yield(AnalyzerInput(buffer: out))
+    }
+
+    private static func extractMonoFloats(_ b: AVAudioPCMBuffer) -> [Float]? {
+        let n = Int(b.frameLength)
+        guard n > 0, let from = b.floatChannelData else { return nil }
+        let step = b.format.isInterleaved ? Int(b.format.channelCount) : 1
+        var out = [Float](repeating: 0, count: n)
+        for i in 0..<n { out[i] = from[0][i * step] }
+        return out
+    }
+
+    private func sendToSpeechServer(_ samples: [Float], config: SpeechServerConfig, apiKey: String) {
+        let (age, hintPrompt) = lock.withLock { () -> (Int, String)? in
+            guard !serverPending else { return nil }
+            serverPending = true
+            return (cuts, hints.prefix(30).joined(separator: ", "))
+        } ?? (-1, "")
+        guard age >= 0 else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.lock.withLock { self.serverPending = false } }
+            do {
+                let text = try await SpeechServer.transcribe(samples: samples, config: config, apiKey: apiKey, prompt: hintPrompt)
+                self.serverBuffer.markHealthy()
+                self.lock.withLock { self.serverNoticed = false }
+                let cleaned = text.flat
+                guard !cleaned.isEmpty else { return }
+                let emit: (String, Int)? = self.lock.withLock {
+                    guard self.cuts == age else { return nil }
+                    self.serverText = self.serverText.isEmpty ? cleaned : "\(self.serverText) \(cleaned)"
+                    return (self.serverText, age)
+                }
+                if let (all, currentAge) = emit {
+                    self.heard(all, currentAge)
+                }
+            } catch {
+                self.serverBuffer.markFailed()
+                let shouldNotify: Bool = self.lock.withLock {
+                    let first = !self.serverNoticed
+                    self.serverNoticed = true
+                    return first
+                }
+                if shouldNotify {
+                    let reason = (error as? Down)?.description ?? "The speech server could not be reached."
+                    self.onServerNotice("\(reason) Using Apple speech recognition until it is back.")
+                }
+                // Ensure Apple's built-in recognizer is ready immediately for fallback.
+                let needsApple = self.lock.withLock { self.analyzer == nil }
+                if needsApple {
+                    _ = try? await self.listen()
+                }
+            }
+        }
     }
 
     /// In the speech model's format. Multi-channel layouts (such as CoreAudio DiscreteInOrder aggregates) can silently convert to all-zero mono in AVAudioConverter, so extract mono first whenever targeting 1 channel.
@@ -232,7 +312,15 @@ public final class Ears: @unchecked Sendable {
     private func start() async throws {
         await end()
         guard await AVCaptureDevice.requestAccess(for: .audio) else { throw Down("Allow the microphone in System Settings, Privacy & Security, then try again.") }
-        _ = try await listen()
+        serverBuffer.reset()
+        lock.withLock { serverText = "" }
+        let useServer = lock.withLock { _speechServer.enabled && !_speechServer.address.trimmingCharacters(in: .whitespaces).isEmpty }
+        if !useServer {
+            _ = try await listen()
+        } else {
+            // Prepare Apple fallback lazily if the server fails; if Apple speech is available, errors stay non-fatal.
+            _ = try? await listen()
+        }
         let e = AVAudioEngine()
         engine = e
         try tap(e)
