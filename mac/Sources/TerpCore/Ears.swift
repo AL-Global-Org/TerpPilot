@@ -7,13 +7,23 @@ public final class Levels: @unchecked Sendable {
     public static let count = 24
     private let lock = NSLock()
     private var bands = [Float](repeating: 0, count: count), loud: Float = 0
+    private var floor: Float = 0.008, voicedAt = Date.distantPast
     public init() {}
     public var now: [Float] { lock.withLock { bands } }
     public var loudness: Float { lock.withLock { loud } }
+    public var quietFor: TimeInterval { lock.withLock { Date().timeIntervalSince(voicedAt) } }
     #if DEBUG
     public func pretend() { lock.withLock { bands = (0..<Self.count).map { 0.2 + 0.5 * abs(sin(Float($0) * 0.9 + 0.6)) * (1 - Float($0) / 34) }; loud = 0.6 } }
     #endif
-    public func rest() { lock.withLock { bands = bands.map { _ in 0 }; loud = 0 } }
+    public func rest() { lock.withLock { bands = bands.map { _ in 0 }; loud = 0; voicedAt = .distantPast } }
+
+    func observeLevel(_ level: Float, at now: Date = Date()) {
+        lock.withLock {
+            if level < floor * 2.0 { floor = min(0.03, max(0.003, floor * 0.97 + level * 0.03)) }
+            else { floor = min(0.03, floor * 0.998 + level * 0.002) }
+            if level > max(0.015, floor * 2.5) { voicedAt = now }
+        }
+    }
 
     private let setup = vDSP.FFT(log2n: 10, radix: .radix2, ofType: DSPSplitComplex.self)!
     private let window = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: 1024, isHalfWindow: false)
@@ -21,6 +31,7 @@ public final class Levels: @unchecked Sendable {
     func take(_ samples: UnsafeBufferPointer<Float>, rate: Double) {
         guard samples.count >= 256 else { return }
         let level = vDSP.rootMeanSquare(samples)
+        observeLevel(level)
         var x = [Float](repeating: 0, count: 1024)
         let n = min(1024, samples.count)
         for i in 0..<n { x[i] = samples[samples.count - n + i] }

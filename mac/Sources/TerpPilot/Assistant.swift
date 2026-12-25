@@ -302,12 +302,14 @@ import TerpCore
         if !busy, !speaking, !locked, !late.isEmpty { let l = late.joined(separator: ". "); late = []; put(l); speak(l) }
         if !heard.isEmpty, open, !speaking {
             let still = Date().timeIntervalSince(changedAt)
+            let settle = dictating ? 0.9 : Words.settles(heard, language: prefs.language)
+            let silent = ears.levels.quietFor >= 0.65 || still > 4.0
             // A no counts at once. After a yes there may still come a "wait".
             if phase == .holding { let v = Words.verdict(heard, to: about); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }
             else if trying {}                               // the short command decides first, or it would be done twice
             else if !busy, !dictating, tried != heard, still > 0.32, pilot.chooses(heard) || !pilot.mayChoose(heard) && (Reflexes.shaped(heard) || services.routine(for: heard) != nil) {
                 tried = heard; early(heard)
-            } else if still > (dictating ? 0.9 : Words.settles(heard)) { commit() }
+            } else if still > settle && silent { commit() }
         }
         // What was said or done stays for a moment, then only the mark is left.
         if phase == .listening, heard.isEmpty, !line.isEmpty, !speaking, Date().timeIntervalSince(shownAt) > max(2.6, 1.2 + Double(line.count) * 0.055), line != GermanText.localize("Muted", language: prefs.language) { put("") }

@@ -165,17 +165,33 @@ private func buttonRisk(_ name: String, _ kind: Kind = .button, url: String = ""
         #expect(Words.whole("Öffne", "den Browser") == "Öffne den Browser")
         #expect(Words.whole("Öffne", "Zeig mir das Wetter") == "Zeig mir das Wetter")
 
-        for fragment in ["Was ist", "Was ist die", "Wie spät", "Wie spät ist", "Wo ist", "Kannst du mir", "Ich möchte"] {
+        for fragment in ["Was ist", "Was ist die", "Was steht", "Was gibt", "Was kostet", "Wie spät", "Wie spät ist", "Wo ist", "Kannst du mir", "Ich möchte"] {
             #expect(Words.stump(fragment) != nil, "\(fragment)")
             #expect(Words.settles(fragment) == 1.8, "\(fragment)")
         }
-        for complete in ["Was ist die Uhrzeit", "Was ist das", "Wie spät ist es", "Was steht hier?", "Ich möchte eine Mail schreiben", "Kannst du Safari öffnen?"] {
+        for complete in ["Was ist die Uhrzeit", "Was ist das", "Was steht hier?", "Wie spät ist es", "Ich möchte eine Mail schreiben", "Kannst du Safari öffnen?"] {
             #expect(Words.stump(complete) == nil, "\(complete)")
         }
         #expect(Words.whole("Was ist", "die Uhrzeit") == "Was ist die Uhrzeit")
+        #expect(Words.whole("Was steht", "in meinem GBrain") == "Was steht in meinem GBrain")
         #expect(Words.whole("Wie spät", "ist es") == "Wie spät ist es")
         #expect(Words.whole("Kannst du mir", "die Uhrzeit sagen") == "Kannst du mir die Uhrzeit sagen")
         #expect(Words.whole("Was ist", "Zeig mir das Wetter") == "Zeig mir das Wetter")
+        #expect(Words.settles("Was ist die Uhrzeit", language: .german) == 1.15)
+        #expect(Words.settles("Hey Terp", language: .german) == 1.8)
+        #expect(Words.settles("Open Safari", language: .english) == 0.75)
+        #expect(Words.mend("Turb") == "Terp")
+    }
+
+    @Test func levelsTrackRecentSpeechActivity() {
+        let levels = Levels()
+        #expect(levels.quietFor > 100)
+        levels.observeLevel(0.004)
+        #expect(levels.quietFor > 100)
+        levels.observeLevel(0.08)
+        #expect(levels.quietFor < 0.5)
+        levels.rest()
+        #expect(levels.quietFor > 100)
     }
 
     @Test func detectsQuestions() {

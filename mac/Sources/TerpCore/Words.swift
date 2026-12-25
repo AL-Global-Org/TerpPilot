@@ -29,7 +29,8 @@ public enum Words {
 
     // Names that listeners get wrong in the same few ways, mended before anything else looks at the words.
     private static let names: [(Rule, String)] = [
-        (#"\b(?:terp|turp|turb|terb|tarp|turk) ?pilot\b"#, "TerpPilot"), (#"\bhey,? (?:turp|tarp|derp|turf|terb|turk)\b"#, "Hey Terp"),
+        (#"\b(?:terp|turp|turb|terb|tarp|turk) ?pilot\b"#, "TerpPilot"), (#"\bhey,? (?:turp|tarp|derp|turf|terb|turk|turb)\b"#, "Hey Terp"),
+        (#"\b(?:turb|turp)\b"#, "Terp"),
         (#"\b(?:ex)?cal(?:i|a)?[ -]?draw\b"#, "Excalidraw"), (#"\bo ?b ?s\b"#, "OBS"), (#"\bx ?code\b"#, "Xcode"),
     ].map { (Rule($0.0, .caseInsensitive), $0.1) }
 
@@ -118,12 +119,19 @@ public enum Words {
     private static let half = Rule(#"(?:\.\.+|…)\W*$|\b(?:and|or|but|so|because|then|to|the|a|an|some|of|with|for|like|um|uh)\W*$"#, .caseInsensitive)
     private static let wish = Rule(#"^\W*i(?:'d like| want| need| would like)\b"#, .caseInsensitive)
     private static let telling = Rule(#"^\W*(?:(?:so|well|okay|ok|and|hey|um|also|but)\W+)*(?:i|i'm|i've|i'll|we|we're|we've|my|our|there's|there|it|it's|he|she|they|this|that|the|actually|basically)\b"#, .caseInsensitive)
+    private static let wake = Rule(#"^(?:(?:hey|hallo|ok|okay|hi) )?(?:terp ?pilot|terp)$"#)
 
     /// How many seconds of quiet mean that this is all. After half a sentence more is likely to come.
     public static func settles(_ text: String) -> Double {
         if half.has(text) || German.half.has(text) || stump(text) != nil { return 1.8 }
         if text.contains("?") || wish.has(text) || German.wish.has(text) { return 0.7 }
         return telling.has(text) || German.telling.has(text) ? 1.4 : 0.75
+    }
+
+    public static func settles(_ text: String, language: Language) -> Double {
+        if wake.full(joined(text)) != nil { return 1.8 }
+        let base = settles(text)
+        return language == .german ? max(base, 1.15) : base
     }
 
     private static let begun = Rule(#"(?:(?:hey|ok|okay|please|terp|and|then|now|so|can you|could you|i want you to|i want to|let's) )*(open(?: up)?|launch|go(?: (?:back )?to)?|click(?: on)?|press|tap(?: on)?|hit|select|choose|pick|switch(?: (?:over )?to)?|type(?: in)?|write|search(?: for)?|look for|find|show me|tell me|turn(?: (?:on|off|up|down))?|set|put|add|delete|remove|move|drag|scroll to|bring up|close the|open the|go to the|click the|click on the|press the)(?: (?:the|a|an|my))?"#)
