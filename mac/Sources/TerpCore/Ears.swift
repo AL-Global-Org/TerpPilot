@@ -188,7 +188,7 @@ public final class Ears: @unchecked Sendable {
             var given = false
             c.convert(to: made, error: nil) { _, s in if given { s.pointee = .noDataNow; return nil }; given = true; s.pointee = .haveData; return b }
             out = made
-        }
+        } else if sieve == nil { guard let mine = WakeSieve.own(b) else { return }; out = mine }          // it is read after this returns. The sieve has its own already
         guard out.frameLength > 0 else { return }
         lock.withLock { clock = clock + CMTime(value: CMTimeValue(out.frameLength), timescale: CMTimeScale(f.sampleRate)) }
         put.yield(AnalyzerInput(buffer: out))
@@ -197,7 +197,8 @@ public final class Ears: @unchecked Sendable {
     private func sift(_ b: AVAudioPCMBuffer) {
         guard let sieve else { return take(b) }
         guard !muted else { return sieve.rest() }
-        let (through, over) = sieve.take(b)
+        guard let mine = WakeSieve.own(b) else { return }
+        let (through, over) = sieve.take(mine)
         through.forEach(take)
         guard over else { return }
         let (a, at) = lock.withLock { (analyzer, clock) }

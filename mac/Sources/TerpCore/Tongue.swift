@@ -137,6 +137,7 @@ final class Lingo: @unchecked Sendable {
         return ways.flatMap { spread(pattern[..<m.range.lowerBound] + $0 + pattern[m.range.upperBound...]) }
     }
 
+    private static let ones = ["der", "die", "das", "den", "dem", "ein", "eine", "einen", "einer", "diese", "dieser", "jede", "jeder", "una", "esta", "esa", "cada", "une", "cette", "chaque", "pêche", "pêcher", "della", "nella", "sulla", "questa", "ogni", "uma", "essa", "da", "na", "este", "esse"]
     init(_ t: Tongue) {
         let d: TongueTable = switch t { case .de: .de; case .es: .es; case .fr: .fr; case .pt: .pt; default: .it }
         table = d; tongue = t
@@ -160,7 +161,10 @@ final class Lingo: @unchecked Sendable {
         later = Rule("(?:\(either(d.later.flatMap(Self.spread))))(?: |$)")
         let n = Dictionary(d.numbers.map { (Self.plain($0.key), $0.value) }) { a, _ in a }
         numbers = n; stops = Set(d.stop.map(Self.plain))
-        func marks(_ all: [String]) -> Rule { Rule("[ ,.]*\\b(?:\(all.map(Self.esc).joined(separator: "|")))\\b[,.]? *", .caseInsensitive) }
+        // "La nueva línea de productos" is talked about, and stays.
+        let one = (d.the.filter { !$0.hasSuffix("'") } + Self.ones).map(Self.esc).joined(separator: "|")
+        let of = switch t { case .de: "von|ist|war"; case .es: "de|del"; case .fr: "de|du|d['’]\\w+"; case .pt: "de|do|da|dos|das"; default: "di|del|dello|della|dei|degli|delle|dell['’]\\w+" }
+        func marks(_ all: [String]) -> Rule { Rule("[ ,.]*(?<!\\b(?:\(one)) )\\b(?:\(all.map(Self.esc).joined(separator: "|")))\\b(?! (?:\(of))\\b)[,.]? *", .caseInsensitive) }
         lines = [(marks(d.paragraph), "\n\n"), (marks(d.line), "\n")]
         let slots = ["n": "(\\d+|\(either(Array(n.keys))))", "x": "(\\S+(?: \\S+){0,4})", "words": "(\\S.*)", "site": "(\(Reflexes.engines.keys.sorted { $0.count > $1.count }.joined(separator: "|")))"]
         let slot = Rule(#"\{(\w+)\}"#)

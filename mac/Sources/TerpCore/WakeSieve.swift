@@ -10,6 +10,16 @@ public final class WakeSieve: @unchecked Sendable {
     public func call() { lock.withLock { gate.call() } }
     public func rest() { lock.withLock { gate.rest() } }
 
+    /// The engine may use a buffer again as soon as its tap returns, and these are held for seconds.
+    static func own(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let c = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: max(1, b.frameLength)) else { return nil }
+        c.frameLength = b.frameLength
+        let from = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: b.audioBufferList)), to = UnsafeMutableAudioBufferListPointer(c.mutableAudioBufferList)
+        for i in 0..<min(from.count, to.count) {
+            if let x = from[i].mData, let y = to[i].mData { memcpy(y, x, Int(min(from[i].mDataByteSize, to[i].mDataByteSize))) }
+        }
+        return c
+    }
     func take(_ b: AVAudioPCMBuffer) -> (through: [AVAudioPCMBuffer], over: Bool) {
         let n = Int(b.frameLength)
         guard n > 0, let c = b.floatChannelData else { return ([b], false) }            // cannot be measured, so it is not held back
