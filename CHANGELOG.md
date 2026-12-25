@@ -15,6 +15,7 @@ Presses in small tools made with Python no longer get lost, a form is never sent
 - **A menu entry is found by its name also when its shortcut is part of it,** as in "Rename (F2)" or "Pin Ctrl+Shift+P". Many programs that are made of a web page write it like that. Before, it was told that there is no such entry and had to try again.
 - **"Go to Wikipedia and look up black holes" when that article is open already.** Nothing was left to press, so TerpPilot ended with "The window does not show it, though". Now it looks whether the address or the title says what you asked for.
 - **"Remember that my favorite restaurant is closed on Mondays"** took the place of which one it is. How something is just now is a fact of its own now.
+- **Copying a folder into one of its own folders** copied the copy as well, on and on. Now TerpPilot says that it would end up inside itself, and does nothing. And a folder "Harbor" that lies in another "Harbor" can no longer replace the one it lies in.
 - "Oh là, stop !" stops in French, as "Oh non, stop !" did.
 - `doctor.py` ended with an error if the address of a proxy had no number for its port. Now it says what is wrong with it, without showing a password in it.
 
