@@ -78,6 +78,19 @@ public enum Tongue: String, Codable, CaseIterable, Sendable {
     }
     func wantsWords(_ text: String) -> Bool { lingo?.wantsWords(text) ?? Words.wantsWords(text) }
     func isLater(_ text: String) -> Bool { Reflexes.isLater(text) || lingo?.isLater(text) ?? false }
+    // "Schick es nicht ab", "no lo envíes", "sans l'envoyer". Only small words may stand between, and "no, envíalo" is a yes to sending.
+    private static let small = #"(?:[ '’](?:es|das|die|den|sie|ihn|zu|noch|bitte|jetzt|e?-?mail|nachricht|ihm|ihr|lo|la|los|las|le|les|se|me|te|l|o|a|os|as|li|gli|ne|n|il|el|un|une|una|message|mensaje|mensagem|messaggio)){0,3}[ '’]"#
+    private static let withholds: [(String, Rule)] = [
+        ("send", #"(?:ab|ver)?(?:zu)?(?:send|schick)(?:e|en|et|t)?|env(?:ia|ie)\w{0,5}|envo[iy]\w+|invi(?:a|o|i)\w{0,4}|mand(?:a|e|es|en|ar|are|ate|i)(?:lo|la|los|las)?"#), ("publish", #"post(?:e|en|er|es|ez|ar|are)|veroffentlich\w+|publi(?:e|es|er|ez|car|que|ques|quen)(?:lo|la)?|pubblic(?:a|are|ate|hi)"#),
+        ("delete", #"losch\w+|borr\w+|elimin\w+|supprim\w+|effac\w+|apag(?:ar|ue|ues|a)|exclu(?:ir|a|as)|cancell(?:a|are|i)"#), ("buy", #"kauf(?:e|en|t)?|compr(?:ar|are|a|e|es|en|i)(?:lo|la|los|las)?|achet(?:e|es|er|ez)|acquist(?:a|are|i)"#), ("order", #"bestell(?:e|en|t)?|command(?:e|es|er|ez)|ordin(?:a|are|i)"#),
+        ("save", #"(?:ab|zu)*speicher(?:e|n|t)?|guard(?:ar|es|e|a)(?:lo|la)?|enregistr\w+|salv(?:a|ar|are|e|es|i)"#), ("close", #"(?:zu)?schlie(?:ß|ss)\w*|cierr\w+|cerrar\w*|ferm(?:e|es|er|ez)|fech(?:e|es|ar)|chiud\w+"#),
+    ].map { ($0.0, Rule("\\b(?:nicht|nichts|nie|niemals|ohne|no|nunca|sin|ne|n|sans|jamais|nao|sem|non|mai|senza)" + small + #"(?!\w*[aei](?:lo|la|los|las|le|les|li|melo|selo)\b)(?:"# + $0.1 + #")\b|\b(?:"# + $0.1 + ")" + small + #"(?:nicht|nie|niemals)\b(?! (?:nur|an|vor|bevor)\b)"#, .caseInsensitive)) }
+    /// What this forbids, once more in English, or "".
+    func withheld(_ text: String) -> String {
+        guard self != .en else { return "" }
+        let t = text.folding(options: .diacriticInsensitive, locale: nil)
+        return Self.withholds.filter { $0.1.has(t) }.map { ". Don't \($0.0) it" }.joined()
+    }
     func goesOn(_ text: String) -> Bool { Reflexes.goesOn(text) || (lingo?.turned(text).count ?? 0) > 1 }
 }
 

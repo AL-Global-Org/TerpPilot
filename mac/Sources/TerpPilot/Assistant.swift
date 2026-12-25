@@ -684,6 +684,7 @@ import TerpCore
             guard phase == .working, !halting, guest == nil, fixing == nil else { return }
             streamed += (streamed.isEmpty ? "" : " ") + s; line = streamed; sub = ""; yours = false; shownAt = Date(); speak(s, by: tongue)
         case .watch(let w): for o in watches where o.same(as: w) { remove(o) }; watches.append(w)
+        case .drop(let w): remove(w)
         case .unwatch: for w in watches { w.drop() }; watches = []; waiting.removeAll { $0.after != nil }
         case .released: overlay.release()
         case .hold, .repair: break
