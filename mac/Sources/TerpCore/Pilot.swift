@@ -30,6 +30,8 @@ public final class Pilot: @unchecked Sendable {
         case said(String)
         case watch(Watch)
         case unwatch
+        /// This one is not wanted any more: the user corrected what they had asked for.
+        case drop(Watch)
     }
     public enum Status: String, Codable, Sendable { case done, answer, ask, fail, declined, stopped, unproven, error }
     public struct Outcome: Sendable {
@@ -111,6 +113,8 @@ public final class Pilot: @unchecked Sendable {
     /// The language of the user. Short commands in it are turned into the English ones, and the brains are told to answer in it.
     public var tongue: Tongue { get { lock.withLock { _tongue } } set { lock.withLock { _tongue = newValue } } }
 
+    /// The goal, with what it rules out said in English, too: that is what the gate reads.
+    private var ruling: String { spoken + tongue.withheld(spoken) }
     private var filled: [(box: String, text: String)] = []       // the fields written in for this job
     private var steps: [String] = [], ran: [Step] = [], started = Date(), waited = 0.0
     private var screen: Screen?, spoken = "", words = ""       // this goal, and with it what the user said before
@@ -131,6 +135,7 @@ public final class Pilot: @unchecked Sendable {
     private var last: Press?                                // what was pressed last, and the window before it
     private var told: [String] = [], served = 0, usedModel = false
     private var after: (goal: String?, used: Watch?)?       // what the user wants once that has happened, for a brain that says how to see it
+    private var vow: (watch: Watch, line: String)?          // what was waited for last
     private var heard = ""                              // everything that came back in this job
     /// What a brain was told besides the window. None of it may leave in a web address unasked.
     private var known: String { heard + " " + (services?.facts() ?? "") + " " + desktop.windows().map(\.title).joined(separator: " ") }
@@ -144,7 +149,8 @@ public final class Pilot: @unchecked Sendable {
     private var firstLook: [Int: Seen] = [:], shownIDs: Set<Int> = [], shownAs: [Int: String] = [:]          // and the controls the brain was shown last
 
     private func finish(_ status: Status, _ say: String, aloud: Bool = true) -> Outcome {
-        Outcome(status: status, say: say, steps: steps, ms: Int(1000 * (Date().timeIntervalSince(started) - waited)), usedModel: usedModel, aloud: aloud && !say.isEmpty, undo: lock.withLock { past.last?.job == job }, granted: granted)
+        lock.withLock { real = job }
+        return Outcome(status: status, say: say, steps: steps, ms: Int(1000 * (Date().timeIntervalSince(started) - waited)), usedModel: usedModel, aloud: aloud && !say.isEmpty, undo: lock.withLock { past.last?.job == job }, granted: granted)
     }
 
     /// Carry out one goal. With `quick`, only what needs no model is done; otherwise nothing happens and nothing is returned.
@@ -153,30 +159,35 @@ public final class Pilot: @unchecked Sendable {
     /// `guest`: it comes from another program. None of its words count as the user's then, see `Guests`.
     public func run(_ goal: String, talk: [String] = [], quick: Bool = false, armed: Bool = false, more: Bool = false, guest: Bool = false, fix: Slips.Fix? = nil, marked: String? = nil) async -> Outcome? {
         if !armed { arm() }
-        lock.withLock { if !more { job += 1 } }
+        lock.withLock { if more { job = real } else { top += 1; job = top } }
         self.fix = fix; granted = fix?.granted ?? []
         if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false, granted: granted) }
-        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(tongue.command(goal)) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; self.guest = guest; words = guest ? "" : goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false; after = nil; tallies = []; bulked = []
+        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(tongue.command(goal)) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; self.guest = guest; words = guest ? "" : goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; shownIDs = []; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false; after = nil; tallies = []; bulked = []
         screen = desktop.current(); spoken = goal
+        // What the old request waited for would happen as well as the new one.
+        if let fix, let v = vow, fix.steps.contains(v.line) { v.watch.drop(); emit(.drop(v.watch)); vow = nil }
         if let marked { return await rewrite(goal, marked) }
         var already: [String] = []
-        if let c = lock.withLock({ choice }) {
-            let i = !guest && Date() < c.until ? Reflexes.pick(tongue.counted(goal), of: c.rows.count, sure: quick) : nil
+        // The numbers and the grid were put up for the user, so only they choose by them.
+        if !guest, let c = lock.withLock({ choice }) {
+            let i = Date() < c.until ? Reflexes.pick(tongue.counted(goal), of: c.rows.count, sure: quick) : nil
             let deed = !guest && i == nil && Date() < c.until ? Reflexes.deed(goal, of: c.rows.count) : nil
             if !quick || i != nil || deed != nil || Date() >= c.until { dropNumbers() }          // half a sentence does not take them away
             if let i { emit(.began); return await picked(c.rows[i], c.screen) }
             if let deed { emit(.began); return await dealt(deed, c) }
         }
-        if let m = guest ? nil : lock.withLock({ mesh }) {
-            if Date() < m.until, let word = Reflexes.onGrid(goal) { emit(.began); return await gridded(word, m) }
+        if !guest, let m = guest ? nil : lock.withLock({ mesh }) {
+            if Date() < m.until, let word = Reflexes.onGrid(tongue.counted(goal)) ?? Reflexes.onGrid(tongue.command(goal)) { emit(.began); return await gridded(word, m) }
             if !quick || Date() >= m.until { dropNumbers() }
         }
-        if !quick { endGuide() }
+        if !quick { endGuide(); if guest { dropNumbers() } }
         if Reflexes.onward.full(Reflexes.plain(tongue.command(goal))) == nil { sought = nil }
         // A half that was done before the correction would be done once more.
         if let fix, fix.thinks {
             if quick { return nil }
             stopRolling()
+            // A brain only gets the part that is waited for, and would forget what comes then.
+            if !guest, Knacks.asked(goal) == nil, let r = Reflexes.react(goal) { return await react(r, talk) }
             return await planned(goal, talk, [])
         }
         let split = tongue.parts(goal), parts = split.isEmpty ? [goal] : split
@@ -198,12 +209,12 @@ public final class Pilot: @unchecked Sendable {
         // What is waited for goes on as the user's own request, and nobody would know any more that it was not.
         if guest, ([goal] + parts).contains(where: { Reflexes.react($0) != nil }) { return finish(.fail, "Waiting for something is only for the user themselves.") }
         // "As soon as it says Uploaded, open Twitch." Only the user's own sentence gets here, never a step of a brain.
-        if let r = Knacks.asked(goal) == nil ? Reflexes.react(goal) : nil { return quick ? nil : await react(r, talk) }
+        if !guest, let r = Knacks.asked(goal) == nil ? Reflexes.react(goal) : nil { return quick ? nil : await react(r, talk) }
         // What comes after waiting would run now, not then.
         if parts.dropLast().contains(where: tongue.isLater) { return finish(.fail, "I did not understand what to wait for. Say it like this: as soon as it says Uploaded, open Twitch.") }
         for (i, part) in parts.enumerated() {               // "open Hacker News and tell me the top story": the first half needs no thought
             if i < parts.count - 1, Reflexes.rolls(Reflexes.plain(part)) { break }
-            if i > 0, i == parts.count - 1, let r = Reflexes.react(part) { return await react(r, talk) }          // "open the shop and press Claim the moment it appears"
+            if !guest, i > 0, i == parts.count - 1, let r = Reflexes.react(part) { return await react(r, talk) }          // "open the shop and press Claim the moment it appears"
             var tried = await reflex(part)
             if tried == nil, parts.count == 1, part != goal, !halted { tried = await reflex(goal) }          // "Fertig" may also be what the button says
             guard let done = tried else { break }
@@ -228,6 +239,8 @@ public final class Pilot: @unchecked Sendable {
         guard !tallies.isEmpty else { return o }
         var o = o
         let said = tallies.map { $0.report() }.joined(separator: " ")
+        // An answer from after the list was done is about something else that was asked. One from before could only guess.
+        if o.status == .answer, told.isEmpty, tongue.wantsWords(spoken), !o.say.isEmpty { o.say = said + " " + o.say; o.aloud = true; return o }
         o.say = [.done, .answer].contains(o.status) || o.say.isEmpty ? said : said + " " + o.say
         o.aloud = true
         return o
@@ -243,7 +256,7 @@ public final class Pilot: @unchecked Sendable {
             var allowed = false, until2 = until, more = ""
             if case .there(let n) = until {
                 if Reflexes.human.has(n) { throw Trouble("that is a check for people, so you have to press it yourself") }
-                if Gate.forbids(n, spoken) { throw Trouble("you said not to press that") }
+                if Gate.forbids(n, ruling) { throw Trouble("you said not to press that") }
                 if Reflexes.costs.has(n) {              // nobody knows the price yet
                     until2 = .shows(n); more = "I don't press “\(n.cut(40))” by myself, because it can cost you something. I'll tell you as soon as it is there"
                 } else if Gate.label(n) {
@@ -255,7 +268,7 @@ public final class Pilot: @unchecked Sendable {
             do { w = try Watch(s, until2, goal: r.goal, allowed: allowed) } catch { if until == .bar || error is Watch.Missing { return try await led(r, talk) }; throw error }          // the brain may know what to look for
             guard await room(w) else { throw Trouble(Self.full) }
             try check()
-            emit(.watch(w)); let line = "Waiting for \(w.what)"; steps.append(line); emit(.step(line, ok: true, ms: 0))
+            let line = "Waiting for \(w.what)"; vow = (w, line); emit(.watch(w)); steps.append(line); emit(.step(line, ok: true, ms: 0))
             return finish(.done, more.isEmpty ? w.vow : more)
         } catch is Halt { return finish(.stopped, "", aloud: false)
         } catch is Declined { return finish(.declined, "Okay, I don't wait for it.")
@@ -330,7 +343,9 @@ public final class Pilot: @unchecked Sendable {
                     let step = try services?.ready(Step(raw), screen, heard: true) ?? Step(raw)
                     let q = Knacks.question(step, spoken: words)
                     if let q { try await ask(q, at: nil) }
+                    let n = kept
                     do { try await serve(step) } catch { if let q, !(error is Trouble), !(error is Pass) { seal(q.cut(80)) }; throw error }
+                    if let q, kept == n { seal(q.cut(80)) }          // or "undo" would take back something older
                     return finish(.done, told.count > before ? told.last! : "", aloud: told.count > before)
                 }
                 try await serve(Step(raw))
@@ -393,7 +408,7 @@ public final class Pilot: @unchecked Sendable {
                 let w: Watch
                 do { w = try Watch(s, shows: words) } catch { if words == nil { return nil }; throw error }          // no progress bar: the brain may know what to look for
                 guard await room(w) else { throw Trouble(Self.full) }
-                emit(.watch(w)); note("Waiting for \(w.what)"); return finish(.done, Self.promise)
+                vow = (w, "Waiting for \(w.what)"); emit(.watch(w)); note("Waiting for \(w.what)"); return finish(.done, Self.promise)
             case .unwatch: emit(.unwatch); note("Stopped waiting")
             case .how(_, let path):
                 guard let s = screen else { return nil }
@@ -803,7 +818,7 @@ public final class Pilot: @unchecked Sendable {
             }
         } else if step.act == "menu" { try? s.read() }
         if !playing, ["click", "key", "menu"].contains(step.act) { try await notice(step, row, s) }
-        if let why = Gate.ruledOut(step, s, goal: spoken) { throw Trouble(why) }
+        if let why = Gate.ruledOut(step, s, goal: ruling) { throw Trouble(why) }
         var approved: String?
         // In a game its own buttons are moves, too.
         func risk() -> String? { playing && step.act == "click" && !Gate.isOwn(s.bundle) ? Gate.reach([s.row(step.id)?.name ?? ""], on: "", playing: true) : Gate.risk(step, s, typed: written(s), spoken: words, known: known, picked: picked) ?? (guest ? Guests.question(step, s) : nil) }
@@ -900,7 +915,7 @@ public final class Pilot: @unchecked Sendable {
         let hands = Bulk.Hands(
             check: { [self] in try check() },
             risk: { [self] r in Gate.risk(click(r), s, typed: written(s), spoken: words, known: known, picked: picked) },
-            ruled: { [self] r in Gate.ruledOut(click(r), s, goal: spoken) },
+            ruled: { [self] r in Gate.ruledOut(click(r), s, goal: ruling) },
             ask: { [self] what, at in try await ask(what, at: at) },
             begins: { [self] r in
                 if tally.done == 0 { prior = Dictionary(s.rows.map { ($0.id, $0.looks) }, uniquingKeysWith: { a, _ in a }) }
@@ -1029,7 +1044,7 @@ public final class Pilot: @unchecked Sendable {
         let seen = there(g)
         // The second place of one answer was chosen before the first was pressed. By now something else may be there.
         if case .click = t, !playing, aged, let now = await sight(s), there(now) != seen { throw Trouble("something else is at that place now. Look at the window again") }
-        if let why = Gate.ruledOut(step, s, goal: spoken, seen: seen) { throw Trouble(why) }
+        if let why = Gate.ruledOut(step, s, goal: ruling, seen: seen) { throw Trouble(why) }
         if pressing, !playing, seen.isEmpty, on.flat.isEmpty { throw Trouble("say in \"on\" what is at that place") }
         var why = careful ?? (pressing ? Gate.reach(seen, on: on, playing: playing, dialog: s.dialog) ?? (step.string("how") == "double" && !playing ? Gate.opening(seen + [on]) : nil) : nil)
         if case .hold(let keys, _) = t { why = try keysNeed(keys, step.string("keys") ?? "", s) }
@@ -1177,9 +1192,10 @@ public final class Pilot: @unchecked Sendable {
     // MARK: undo. Everything that one request did goes back together.
 
     private var aged = false                // something was pressed since the last look
-    private var past: [(job: Int, back: () throws -> Void)] = [], job = 0, sealed: String?
+    private var past: [(job: Int, back: () throws -> Void)] = [], job = 0, sealed: String?, kept = 0
+    private var top = 0, real = 0           // the last number given, and the last job that did something: half a sentence that was only tried is none
     private func seal(_ what: String) { lock.withLock { past = []; sealed = what } }
-    public func keep(_ back: @escaping () throws -> Void) { lock.withLock { past.append((job, back)); sealed = nil; if past.count > 60 { past.removeFirst() } } }
+    public func keep(_ back: @escaping () throws -> Void) { lock.withLock { past.append((job, back)); sealed = nil; kept += 1; if past.count > 60 { past.removeFirst() } } }
 
     private func serve(_ step: Step) async throws {
         try check()
@@ -1200,8 +1216,9 @@ public final class Pilot: @unchecked Sendable {
                 let w = try Watch(s, Watch.until(step), goal: after?.goal)
                 guard await room(w) else { throw Trouble(Self.full) }
                 if after?.used != nil, after?.goal != nil { throw Trouble("one watch is enough, and there is one now. End with done") }          // or it would be done twice
-                emit(.watch(w)); after?.used = w
-                steps.append(step.told(nil)); ran.append(step); served += 1
+                let line = "Waiting for \(w.what)"          // by its name, so that a correction finds it
+                vow = (w, line); emit(.watch(w)); after?.used = w
+                steps.append(line); ran.append(step); served += 1
                 return
             }
             guard let services else { throw Trouble("\(step.act) is not available here") }
@@ -1373,13 +1390,14 @@ public final class Pilot: @unchecked Sendable {
                     else if step.act == "each" { try await each(step) }
                     else if Self.reaching.contains(step.act) { try await reach(step) }
                     else if Self.hosted.contains(step.act) {
-                        if let s = screen, let why = Gate.ruledOut(step, s, goal: spoken) { throw Trouble(why) }
+                        if let s = screen, let why = Gate.ruledOut(step, s, goal: ruling) { throw Trouble(why) }
                         let step = try services?.ready(step, screen, heard: false) ?? step
                         let grave = Gate.grave(step)
-                        if let q = grave ?? Gate.planted(step, spoken: words) ?? Knacks.question(step, spoken: words) { try await ask(q, at: nil) }
+                        let own = Knacks.question(step, spoken: words), n = kept
+                        if let q = grave ?? Gate.planted(step, spoken: words) ?? own { try await ask(q, at: nil) }
                         // Also when it broke off: a part of it is done then, and "undo" must not reach behind it.
-                        do { try await serve(step) } catch { if let grave, !(error is Trouble) { seal(grave) }; throw error }
-                        if let grave { seal(grave) }
+                        do { try await serve(step) } catch { if let q = grave ?? own, !(error is Trouble), !(error is Pass) { seal(q.cut(80)) }; throw error }
+                        if let grave { seal(grave) } else if let own, kept == n { seal(own.cut(80)) }
                     }
                     else if Self.going.contains(step.act) || Self.endings.contains(step.act) { ending = step }
                     else { trouble = "unknown step \(step.act.cut(90).json)" }

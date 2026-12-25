@@ -49,7 +49,15 @@ public enum Gate {
     private static let hold = Rule(#"\b(?:don['’]?t|do not|never|without)\b(?: \w+){0,2}? (send|post|submit|publish|share|reply|tweet|delete|buy|order|save|clos|quit)"#, .caseInsensitive)
     /// "But don't send it" is kept by this code, whatever a model writes. Gives why, if this step is one the user ruled out.
     /// Did the user say not to do what a button of this name does?
-    static func forbids(_ name: String, _ goal: String) -> Bool { hold.all(goal).compactMap { $0[1]?.lowercased() }.contains { v in Words.clean(plain(name)).contains { $0.hasPrefix(v) } } }
+    static func forbids(_ name: String, _ goal: String) -> Bool { hold.all(goal).compactMap { $0[1]?.lowercased() }.contains { says(name, $0) } }
+    // What the same button is called on a Mac in another language.
+    private static let kin: [String: [String]] = [
+        "send": ["absend", "abschick", "schick", "enviar", "envoyer", "invia", "mandar"], "post": ["veroffentlich", "publi", "pubblica"], "publish": ["veroffentlich", "publi", "pubblica"], "share": ["teilen", "partager", "compart", "condividi"],
+        "reply": ["antwort", "repond", "respond", "rispondi"], "delete": ["losch", "entfern", "supprim", "elimin", "borrar", "effacer", "apagar", "excluir"], "buy": ["kauf", "comprar", "acheter", "acquista"],
+        "order": ["bestell", "commander", "pedir", "ordina"], "save": ["speicher", "sicher", "guardar", "enregistr", "salva"], "clos": ["schlie", "cerrar", "fermer", "fechar", "chiudi"], "quit": ["beenden", "salir", "quitter", "sair", "esci"]]
+    private static func says(_ name: String, _ verb: String) -> Bool {
+        Words.clean(plain(name.folding(options: .diacriticInsensitive, locale: nil))).contains { w in w.hasPrefix(verb) || kin[verb]?.contains { w.hasPrefix($0) } ?? false }
+    }
     static func ruledOut(_ step: Step, _ s: Screen, goal: String, seen: [String] = []) -> String? {
         let verbs = hold.all(goal).compactMap { $0[1]?.lowercased() }
         guard !verbs.isEmpty else { return nil }
@@ -62,7 +70,7 @@ public enum Gate {
         case "pc": step.string("act") ?? ""
         default: ""
         }
-        let hit = verbs.first { v in ([name] + seen).contains { Words.clean(plain($0)).contains { $0.hasPrefix(v) } } }
+        let hit = verbs.first { v in ([name] + seen).contains { says(plain($0), v) } }
         let enters = (step.act == "key" && Chord(step.string("keys") ?? "")?.key == "return" || step.act == "hold" && Fingers.keys(step.string("keys") ?? "")?.contains("return") == true) && verbs.contains { ["send", "post", "submit", "publish", "reply", "tweet"].contains($0) }
         return hit != nil || enters ? "the user said not to \(hit == "clos" ? "close" : hit ?? "send") it. Leave that out and end with done" : nil
     }
