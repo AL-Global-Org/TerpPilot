@@ -282,11 +282,14 @@ enum AgendaTime {
 
     // MARK: in words
 
+    /// How many midnights are between them. Counted in rounded days: where the clocks change at midnight, a day begins at one, and the one after it is only 23 hours away.
+    static func days(_ a: Date, _ b: Date, _ cal: Calendar) -> Int { Int((cal.startOfDay(for: b).timeIntervalSince(cal.startOfDay(for: a)) / 86400).rounded()) }
+
     static func clock(_ h: Int, _ m: Int) -> String { "\(h % 12 == 0 ? 12 : h % 12):\(String(format: "%02d", m)) \(h < 12 ? "AM" : "PM")" }
     /// "At 6:10 PM", with the day if that is not today.
     static func said(_ at: Date, now: Date, _ cal: Calendar) -> String {
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute], from: at), time = "at " + clock(c.hour ?? 0, c.minute ?? 0)
-        let n = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: at)).day ?? 0
+        let n = days(now, at, cal)
         if n == 0 { return time }
         if n == 1 { return "tomorrow " + time }
         if n == -1 { return "yesterday " + time }

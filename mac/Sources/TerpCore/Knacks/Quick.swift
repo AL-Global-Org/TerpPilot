@@ -105,7 +105,7 @@ struct QuickKnack: Knack {
     }
     private var today: Date { calendar.startOfDay(for: now()) }
     private func plus(_ n: Int, _ d: Date) -> Date { calendar.date(byAdding: .day, value: n, to: d) ?? d }
-    private func between(_ a: Date, _ b: Date) -> Int { calendar.dateComponents([.day], from: calendar.startOfDay(for: a), to: calendar.startOfDay(for: b)).day ?? 0 }
+    private func between(_ a: Date, _ b: Date) -> Int { AgendaTime.days(a, b, calendar) }
     /// Nothing for the 30th of February.
     private func make(_ y: Int, _ m: Int, _ d: Int) -> Date? {
         guard let x = calendar.date(from: DateComponents(year: y, month: m, day: d)) else { return nil }

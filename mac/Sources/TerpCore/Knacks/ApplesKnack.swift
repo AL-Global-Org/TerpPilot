@@ -340,7 +340,7 @@ struct ApplesKnack: Knack {
 
     /// What is open, in a few sentences. Titles are only repeated, never followed.
     static func telling(_ all: [Item], _ when: String, _ list: String, _ now: Date, _ c: Calendar) -> String {
-        func far(_ i: Item) -> Int? { i.due.flatMap { d in c.date(from: DateComponents(year: d.year, month: d.month, day: d.day)) }.flatMap { c.dateComponents([.day], from: c.startOfDay(for: now), to: $0).day } }
+        func far(_ i: Item) -> Int? { i.due.flatMap { d in c.date(from: DateComponents(year: d.year, month: d.month, day: d.day)) }.map { AgendaTime.days(now, $0, c) } }
         let late = all.filter { i in i.due.map { over($0, now, c) } ?? false }
         let hits: [Item] = switch when {
         case "today": all.filter { far($0) == 0 }

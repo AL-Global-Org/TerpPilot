@@ -173,6 +173,14 @@ struct CalendarKnack: Knack {
     // MARK: doing it
 
     private struct Kept: Codable { var minutes = 0; var told: [String: Date] = [:] }
+    private static let lock = NSLock()
+    /// How long before a meeting, 0 for not at all, and what it was. `due` writes the same file from another thread.
+    @discardableResult private static func warn(_ minutes: Int, _ s: Store) throws -> Int {
+        lock.lock(); defer { lock.unlock() }
+        var kept = s.load("calendar", Kept()); let was = kept.minutes; kept.minutes = minutes
+        guard s.save("calendar", kept) else { throw Trouble("that could not be saved on this Mac. Is the disk full?") }
+        return was
+    }
 
     private func open(_ m: Moment) throws -> CalendarSource {
         if m.isPrivate("Calendar") || m.isPrivate("com.apple.iCal") { throw Trouble("you told me to stay out of your calendar") }
@@ -192,10 +200,9 @@ struct CalendarKnack: Knack {
             return "It is on your calendar\(made.calendar.isEmpty ? "" : " “\(Self.shown(made.calendar))”"): \(called(made, t, day: true, long: true))." + (same.isEmpty ? "" : " At the same time: \(CalendarWhen.list(same.prefix(3).map { called($0, t) })).")
         }
         if act == "quiet" {
-            let was = m.store.load("calendar", Kept())
-            guard was.minutes > 0 else { return "I don't tell you before meetings." }
-            guard m.store.save("calendar", Kept()) else { throw Trouble("that could not be saved on this Mac. Is the disk full?") }
-            m.keep { m.store.save("calendar", was) }
+            let store = m.store, was = try Self.warn(0, store)
+            guard was > 0 else { return "I don't tell you before meetings." }
+            m.keep { try Self.warn(was, store) }
             return "Okay, I no longer tell you before meetings."
         }
         let find = (step.string("find") ?? "").flat
@@ -204,9 +211,8 @@ struct CalendarKnack: Knack {
         let s = try open(m)
         try s.enter(m.stopped); try m.check()
         if act == "warn" {
-            let was = m.store.load("calendar", Kept()), n = min(60, max(1, step.int("minutes") ?? 5))
-            guard m.store.save("calendar", Kept(minutes: n, told: was.told)) else { throw Trouble("that could not be saved on this Mac. Is the disk full?") }
-            m.keep { m.store.save("calendar", was) }
+            let n = min(60, max(1, step.int("minutes") ?? 5)), store = m.store, was = try Self.warn(n, store)
+            m.keep { try Self.warn(was, store) }
             return "Okay, I'll tell you \(n) minute\(n == 1 ? "" : "s") before each meeting, while I am running."
         }
         // A brain hears that the names are not its orders. The user's own words need no such line.
@@ -258,6 +264,9 @@ struct CalendarKnack: Knack {
         guard Int(t.timeIntervalSince1970) % 30 < 5 else { return [] }
         var kept = m.store.load("calendar", Kept())
         guard kept.minutes > 0, let s = try? open(m), s.ready(), let all = try? entries(s, m, t, t.addingTimeInterval(Double(60 * kept.minutes + 30))) else { return [] }
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        kept = m.store.load("calendar", Kept())          // they may have said "stop" while the calendar was read
+        guard kept.minutes > 0 else { return [] }
         let new = all.filter { !$0.whole && !$0.free && $0.start > t && kept.told[key($0)] == nil }
         guard !new.isEmpty else { return [] }
         kept.told = kept.told.filter { $0.value > t.addingTimeInterval(-3600) }

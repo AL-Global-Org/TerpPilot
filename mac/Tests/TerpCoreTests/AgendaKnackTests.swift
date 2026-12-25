@@ -101,7 +101,7 @@ private final class AgendaBack { var all: [() throws -> Void] = [] }
         #expect(try set(c, s, "every weekday at nine, open my calendar") == "Okay, every weekday at 9:00 AM I'll do this: open your calendar.")
         #expect(try set(c, s, "every weekday at nine, open my calendar").hasPrefix("That is already set"))
         #expect(try set(c, s, "what alarms do I have?") == "You have an alarm tomorrow at 6:30 AM.")
-        #expect(try set(c, s, "what reminders do I have?") == "You have a reminder every weekday at 9:00 AM to call your mom.")
+        #expect(try set(c, s, "what reminders do I have?") == "You have a reminder every weekday at 9:00 AM to call your mom." + AgendaKnack.apple)
         #expect(c.knack.facts(Moment(store: s)).contains("run every weekday at 9:00 AM \"open my calendar\""))
     }
     @Test func onceAndOnTime() throws {
