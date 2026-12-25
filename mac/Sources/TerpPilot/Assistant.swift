@@ -30,6 +30,7 @@ import TerpCore
     var given: String?                                           // words from a link or another program, on their way into the text box
     private(set) var history: [Record]
     private(set) var alarms: [Alarm]
+    private(set) var plans: [Planned] = []                       // what is set for a time of day, see AgendaKnack
     private(set) var notes: [String]
     private(set) var routines: [Routine]
     private(set) var privates: [Shut]
@@ -849,8 +850,9 @@ import TerpCore
         guard !askingKnacks, prefs.ready, Date().timeIntervalSince(askedKnacks) > 2 else { return }
         askingKnacks = true; askedKnacks = Date()
         Task {
-            let all = await Task.detached { [services] in services.dueKnacks() }.value
+            let all = await Task.detached { [services] in services.dueKnacks() }.value, shown = await Task.detached { [store] in AgendaKnack.shown(store) }.value
             askingKnacks = false
+            if plans != shown { plans = shown }
             for d in all {
                 switch d {
                 case .say(let t): announce(t)
@@ -880,12 +882,21 @@ import TerpCore
     func neverLook(at name: String) -> String? { do { try services.shut(name); return nil } catch { return "\(error)".capital + "." } }
     func remove(_ r: Routine) { services.remove(routine: r.id) }
     func remove(_ a: Alarm) { services.remove(alarm: a.id) }
+    func remove(_ p: Planned) {
+        do { try AgendaKnack.cancel(p.id, store) } catch { tell("\(error)".capital + ".", bad: true, aloud: false) }
+        plans = AgendaKnack.shown(store)
+    }
     func keep(_ r: Routine) { services.put(r) }
     func run(_ r: Routine) { guard !busy, job == nil else { return }; if waiting.isEmpty { voice.hush(); put(r.name.capital) }; waiting += steps(of: r); next() }          // after what is still to be done
     /// The files are changed already. This is what the app still has of it.
     private func forgot(_ since: Date?) {
         history = store.load("history", []); talk = []; written = [:]; stale = true; renewIfStale()
         helpers.forget(since: since)
+    }
+    /// One of them. What a brain still remembers of it goes, too.
+    func remove(_ r: Record) { history.removeAll { $0.id == r.id }; store.save("history", history); talk = []; stale = true; renewIfStale() }
+    func save(_ r: Record) {
+        do { NSWorkspace.shared.activateFileViewerSelecting([try r.save(in: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads"))]) } catch { tell("\(error)".capital + ".", bad: true, aloud: false) }
     }
     func clearHistory() { history = []; talk = []; brains.reset(); store.save("history", history) }
     func renew() { brains.reset() }
@@ -906,9 +917,9 @@ import TerpCore
     func demo() { prefs.ready = true; prefs.speaks = false; open = true; phase = .listening; ticker = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } } }
     func demoHear(_ t: String) { ears.levels.pretend(); hear(t) }
     func pretendAsk(_ q: String) async -> Bool { await ask(q) }
-    func pretend(_ p: Phase, open o: Bool = true, _ l: String, sub s: String = "", yours y: Bool = false, took t: String = "", question q: String = "", history h: [Record]? = nil, routines r: [Routine]? = nil, notes n: [String]? = nil, privates v: [Shut]? = nil, alarms a: [Alarm]? = nil, undo: Bool = false, watches w: [Watch] = []) {
+    func pretend(_ p: Phase, open o: Bool = true, _ l: String, sub s: String = "", yours y: Bool = false, took t: String = "", question q: String = "", history h: [Record]? = nil, routines r: [Routine]? = nil, notes n: [String]? = nil, privates v: [Shut]? = nil, alarms a: [Alarm]? = nil, undo: Bool = false, watches w: [Watch] = [], plans p2: [Planned]? = nil) {
         ticker?.invalidate(); open = o; if y { ears.levels.pretend() }; phase = p; line = l; sub = s; yours = y; took = t; question = q; since = Date(); undoable = undo; watches = w
-        if let h { history = h }; if let r { routines = r }; if let n { notes = n }; if let v { privates = v }; if let a { alarms = a }
+        if let h { history = h }; if let r { routines = r }; if let n { notes = n }; if let v { privates = v }; if let a { alarms = a }; if let p2 { plans = p2 }
     }
     #endif
 }

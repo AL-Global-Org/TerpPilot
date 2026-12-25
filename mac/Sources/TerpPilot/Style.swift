@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TerpCore
 
@@ -16,8 +17,10 @@ enum Look {
     static let soft = Color.white.opacity(0.08)
     static let softer = Color.white.opacity(0.045)
 
-    static let ease = Animation.spring(response: 0.36, dampingFraction: 0.86)
-    static let quick = Animation.spring(response: 0.22, dampingFraction: 0.9)
+    /// With "Reduce motion" on, nothing springs: it only fades, and quickly.
+    @MainActor static var ease: Animation { still ? .easeOut(duration: 0.12) : .spring(response: 0.36, dampingFraction: 0.86) }
+    @MainActor static var quick: Animation { still ? .easeOut(duration: 0.1) : .spring(response: 0.22, dampingFraction: 0.9) }
+    @MainActor private static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 }
 
 extension Font {
@@ -139,6 +142,21 @@ struct Empty: View {
             Text(hint).font(.system(size: 14)).foregroundStyle(Look.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: 470, alignment: .leading).padding(.vertical, 10)
+    }
+}
+
+/// ⌘F goes to it, Escape empties it.
+struct SearchBox: View {
+    @Binding var text: String
+    var name: String
+    @FocusState private var on: Bool
+    var body: some View {
+        HStack(spacing: 7) {
+            Button { on = true } label: { Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Look.dim) }.buttonStyle(.plain).keyboardShortcut("f", modifiers: .command).help("Search (⌘F)").accessibilityHidden(true)
+            TextField("Search", text: $text).textFieldStyle(.plain).font(.system(size: 14)).focused($on).onExitCommand { text = "" }.accessibilityLabel(name)
+            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Look.dim) }.buttonStyle(.plain).accessibilityLabel("Clear the search") }
+        }
+        .padding(.horizontal, 12).frame(width: 210, height: 32).background(Look.softer, in: .capsule).overlay(Capsule().strokeBorder(on ? .white.opacity(0.28) : Look.hair))
     }
 }
 

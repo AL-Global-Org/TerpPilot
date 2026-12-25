@@ -12,6 +12,7 @@ struct CapsuleBar: View {
     @State private var foreign = false           // the words in the box came from a link. Return alone does not send them: it may have been meant for another app
     @State private var box = false               // the text box is there, also for a moment after typing has ended
     @State private var leaving: Task<Void, Never>?
+    @State private var recall = Recall()
     @FocusState private var writing: Bool
     @Environment(\.accessibilityVoiceOverEnabled) private var spokenTo          // nobody hovers with VoiceOver
     @Environment(\.accessibilityReduceMotion) private var still
@@ -74,12 +75,13 @@ struct CapsuleBar: View {
             if !tiny {
                 if box {
                     TextField("Tell Terp what to do", text: $text).textFieldStyle(.plain).font(.system(size: 15)).focused($writing).onSubmit { if !foreign { send() } }.onExitCommand { leave() }
+                        .onKeyPress(.upArrow) { old(up: true) }.onKeyPress(.downArrow) { old(up: false) }
                         .onAppear { writing = true }
                 } else {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(words).font(.system(size: 15, weight: terp.yours || terp.busy ? .medium : .regular)).lineLimit(terp.sub.isEmpty ? 2 : 1).truncationMode(terp.yours || !terp.streamed.isEmpty ? .head : .tail)
+                        Text(words).font(.system(size: 15, weight: terp.yours || terp.busy ? .medium : .regular)).lineLimit(near ? 6 : terp.sub.isEmpty ? 2 : 1).truncationMode(terp.yours || !terp.streamed.isEmpty ? .head : .tail)
                             .foregroundStyle(terp.line.isEmpty ? Look.dim : Look.ink).fixedSize(horizontal: false, vertical: true)
-                        if !terp.sub.isEmpty { Text(terp.sub).font(.system(size: 13)).foregroundStyle(Look.dim).lineLimit(1) }
+                        if !terp.sub.isEmpty { Text(terp.sub).font(.system(size: 13)).foregroundStyle(Look.dim).lineLimit(near ? 3 : 1) }
                     }
                     .accessibilityElement(children: .combine).accessibilityAddTraits(.updatesFrequently)
                     Spacer(minLength: 0)
@@ -122,8 +124,15 @@ struct CapsuleBar: View {
     }
 
     private func send() {
-        let t = text, link = foreign; text = ""; foreign = false
+        let t = text, link = foreign; text = ""; foreign = false; recall = Recall()
         leave(); if link { terp.request(t) } else { terp.said(t) }          // words from a link are never an answer, and are not written down as dictation
+    }
+    /// What was asked before. Words from a link stay as they are, and so does the rule that Return alone does not send them.
+    private func old(up: Bool) -> KeyPress.Result {
+        guard !foreign else { return .ignored }
+        let past = Recall.past(terp.history)
+        if let t = up ? recall.up(past, now: text) : recall.down(past, now: text) { text = t }
+        return .handled
     }
     private func leave() { writing = false; terp.typing = false }
     /// What the user is writing is not replaced.
