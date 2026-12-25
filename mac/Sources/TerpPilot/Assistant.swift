@@ -296,7 +296,7 @@ import TerpCore
             else if trying {}                               // the short command decides first, or it would be done twice
             else if !busy, !dictating, tried != heard, still > 0.32, pilot.chooses(heard) || !pilot.mayChoose(heard) && (Reflexes.shaped(heard) || services.routine(for: heard) != nil) {
                 tried = heard; early(heard)
-            } else if still > (dictating ? 0.9 : Words.settles(heard)) { commit() }
+            } else if still > (dictating ? 0.9 : pilot.onGrid(heard) ? 0.75 : Words.settles(heard)) { commit() }
         }
         // What was said or done stays for a moment, then only the mark is left.
         if phase == .listening, heard.isEmpty, !line.isEmpty, !speaking, Date().timeIntervalSince(shownAt) > max(2.6, 1.2 + Double(line.count) * 0.055), line != "Muted" { put("") }
@@ -361,7 +361,7 @@ import TerpCore
         if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: t)); sub = "Next: \(t.cut(44))"; return }
         if let r = services.routine(for: t) { return run(r) }
         let all = begun.flatMap { Date().timeIntervalSince($0.at) < 12 ? Words.whole($0.text, t) : nil } ?? t
-        begun = Words.stump(all) == nil ? nil : (all, Date())
+        begun = Words.stump(all) == nil || pilot.onGrid(all) ? nil : (all, Date())
         begin(all, quick: false)
     }
 
@@ -487,6 +487,7 @@ import TerpCore
         case .mark(let r, let name): overlay.mark(r, name)
         case .unmark: overlay.unmark()
         case .numbers(let all): overlay.numbers(all)
+        case .grid(let cells): overlay.grid(cells)
         case .said(let s):
             guard phase == .working, !halting else { return }
             streamed += (streamed.isEmpty ? "" : " ") + s; line = streamed; sub = ""; yours = false; shownAt = Date(); speak(s)

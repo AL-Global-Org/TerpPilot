@@ -24,6 +24,8 @@ public final class Pilot: @unchecked Sendable {
         case repair(String)
         /// Numbers beside controls, to choose by. None: take them away.
         case numbers([CGRect])
+        /// The numbered squares over a window, or the last one alone. None: take them away.
+        case grid([CGRect])
         /// A sentence of an answer that is still being written.
         case said(String)
         case watch(Watch)
@@ -148,8 +150,14 @@ public final class Pilot: @unchecked Sendable {
         var already: [String] = []
         if let c = lock.withLock({ choice }) {
             let i = Date() < c.until ? Reflexes.pick(goal, of: c.rows.count, sure: quick) : nil
-            if !quick || i != nil || Date() >= c.until { dropNumbers() }          // half a sentence does not take them away
+            let deed = i == nil && Date() < c.until ? Reflexes.deed(goal, of: c.rows.count) : nil
+            if !quick || i != nil || deed != nil || Date() >= c.until { dropNumbers() }          // half a sentence does not take them away
             if let i { emit(.began); return await picked(c.rows[i], c.screen) }
+            if let deed { emit(.began); return await dealt(deed, c) }
+        }
+        if let m = lock.withLock({ mesh }) {
+            if Date() < m.until, let word = Reflexes.onGrid(goal) { emit(.began); return await gridded(word, m) }
+            if !quick || Date() >= m.until { dropNumbers() }
         }
         if !quick { endGuide() }
         if Reflexes.onward.full(Reflexes.plain(goal)) == nil { sought = nil }
@@ -268,7 +276,7 @@ public final class Pilot: @unchecked Sendable {
         let again = sought.flatMap { Reflexes.onward.full(Reflexes.plain(text)) != nil && $0.screen.key == screen?.key ? $0 : nil }
         guard let hit = again != nil ? .onward : Reflexes.find(text, screen: screen, desktop: desktop, rolling: rolling, rows: look) else { return nil }
         // Nobody else can do these better. What goes wrong with them is told, not handed to a brain, which would set the timer twice, or undo what it should not.
-        let own = switch hit { case .scroll, .arrange, .seek, .onward, .watch, .unwatch, .numbers, .aloud, .how, .step, .film: true; default: false }
+        let own = switch hit { case .scroll, .arrange, .seek, .onward, .watch, .unwatch, .numbers, .grid, .aloud, .how, .step, .film: true; default: false }
         emit(.began); dropNumbers(); endGuide()
         if case .scroll = hit {} else if case .pace = hit {} else if case .roll = hit {} else { stopRolling() }
         let t = Date()
@@ -335,8 +343,9 @@ public final class Pilot: @unchecked Sendable {
             case .choose(let rows): return offer(rows, "Which one? Say its number")
             case .numbers:
                 let all = Reflexes.inOrder(look().filter { ($0.kind.pressable || $0.kind.holdsText) && $0.enabled && $0.frame.width > 6 })
-                guard !all.isEmpty else { throw Trouble("I see nothing in this window that can be pressed") }
+                guard !all.isEmpty else { return try grid("I see no buttons here, so there is a grid. Say a number, then click") }
                 return offer(Array(all.prefix(80)), "Say a number")
+            case .grid: return try grid("Say a number to go in, then click")
             case .seek(let what, let up): return try await seek(what, up, past: [])
             case .onward: return try await seek(again!.what, again!.up, past: again!.past)
             case .arrange(let all): try arrange(all); note(all.map { "\($0.name.capital) \($0.way)" }.joined(separator: ", "))
@@ -454,11 +463,13 @@ public final class Pilot: @unchecked Sendable {
         lock.withLock { choice.map { c in Date() < c.until && Reflexes.pick(text, of: c.rows.count, sure: true).map { c.rows.count < 10 || $0 > 9 && ($0 + 1) % 10 != 0 } ?? false } ?? false }
     }
     /// It may be the beginning of a number. Then only the pause decides.
-    public func mayChoose(_ text: String) -> Bool { lock.withLock { choice.map { Date() < $0.until } ?? false } && Reflexes.maybePick(text) }
+    public func mayChoose(_ text: String) -> Bool { lock.withLock { choice.map { Date() < $0.until && (Reflexes.maybePick(text) || Reflexes.deed(text, of: $0.rows.count) != nil) } ?? false } || onGrid(text) }
+    /// Is the grid up, and are these words for it? "Click" is all of a sentence then.
+    public func onGrid(_ text: String) -> Bool { lock.withLock { mesh.map { Date() < $0.until } ?? false } && Reflexes.onGrid(text) != nil }
     public func dropChoice() { dropNumbers(); endGuide() }
     /// Another window is in front now, so the numbers there stand beside nothing.
-    public func lookAgain() { if let c = lock.withLock({ choice }), desktop.current()?.key != c.screen.key { dropNumbers() } }
-    private func dropNumbers() { lock.withLock { if choice != nil { choice = nil; emit(.numbers([])) } } }
+    public func lookAgain() { if let k = lock.withLock({ choice?.screen.key ?? mesh?.screen.key }), desktop.current()?.key != k { dropNumbers() } }
+    private func dropNumbers() { lock.withLock { if choice != nil { choice = nil; emit(.numbers([])) }; if let m = mesh { mesh = nil; m.watch?.cancel(); emit(.grid([])) } } }
     /// How long so many numbers stay.
     public static func lasts(_ n: Int) -> Double { n < 10 ? 20 : 60 }
     private func offer(_ rows: [Row], _ say: String) -> Outcome? {
@@ -472,15 +483,123 @@ public final class Pilot: @unchecked Sendable {
     private func picked(_ r: Row, _ s: Screen) async -> Outcome {
         screen = s
         do {
-            guard desktop.current()?.key == s.key else { throw Trouble("another window is in front now, so that number does not count any more") }
-            try s.read()
-            // The number stands where the control was. After scrolling, something else may be under it.
-            guard let now = s.row(r.id), now.kind == r.kind, now.label == r.label, abs(now.frame.midX - r.frame.midX) < 12, abs(now.frame.midY - r.frame.midY) < 12 else { throw Trouble("the window has changed since, so that number does not count any more") }
+            _ = try stillThere(r, s)
             try await act(Step(["do": "click", "id": r.id]))
             return try await came()
         } catch is Halt { return finish(.stopped, "", aloud: false) }
         catch let d as Declined { return finish(.declined, "Okay, I left it: \(d.what.cut(60)).") }
         catch { return finish(error is Unsure ? .unproven : .fail, plainly(error)) }
+    }
+    private func stillThere(_ r: Row, _ s: Screen) throws -> Row {
+        guard desktop.current()?.key == s.key else { throw Trouble("another window is in front now, so that number does not count any more") }
+        try s.read()
+        // The number stands where the control was. After scrolling, something else may be under it.
+        guard let now = s.row(r.id), now.kind == r.kind, now.label == r.label, abs(now.frame.midX - r.frame.midX) < 12, abs(now.frame.midY - r.frame.midY) < 12 else { throw Trouble("the window has changed since, so that number does not count any more") }
+        return now
+    }
+    /// The same end for everything that goes wrong.
+    private func trying(_ f: () async throws -> Outcome) async -> Outcome {
+        do { try check(); return try await f() }
+        catch is Halt { return finish(.stopped, "", aloud: false) }
+        catch let d as Declined { return finish(.declined, "Okay, I left it: \(d.what.cut(60)).") }
+        catch { return finish(halted ? .stopped : error is Unsure ? .unproven : .fail, halted ? "" : plainly(error)) }
+    }
+    /// "Type hello into 7", "right-click 5".
+    private func dealt(_ d: Reflexes.Deed, _ c: Choice) async -> Outcome {
+        let s = c.screen; screen = s
+        return await trying {
+            switch d {
+            case .fill(let i, let text):
+                let r = try stillThere(c.rows[i], s)
+                guard r.kind.holdsText || r.kind == .popup else { throw Trouble("nothing can be written in number \(i + 1), it is a \(r.kind.rawValue)") }
+                // More than a few words are the user's, and stay.
+                try await act(Step(["do": "set", "id": r.id, "value": text, "add": r.kind.holdsText && s.whole(r).count > 60]))
+                return finish(.done, "", aloud: false)
+            case .mouse(let i, let how):
+                let r = try stillThere(c.rows[i], s)
+                return try await mouse(CGPoint(x: r.frame.midX, y: r.frame.midY), how, s, r, "number \(i + 1)")
+            }
+        }
+    }
+
+    // MARK: the grid
+
+    private struct Mesh { var grid: Grid, screen: Screen, place: CGRect, until: Date, watch: Task<Void, Never>? }
+    private var mesh: Mesh?
+    private static func lies(_ s: Screen, _ at: CGRect) -> Bool { let r = s.place ?? s.frame; return abs(r.minX - at.minX) < 2 && abs(r.minY - at.minY) < 2 && abs(r.width - at.width) < 2 && abs(r.height - at.height) < 2 }
+    private func grid(_ say: String) throws -> Outcome {
+        guard let s = screen else { throw Trouble("there is no window in front") }
+        guard !s.isClosed else { throw Closed.no }
+        let at = s.place ?? s.frame, g = Grid(at)
+        guard g.cells.count > 1 else { throw Trouble("this window is too small for a grid") }
+        // It belongs to this window at this place, and goes when either changes.
+        let watch = Task.detached { [weak self] in
+            var gone = 0
+            while !Task.isCancelled, gone < 2 {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard let self, !Task.isCancelled else { return }
+                gone = self.desktop.current()?.key == s.key && Self.lies(s, at) ? 0 : gone + 1
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.lock.withLock { if !Task.isCancelled { self.dropNumbers() } }
+        }
+        // As with the numbers, a "stop" comes either before it, or takes it away again.
+        guard lock.withLock({ if _halted { return false }; mesh = Mesh(grid: g, screen: s, place: at, until: Date().addingTimeInterval(Self.lasts(80)), watch: watch); emit(.grid(g.cells)); return true }) else { watch.cancel(); return finish(.stopped, "", aloud: false) }
+        marked = true; steps.append("Showed the grid")
+        return finish(.ask, say)
+    }
+    private func gridded(_ word: Grid.Said, _ m: Mesh) async -> Outcome {
+        let s = m.screen; screen = s
+        var g = m.grid
+        /// Goes on with this square, unless it was taken away meanwhile.
+        func show(_ said: String) -> Outcome {
+            guard lock.withLock({ if _halted || mesh == nil { return false }; mesh?.grid = g; mesh?.until = Date().addingTimeInterval(Self.lasts(80)); emit(.grid(g.cells)); return true }) else { return finish(.stopped, "", aloud: false) }
+            steps.append(said); return finish(.done, "", aloud: false)
+        }
+        return await trying {
+            guard desktop.current()?.key == s.key, Self.lies(s, m.place) else { dropNumbers(); throw Trouble("the window has changed or moved, so the grid is gone. Say show grid again") }
+            switch word {
+            case .back: return show(g.back() ? "One step back" : "That is the whole window")
+            case .into(let way): return show(g.into(way) ? "Went into \(way.map(String.init).joined(separator: ", "))" : "It does not get any smaller. Say click")
+            case .press(let way, let how):
+                guard g.into(way) else { return show("It does not get any smaller. Say click") }
+                dropNumbers()                               // what comes of it lies under it
+                try s.read()
+                let p = g.middle, row = s.rows.filter { ($0.kind.pressable || $0.kind.holdsText) && $0.frame.contains(p) }.min { $0.frame.size.area < $1.frame.size.area }
+                return try await mouse(p, how, s, row, "that spot")
+            }
+        }
+    }
+    /// The real mouse, at a place the user has named. `reach` judges it as it does a brain's, and hears here what the control itself would be asked about.
+    private func mouse(_ p: CGPoint, _ how: String, _ s: Screen, _ row: Row?, _ name: String) async throws -> Outcome {
+        let room = s.place ?? s.frame, look = await sight(s), hover = how == "hover"
+        guard room.contains(p), room.width > 1, room.height > 1 else { throw Trouble("that place is not in the window any more") }
+        if let row, !row.enabled, !hover { throw Trouble("\(row.name.json) is disabled") }
+        let seen = [s.called(p)].compactMap { $0 } + (look?.words(p, in: room) ?? []), app = s.app.isEmpty ? "this app" : s.app
+        var careful: String?
+        if !hover {
+            careful = row.flatMap { Gate.risk(Step(["do": "click", "id": $0.id]), s, typed: written(s), spoken: words, known: known, picked: picked) }
+            // In many terminals the right button pastes, and what is pasted can run.
+            if careful == nil, Gate.isShell(s, how == "right" ? nil : row ?? Row(id: 0, kind: .area, label: "place")) { careful = "\(how == "right" ? "Right-click" : "Click") in \(app)" }
+            // Nobody has said what this does, not the user and not the window.
+            if careful == nil, seen.allSatisfy(\.flat.isEmpty) { careful = "\(how == "right" ? "Right-click" : how == "double" ? "Double-click" : "Click") \(name) in \(app), which has no words on it" }
+            if look == nil, careful != nil || row == nil { throw Trouble("I have to see what is drawn there first. Allow TerpPilot in System Settings, under Privacy & Security, Screen & System Audio Recording") }
+        }
+        let g = look ?? Sight(image: nil, lines: [], frame: room)
+        glance = (s.key, g)
+        let on = seen.map(\.flat).first { !$0.isEmpty && $0.split(separator: " ").count <= 8 } ?? name
+        let old = s.rows.map(\.looks)
+        try await reach(Step(["do": "point", "x": Double(1000 * (p.x - room.minX) / room.width), "y": Double(1000 * (p.y - room.minY) / room.height), "how": how, "on": on]), careful: careful)
+        let fine = finish(.done, "", aloud: false)
+        guard look != nil, how == "click" || how == "double" else { return fine }          // a menu is a window of its own
+        let end = Date().addingTimeInterval(0.4)
+        while Date() < end {
+            try check()
+            guard desktop.current()?.key == s.key, (try? s.read()) != nil, s.rows.map(\.looks) == old else { return fine }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard let now = await sight(s), !now.differs(g) else { return fine }
+        return finish(.done, "I pressed there, and nothing in the window changed", aloud: false)
     }
 
     // MARK: looking for something down the page
@@ -823,7 +942,8 @@ public final class Pilot: @unchecked Sendable {
         }
     }
 
-    private func reach(_ step: Step) async throws {
+    /// `careful`: what to ask in any case.
+    private func reach(_ step: Step, careful: String? = nil) async throws {
         try check()
         if step.act == "wait" {
             let end = Date().addingTimeInterval(max(0.05, min(15, step.double("seconds") ?? 1)))
@@ -842,16 +962,16 @@ public final class Pilot: @unchecked Sendable {
         if case .click = t, !playing, aged, let now = await sight(s), there(now) != seen { throw Trouble("something else is at that place now. Look at the window again") }
         if let why = Gate.ruledOut(step, s, goal: spoken, seen: seen) { throw Trouble(why) }
         if pressing, !playing, seen.isEmpty, on.flat.isEmpty { throw Trouble("say in \"on\" what is at that place") }
-        var why = pressing ? Gate.reach(seen, on: on, playing: playing, dialog: s.dialog) : nil
+        var why = careful ?? (pressing ? Gate.reach(seen, on: on, playing: playing, dialog: s.dialog) : nil)
         if case .hold(let keys, _) = t { why = try keysNeed(keys, step.string("keys") ?? "", s) }
         if let why {
             let first = t.places.first, spot = first.map { CGRect(x: $0.x - 22, y: $0.y - 14, width: 44, height: 28) }
-            let was = pressing ? "" : try signature(Step(["do": "key"]), s)
+            let was = pressing && careful == nil ? "" : try signature(Step(["do": "key"]), s)
             try await ask(why, at: spot)
             // Something else may be there by now.
             guard desktop.current()?.key == s.key || s is Display else { throw Trouble("another window is in front now, so the yes was dropped") }
             if !(s is Display) { try s.read() }
-            let same = try pressing || signature(Step(["do": "key"]), s) == was
+            let same = try pressing && careful == nil || signature(Step(["do": "key"]), s) == was
             guard same, (s.place ?? s.frame) == room else { throw Trouble("the window changed while waiting for the yes, so the yes was dropped") }
             // Where no words stand, only the whole picture can tell.
             if pressing { guard let now = await sight(s), there(now) == seen, !seen.isEmpty || g.map({ !now.differs($0) }) ?? false else { throw Trouble("the window changed while waiting for the yes, so the yes was dropped") } }
