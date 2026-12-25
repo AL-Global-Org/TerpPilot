@@ -201,7 +201,7 @@ public final class Pilot: @unchecked Sendable {
             var allowed = false, until2 = until, more = ""
             if case .there(let n) = until {
                 if Reflexes.human.has(n) { throw Trouble("that is a check for people, so you have to press it yourself") }
-                if Gate.forbids(n, words) { throw Trouble("you said not to press that") }
+                if Gate.forbids(n, spoken) { throw Trouble("you said not to press that") }
                 if Reflexes.costs.has(n) {              // nobody knows the price yet
                     until2 = .shows(n); more = "I don't press “\(n.cut(40))” by myself, because it can cost you something. I'll tell you as soon as it is there"
                 } else if Gate.label(n) {
@@ -210,7 +210,7 @@ public final class Pilot: @unchecked Sendable {
                 }
             }
             let w: Watch
-            do { w = try Watch(s, until2, goal: r.goal, allowed: allowed) } catch { if until == .bar { return try await led(r, talk) }; throw error }          // no progress bar: the brain may know what to look for
+            do { w = try Watch(s, until2, goal: r.goal, allowed: allowed) } catch { if until == .bar || error is Watch.Missing { return try await led(r, talk) }; throw error }          // the brain may know what to look for
             guard await room(w) else { throw Trouble(Self.full) }
             try check()
             emit(.watch(w)); let line = "Waiting for \(w.what)"; steps.append(line); emit(.step(line, ok: true, ms: 0))

@@ -4,6 +4,8 @@ import Foundation
 /// Looks at one window now and then until something in it has happened. It only looks, with one exception: a button that the user named and wants pressed once, the moment it is there.
 /// What they want to happen then is carried along in their own words (`goal`). It is run like anything else they say, so what needs a yes still asks.
 public final class Watch: Identifiable, @unchecked Sendable {
+    /// Nothing is called that here. A brain may know what the window calls it.
+    struct Missing: Error, CustomStringConvertible { let description: String }
     public enum News: Equatable, Sendable { case nothing, happened(String), lost(String) }
     public let id = UUID(), app: String, key: Int, since = Date()
     /// What it waits for, in a few words.
@@ -48,13 +50,15 @@ public final class Watch: Identifiable, @unchecked Sendable {
             name = "“\(n.cut(40))” in \(app), to press it once"
         case .number(let w, let side, let limit):
             let r = Figures.read(w, rows), called = Watch.called(w)
-            guard let hit = r.hit else { throw Trouble(r.many ? "I see more than one number for \(called) in \(app), so I can't tell which you mean" : w.isEmpty ? "I can't tell which number in \(app) you mean. Say what it is called" : "I see no number beside \(called) in \(app)") }
+            if r.many { throw Trouble("I see more than one number for \(called) in \(app), so I can't tell which you mean") }
+            guard let hit = r.hit else { throw Missing(description: w.isEmpty ? "I can't tell which number in \(app) you mean. Say what it is called" : "I see no number beside \(called) in \(app)") }
             if Watch.holds(hit.n, side, limit, from: nil) { throw Trouble("\(called) is \(hit.text) already") }
             mark = hit; last = hit.text
             name = "\(called) in \(app) to be \(side == .reaches ? "at" : side.rawValue) \(Watch.figure(limit)), now \(hit.text)"
         case .changes(let w?):
             let hits = Figures.beside(w, rows, numeric: false)
-            guard Set(hits.map(\.text)).count == 1 else { throw Trouble(hits.isEmpty ? "I see nothing beside “\(w.cut(40))” in \(app)" : "“\(w.cut(40))” is there more than once in \(app), so I can't tell which you mean") }
+            if hits.isEmpty { throw Missing(description: "I see nothing beside “\(w.cut(40))” in \(app)") }
+            guard Set(hits.map(\.text)).count == 1 else { throw Trouble("“\(w.cut(40))” is there more than once in \(app), so I can't tell which you mean") }
             mark = (hits[0].id, 0, hits[0].text); last = hits[0].text.cut(40)
             name = "a change of “\(w.cut(40))” in \(app), now “\(last)”"
         case .changes(nil):

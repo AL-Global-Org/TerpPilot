@@ -154,6 +154,10 @@ private final class Awaited: @unchecked Sendable {
         let o = await p.run("when the stream goes live, open Calculator"); #expect(o?.status == .done && o?.say.contains("open Calculator") == true && log.watches.map(\.goal) == ["open Calculator"] && d.did.isEmpty)
         #expect(b.asked.allSatisfy { !$0.contains("Calculator") })
     }
+    @Test func aBrainKnowsAnotherName() async {
+        let s = Fake([text(1, "Cost of the lamp: 60")]), (p, _) = pilot(Desk(s), [#"{"do":"watch","number":"Cost of the lamp","below":50}"# + "\n" + #"{"do":"done"}"#]), log = Awaited(p)
+        #expect(await p.run("when the fee is below 50, open Calculator")?.status == .done); #expect(log.watches.first?.until == .number("Cost of the lamp", .below, 50) && log.watches.first?.goal == "open Calculator")
+    }
     @Test func aBrainCannotPromise() async {
         let (p, _) = pilot(Desk(Fake(form)), [#"{"do":"answer","say":"Sure."}"#]), log = Awaited(p); #expect(await p.run("when the stream goes live, open Calculator")?.status == .fail); #expect(log.watches.isEmpty)
     }

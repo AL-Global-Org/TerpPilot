@@ -397,7 +397,7 @@ import TerpCore
         let past = talk, app = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
         job = Task {
             await pen?.value                                // what was dictated before is written first
-            let o = await Task.detached { [pilot] in
+            let o = await Task.detached { [pilot] () async -> Pilot.Outcome? in
                 if let after { return await pilot.follow(after, talk: past, armed: true) }
                 return await pilot.run(goal, talk: past, quick: quick, armed: true, more: more)
             }.value
