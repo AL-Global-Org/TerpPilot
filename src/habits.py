@@ -860,9 +860,9 @@ After these, end with done and no expect.'''
                 raise Trouble("that time is already over")
         self.his("schedule", f"{cap(self.when(x))}, do this", ask)
         if what := self.only_words(ask):
-            what = dict(step, **{"for": what})
+            what, had = dict(step, **{"for": what}), self.timers.list
             new = self.timers.add(60 * float(step["in"]), what["for"], "reminder") if step.get("in") is not None and not step.get("every") else self.timers.set(what)
-            undo.note(self.host, "timer", f"Cancelled: {when.told(new)}.", lambda: self.timers.drop(new) and None)
+            undo.rings(self.host, self.timers, had, new, f"Cancelled: {when.told(new)}.")
             return f"Okay, {when.told(new)}."
         if any(key(y["request"]) == key(ask) and self.when(y) == self.when(x) for y in self.state["schedules"]):
             raise Trouble("that is already scheduled")
