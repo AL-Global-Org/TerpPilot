@@ -380,7 +380,7 @@ import TerpCore
     /// A finished short command does not have to wait for the pause after it.
     private func early(_ t: String) {
         guard job == nil else { return }
-        if services.routine(for: t) != nil || Words.mode(tongue.command(t)) != nil { return commit() }
+        if services.routine(for: t) != nil || Words.mode(tongue.command(t)) != nil || Words.voiceSpeed(tongue.command(t), current: prefs.voiceSpeed) != nil { return commit() }
         if helpers.asked(t) != nil { return }                       // no short command. The pause decides when it is all said
         begin(Slips.settled(t), quick: true)
     }
@@ -419,6 +419,10 @@ import TerpCore
             return write(t)
         }
         if Words.isGoodbye(known) && open { voice.hush(); hangUp(); return }
+        if let speed = Words.voiceSpeed(known, current: prefs.voiceSpeed) {
+            prefs.voiceSpeed = speed
+            return tell("Okay, voice speed is now \(String(format: "%.2f", speed))x.")
+        }
         switch Words.mode(known) {
         case .hush: quiet = true; return tell("Quiet mode is on", aloud: false)
         case .loud: quiet = false; return tell("I can talk again")
@@ -601,10 +605,10 @@ import TerpCore
         if history.count > 500 { history.removeLast(history.count - 500) }
         store.save("history", history)
         put(say)
-        if let out { voice.say(out, voice: prefs.voice) } else { speak(say) }          // asked for out loud, so it is said also when the voice is off
+        if let out { voice.say(out, voice: prefs.voice, tongue, speed: prefs.voiceSpeed) } else { speak(say) }          // asked for out loud, so it is said also when the voice is off
         if !speaking { finishPush() }
     }
-    func read(_ h: Helper) { voice.hush(); voice.say(Helpers.spoken(h.answer), voice: prefs.voice) }
+    func read(_ h: Helper) { voice.hush(); voice.say(Helpers.spoken(h.answer), voice: prefs.voice, tongue, speed: prefs.voiceSpeed) }
     func copy(_ h: Helper) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(h.answer, forType: .string) }
     @discardableResult func keep(_ h: Helper) throws -> URL { try Helpers.save(h, in: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")) }
     /// From the window: says there what became of it.
@@ -818,8 +822,8 @@ import TerpCore
     private func put(_ l: String, _ s: String = "") { line = l; sub = s; yours = false; took = ""; shownAt = Date() }
     private func tell(_ text: String, bad: Bool = false, aloud: Bool = true) { failed = bad; put(text); if aloud { speak(text) } }
     /// Terp's own lines are English, and an English voice reads them. What a brain wrote is in the language of the user.
-    private func speak(_ t: String, by who: Tongue = .en) { if prefs.speaks && !quiet { voice.say(t, voice: prefs.voice, who) } }
-    func sample(_ id: String) { voice.hush(); voice.say(tongue.sample, voice: id, tongue) }
+    private func speak(_ t: String, by who: Tongue = .en) { if prefs.speaks && !quiet { voice.say(t, voice: prefs.voice, who, speed: prefs.voiceSpeed) } }
+    func sample(_ id: String, speed: Double? = nil) { voice.hush(); voice.say(tongue.sample, voice: id, tongue, speed: speed ?? prefs.voiceSpeed) }
 
     /// Every other second: is there something they want to tell or do by themselves?
     private func askKnacks() {
