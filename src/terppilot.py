@@ -46,7 +46,7 @@ def connect(who="claude"):
     """The line that adds this to Claude Code or Codex, with the paths as they are here. The MCP packages are only in TerpPilot's own Python, and not in whatever "python" means elsewhere."""
     here, now = Path(__file__).resolve(), Path(sys.executable)
     own = next((p for p in (here.parents[1] / ".venv/Scripts/python.exe", now.with_name("python.exe")) if p.is_file()), now)       # never pythonw, which TerpPilot itself runs in
-    quoted = lambda p: "'" + str(p).replace("'", "''") + "'" if set("$`") & set(str(p)) else f'"{p}"'          # between double quotes PowerShell takes "$Work" in a folder's name for something of its own
+    quoted = lambda p: "'" + re.sub("(['\u2018-\u201b])", r"\1\1", str(p)) + "'" if set("$`") & set(str(p)) else f'"{p}"'          # between double quotes PowerShell takes "$Work" in a folder's name for something of its own
     return f"{who} mcp add terppilot -- {quoted(own)} {quoted(here)} mcp"
 
 
@@ -68,7 +68,7 @@ def ask(verb, who, **more):
     r = urllib.request.Request(f"http://127.0.0.1:{port()}/agent", body, {"Content-Type": "application/json", "Authorization": "Bearer " + key})
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r, timeout=70) as f:       # never through a proxy
-            return json.load(f)
+            return json.loads(json.dumps(json.load(f), ensure_ascii=False).encode("utf-8", "replace"))       # a title that an app cut off in the middle of an emoji: that half cannot be sent on, and trying it would end the MCP server
     except urllib.error.HTTPError as e:
         return dict(status="off", say=OFF if e.code in (401, 403) else f"TerpPilot answered with {e.code}.")
     except (OSError, ValueError):
@@ -264,7 +264,7 @@ def main():
     if a.verb == "act":
         try:
             one = step(a.what) if a.what else None
-            more["steps"] = [one] if one else json.loads(sys.stdin.read() if said == "-" else said)
+            more["steps"] = [one] if one else json.loads(sys.stdin.buffer.read() if said == "-" else said)       # the bytes: Windows would read a pipe in the PC's old code page, and JSON is UTF-8
         except ValueError:
             p.error('act needs one step in words, such as: click "Save order", or the steps as a JSON list')
     if a.verb == "task":

@@ -2,6 +2,24 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.20
+
+Two presses that should have asked first, and three small things for other programs that use TerpPilot.
+
+### Fixed
+
+- **A wide button with many words asks first.** In windows that paint themselves, such as a remote desktop, "Permanently delete this project and all files" was taken for a box with text in it and pressed without a question.
+- **A "no" with a price is not pressed.** On a cookie notice, "Reject and subscribe for €3" or "Ablehnen und abonnieren" counted as the no, and so did "Allow essential and optional cookies". Only a no that says nothing else counts now. If there is none, TerpPilot says so and leaves the notice alone.
+- **Half an emoji in a window title** ended the connection to Claude Code and Codex until they were started again. Windows and many apps cut long names, and that can be in the middle of an emoji.
+- **Steps that another program pipes to `terppilot.py act -`** keep their umlauts. "Zürich" arrived as "ZÃ¼rich".
+- **The line that adds TerpPilot to Claude Code** did not work from a folder with both a curly apostrophe and a $ or ` in its name.
+
+### Known gaps
+
+- When a list is sorted anew between looking and pressing, and two rows share a word such as the city, a button like "Edit" can belong to the other row. Deleting, sending and paying show you the name first. That is being repaired.
+- Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
+- If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like, and letters can get lost. That is being repaired for the next larger version.
+
 ## 0.4.19
 
 Setup works on PCs with an ARM chip and on a new Windows, opening the settings no longer ends TerpPilot there, and other programs can begin on an empty desktop.
