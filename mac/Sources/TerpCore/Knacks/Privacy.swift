@@ -20,10 +20,11 @@ struct PrivacyKnack: Knack {
     private static let `where` = Rule("what(?: data)? (?:leaves|goes out of|gets sent from|do you send (?:out of|off|from)) \(mac)|does (?:anything|any data|my data) leave \(mac)|where does my (?:data|voice) go|what data do you send(?: out)?|what do you send out")
     private static let length = Rule(#"(?:(.+?) )?(minute|hour|day|week)s?"#)
 
+    private static let units: [String: Double] = ["minute": 60, "hour": 3600, "day": 86400, "week": 604_800]
     /// "10 minutes", "half an hour", "hour": in seconds.
     static func seconds(_ words: String) -> Double? {
-        guard let m = length.full(words), let unit = ["minute": 60.0, "hour": 3600, "day": 86400, "week": 604_800][m[2] ?? ""] else { return nil }
-        let n = m[1] ?? "one", few = ["a": 1.0, "an": 1, "half an": 0.5, "couple of": 2, "couple": 2, "few": 5]
+        guard let m = length.full(words), let unit = units[m[2] ?? ""] else { return nil }
+        let n = m[1] ?? "one", few: [String: Double] = ["a": 1, "an": 1, "half an": 0.5, "couple of": 2, "couple": 2, "few": 5]
         guard let many = few[n] ?? Double(n) ?? Reflexes.number(n).map(Double.init), many > 0, many <= 1000 else { return nil }
         return many * unit
     }
@@ -117,7 +118,8 @@ struct PrivacyKnack: Knack {
     static func kept(_ s: Store) -> String {
         let have = things.compactMap { t -> String? in
             guard let d = try? Data(contentsOf: s.folder.appendingPathComponent(t.file + ".json")), let raw = try? JSONSerialization.jsonObject(with: d) else { return nil }
-            let n = ((t.key.map { (raw as? [String: Any])?[$0] } ?? raw) as? [Any])?.count ?? 0
+            let book = raw as? [String: Any], list: Any? = t.key == nil ? raw : book?[t.key ?? ""]
+            let n = (list as? [Any])?.count ?? 0
             return n == 0 ? nil : "\(n) \(n == 1 ? t.one : t.many)"
         } + ((s.load("weather", WeatherKnack.Kept()).home).isEmpty ? [] : ["your town"])
         let where_ = " It is all on this Mac, in the folder TerpPilot in Application Support."
