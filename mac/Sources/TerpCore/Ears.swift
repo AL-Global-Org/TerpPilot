@@ -89,6 +89,7 @@ public final class Ears: @unchecked Sendable {
     private var line: Task<Void, Never>?, watch: NSObjectProtocol?, hints: [String] = []
     private var speechServer = SpeechServerConfig(), speechServerKey = ""
     private var batching = false, remoteAllowed = false, serverText = ""
+    private var answering = false
     private var serverQueue: [[Float]] = []
     private var serverTask: Task<Void, Never>?
     private let serverBuffer = ServerSpeechBuffer()
@@ -192,12 +193,21 @@ public final class Ears: @unchecked Sendable {
             let now = max(clock, told); from = max(from, min(place ?? now, now)); invalidateBatch()
             kept = place == nil ? [] : kept.compactMap { p in left(p.raw, p.start, p.end, true).map { Piece(raw: p.raw, text: $0, start: p.start, end: p.end) } }
             if let i = seen.lastIndex(where: { $0.end <= from }), i > 0 { seen.removeFirst(i) }
-            if question { hard = from }
+            if question { hard = from; answering = true }
             return (analyzer, min(from, clock), telling.cut(kept.map(\.text).joined().flat), cuts)
         }
         if tell, !more.isEmpty { heard(more, age) }
         Task { try? await a?.finalize(through: at) }
         return more
+    }
+
+    /// Only the owner of the question can resume remote recognition. Ordinary
+    /// cuts (for example after speaking the prompt) must keep the answer local.
+    public func answered() {
+        lock.withLock {
+            answering = false
+            if batching { invalidateBatch() }
+        }
     }
 
     /// Flushes any buffered speech-server audio (e.g. when a push-to-talk key is released) and waits for pending server requests.
@@ -300,7 +310,7 @@ public final class Ears: @unchecked Sendable {
             let next: ([Float], SpeechServerConfig?, String)? = lock.withLock {
                 guard cuts == age else { return nil }
                 guard !serverQueue.isEmpty else { serverTask = nil; return nil }
-                let remote = remoteAllowed && !serverBuffer.inCooldown()
+                let remote = remoteAllowed && !answering && !serverBuffer.inCooldown()
                 return (serverQueue.removeFirst(), remote ? speechServer : nil, remote ? speechServerKey : "")
             }
             guard let (samples, config, key) = next else { return }

@@ -111,7 +111,7 @@ struct SpeechServerSettings: View {
                     if let note {
                         Text(note.text).font(.system(size: 13)).foregroundStyle(note.ok ? Look.lime : Look.red).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("Use a server you trust. It receives audio and can supply a spoken yes. Changing these settings switches the rest of this call to Apple. The new server starts on your next call.")
+                    Text("Use a server you trust with your voice. Apple handles approval prompts on this Mac. Changing these settings switches the rest of this call to Apple. The new server starts on your next call.")
                         .font(.system(size: 12.5)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 2)

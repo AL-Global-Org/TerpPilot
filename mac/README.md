@@ -184,7 +184,7 @@ The rules are in the app's code. No model can change them, and no text on a page
 
 | What | Where it goes |
 |---|---|
-| Your voice | Apple transcribes it on this Mac by default. An optional speech server receives audio and returns text, including spoken confirmations. Choose one you trust. App names and screen labels used as recognition hints stay on this Mac. |
+| Your voice | Apple transcribes it on this Mac by default. An optional speech server receives audio and returns text. Choose one you trust. Spoken answers to approval prompts, app names and screen labels used as recognition hints stay on this Mac. |
 | Short commands | Nowhere |
 | Your request, recent talk, the text of the window in front, the titles of your other windows, your notes, routines and timers | To the brain you chose. With Apple's model, nowhere |
 | What a terminal command prints, after your yes | To the brain you chose |

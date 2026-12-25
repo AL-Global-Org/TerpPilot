@@ -118,7 +118,7 @@ A model of your own that runs on this Mac or in your own network, without a key,
 microphone opens and when you begin to speak, also for a short command. So it has read the window by the time you finish. Password managers stay out of that, too.
 
 Apple turns speech into text on this Mac by default. **Use your own speech server** sends audio to the address in Settings.
-The server can supply a spoken yes. Choose one you trust. **Try** sends half a second of silence.
+Choose a server you trust with your voice. While TerpPilot asks for approval, Apple handles the answer on this Mac. If Apple is unavailable, use the buttons to answer. **Try** sends half a second of silence.
 App names, routine names and button labels used as speech hints stay local.
 If the server fails, Apple retries that phrase and transcribes locally for 20 seconds. If both fail, repeat the request.
 Changing speech server settings cancels any unfinished phrase and uses Apple until the next call.
