@@ -400,7 +400,16 @@ After these, end with done and no expect.'''
     # ---- the file ----------------------------------------------------------
     def load(self):
         try:
-            self.state.update(json.loads(self.path.read_text("utf-8")))
+            raw = self.path.read_bytes()
+            kept = json.loads(raw.decode("utf-8"))
+            if odd := [k for k, v in self.state.items() if type(kept.get(k, v)) is not type(v)] if isinstance(kept, dict) else ["all of it"]:
+                raise ValueError(f"not what belongs there: {', '.join(odd)}")
+            self.state.update(kept)
+            whole = lambda x: isinstance(x, dict) and isinstance(x.get("request"), str) and "id" in x and isinstance(x.get("next"), (int, float))
+            if lame := [x for x in self.state["schedules"] if not whole(x)]:            # one row that he or a tool broke, and none of the others would ever run
+                self.state["schedules"] = [x for x in self.state["schedules"] if whole(x)]
+                self.host.log("habit", trouble=f"habits.json has {len(lame)} planned things that cannot be read; the file as it was is habits.unreadable.json")
+                self.path.with_name("habits.unreadable.json").write_bytes(raw)
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError) as e:   # never write over something he may still want to repair
@@ -848,7 +857,7 @@ After these, end with done and no expect.'''
                 raise Trouble("it needs a time, such as 09:00")
             x["at"] = f"{int(m[1]):02}:{m[2]}"
             if days:
-                named = [str(d).casefold()[:3] for d in ([days] if isinstance(days, str) else days)]
+                named = [d.casefold()[:3] for one_ in ([days] if isinstance(days, str) else days) for d in re.findall(r"[^\W\d_]+", str(one_))]        # "mon,thu" and "Monday and Thursday" are two days
                 x["days"] = SPANS.get(days) if isinstance(days, str) and days in SPANS else sorted({DAYS.index(d) for d in named if d in DAYS})
                 if not x["days"]:
                     raise Trouble("it needs days, such as weekdays or mon")

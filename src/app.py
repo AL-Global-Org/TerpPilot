@@ -1114,7 +1114,7 @@ class Session:
                 p = self.pending
                 if cut and p.get("full"):
                     p["begun"] = None           # he does not look at the card, so it is asked again, and only then a yes counts
-                elif not p["put"] and not p.get("aside") and words.puts(data["text"], p["question"] if p.get("lent") else f"{p['what']} {p['item']}"):
+                elif not p["put"] and not p.get("aside") and words.puts(data["text"], p["question"] if p.get("lent") else f"{p['what']} {p['item']}", p["question"]):
                     p["begun"] = p.get("begun") or time.perf_counter()
                     p["put"] = p["begun"] if data["final"] or not p.get("full") else None
                 p["heard"] = time.perf_counter()
@@ -2073,7 +2073,7 @@ class Session:
         yes = words.verdict(text)
         if yes is None and p.get("no") and re.fullmatch(re.escape(" ".join(words.clean(p["no"]))) + "(?: it| them)?", " ".join(words.clean(text))):
             yes = False                         # he read the other button aloud: "keep it", "stay signed in"
-        return None if yes and self.beyond(p, text) else yes
+        return None if yes and (self.beyond(p, text) or words.at_odds(text, p.get("what") or "")) else yes
 
     def beyond(self, p, text):
         """Is that a yes to something else than what was asked? "Delete it" to "Should I press Send?" wants the text gone, and "delete this one" is not all the 9 on the list."""
