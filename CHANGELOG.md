@@ -2,6 +2,35 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.16
+
+On screens where Windows shows everything at its normal size, clicks in windows that paint their own words could land beside the word. That is repaired, and small letters there are read much better. Names far down in lists that load more are found, and three times as fast. And ordinary requests that TerpPilot refused now work: things to do at 10 or on Monday morning, showing it how something is done, and, in five more languages, remembering what you tell it.
+
+### Fixed
+
+- **Requests for later were refused,** such as opening your mail at 10. A plan for later is only saved if you asked for one yourself, so that a web page cannot make one. The words that count as asking were too few: a time with two digits did not count, nor did "this evening", "Monday morning", "on the 5th" or "weekly". The answer was "you did not ask for this yourself". The same happened with "keep me posted on this download", "read new messages from Sam out loud" and "if I say good night, turn everything off". All of these work now, and dates and days in the five other languages as well.
+- **"Remember that ..." in Spanish, German, French, Portuguese and Italian.** Most of what you wanted remembered was refused, because only English words were looked at. Now your own sentence is kept: "Merk dir, dass ich auf Ebene drei parke". Forgetting something and taking a sticky note off a name were refused the same way, and work too. In English, "put in your memory that ..." and "add to your notes that ..." are understood now. What a page wants remembered still never gets in without your yes.
+- **Showing it how something is done** only began if you said watch, show, teach, learn or record, and never in another language. Now "look how I do this", "copy what I do", "Schau mir zu, wie ich das mache" and "Regarde comment je fais" begin it as well.
+- **Clicks beside the word in painted windows.** Some programs and pages, such as games, drawing programs and Figma, paint their words as a picture, and TerpPilot reads that picture with Windows' text recognition. At about one in ten sizes of a window, Windows took the straight page for one that is tilted by two degrees, and gave every word's place up to 26 pixels away from where it is. So a click could miss its button, or a menu came out without names. TerpPilot now asks for that angle and turns the places back. This concerned screens at scaling 100; at 125 and more it did not happen in 800 tries.
+- **Small painted letters are read, also in a full-screen window.** On screens at scaling 100 and 125 TerpPilot enlarges the picture before it reads it, but it did not when the window was wider than 1700 pixels, as every full-screen window on a normal monitor is. There, one in five words with letters of 11 pixels was missed, and more than four in five with letters of 10. Now it is about one in twenty-five, and one in six. In a full-screen window reading takes up to a tenth of a second longer.
+- **Whole lines no longer get lost.** At some sizes of a window, enlarging the picture made Windows' text recognition leave out lines, such as the menu. Now it is read in two sizes at the same time, and what one reading misses comes from the other. In 600 windows no line was lost.
+- **Google Sheets on a slow PC, and faster on every other:** TerpPilot goes from cell to cell and reads each one in the bar above the sheet. When the bar was late, it still showed the cell before, or the one beside that. So "undo that" could say "3 cells you changed since stay", although you had not touched them, or put an empty cell back where something had stood. Now it measures how late the bar is on your PC and waits for that long, up to 0.4 seconds. It also no longer waits where nothing is late: filling in 48 cells took about 7 seconds here, and now takes 5.
+- **Names far down in a list that loads more,** such as contacts, orders or a feed. The browser says up to half a second late that it has scrolled. TerpPilot took that for the end of the list and jumped on, past names it had never read. In our test about one search in three ended after 15 seconds with "I looked up and down this window and did not see" the name. Now the browser is asked to say it at once: every name in the test is read, and a name in the middle of the list is there after 2 seconds instead of 6.
+- **"Start scrolling" with something lying over the page.** A browser gives the turn of a wheel to whatever can be seen at that spot. If a floating video or a note lay over the middle of the page, it did not move, and TerpPilot said "it does not scroll any further that way". Now it turns the wheel where the page can be seen. On a slow PC it also waits longer before it says so.
+- **Needless questions before "Next" and "OK".** On a page that does not say what belongs together, TerpPilot takes the words that stand above a button for its question. How far up it looks was measured for scaling 150. At scaling 100 it reached much further up the page, so it could ask "Press Next: Delete all albums?" although that question had its own OK. Now the distance follows the scaling of the screen, and "Next" or "Done" no longer takes a question whose own OK stands right at it. Four more distances follow the scaling as well, in date boxes, in links over two lines, in what it learns by watching you, and in the marks on spelling mistakes.
+- **Thin lines on a normal screen.** After drawing a thin, short line on a page at scaling 100, TerpPilot could say that nothing on the page had moved, although the line was there. Now it looks at every point of the page for lines.
+- **"Click the second video" could press an advert.** If one slid into that place at that very moment, it opened in a new tab, and the video after it. A video on YouTube is now opened by its link, never by the place where it lies.
+- **The clipboard, when two parts of TerpPilot need it at the same moment.** One of them could close it for the other, and then a paste went missing. Now they take turns.
+- "The browser does not answer" no longer comes up when a page is still being built while TerpPilot reads it.
+
+### Known gaps
+
+- Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) for finding that the cell beside the last one was read in Google Sheets, before this version went out, with a repair and 954 recorded moves to show it.
+
 ## 0.4.15
 
 Deleting never goes past the Recycle Bin any more, and right-click menus work again with the newest Cua Driver, the program that does TerpPilot's clicking and typing. And there are scores for one more model at home, Inkling 2 Mini, and for Muse-Glimmer 1.5 on the 48 jobs, in [docs/MODELS.md](docs/MODELS.md).

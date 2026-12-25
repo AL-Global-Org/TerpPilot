@@ -24,13 +24,15 @@ def jobs(names):
     return [" ".join(s[1]) for s in share]
 
 
-TEMP = os.path.realpath(os.environ.get("TEMP") or ".")         # on GitHub it is said with a short name, RUNNER~1, and a test that compares paths would not know its own files
+GITHUB = os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+TEMP = os.path.realpath(GITHUB and os.environ.get("RUNNER_TEMP") or os.environ.get("TEMP") or ".")          # GitHub's own is inside AppData, which is never tidied, and said with a short name, RUNNER~1
 
 
 def about():
     """What it runs on: a small screen, a slow PC or another driver explains many a FAIL."""
     import ctypes
     sys.path[:0] = [str(check.SRC)]; import hands; u = ctypes.windll.user32
+    if GITHUB: u.SystemParametersInfoW(0x1043, 0, 1, 2)         # Windows Server moves nothing smoothly. A PC at home does, and so the bar grows and shrinks another way
     try: h = hands.Hands("hidden"); h.close(); driver = h.version
     except OSError: driver = "none"
     return f"Cua Driver {driver}, screen {u.GetSystemMetrics(0)} x {u.GetSystemMetrics(1)}, {os.cpu_count()} processors, Python {sys.version.split()[0]}"
@@ -39,14 +41,15 @@ def about():
 def once(name):
     """(is it good, the lines that say what is not, seconds)"""
     start = time.time()
-    p = subprocess.Popen([sys.executable, str(check.LAB / "aside.py"), str(check.LAB / f"{name}_test.py")], cwd=check.TOP, env=dict(os.environ, TERPPILOT_LAB="hidden", TEMP=TEMP, TMP=TEMP), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.Popen([sys.executable, str(check.LAB / "aside.py"), str(check.LAB / f"{name}_test.py")], cwd=check.TOP, env=dict(os.environ, TERPPILOT_LAB="hidden", TEMP=TEMP, TMP=TEMP, PYTHONUNBUFFERED="1", LAB_STUCK="240"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     try:
         said, good = p.communicate(timeout=LIMIT)[0], p.returncode == 0
     except subprocess.TimeoutExpired:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True); said, good = p.communicate()[0] + f"\nFAIL it was not over after {LIMIT} seconds", False
     lines = [x for x in said.splitlines() if x.strip()]
     bad = [x for x in lines if x.lstrip().startswith(("FAIL", "WRONG", "Traceback")) or "Error: " in x]
-    return good, [] if good else (bad[:12] or []) + ["..."] + lines[-6:], round(time.time() - start)
+    stuck = [x for x in lines if x.startswith("  File ") and str(check.TOP.name) in x][-12:] if any("most recent call first" in x for x in lines) else []           # after four minutes: where it stood then
+    return good, [] if good else bad[:12] + stuck + ["..."] + lines[-6:], round(time.time() - start)
 
 
 def main(words):

@@ -448,10 +448,20 @@ class Window(Fresh):
                  (f"{'The picture comes with this' if self.shown == 'now' else 'You have the picture'}, with the number beside each thing without words. For anything else in it give its place in pixels: {point(at=[412, 300])}." if self.shown else "look sends you the picture.")
                  if self.sees else " Icons are not listed, because you cannot see the picture."))
 
-    @staticmethod
-    def above(me, rows):
-        """The lines of text that stand closely above a control."""
-        return "\n".join(r["label"] for r in rows if r["role"] == "Text" and r is not me and r.get("at") and abs(me["at"][0] - r["at"][0]) < 500 and -10 < me["at"][1] - r["at"][1] < 200)
+    def above(self, me, rows):
+        """The lines of text that stand closely above a control. "Next" or "Done" does not take a question that has its own OK right there, with other words below: there the next part begins.
+        In every other case the line stays in: a question too many does no harm, one too few does."""
+        big, (x, y) = native.zoom(self.at["window_id"]), me["at"][:2]
+        near = [r for r in rows if r is not me and r.get("at") and abs(x - r["at"][0]) < 500 * big and -10 * big < y - r["at"][1] < 200 * big]
+        text = [r for r in near if r["role"] == "Text"]
+        if not effects.PLAIN_YES.match(me.get("label") or ""):
+            box = lambda r: (tuple(r["at"]) * 2)[:4]
+            away = lambda a, b: sum(max(0, a[i] - b[i + 2], b[i] - a[i + 2]) for i in (0, 1))
+            for ok in (box(r) for r in near if r["role"] == "Button" and effects.PLAIN_YES.match(r["label"] or "")):
+                own = min((r for r in rows if r["role"] == "Text" and r.get("at")), key=lambda r: away(box(r), ok), default=None)     # what it stands at, also if that is a note over the page
+                if own and away(box(own), ok) < 60 * big and box(own)[3] <= ok[3] and any(t["at"][1] >= ok[3] and len(t["label"]) > 11 for t in text):
+                    text = [t for t in text if t is not own]
+        return "\n".join(t["label"] for t in text)
 
     def around(self, id):
         """The words that belong to a control, for one that says only "OK": (the words, is it a dialog)."""
@@ -2583,7 +2593,7 @@ class TerpPilot:
                         self.learn(hit.value, page)
                 if hit.kind != "click":
                     page.click(hit.value)
-                elif not getattr(page, "press", lambda r: False)(hit.value):
+                elif not getattr(page, "video", lambda r: False)(hit.value) and not getattr(page, "press", lambda r: False)(hit.value):
                     page.tap(*spot)
                 self.pressed = press
                 there = press and press.stands(hit.value, hit.value, page.url)
@@ -2824,7 +2834,8 @@ class TerpPilot:
                     return None
                 step, pressed = dict(do="click", id=value["id"]), True
                 key = next(m[1] for _, item in reflex.ITEMS for m in [item.search(value["value"])] if m)
-                page.tap(*spot)
+                if not getattr(page, "video", lambda r: False)(value):
+                    page.tap(*spot)
                 self.first = spent()
                 if not until(lambda: key in page.steady().url, 1.5):
                     self.check()
