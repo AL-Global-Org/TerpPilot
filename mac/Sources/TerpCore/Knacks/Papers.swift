@@ -7,7 +7,7 @@ import Foundation
 struct PapersKnack: Knack {
     let acts: Set<String> = ["papers"]
     let guide = """
-    {"do":"papers","file":"lease","ask":"pets"}   looks INSIDE the user's own documents (PDF, Word, text), when they ask what one of theirs says, or which one mentions something. "ask": one to four words they said, "file" only if they named the document. You are told the best passages, with file and page. Answer from these alone, name the file and the page, and say so if they don't answer it. "show":true selects the file in the Finder. Not for a document that is open in front: read the window
+    {"do":"papers","file":"lease","ask":"pets"}   looks INSIDE the user's own documents (PDF, Word, text): what one says, or which one mentions something. "ask": one to four words they said, "file" only if they named it. You are told the best passages. Answer from these alone with file and page, and say so if they don't answer it. "show":true selects the file in the Finder. Not for a document that is open in front: read the window
     """
 
     func asked(_ said: String, _ text: String) -> [String: String]? { Self.wish(said, text) }

@@ -25,8 +25,8 @@ struct MusicBox {
 struct MusicKnack: Knack {
     let acts: Set<String> = ["music"]
     let guide = """
-    {"do":"music","act":"play","what":"calm piano","on":"spotify"}     finds music by name in the Music or Spotify app. on (music, spotify) only if they name it. kind: playlist, album, song or artist, if they say so; by: the artist of a song or album. Not for videos, games or what is on a page. If it says it only opened a search, nothing plays yet: say so
-    {"do":"music","act":"now"}     which song plays in Music or Spotify. Others: "like", "unlike", "pause", "resume", "next", "previous", "shuffle" (to: on, off), "repeat" (to: all, one, off), "volume" (to: 0-100, up, down) of that app alone, not of the Mac
+    {"do":"music","act":"play","what":"calm piano","on":"spotify"}  music by name in the Music or Spotify app. on (music, spotify), kind (playlist, album, song, artist) and by (the artist) only if they say so. Not for videos or what is on a page. If it only opened a search, nothing plays yet: say so
+    {"do":"music","act":"now"}  which song plays. Others: "like", "unlike", "pause", "resume", "next", "previous", "shuffle" (to: on, off), "repeat" (to: all, one, off), "volume" (to: 0-100, up, down) of that app alone, not of the Mac
     """
 
     // MARK: the words

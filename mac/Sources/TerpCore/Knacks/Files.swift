@@ -10,11 +10,11 @@ public struct FilesKnack: Knack {
 
     public let acts: Set<String> = ["files"]
     public let guide = """
-    {"do":"files","act":"open","which":"download"}   the newest one in Downloads. Or "which":"screenshot" or "recording". With "kind":"pdf|picture|video|sound|zip|spreadsheet|presentation|document" and "when":"today|yesterday|monday" if they say so, and "show":true to only select it in the Finder
-    {"do":"files","act":"downloading"}         is a download done? {"do":"files","act":"wait"} opens it as soon as it is there
-    {"do":"files","act":"zip"}                 what is selected in the Finder. Also duplicate, path (copies it), size, trash, and rename with "name":"Budget"
-    {"do":"files","act":"folder","name":"Taxes","where":"desktop|downloads|documents|here"}   a new folder. With "with":"selected" what is selected goes into it
-    {"do":"files","act":"eject","name":""}     a disk, by its name if they say one
+    {"do":"files","act":"open","which":"download"}   the newest one in Downloads. Or "which":"screenshot" or "recording". With "kind":"pdf|picture|video|sound|zip|spreadsheet|presentation|document" and "when":"today|yesterday|monday" if they say so, "show":true to only select it in the Finder
+    {"do":"files","act":"downloading"}  is a download done? {"do":"files","act":"wait"} opens it as soon as it is there
+    {"do":"files","act":"zip"}  what is selected in the Finder. Also duplicate, path (copies it), size, trash, and rename with "name":"Budget"
+    {"do":"files","act":"folder","name":"Taxes","where":"desktop|downloads|documents|here"}   a new folder. "with":"selected" puts what is selected into it
+    {"do":"files","act":"eject","name":""}  a disk
     """
 
     // MARK: the words

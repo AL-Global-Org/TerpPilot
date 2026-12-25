@@ -6,10 +6,10 @@ import Foundation
 struct RecapKnack: Knack {
     let acts: Set<String> = ["recap", "copyanswer", "tips", "whatchanged"]
     let guide = """
-    {"do":"recap","of":"did","when":"yesterday"}   what was asked and done before, from the history. "of": just (the last thing you did), again (what you said last), mine (what the user said last), asked, did, or used (how often). "when", for the last three: today, yesterday, this morning, this afternoon, this evening, last night, last hour, this week, or none for everything. Only when the user asks about that
-    {"do":"copyanswer"}                        puts your last answer on the clipboard, when the user asks for that
-    {"do":"tips"}                              three examples of what the user can say here, for "what can you do?"
-    {"do":"whatchanged"}                       what is new in this window since the user last asked that
+    {"do":"recap","of":"did","when":"yesterday"}   the history, only when they ask about it. "of": just (the last thing you did), again (what you said last), mine (what they said last), asked, did, or used (how often). "when", for the last three: today, yesterday, this morning, last night, last hour, this week, or none for everything
+    {"do":"copyanswer"}  puts your last answer on the clipboard, if they ask
+    {"do":"tips"}  for "what can you do?"
+    {"do":"whatchanged"}  what is new in this window since they last asked
     """
 
     // MARK: the words

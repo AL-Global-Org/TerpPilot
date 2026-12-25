@@ -6,7 +6,7 @@ import Foundation
 struct PicturesKnack: Knack {
     let acts: Set<String> = ["pictures"]
     let guide = """
-    {"do":"pictures","act":"small"}   works on the pictures and PDFs that are selected in the Finder, and only on those. The originals stay. "small" makes copies small enough to send, with "size":"2 MB" or "pixels":1200 if they said so. Other acts: "jpeg", "png", "pdf" (all of them in one PDF, also puts PDFs together), "turn" with "way":"left", "right" or "around", "place" (copies without the location), "pages" (how many a PDF has), "read" (the words in a picture), "copy" (those words to the clipboard)
+    {"do":"pictures","act":"small"}  copies of the pictures and PDFs selected in the Finder, small enough to send, with "size":"2 MB" or "pixels":1200 if they said so. Other acts: "jpeg", "png", "pdf" (all in one), "turn" with "way":"left", "right" or "around", "place" (copies without the location), "pages" (how many a PDF has), "read" (the words in a picture), "copy" (those words to the clipboard)
     """
     func asked(_ said: String, _ text: String) -> [String: String]? { Self.wish(said) }
 
