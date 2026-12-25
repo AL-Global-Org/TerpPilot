@@ -130,12 +130,15 @@ public enum Words {
         return nil
     }
     private static let anew = Rule(#"^(?:(?:please|terp|no|okay|ok|hey|can you|could you) )*(?:open|launch|go|click|press|tap|hit|select|choose|pick|switch|type|write|search|look|find|show|tell|turn|set|put|add|delete|remove|move|drag|scroll|bring|close|quit|play|pause|stop|cancel|never ?mind|forget|what|who|where|when|why|how|yes|no|mute|read|undo|remind|remember)\b"#)
-    private static let drops = Rule(#"^(?:(?:please|terp|okay|ok|hey) )*(?:stop|cancel|never ?mind|forget|no|yes)\b"#)
+    private static let restartsLeadIn = Rule(#"^(?:(?:please|terp ?pilot|terp|okay|ok|hey|actually|wait) )*(?:stop|cancel|never ?mind|forget|no|yes|(?:can|could|would|will|should) (?:you|we|i)|i(?:'d| would)? (?:want|need|like)|(?:how|what) about|what if|let's|let me)\b"#)
     /// "Open", a pause, "the browser": one request. "I want you to", a pause, "open Excel": one request too. What begins anew stands by itself.
     public static func whole(_ begun: String, _ rest: String) -> String {
         let trim = begun.trimmingCharacters(in: CharacterSet(charactersIn: " .,…!?"))
         if leadIn.full(begun) != nil {
-            guard stump(rest) == nil, !isStop(rest), verdict(rest) == nil, drops.start(joined(rest)) == nil else { return rest }
+            let cleanRest = joined(rest)
+            guard stump(rest) == nil, !isStop(rest), verdict(rest) == nil, restartsLeadIn.start(cleanRest) == nil else { return rest }
+            // "No, I" followed by a self-contained verb ("scroll down") is a fresh start, not "No, I scroll down".
+            if Rule(#"^\W*no\b"#, .caseInsensitive).start(begun) != nil && anew.start(cleanRest) != nil { return rest }
             return trim + " " + rest.flat
         }
         guard Self.begun.full(joined(begun)) != nil, anew.start(joined(rest)) == nil, stump(rest) == nil else { return rest }

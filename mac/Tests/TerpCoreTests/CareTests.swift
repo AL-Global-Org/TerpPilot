@@ -197,6 +197,10 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
         #expect(Words.whole("Can you", "never mind") == "never mind")
         #expect(Words.whole("Can you", "stop") == "stop")
         #expect(Words.whole("Can you", "I want you") == "I want you")
+        #expect(Words.whole("Can you", "Can you open Safari") == "Can you open Safari")
+        #expect(Words.whole("I want you", "Could you open Excel") == "Could you open Excel")
+        #expect(Words.whole("No, I", "scroll down") == "scroll down")
+        #expect(Words.whole("No, I", "meant Safari") == "No, I meant Safari")
     }
     @Test func noBrainIsAsked() async {
         let (p, b) = pilot(Desk(Fake(form)), [#"{"do":"click","id":2}"#])
