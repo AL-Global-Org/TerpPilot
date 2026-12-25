@@ -48,7 +48,7 @@ import when
 import words
 from fresh import Fresh, owner
 from roll import Roll
-from steps import Flow, Steps, brief, mend         # mend: for lab/parts_test.py
+from steps import Flow, Steps, brief, mend, proper         # mend: for lab/parts_test.py
 
 # ⟦a¦b⟧: a for a brain that writes its steps as JSON, b for one that writes them short. See short in brain.py.
 SYSTEM = """⟦You are the planner of a desktop assistant. You get the user's goal and the current controls of ONE window. You answer with JSON lines only: one JSON object per line, no prose, no code fence. Each line runs the moment you finish writing it, so put them in order and never write a line you might take back.¦You are the planner of a desktop assistant. You get the user's goal and the current controls of ONE window. You answer with steps only: one step per line, no prose, no code fence. Each line runs the moment you finish writing it, so put them in order and never write a line you might take back.⟧
@@ -2128,9 +2128,7 @@ class TerpPilot:
                         kept = self.drop()      # what it is still writing was meant for the half of it
                         continue
                 try:
-                    step = item
-                    if step.get("say", "") is None:         # "say": null is nothing to say
-                        del step["say"]
+                    step = proper(item)
                     barred = self.guest and step.get("do") not in ("look", "done", "ask", "fail", "answer") and self.guest.barred(step)
                     if barred:
                         trouble = barred
