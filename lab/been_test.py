@@ -86,9 +86,11 @@ def after(said, source="here"):
     c = Call(); done = c.moded(said, source); time.sleep(.05); return done, c.mode, c.did
 for said, want in (("I'm back, open the calculator.", ["open the calculator."]), ("Okay, I'm back. So what is on my calendar?", ["what is on my calendar?"]), ("Hey Terp, open the calculator", ["open the calculator"]), ("I'm back, go back.", ["go back."]), ("I'm back, louder", ["louder"]), ("I'm back.", []), ("I'm back, sorry about that.", []), ("Terp?", [])):
     check(f"back, and nothing he said is lost: {said}", after(said) == (True, "", want), after(said))
-for said, want in (("Be quiet.", "hush"), ("shut up and listen", "hush"), ("be quiet while I'm on the phone", "hush"), ("Stop talking at me", "hush"), ("be quiet when I'm in a game", None), ("Shut up when the movie starts", None), ("don't talk if somebody calls", None), ("be quiet at night", None)):
+for said, want in (("Be quiet.", "hush"), ("shut up and listen", "hush"), ("be quiet while I'm on the phone", "hush"), ("Stop talking at me", "hush"), ("be quiet when I'm in a game", None), ("Shut up when the movie starts", None), ("don't talk if somebody calls", None), ("be quiet at night", None), ("Be quiet for ten minutes when I start playing", None), ("be quiet for a while if somebody calls", None),
+                   ("be quiet please when the film starts", None), ("be quiet if you can", "hush"), ("Be quiet, if you don't mind.", "hush"), ("be quiet for ten minutes, I have to call the bank before it closes", "hush"), ("be quiet for now", "hush")):
     check(f"{'quiet now' if want else 'not now, that is for later'}: {said}", words.mode(said) == want, words.mode(said))
-for said, want in (("Be quiet for ten minutes.", 600), ("keep quiet for the next twenty minutes please", 1200), ("Shut up for an hour and a half", 5400), ("be quiet for a second", 1), ("be quiet for now", None), ("be quiet", None)):
+for said, want in (("Be quiet for ten minutes.", 600), ("keep quiet for the next twenty minutes please", 1200), ("Shut up for an hour and a half", 5400), ("be quiet for a second", 1), ("be quiet for now", None), ("be quiet", None), ("Be quiet for 1.5 minutes.", 90), ("be quiet for half a minute", 30), ("be quiet for a couple of minutes", 120), ("be quiet for a few minutes please", 300), ("be quiet for a quarter of an hour", 900),
+                   ("be quiet for five to ten minutes", 600), ("be quiet for half an hour", 1800), ("be quiet for 90 seconds", 90)):
     check(f"for how long: {said}", reflex.quiet_for(said) == want, reflex.quiet_for(said))
 import tongue
 for code, said, want in (("de", "Sei zehn Minuten still.", 600), ("de", "Sei still für zwei Stunden", 7200), ("es", "Cállate durante una hora", 3600), ("fr", "Tais-toi pendant dix minutes.", 600), ("pt", "Fica quieto por dez minutos", 600), ("it", "Stai zitto per dieci minuti", 600), ("de", "Sei still", None)):
@@ -99,6 +101,10 @@ def moved(to, line="", sub=None): c.mode, c.turned = to, time.time(); lines.appe
 c.set_mode = moved; was, reflex.quiet_for = reflex.quiet_for, lambda t: .3 if "short" in t else .8 if "long" in t else None
 c.moded("be quiet for a short while", "here"); check("quiet for a while: the bar says until when", c.mode == "hush" and lines[0][1].startswith("Quiet until "), lines); time.sleep(.1); c.moded("be quiet for a long while", "here"); time.sleep(.45); check("asked for more: the first end is no end", c.mode == "hush", lines)
 time.sleep(.6); check("then it talks again by itself", c.mode == "" and lines[-1] == ("", "Talking again"), lines); c.moded("be quiet for a short while", "here"); c.moded("you can talk again", "here"); time.sleep(.05); c.moded("be quiet", "here"); time.sleep(.5); check("one that he ended himself ends nothing else", c.mode == "hush", lines)
+def dictates(ends): c.moded("be quiet for a short while", "here"); c.before_it, c.dictation = c.mode, NS(on=False); moved("dictate"); time.sleep(ends); c.dictated("Typed it"); return c.mode
+c.mode = ""; check("he dictates meanwhile, and it is quiet again after that", dictates(.1) == "hush", lines); time.sleep(.4); check("  until the time is over", c.mode == "", lines)
+c.mode = ""; check("the time is over while he dictates: it stays as it is until he is done, and then it talks", dictates(.5) == "" and lines[-1] == ("", "Typed it"), lines)
+c.mode = ""; c.moded("be quiet", "here"); c.before_it = c.mode; moved("dictate"); c.dictated("Typed it"); check("quiet without an end is still quiet after it", c.mode == "hush", lines)
 reflex.quiet_for = was
 check("he still talks to somebody else: nothing is passed on", after("open the window please, it is hot in here") == (True, "hold", []), after("open the window please, it is hot in here"))
 for said in ("Back when I was a kid we had no phones.", "Back in 2019 we went to the coast.", "Back to you, Marlo.", "Go ahead and take it, I don't need it.", "Go ahead.", "Go on, tell me what she said.", "Continue.", "You there?",

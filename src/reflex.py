@@ -167,16 +167,23 @@ def seconds(span):
         words_, more = x[0].replace(" and a half", ""), .5 if " and a half" in x[0] else 0
         amount, unit = words_.rsplit(" ", 1)
         amount = re.sub(r"^and ", "", amount)
-        n = .5 if amount == "half an" else 1 if amount in ("a", "an") else float(amount) if re.fullmatch(r"\d+(?:\.\d+)?", amount) else number(amount)
+        n = .5 if amount == "half an" else 1 if amount in ("a", "an") else float(amount.replace("point", ".")) if re.fullmatch(r"\d+(?:(?:\.|point)\d+)?", amount) else number(amount)
         if n is None:
             return None
         total += (n + more) * dict(h=3600, m=60, s=1)[unit[0]]
     return total
 
 
+LENGTHS = [(re.compile(x), y) for x, y in ((r"\b(?:an? )?quarter of an hour\b", "15 minutes"), (r"\bthree quarters of an hour\b", "45 minutes"), (r"\bhalf a minute\b", "30 seconds"), (r"\bhalf a hour\b", "30 minutes"),
+                                           (r"\b(?:an? )?couple (?:of )?(?=(?:hour|min|sec))", "2 "), (r"\ba few (?=min)", "5 "), (r"\ba few (?=(?:hour|sec))", "3 "), (r"\b\w+ (?:to|or) (?=\w+ (?:hour|min|sec))", ""))]
+
+
 def quiet_for(text):
     """"Be quiet for ten minutes": how many seconds, or nothing."""
-    m = re.search(rf" for (?:(?:the next|the|about|around|like|just|another) )*{SPANS}(?: (?:please|or so|now|thanks))*$", " ".join(words.clean(tongue.en(text))))
+    said = " ".join(words.clean(re.sub(r"(\d)[.,](\d)", r"\1point\2", tongue.en(text))))
+    for rule, short in LENGTHS:
+        said = rule.sub(short, said)
+    m = re.search(rf" for (?:(?:the next|the|about|around|like|just|another) )*{SPANS}(?: (?:please|or so|now|thanks))*$", said)
     return m and seconds(m[1])
 
 
