@@ -36,7 +36,7 @@ while (( $# )); do [[ $1 == -mountpoint ]] && at=$2; shift; done
 cp -R "$BOX/inside/." "$at"
 T
 tool defaults <<'T'
-sed -n "s/^$3=//p" "$2" 2>/dev/null | grep . 
+sed -n "s/^$3=//p" "$2" 2>/dev/null | grep .
 T
 tool ditto <<'T'
 [[ -z "${FULL:-}" ]] || { mkdir "$2"; exit 1; }

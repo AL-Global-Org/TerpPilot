@@ -84,7 +84,7 @@ public struct AgendaKnack: Knack {
         return Self.stopping(t.joined(separator: " ")) ?? request(t, text)
     }
 
-    private static func timeLeft(_ said: String) -> [String: String]? { 
+    private static func timeLeft(_ said: String) -> [String: String]? {
         // "How long is left" may be about a film. Only one that says "timer" is surely about that.
         left.lazy.compactMap { $0.full(said) }.first.map { ["do": "alarm", "left": $0.first ?? (said.contains("timer") ? "timer" : "")] }
     }

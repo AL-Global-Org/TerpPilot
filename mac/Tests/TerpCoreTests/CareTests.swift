@@ -92,7 +92,10 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
         let s = Fake(Self.sheet), (p, _) = pilot(Desk(s), [lines(save, #"{"do":"done","say":"Saved","expect":[{"shows":"All set"}]}"#)])
         s.onPress = { s, _ in
             s.rows.append(Row(id: 9, kind: .text, label: "Saving…"))
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2.4) { s.rows[4].label = "All set" }          // longer than anything else is waited for
+            // Change the screen on the next read, without racing a background
+            // writer against the planner or depending on a spare dispatch thread.
+            let ready = ContinuousClock.now.advanced(by: .milliseconds(2400))
+            s.onRead = { view in if ContinuousClock.now >= ready { view.rows[4].label = "All set" } }
         }
         #expect(await p.run("put this contact away for later somehow")?.status == .done)
     }
