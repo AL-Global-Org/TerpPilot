@@ -184,7 +184,9 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
     @Test func needsEyes() async { let s = blank(), (p, _) = pilot(Desk(s), [go]); let o = await p.run("play this game for me"); #expect(o?.status == .fail && o?.say.contains("Settings") == true) }
     @Test(.timeLimit(.minutes(1))) func stop() async {
         let s = blank(), (p, _) = pilot(Desk(s), [go] + (0..<200).map { _ in #"{"do":"wait","seconds":10}"# }); p.sight = { _ in see([("x", 1, 1)]) }
-        let t = Task { try? await Task.sleep(for: .milliseconds(200)); p.halt() }, from = Date(), o = await p.run("play this game for me"); await t.value; #expect(o?.status == .stopped && Date().timeIntervalSince(from) < 3)
+        // Counted from the stop itself: all tests begin at once, and on a small machine this one may wait for its turn.
+        let stop = Task { () -> Date in try? await Task.sleep(for: .milliseconds(200)); let at = Date(); p.halt(); return at }
+        let o = await p.run("play this game for me"), over = Date(), asked = await stop.value; #expect(o?.status == .stopped && over.timeIntervalSince(asked) < 3)
     }
     @Test(arguments: ["play this game for me", "play chess for me", "play the game", "keep playing"]) func isNoShortCommand(_ t: String) { #expect(reflex(t, blank()) == nil) }
 }
