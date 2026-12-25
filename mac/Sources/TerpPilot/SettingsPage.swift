@@ -88,11 +88,11 @@ struct Privates: View {
 struct Permissions: View {
     @Bindable var terp: Assistant
     var all = false
-    private var handsHelp: String { HandsPane.help(terp.permits.appName, bundled: terp.permits.isAppBundle, on: terp.permits.hands) }
+    private var handsHelp: String { HandsPane.help(terp.permits.appName, bundled: terp.permits.isAppBundle, terp.permits.reach) }
     var body: some View {
         Block {
             VStack(alignment: .leading, spacing: 10) {
-                row(HandsPane.name, handsHelp, terp.permits.hands, label: terp.permits.askedHands ? "Open Settings" : "Allow") { terp.permits.askHands() }
+                row(HandsPane.name, handsHelp, terp.permits.reach == .all, label: terp.permits.reach == .some || terp.permits.askedHands ? "Open Settings" : "Allow") { terp.permits.askHands() }
                 if !terp.permits.hands && terp.permits.askedHands && terp.permits.isAppBundle {
                     HStack(spacing: 12) {
                         Text(HandsPane.hint(terp.permits.appName))
