@@ -41,6 +41,7 @@ struct SettingsPage: View {
                 Line(title: "Language", about: spoken) {
                     Picker("Language", selection: $terp.prefs.language) { ForEach(Tongue.allCases, id: \.self) { Text($0.name).tag($0) } }.labelsHidden().fixedSize()
                 }
+                Line(title: "Dictation", about: terp.penName.isEmpty ? "Other apps use all the keys for it. Say “start dictation” in a call instead." : "Hold it, speak, let go. With text selected, say how to change it, such as “shorter”.") { Key(text: terp.penName.isEmpty ? "–" : terp.penName) }
                 Line(title: "Answer out loud", about: "The speaker button on the bar does the same.") { Toggle("Answer out loud", isOn: $terp.prefs.speaks).labelsHidden().toggleStyle(Switch()) }
                 if terp.prefs.speaks {
                     Line(title: "Voice", about: voices.isEmpty ? "This Mac has no \(terp.prefs.language.english) voice yet. They are free in System Settings, Accessibility, Spoken Content." : "Better ones are free in System Settings, Accessibility, Spoken Content.") {

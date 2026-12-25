@@ -122,6 +122,8 @@ public protocol Screen: AnyObject {
     func called(_ at: CGPoint) -> String?
     /// Takes away what was just written, if it stands right before the cursor.
     func retract(_ text: String) throws
+    /// So much of what stands before the cursor, or nothing if this box does not tell.
+    func before(_ n: Int) -> String?
     /// The same window, read apart from this one.
     func twin() -> Screen
 }
@@ -141,6 +143,7 @@ public extension Screen {
     func twin() -> Screen { self }
     func command(_ c: Chord) -> [String]? { nil }
     func retract(_ text: String) throws { throw Trouble("I can't take that back here") }
+    func before(_ n: Int) -> String? { nil }
     var dialog: [String]? { nil }
     var partial: Bool { false }
     var display: Bool { false }

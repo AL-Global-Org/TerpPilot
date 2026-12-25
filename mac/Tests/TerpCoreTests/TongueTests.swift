@@ -142,7 +142,7 @@ private func tongueBar(_ s: String) -> [String] { s.components(separatedBy: "|")
         let t = Tongue.en
         #expect(t.command(x) == x && t.parts(x) == Reflexes.parts(x) && t.counted(x) == x && t.isStop(x) == Words.isStop(x) && t.isEnough(x) == Words.isEnough(x) && !t.isOpen(x) && t.settles(x) == Words.settles(x))
         #expect(t.verdict(x) == Words.verdict(x) && t.verdict(x, to: "Delete 3 files") == Words.verdict(x, to: "Delete 3 files") && t.onlyAnswer(x) == Words.onlyAnswer(x))
-        #expect(t.stump(x) == Words.stump(x) && t.whole("Open", x) == Words.whole("Open", x) && t.dictated(x) == Words.dictated(x) && t.wantsWords(x) == Words.wantsWords(x) && t.isLater(x) == Reflexes.isLater(x) && t.goesOn(x) == Reflexes.goesOn(x))
+        #expect(t.stump(x) == Words.stump(x) && t.whole("Open", x) == Words.whole("Open", x) && (t.dictated(x) == nil) == Words.isScratch(x) && t.wantsWords(x) == Words.wantsWords(x) && t.isLater(x) == Reflexes.isLater(x) && t.goesOn(x) == Reflexes.goesOn(x))
         #expect(t.note.isEmpty)
     }
     @Test func aLanguageOfAVoice() { #expect(Tongue.pt.fits("pt-BR") && Tongue.de.fits("de_AT") && !Tongue.it.fits("en-IT") && Tongue(rawValue: "xx") == nil) }
@@ -173,5 +173,15 @@ private func tongueBar(_ s: String) -> [String] { s.components(separatedBy: "|")
         var asked: [String] = []; p.approve = { asked.append($0); return false }
         let o = await p.run("Klick auf Senden")
         #expect(o?.status == .declined && asked.count == 1 && s.did.isEmpty)
+    }
+}
+
+@Suite struct TongueSheetTests {
+    @Test func theEnglishRulesLeaveOtherLanguagesAlone() throws {
+        var es = Dictation.Sheet(foreign: true)
+        #expect(try es.hear(Tongue.es.dictated("Hola Ana, nueva línea ¿qué tal?")!, before: "").put == "Hola Ana\n¿qué tal?")
+        var fr = Dictation.Sheet(foreign: true)
+        #expect(try fr.hear("Il reste six places", before: "").put == "Il reste six places")
+        #expect(try fr.hear("scratch that", before: "Il reste six places").back == "Il reste six places")
     }
 }

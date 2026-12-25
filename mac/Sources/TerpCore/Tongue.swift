@@ -71,9 +71,9 @@ public enum Tongue: String, Codable, CaseIterable, Sendable {
     /// Only the start of a request. Known in English only: elsewhere the brain asks.
     public func stump(_ text: String) -> String? { self == .en ? Words.stump(text) : nil }
     public func whole(_ begun: String, _ rest: String) -> String { self == .en ? Words.whole(begun, rest) : rest }
-    /// One spoken phrase as it should be written, or nil for "scratch that".
+    /// One spoken phrase for `Dictation.Sheet`, or nil for "scratch that". English signs are put in there, those of the other languages here.
     public func dictated(_ text: String) -> String? {
-        guard let lingo else { return Words.dictated(text) }
+        guard let lingo else { return Words.isScratch(text) ? nil : text }
         return command(text) == "scratch that" ? nil : lingo.breaks(text)
     }
     func wantsWords(_ text: String) -> Bool { lingo?.wantsWords(text) ?? Words.wantsWords(text) }

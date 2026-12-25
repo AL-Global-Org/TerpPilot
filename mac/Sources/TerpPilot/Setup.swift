@@ -85,24 +85,34 @@ enum Keychain {
 final class Shortcut {
     static let choices: [(name: String, code: Int, mods: Int)] = [("⌃⌥L", kVK_ANSI_L, controlKey | optionKey), ("⌥Space", kVK_Space, optionKey), ("⌃⌥Space", kVK_Space, controlKey | optionKey), ("⇧⌘J", kVK_ANSI_J, shiftKey | cmdKey), ("F6", kVK_F6, 0)]
     var down: () -> Void = {}, up: () -> Void = {}
+    /// Hold it, speak, let go: it is written where the cursor is. The first of these that no other app has.
+    static let pens: [(name: String, code: Int, mods: Int)] = [("⌃⌥D", kVK_ANSI_D, controlKey | optionKey), ("⌃⌥E", kVK_ANSI_E, controlKey | optionKey), ("⌃⌥W", kVK_ANSI_W, controlKey | optionKey), ("⌃⌥T", kVK_ANSI_T, controlKey | optionKey), ("F7", kVK_F7, 0)]
     private var key: EventHotKeyRef?, handler: EventHandlerRef?
+    private let id: UInt32
 
-    init() {
+    /// Every one of them hears of every key, so each has a number of its own.
+    init(_ id: UInt32 = 1) {
+        self.id = id
         var kinds = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)), EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
         InstallEventHandler(GetApplicationEventTarget(), { _, e, me in
             let s = Unmanaged<Shortcut>.fromOpaque(me!).takeUnretainedValue()
+            var which = EventHotKeyID()
+            let told = GetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &which)
+            guard told == noErr, which.id == s.id else { return OSStatus(eventNotHandledErr) }
             GetEventKind(e) == UInt32(kEventHotKeyPressed) ? s.down() : s.up()
             return noErr
         }, 2, &kinds, Unmanaged.passUnretained(self).toOpaque(), &handler)
     }
     deinit { if let key { UnregisterEventHotKey(key) }; if let handler { RemoveEventHandler(handler) } }
     /// False if another app holds that key already.
-    @discardableResult func use(_ n: Int) -> Bool {
+    @discardableResult func use(_ n: Int) -> Bool { take(Self.choices[min(max(0, n), Self.choices.count - 1)]) }
+    private func take(_ c: (name: String, code: Int, mods: Int)) -> Bool {
         if let key { UnregisterEventHotKey(key) }
         key = nil
-        let c = Self.choices[min(max(0, n), Self.choices.count - 1)]
-        return RegisterEventHotKey(UInt32(c.code), UInt32(c.mods), EventHotKeyID(signature: 0x54455250, id: 1), GetApplicationEventTarget(), 0, &key) == noErr
+        return RegisterEventHotKey(UInt32(c.code), UInt32(c.mods), EventHotKeyID(signature: 0x54455250, id: id), GetApplicationEventTarget(), 0, &key) == noErr
     }
+    /// Gives the name of the one it got, or nothing.
+    func usePen() -> String? { Self.pens.first { take($0) }?.name }
 }
 
 /// macOS's own voice, made on this Mac.
