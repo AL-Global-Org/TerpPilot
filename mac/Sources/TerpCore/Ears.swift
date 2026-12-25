@@ -56,7 +56,7 @@ public final class Levels: @unchecked Sendable {
     }
 }
 
-/// Hears English on this Mac. No sound leaves it. The microphone is open between `start` and `stop`, and never otherwise.
+/// Uses Apple on this Mac unless the user has selected a speech server.
 public final class Ears: @unchecked Sendable {
     public let levels = Levels()
     /// Everything heard since the last `cut`, again and again while it grows.
@@ -64,16 +64,21 @@ public final class Ears: @unchecked Sendable {
     public var heard: @Sendable (String, Int) -> Void = { _, _ in }
     public var age: Int { lock.withLock { cuts } }
     public var broke: @Sendable (String) -> Void = { _ in }
-    /// Called once when a configured speech server fails and Apple's built-in recognition takes over.
-    public var onServerNotice: @Sendable (String) -> Void = { _ in }
-    /// Optional local/LAN speech server (`/v1/audio/transcriptions`). Apple's recognition stays the default and automatic fallback.
-    public var speechServer: SpeechServerConfig {
-        get { lock.withLock { _speechServer } }
-        set { lock.withLock { _speechServer = newValue; serverNoticed = false }; serverBuffer.markHealthy(); serverBuffer.reset() }
-    }
-    public var speechServerKey: String {
-        get { lock.withLock { _speechServerKey } }
-        set { lock.withLock { _speechServerKey = newValue } }
+    /// Notices carry the same generation as the transcript so stale failures stay silent.
+    public var onServerNotice: @Sendable (String, Int) -> Void = { _, _ in }
+
+    /// The address and its key must change together. Editing either during a server call
+    /// revokes that destination immediately. A new destination waits for the next call.
+    @discardableResult public func configureSpeechServer(_ config: SpeechServerConfig, key: String) -> Bool {
+        lock.withLock {
+            guard config != speechServer || key != speechServerKey else { return false }
+            speechServer = config; speechServerKey = key
+            serverBuffer.markHealthy()
+            guard batching else { return false }
+            remoteAllowed = false
+            invalidateBatch()
+            return true
+        }
     }
 
     private let lock = NSLock(), converting = NSLock()
@@ -82,13 +87,33 @@ public final class Ears: @unchecked Sendable {
     private struct Piece { let raw: String, text: String, start: CMTime, end: CMTime }          // as it was heard, and what of it was not dealt with yet
     private var kept: [Piece] = [], seen: [Piece] = [], from = CMTime.zero, hard = CMTime.zero, clock = CMTime.zero, told = CMTime.zero, _muted = false, cuts = 0, telling = Telling()
     private var line: Task<Void, Never>?, watch: NSObjectProtocol?, hints: [String] = []
-    private var _speechServer = SpeechServerConfig(), _speechServerKey = "", serverNoticed = false, serverPending = false, serverText = ""
-    private var serverQueue: [(samples: [Float], age: Int)] = []
+    private var speechServer = SpeechServerConfig(), speechServerKey = ""
+    private var batching = false, remoteAllowed = false, serverText = ""
+    private var serverQueue: [[Float]] = []
     private var serverTask: Task<Void, Never>?
     private let serverBuffer = ServerSpeechBuffer()
-    public var muted: Bool { get { lock.withLock { _muted } } set { lock.withLock { _muted = newValue }; if newValue { levels.rest(); serverBuffer.reset() } } }
+    public var muted: Bool {
+        get { lock.withLock { _muted } }
+        set {
+            lock.withLock { _muted = newValue; if newValue && batching { invalidateBatch() } }
+            if newValue { levels.rest() }
+        }
+    }
+    public var transcribing: Bool { lock.withLock { serverTask != nil || serverBuffer.hasSpeech } }
 
-    public init() {}
+    typealias Recognize = @Sendable ([Float], SpeechServerConfig, String) async throws -> String
+    typealias Local = @Sendable ([Float]) async throws -> String
+    private let recognize: Recognize
+    private let local: Local
+
+    public convenience init() {
+        self.init(recognize: { try await SpeechServer.transcribe(samples: $0, config: $1, apiKey: $2) },
+                  local: { try await Ears.recognizeOnMac($0) })
+    }
+
+    init(recognize: @escaping Recognize, local: @escaping Local) {
+        self.recognize = recognize; self.local = local
+    }
 
     public static func locale() async -> Locale? {
         let mine = Locale.current.language.languageCode?.identifier == "en" ? Locale.current : Locale(identifier: "en_US")
@@ -162,10 +187,9 @@ public final class Ears: @unchecked Sendable {
     /// `question`: nothing that began before now may count.
     /// Gives what is left. `tell`: also through `heard`.
     @discardableResult public func cut(_ place: CMTime? = nil, question: Bool = false, tell: Bool = true) -> String {
-        serverBuffer.reset()
         let (a, at, more, age) = lock.withLock { () -> (SpeechAnalyzer?, CMTime, String, Int) in
             // What was told may end a little after the sound that was counted.
-            let now = max(clock, told); from = max(from, min(place ?? now, now)); cuts += 1; serverText = ""; serverQueue = []
+            let now = max(clock, told); from = max(from, min(place ?? now, now)); invalidateBatch()
             kept = place == nil ? [] : kept.compactMap { p in left(p.raw, p.start, p.end, true).map { Piece(raw: p.raw, text: $0, start: p.start, end: p.end) } }
             if let i = seen.lastIndex(where: { $0.end <= from }), i > 0 { seen.removeFirst(i) }
             if question { hard = from }
@@ -178,12 +202,10 @@ public final class Ears: @unchecked Sendable {
 
     /// Flushes any buffered speech-server audio (e.g. when a push-to-talk key is released) and waits for pending server requests.
     public func flush() async {
-        let (cfg, key) = lock.withLock { (_speechServer, _speechServerKey) }
-        guard cfg.enabled, !cfg.address.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        if !serverBuffer.inCooldown(), let tail = serverBuffer.flush() {
-            enqueueForSpeechServer(tail, config: cfg, apiKey: key)
+        let task = lock.withLock {
+            if batching, !_muted, let tail = serverBuffer.flush() { enqueue(tail) }
+            return serverTask
         }
-        let task = lock.withLock { serverTask }
         await task?.value
     }
 
@@ -200,18 +222,12 @@ public final class Ears: @unchecked Sendable {
     }
 
     private func take(_ b: AVAudioPCMBuffer) {
-        let quiet = muted
-        if !quiet, let c = b.floatChannelData { levels.take(UnsafeBufferPointer(start: c[0], count: Int(b.frameLength)), rate: b.format.sampleRate) }
+        let (quiet, batch, age, appleReady) = lock.withLock { (_muted, batching, cuts, format.flatMap { f in feed.map { (f, $0) } }) }
         guard !quiet else { return }
-
-        let (cfg, key, appleReady) = lock.withLock { (_speechServer, _speechServerKey, format.flatMap { f in feed.map { (f, $0) } }) }
-        let useServer = cfg.enabled && !cfg.address.trimmingCharacters(in: .whitespaces).isEmpty && !serverBuffer.inCooldown()
-        if useServer {
+        if let c = b.floatChannelData { levels.take(UnsafeBufferPointer(start: c[0], count: Int(b.frameLength)), rate: b.format.sampleRate) }
+        if batch {
             if let mono = Self.extractMonoFloats(b) {
-                let pcm16 = SpeechServer.resampleTo16k(mono, from: b.format.sampleRate)
-                if let utterance = serverBuffer.append(pcm16) {
-                    enqueueForSpeechServer(utterance, config: cfg, apiKey: key)
-                }
+                capture(SpeechServer.resampleTo16k(mono, from: b.format.sampleRate), age: age)
             }
             return
         }
@@ -237,105 +253,134 @@ public final class Ears: @unchecked Sendable {
         return out
     }
 
-    /// Enqueues an utterance for serial transcription so follow-up speech is never dropped while a prior request is in flight.
-    private func enqueueForSpeechServer(_ samples: [Float], config: SpeechServerConfig, apiKey: String) {
-        let shouldStart: Bool = lock.withLock {
-            if serverQueue.count >= 4 { serverQueue.removeFirst() }
-            serverQueue.append((samples, cuts))
-            guard !serverPending else { return false }
-            serverPending = true
-            return true
+    /// One FIFO for a whole call, including the 20-second local retry period.
+    /// No live Apple stream competes with a replay of the same utterance.
+    func beginBatch() -> Bool {
+        lock.withLock {
+            invalidateBatch()
+            batching = speechServer.enabled && !speechServer.address.trimmingCharacters(in: .whitespaces).isEmpty
+            remoteAllowed = batching
+            return batching
         }
-        guard shouldStart else { return }
-        let t = Task { [weak self] in
-            await self?.drainSpeechServer(config: config, apiKey: apiKey)
-        }
-        lock.withLock { serverTask = t }
     }
 
-    private func drainSpeechServer(config: SpeechServerConfig, apiKey: String) async {
-        while true {
-            let next: (samples: [Float], age: Int, prompt: String)? = lock.withLock {
-                guard !serverQueue.isEmpty else {
-                    serverPending = false
-                    serverTask = nil
-                    return nil
-                }
-                let item = serverQueue.removeFirst()
-                return (item.samples, item.age, hints.prefix(30).joined(separator: ", "))
-            }
-            guard let next else { return }
-            if lock.withLock({ cuts != next.age }) { continue }
+    /// Caller holds lock. A stale completion cannot touch a newer queue, cooldown or transcript.
+    private func invalidateBatch() {
+        cuts += 1
+        serverTask?.cancel(); serverTask = nil
+        serverText = ""; serverQueue.removeAll(); serverBuffer.reset()
+    }
 
+    func capture(_ samples: [Float], age: Int) {
+        lock.withLock {
+            guard batching, !_muted, age == cuts, let utterance = serverBuffer.append(samples) else { return }
+            enqueue(utterance)
+        }
+    }
+
+    /// Caller holds lock. Publish the worker before a flush, stop or another utterance can see it.
+    private func enqueue(_ samples: [Float]) {
+        guard serverQueue.count < 4 else {
+            invalidateBatch()
+            let age = cuts
+            Task { [weak self] in self?.onServerNotice("Too much speech was waiting. Please repeat the request.", age) }
+            return
+        }
+        serverQueue.append(samples)
+        guard serverTask == nil else { return }
+        let age = cuts
+        serverTask = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.drainSpeechServer(age: age)
+        }
+    }
+
+    private func drainSpeechServer(age: Int) async {
+        while !Task.isCancelled {
+            let next: ([Float], SpeechServerConfig?, String)? = lock.withLock {
+                guard cuts == age else { return nil }
+                guard !serverQueue.isEmpty else { serverTask = nil; return nil }
+                let remote = remoteAllowed && !serverBuffer.inCooldown()
+                return (serverQueue.removeFirst(), remote ? speechServer : nil, remote ? speechServerKey : "")
+            }
+            guard let (samples, config, key) = next else { return }
             do {
-                let text = try await SpeechServer.transcribe(samples: next.samples, config: config, apiKey: apiKey, prompt: next.prompt)
-                serverBuffer.markHealthy()
-                lock.withLock { serverNoticed = false }
-                let cleaned = text.flat
-                guard !cleaned.isEmpty else { continue }
-                let emit: (String, Int)? = lock.withLock {
-                    guard cuts == next.age else { return nil }
-                    serverText = serverText.isEmpty ? cleaned : "\(serverText) \(cleaned)"
-                    return (serverText, next.age)
+                let text: String
+                if let config {
+                    do {
+                        try Task.checkCancellation()
+                        text = try await recognize(samples, config, key)
+                    } catch {
+                        guard lock.withLock({
+                            guard age == cuts, !Task.isCancelled else { return false }
+                            serverBuffer.markFailed()
+                            return true
+                        }) else { return }
+                        onServerNotice("The speech server failed. Using Apple speech recognition for now.", age)
+                        try Task.checkCancellation()
+                        text = try await local(samples)
+                    }
+                } else {
+                    try Task.checkCancellation()
+                    text = try await local(samples)
                 }
-                if let (all, currentAge) = emit {
-                    heard(all, currentAge)
+                let clean = text.flat
+                guard !clean.isEmpty else { continue }
+                let combined: String? = lock.withLock {
+                    guard cuts == age, !Task.isCancelled else { return nil }
+                    serverText = serverText.isEmpty ? clean : "\(serverText) \(clean)"
+                    return serverText
                 }
+                if let combined { heard(combined, age) }
             } catch {
-                serverBuffer.markFailed()
-                let pendingAfterFailure: [[Float]] = lock.withLock {
-                    let rest = serverQueue.filter { $0.age == next.age }.map(\.samples)
-                    serverQueue = []
-                    return [next.samples] + rest
+                // A partial command must not run when its remaining words were lost.
+                let failed: Int? = lock.withLock {
+                    guard cuts == age, !Task.isCancelled else { return nil }
+                    invalidateBatch()
+                    return cuts
                 }
-                let shouldNotify: Bool = lock.withLock {
-                    let first = !serverNoticed
-                    serverNoticed = true
-                    return first
-                }
-                if shouldNotify {
-                    let reason = (error as? Down)?.description ?? "The speech server could not be reached."
-                    onServerNotice("\(reason) Using Apple speech recognition until it is back.")
-                }
-                // Start Apple's on-device recognizer and feed the failed utterance straight into it so this very sentence is not lost.
-                let needsApple = lock.withLock { analyzer == nil }
-                if needsApple {
-                    _ = try? await listen()
-                }
-                for chunk in pendingAfterFailure {
-                    await feedFallbackToApple(chunk)
-                }
-                lock.withLock { serverPending = false; serverTask = nil }
+                if let failed { onServerNotice("Apple could not transcribe that speech. Please repeat the request.", failed) }
                 return
             }
         }
     }
 
-    /// Feeds 16 kHz mono samples from a failed server attempt into Apple's SpeechAnalyzer so the sentence is recovered automatically.
-    private func feedFallbackToApple(_ samples: [Float]) async {
-        guard !samples.isEmpty,
-              let srcFmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(SpeechServer.sampleRate), channels: 1, interleaved: false),
-              let srcBuf = AVAudioPCMBuffer(pcmFormat: srcFmt, frameCapacity: AVAudioFrameCount(samples.count)),
-              let ch = srcBuf.floatChannelData else { return }
-        samples.withUnsafeBufferPointer { ptr in
-            if let base = ptr.baseAddress { ch[0].update(from: base, count: samples.count) }
+    /// A finite local transcription has its own analyzer. It never installs a microphone tap,
+    /// changes the streaming reader, or reports the previous call's audio to the next one.
+    private static func recognizeOnMac(_ samples: [Float]) async throws -> String {
+        try await prepare()
+        try Task.checkCancellation()
+        let unavailable = Down("Apple speech recognition is unavailable.")
+        guard let language = await locale(), !samples.isEmpty,
+              let src = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(SpeechServer.sampleRate), channels: 1, interleaved: false),
+              let input = AVAudioPCMBuffer(pcmFormat: src, frameCapacity: AVAudioFrameCount(samples.count)),
+              let channels = input.floatChannelData else { throw unavailable }
+        samples.withUnsafeBufferPointer { p in
+            if let base = p.baseAddress { channels[0].update(from: base, count: samples.count) }
         }
-        srcBuf.frameLength = AVAudioFrameCount(samples.count)
-        guard let (a, f, put) = lock.withLock({ () -> (SpeechAnalyzer, AVAudioFormat, AsyncStream<AnalyzerInput>.Continuation)? in
-            guard let a = analyzer, let f = format, let put = feed else { return nil }
-            return (a, f, put)
-        }) else { return }
-
-        let converted: AVAudioPCMBuffer? = converting.withLock {
-            srcBuf.format == f ? srcBuf : fit(srcBuf, f)
+        input.frameLength = input.frameCapacity
+        let t = SpeechTranscriber(locale: language, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+        let a = SpeechAnalyzer(modules: [t], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else { throw unavailable }
+        var converter: AVAudioConverter?, single: AVAudioConverter?
+        let converted: AVAudioPCMBuffer? = src == f ? input : fitBuffer(input, to: f, converter: &converter, single: &single)
+        guard let out = converted, out.frameLength > 0 else { throw unavailable }
+        try Task.checkCancellation()
+        let (stream, put) = AsyncStream<AnalyzerInput>.makeStream()
+        put.yield(AnalyzerInput(buffer: out)); put.finish()
+        let results = Task<String, Error> {
+            var text = ""
+            for try await r in t.results where r.isFinal { text += String(r.text.characters) }
+            return text
         }
-        guard let out = converted, out.frameLength > 0 else { return }
-        let at: CMTime = lock.withLock {
-            clock = clock + CMTime(value: CMTimeValue(out.frameLength), timescale: CMTimeScale(f.sampleRate))
-            return clock
+        do {
+            try await a.start(inputSequence: stream)
+            try await a.finalizeAndFinishThroughEndOfInput()
+            return try await results.value
+        } catch {
+            results.cancel(); await a.cancelAndFinishNow()
+            throw error
         }
-        put.yield(AnalyzerInput(buffer: out))
-        try? await a.finalize(through: at)
     }
 
     /// In the speech model's format. Multi-channel layouts (such as CoreAudio DiscreteInOrder aggregates) can silently convert to all-zero mono in AVAudioConverter, so extract mono first whenever targeting 1 channel.
@@ -376,16 +421,16 @@ public final class Ears: @unchecked Sendable {
         }
     }
     public func open() -> Task<Result<Void, Error>, Never> { inTurn { do { try await self.start(); return .success(()) } catch { await self.end(); return .failure(error) } } }
-    @discardableResult public func close() -> Task<Void, Never> { inTurn { await self.end() } }
+    @discardableResult public func close() -> Task<Void, Never> {
+        lock.withLock { batching = false; invalidateBatch() }
+        return inTurn { await self.end() }
+    }
     public func stop() async { await close().value }
 
     private func start() async throws {
         await end()
         guard await AVCaptureDevice.requestAccess(for: .audio) else { throw Down("Allow the microphone in System Settings, Privacy & Security, then try again.") }
-        serverBuffer.reset()
-        lock.withLock { serverText = ""; serverQueue = []; serverPending = false; serverTask = nil }
-        let useServer = lock.withLock { _speechServer.enabled && !_speechServer.address.trimmingCharacters(in: .whitespaces).isEmpty } && !serverBuffer.inCooldown()
-        if !useServer {
+        if !beginBatch() {
             _ = try await listen()
         }
         let e = AVAudioEngine()
@@ -436,13 +481,12 @@ public final class Ears: @unchecked Sendable {
         if let watch { NotificationCenter.default.removeObserver(watch) }
         watch = nil
         engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil
-        serverBuffer.reset()
-        let (a, p, st) = lock.withLock { () -> (SpeechAnalyzer?, AsyncStream<AnalyzerInput>.Continuation?, Task<Void, Never>?) in
-            let x = (analyzer, feed, serverTask)
-            analyzer = nil; feed = nil; kept = []; seen = []; serverQueue = []; serverPending = false; serverText = ""; serverTask = nil
+        let (a, p) = lock.withLock { () -> (SpeechAnalyzer?, AsyncStream<AnalyzerInput>.Continuation?) in
+            batching = false; invalidateBatch()
+            let x = (analyzer, feed)
+            analyzer = nil; feed = nil; kept = []; seen = []
             return x
         }
-        st?.cancel()
         p?.finish()
         reader?.cancel(); reader = nil
         await a?.cancelAndFinishNow()

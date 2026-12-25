@@ -45,7 +45,8 @@ public enum SpeechServer {
         let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: " /\n\t"))
         guard !trimmed.isEmpty, let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https"),
-              let host = url.host, !host.isEmpty else {
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil else {
             throw Down("Give the server's address, such as http://127.0.0.1:8000/v1.")
         }
         if scheme == "http" {
@@ -112,7 +113,7 @@ public enum SpeechServer {
     }
 
     /// Builds a standard `multipart/form-data` payload for OpenAI's `/v1/audio/transcriptions`.
-    public static func multipartBody(wav: Data, model: String, prompt: String, boundary: String) -> Data {
+    public static func multipartBody(wav: Data, model: String, boundary: String) -> Data {
         var body = Data()
         func addField(_ name: String, _ value: String) {
             body.append(contentsOf: "--\(boundary)\r\n".utf8)
@@ -128,10 +129,6 @@ public enum SpeechServer {
         let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         addField("model", cleanModel.isEmpty ? "whisper-1" : cleanModel)
         addField("response_format", "json")
-        let cleanPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanPrompt.isEmpty {
-            addField("prompt", String(cleanPrompt.prefix(400)))
-        }
         body.append(contentsOf: "--\(boundary)--\r\n".utf8)
         return body
     }
@@ -185,7 +182,6 @@ public enum SpeechServer {
         sampleRate: Int = SpeechServer.sampleRate,
         config: SpeechServerConfig,
         apiKey: String = "",
-        prompt: String = "",
         send: Sender? = nil
     ) async throws -> String {
         guard !samples.isEmpty else { return "" }
@@ -193,7 +189,7 @@ public enum SpeechServer {
         let url = base.appendingPathComponent("audio/transcriptions")
         let boundary = "TerpPilot-\(UUID().uuidString)"
         let wav = encodeWAV(samples: samples, sampleRate: sampleRate)
-        let body = multipartBody(wav: wav, model: config.model, prompt: prompt, boundary: boundary)
+        let body = multipartBody(wav: wav, model: config.model, boundary: boundary)
 
         var req = URLRequest(url: url, timeoutInterval: 10)
         req.httpMethod = "POST"
@@ -207,7 +203,7 @@ public enum SpeechServer {
         guard (200...299).contains(status) else {
             throw Down(errorMessage(status: status, data: data))
         }
-        return parseTranscript(data)
+        return try parseTranscript(data)
     }
 
     /// Probes `<address>/audio/transcriptions` with a short silent WAV and returns round-trip latency in milliseconds.
@@ -223,12 +219,15 @@ public enum SpeechServer {
     }
 
     /// Parses JSON `{"text": "..."}` or plain-text responses from `/v1/audio/transcriptions`.
-    public static func parseTranscript(_ data: Data) -> String {
-        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let text = obj["text"] as? String {
+    public static func parseTranscript(_ data: Data) throws -> String {
+        let raw = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.first == "{" || raw.first == "[" || raw.first == "<" {
+            guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let text = obj["text"] as? String else {
+                throw Down("The speech server did not return a transcript.")
+            }
             return text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw
     }
 
     private static func perform(_ req: URLRequest, timeout: TimeInterval, send: Sender?) async throws -> (Data, URLResponse) {
@@ -240,7 +239,8 @@ public enum SpeechServer {
             if let url = req.url?.absoluteString, WebBrain.isHome(url) {
                 cfg.connectionProxyDictionary = [:]          // local or LAN speech servers never go through a proxy
             }
-            return try await URLSession(configuration: cfg).data(for: req)
+            try Task.checkCancellation()
+            return try await URLSession(configuration: cfg).data(for: req, delegate: WebBrain.Stay())
         } catch let e as Down {
             throw e
         } catch let e as URLError {
@@ -309,9 +309,10 @@ public final class ServerSpeechBuffer: @unchecked Sendable {
     public func markFailed(cooldown seconds: TimeInterval = SpeechServer.retryCooldown, now: Date = Date()) {
         lock.withLock {
             cooldownUntil = now.addingTimeInterval(seconds)
-            preRoll = []; active = []; inSpeech = false; trailingQuiet = 0
         }
     }
+
+    public var hasSpeech: Bool { lock.withLock { inSpeech } }
 
     /// Clears fallback cooldown after a successful server transcription.
     public func markHealthy() {
