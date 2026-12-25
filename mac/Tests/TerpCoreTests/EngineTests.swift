@@ -68,6 +68,128 @@ func pilot(_ d: Desk, _ lines: [String], _ services: Services? = nil) -> (Pilot,
 func reflex(_ t: String, _ s: Fake? = Fake(form)) -> Reflex? { Reflexes.find(t, screen: s, desktop: Desk(s)) { s?.rows ?? [] } }
 func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory.appendingPathComponent("terp-test-\(UUID().uuidString)")) }
 
+@Suite struct PausesAndFollowUps {
+    @Test func silenceDoesNotStartAJob() {
+        let at = Date()
+        for (start, rest, full) in [
+            ("I want you", "to open Music", "I want you to open Music"),
+            ("Can you?", "open Safari", "Can you open Safari"),
+            ("How about", "scroll down", "How about scroll down"),
+            ("Open", "the browser", "Open the browser"),
+            ("I want you to…", "to open Safari", "I want you to open Safari"),
+            ("Can you", "Can you scroll down", "Can you scroll down"),
+            ("No, I", "meant Safari", "No, I meant Safari")
+        ] {
+            var pending = Words.Beginning()
+            let first = pending.take(start, listening: true, at: at)
+            #expect(first == nil)
+            #expect(pending.waiting(at: at.addingTimeInterval(2)))
+            let command = pending.take(rest, listening: true, at: at.addingTimeInterval(3))
+            #expect(command == full)
+            #expect(!pending.waiting(at: at.addingTimeInterval(4)))
+        }
+        #expect(Words.settles("open Music") < 0.8)
+        #expect(Words.settles("scroll down") < 0.8)
+    }
+
+    @Test func nothingHeldAcrossStopOrApproval() {
+        let at = Date()
+        for word in ["stop", "cancel", "never mind", "yes", "no", "hang up", "could you open Mail"] {
+            var pending = Words.Beginning()
+            _ = pending.take("Can you", listening: true, at: at)
+            let rest = pending.take(word, listening: true, at: at.addingTimeInterval(3))
+            #expect(rest == word)
+            #expect(!pending.waiting(at: at.addingTimeInterval(4)))
+        }
+        var pending = Words.Beginning()
+        let typed = pending.take("Set", listening: false, at: at)
+        #expect(typed == "Set")
+        let timer = pending.take("a timer for 7 minutes", listening: false, at: at.addingTimeInterval(1))
+        #expect(timer == "Set a timer for 7 minutes")
+        _ = pending.take("Can you", listening: true, at: at)
+        let late = pending.take("open Mail", listening: true, at: at.addingTimeInterval(12))
+        #expect(late == "open Mail")
+        _ = pending.take("How about", listening: true, at: at)
+        pending.clear()
+        #expect(!pending.waiting(at: at))
+    }
+
+    @Test func musicFollowUpTakesNoModelOrPowerAction() async throws {
+        let s = Fake([]); s.app = "Music"; s.bundle = "com.apple.Music"
+        let d = Desk(s), (p, b) = pilot(d, [])
+        var pending = Words.Beginning()
+        let lead = pending.take("I want you", listening: true)
+        #expect(lead == nil)
+        let whole = try #require(pending.take("to go to Apple Music", listening: true))
+        let opened = await p.run(whole)
+        #expect(opened?.status == .done)
+        #expect(d.did == ["open music"])
+        let partial = await p.run("and shut it down", quick: true)
+        #expect(partial == nil)
+        #expect(d.did == ["open music"])
+        let done = await p.run("and shut it down")
+        #expect(done?.status == .done)
+        #expect(d.did == ["open music", "quit music"])
+        let again = await p.run("shut it down")
+        #expect(again?.status == .ask)
+        #expect(d.did.count == 2)
+        #expect(b.asked.isEmpty)
+    }
+
+    @Test func appContextIsNotTheForegroundWindow() async {
+        for change in ["window", "app", "end", "stop", "other command"] {
+            let s = Fake([]); s.app = "Music"; s.bundle = "com.apple.Music"
+            let d = Desk(s), (p, b) = pilot(d, [])
+            _ = await p.run("Go to Apple Music", quick: true)
+            switch change {
+            case "window": s.key += 1
+            case "app": s.bundle = "another.app"
+            case "end": p.forgetOpenedApp()
+            case "stop": p.halt()
+            default: _ = await p.run("scroll down")
+            }
+            let result = await p.run("and shut it down")
+            #expect(result?.status == .ask)
+            #expect(d.did == ["open music"])
+            #expect(b.asked.isEmpty)
+        }
+    }
+
+    @Test func actualSystemRequestStillNeedsApproval() async {
+        let step = Step(["do": "pc", "act": "shut down"])
+        for goal in ["restart this Mac", "don't shut down the computer", "how do I shut down my Mac?",
+                     "shut down Music on this Mac", "tell me about the Mac", "shut it down"] {
+            #expect(Gate.powerMismatch(step, goal: goal) != nil)
+        }
+        #expect(Gate.powerMismatch(step, goal: "please shut my Mac down") == nil)
+        let (p, _) = pilot(Desk(Fake([])), [#"{"do":"pc","act":"shut down"}"#])
+        var questions: [String] = []
+        p.approve = { questions.append($0); return false }
+        let o = await p.run("shut down this Mac")
+        #expect(o?.status == .declined)
+        #expect(questions.count == 1 && questions[0].contains("Shut down this Mac"))
+    }
+
+    @Test func requestsForAnySongAreLocalAndSpecific() async throws {
+        for goal in ["Play a song", "could you play me a song please", "play a song in Apple Music"] {
+            #expect(reflex(goal) == .step(["do": "pc", "act": "play song"]))
+        }
+        for goal in ["don't play a song", "play a song by Alice", "play a song at seven", "play a song on Spotify", "play a game"] {
+            #expect(!Reflexes.wantsSong(goal))
+        }
+        let d = Desk(Fake([])), (p, b) = pilot(d, [], MacServices(store: temporary(), practice: true))
+        let partial = await p.run("play a song", quick: true)
+        #expect(partial == nil)
+        let blocked = await p.run("play a song")
+        #expect(blocked?.status == .fail && b.asked.isEmpty)
+        try MacServices.playSong { _ in "playing\n" }
+        for answer in ["", "empty", "stopped"] {
+            #expect(throws: Trouble.self) { try MacServices.playSong { _ in answer } }
+        }
+        #expect(throws: Halt.self) { try MacServices.playSong { _ in throw Halt() } }
+    }
+}
+
 @Suite struct TheWords {
     @Test(arguments: ["stop", "Stop!", "okay stop", "stop it"]) func stops(_ t: String) { #expect(Words.isStop(t)) }
     @Test(arguments: ["stop the timer in ten minutes and open mail", "don't stop believing", "nonstop flights"]) func isNoStop(_ t: String) { #expect(!Words.isStop(t)) }

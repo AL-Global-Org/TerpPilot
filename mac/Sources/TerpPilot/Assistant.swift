@@ -56,7 +56,7 @@ import TerpCore
     @ObservationIgnored private let key = Shortcut()
     @ObservationIgnored private var brains = Brains()
     @ObservationIgnored private var talk: [String] = []
-    @ObservationIgnored private var begun: (text: String, at: Date)?          // "Open", and then a pause
+    @ObservationIgnored private var beginning = Words.Beginning()
     @ObservationIgnored private var heard = ""
     @ObservationIgnored private var changedAt = Date()
     @ObservationIgnored private var tried = ""
@@ -241,13 +241,15 @@ import TerpCore
 
     /// `keep`: the numbers on the screen, for the next time the key is held down.
     func hangUp(keep: Bool = false) {
+        beginning.clear()
+        pilot.forgetOpenedApp()
         if open || opening { ears.close() }
         if !keep, job != nil { sheet += 1 }                 // what should be written after this job is not any more: nobody knows where the cursor is then
         round += 1; open = false; opening = false; dictating = false; muted = false; ears.muted = false; endAfter = false; settling = false; heard = ""; aiming = nil
         if !busy { phase = .asleep; put("") }
         pilot.stopRolling(); if !keep { pilot.dropChoice() }
     }
-    func mute() { muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(muted ? "Muted" : "Listening") }
+    func mute() { beginning.clear(); pilot.forgetOpenedApp(); muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(muted ? "Muted" : "Listening") }
 
     // MARK: hearing
 
@@ -309,26 +311,27 @@ import TerpCore
         let t = heard
         heard = ""; tried = ""; ears.cut(ears.place)
         guard !t.isEmpty else { return }
-        said(t)
+        said(t, spoken: true)
     }
 
     /// A finished short command does not have to wait for the pause after it.
     private func early(_ t: String) {
-        guard job == nil else { return }
+        guard job == nil, !beginning.waiting(), Words.stump(t) == nil else { return }
         if services.routine(for: t) != nil || Words.mode(t) != nil { return commit() }
         begin(t, quick: true)
     }
 
     /// From a button: always a new request. It never answers an open question, and is never written down as dictation.
-    func request(_ t: String) { guard phase != .holding else { return }; dictating = false; said(t) }
+    func request(_ t: String) { guard phase != .holding else { return }; beginning.clear(); dictating = false; said(t) }
 
     /// Something was said or typed.
-    func said(_ raw: String) {
+    func said(_ raw: String, spoken: Bool = false) {
         let t = Words.mend(raw)
         guard !Words.clean(t).isEmpty else { return }          // a breath is sometimes written down as "."
         guard prefs.ready else { return show("home") }
         lastWord = Date()
         if phase == .holding {
+            beginning.clear()
             guard let yes = Words.verdict(t, to: question) else { return put(line, "Please say yes or no") }
             if !yes, !Words.onlyAnswer(t), !Words.isStop(t) { instead = true; waiting = [Next(goal: t)] }        // "no, send it to Ada instead"
             return reply(yes)
@@ -339,6 +342,7 @@ import TerpCore
             return write(t)
         }
         if Words.isGoodbye(t) && open { voice.hush(); hangUp(); return }
+        if Words.mode(t) != nil { beginning.clear(); pilot.forgetOpenedApp() }
         switch Words.mode(t) {
         case .hush: quiet = true; return tell("Quiet mode is on", aloud: false)
         case .loud: quiet = false; return tell("I can talk again")
@@ -346,10 +350,12 @@ import TerpCore
         case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put("Dictating", "Say “done” to end"); return
         case nil: break
         }
-        if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: t)); sub = "Next: \(t.cut(44))"; return }
-        if let r = services.routine(for: t) { return run(r) }
-        let all = begun.flatMap { Date().timeIntervalSince($0.at) < 12 ? Words.whole($0.text, t) : nil } ?? t
-        begun = Words.stump(all) == nil ? nil : (all, Date())
+        guard let all = beginning.take(t, listening: spoken && open && !endAfter) else {
+            if !busy { put(t, "Listening…") }
+            return
+        }
+        if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: all)); sub = "Next: \(all.cut(44))"; return }
+        if let r = services.routine(for: all) { return run(r) }
         begin(all, quick: false)
     }
 
@@ -456,6 +462,8 @@ import TerpCore
     private func steps(of r: Routine) -> [Next] { runs += 1; return r.goals.map { Next(goal: $0, of: runs) } }
 
     func stop() {
+        beginning.clear()
+        pilot.forgetOpenedApp()
         waiting = []; instead = false; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
         halting = job != nil; voice.hush(); pilot.stopRolling(); pilot.halt(); pilot.dropChoice()
         if phase == .holding { reply(false) }

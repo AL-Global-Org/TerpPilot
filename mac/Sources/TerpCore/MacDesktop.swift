@@ -196,12 +196,28 @@ public final class MacDesktop: Desktop, @unchecked Sendable {
 
     public func quit(_ app: String) throws {
         guard only == nil, let a = found(app) else { throw Trouble("\(app) is not open") }
+        try quit(a)
+    }
+
+    /// Never look up a pronoun by a fuzzy display name. Another app may have
+    /// the same name, or another copy may have launched in the meantime.
+    public func quitOpened(_ target: Screen) throws {
+        guard only == nil, !target.bundle.isEmpty else { throw Trouble("I could not identify the app") }
+        let matches = NSRunningApplication.runningApplications(withBundleIdentifier: target.bundle)
+        guard matches.count == 1, let app = matches.first,
+              let now = current(), now.key == target.key, now.bundle == target.bundle,
+              (now as? AXScreen)?.pid == app.processIdentifier else { throw Trouble("the app in front changed") }
+        try quit(app)
+    }
+
+    private func quit(_ a: NSRunningApplication) throws {
+        try check()
         guard a.bundleIdentifier != "com.apple.finder" else { throw Trouble("the Finder stays open") }
         a.terminate()                                       // politely: an app with unsaved work still asks
         let end = Date().addingTimeInterval(3)
         while !a.isTerminated && Date() < end {
             try check(); Thread.sleep(forTimeInterval: 0.05) }
-        if !a.isTerminated { throw Trouble("\(a.localizedName ?? app) is still open. It may be asking about unsaved work") }
+        if !a.isTerminated { throw Trouble("\(a.localizedName ?? "The app") is still open. It may be asking about unsaved work") }
     }
 
     public func open(_ name: String) throws -> Screen {
