@@ -18,7 +18,8 @@
 <a href="#it-asks-first">Safety</a> ·
 <a href="#privacy">Privacy</a> ·
 <a href="#how-well-it-works">How well it works</a> ·
-<a href="docs/MANUAL.md">Manual</a>
+<a href="docs/MANUAL.md">Manual</a> ·
+<a href="docs/PROBLEMS.md">Problems</a>
 </p>
 
 TerpPilot, or Terp for short, is a voice assistant that uses the apps you already have open. Press **⌃⌥L** anywhere and say what you want. Terp finds the
@@ -97,7 +98,7 @@ open /Applications/TerpPilot.app
 The first start walks you through three things:
 
 1. **Accessibility**, so that Terp can read and press the buttons in your windows.
-2. **Microphone**, open only while you talk to it.
+2. **Microphone**, open only while you talk to it, unless you switch on "Hey Terp".
 3. **A brain.** Apple's model needs no account. You can change this at any time in Settings.
 
 Then press **⌃⌥L** and say "open Calculator".
@@ -126,6 +127,11 @@ Then press **⌃⌥L** and say "open Calculator".
 | "Volume 30" · "Pause" · "Dark mode on" | The Mac itself |
 | "Remind me in ten minutes to call mom" | Timers and reminders, while Terp is open |
 | "How do I export this?" | Shows you the menu, step by step |
+| "Every weekday at nine, open my calendar" · "Wake me at half past six" | Alarms and plans, while Terp is open |
+| "What does my day look like?" · "Add milk to my shopping list" · "Do I need an umbrella?" | Calendar, reminders, lists, weather |
+| "Make these small enough to send" · "Clean up my downloads" · "What does my lease say about pets?" | Files, pictures and documents |
+| "Mute me" · "Switch the sound to my headphones" · "Why is my Mac slow?" | Calls, sound and the Mac itself |
+| "Reject the cookies" · "Put this in the top left corner" · "Check this before I send it" | The window in front |
 | "Undo that" | Takes back what the last request wrote or moved. What was sent stays sent |
 
 ### With a brain
@@ -138,11 +144,15 @@ Then press **⌃⌥L** and say "open Calculator".
 | "Make this friendlier" | Rewrites the selected text |
 | "Tell me when it says Build Succeeded" | Watches the window, and tells you |
 | "How much space is left on my disk?" | Shows you the terminal command, and runs it only after your yes |
+| "As soon as it says Uploaded, open Twitch" | Waits, and then does it |
+| "Like every post about cats" | One after another, with one question for all if it needs a yes |
+| "Draw me a diagram of how a rocket gets to orbit" | Draws it in a window of its own |
+| "Have an agent compare these three laptops while I keep working" | Searches in the background, and tells you when it is ready |
 | "Play this game for me" | Looks at the game and makes one move after another, with your real mouse and keyboard. For turn-based games and puzzles |
 
 Make your own: **"When I say stream mode, open OBS, mute the sound and turn on dark mode."**
 
-If you stop after "Open…", Terp asks "Open what?" and does not guess. The [manual](docs/MANUAL.md#use-it) has the rest, with dictation, games and drawing.
+If you stop after "Open…", Terp asks "Open what?" and does not guess. The [manual](docs/MANUAL.md#use-it) has the rest, with dictation (hold ⌃⌥D), "Hey Terp", five more languages, games and drawing.
 
 ## Choose the brain
 
@@ -180,14 +190,14 @@ The rules are in the app's code. No model can change them, and no text on a page
 | What | Where it goes |
 |---|---|
 | Your voice | Becomes text on your Mac, whichever brain you choose |
-| Short commands | Nowhere |
+| Short commands | Nowhere, apart from the few that ask the internet: weather, updates, "is my internet working", opening a page |
 | Your request, recent talk, the text of the window in front, the titles of your other windows, your notes, routines and timers | To the brain you chose. With Apple's model, nowhere |
 | What a terminal command prints, after your yes | To the brain you chose |
 | Pictures of windows | Off until you switch them on. Then to a brain that can see pictures. If you allowed Screen Recording but left this off, Terp reads the words in a window that has no readable text, and only the words go to the brain |
 | History, notes, routines, timers | Plain files in `~/Library/Application Support/TerpPilot`, which only your user can read |
 | Keys | The Keychain |
 
-TerpPilot has no server, no account and no statistics.
+TerpPilot has no server, no account and no statistics. [Everything that is kept or leaves the Mac](docs/PRIVACY.md)
 
 **Never look at:** say "never look at Chase", "don't look at this site" or "this window is private". It goes by the app's name, the address and the title, so a page that shows none of these can't be recognised.
 "What's private?" reads you the list. [More in the manual](docs/MANUAL.md#never-look-at).
@@ -196,7 +206,7 @@ One thing to know: a model of your own, in your own network and without a key, g
 
 ## How well it works
 
-Measured on one Mac (M5 Ultra, macOS 27.2), in practice windows that the tests open themselves:
+**Most of the abilities in the tables above are new, were written without a Mac, and were checked only by unit tests on GitHub.** Nobody has used them on a real Mac yet; the manual has [a list to try](docs/MANUAL.md#to-try-on-a-real-mac). The version before was measured on one Mac (M5 Ultra, macOS 27.2), in practice windows that the tests open themselves:
 
 | | |
 |---|---|
@@ -213,10 +223,10 @@ Measured on one Mac (M5 Ultra, macOS 27.2), in practice windows that the tests o
 
 **Known limits**
 
-- English only.
+- Questions, settings and most phrases are in English. Everyday commands also work in German, Spanish, French, Portuguese and Italian.
 - Apps that draw everything themselves, such as many games, need pictures switched on and a brain that can see them.
 - The app is not notarized, so a copy you give to somebody else is blocked by Gatekeeper on their Mac.
-- Timers ring only while Terp is open.
+- Timers, alarms and plans work only while the Mac is awake and Terp is open.
 
 ## Work on it
 
@@ -240,7 +250,7 @@ None of these need permissions: they only touch windows of their own.
 ## Next to the Windows version
 
 This app was written anew in Swift. It takes over the ideas and the safety rules of [TerpPilot for Windows](../README.md), and shares no code with it, so a change to one does not touch the other.
-The Windows version does more, such as diagrams and background agents. [What is not in the Mac version yet](docs/MANUAL.md#not-in-the-mac-version-yet)
+The Windows version still does more, such as live voice through ChatGPT and learning a job by watching you. [What is not in the Mac version yet](docs/MANUAL.md#not-in-the-mac-version-yet)
 
 ## License
 
