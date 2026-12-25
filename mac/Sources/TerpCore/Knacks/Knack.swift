@@ -65,6 +65,7 @@ public enum Knacks {
     public static let all: [any Knack] = [
         AgendaKnack(),
         ListsKnack(),
+        WeatherKnack(),
     ]
 
     static let acts = all.reduce(into: Set<String>()) { $0.formUnion($1.acts) }
