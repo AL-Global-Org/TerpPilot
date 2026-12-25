@@ -44,15 +44,20 @@ struct Mark: View {
     /// At rest there is no clock at all: one that runs for nothing lays the whole window out again for every picture on the screen.
     var body: some View {
         Group {
-            if moves { TimelineView(.animation(minimumInterval: 1 / 40)) { t in bars(t.date.timeIntervalSinceReferenceDate, levels?.now ?? []) } } else { bars(0, levels?.now ?? []) }
+            if moves { TimelineView(.animation(minimumInterval: 1 / 24)) { t in bars(t.date.timeIntervalSinceReferenceDate, levels?.now ?? []) } } else { bars(0, levels?.now ?? []) }
         }
         .accessibilityHidden(true)
     }
 
     private func bars(_ time: Double, _ bands: [Float]) -> some View {
-        HStack(spacing: size * 0.095) {
-            ForEach(0..<5, id: \.self) { i in
-                Capsule().fill(tone).frame(width: size * 0.115, height: max(size * 0.15, size * 0.86 * height(i, time, bands)))
+        Canvas { ctx, canvasSize in
+            let barW = size * 0.115, gap = size * 0.095
+            let startX = (canvasSize.width - (barW * 5 + gap * 4)) / 2
+            let shading = GraphicsContext.Shading.color(tone)
+            for i in 0..<5 {
+                let h = max(size * 0.15, size * 0.86 * height(i, time, bands))
+                let rect = CGRect(x: startX + CGFloat(i) * (barW + gap), y: (canvasSize.height - h) / 2, width: barW, height: h)
+                ctx.fill(Path(roundedRect: rect, cornerRadius: barW / 2), with: shading)
             }
         }
         .frame(width: size, height: size)
