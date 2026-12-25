@@ -3,7 +3,7 @@ import SwiftUI
 import TerpCore
 
 @main enum Start {
-    static func main() { if CommandLine.arguments.contains("--let-go") { Grip.serve() } else { TerpPilotApp.main() } }          // see Grip
+    static func main() { if CommandLine.arguments.contains("--let-go") { Grip.serve() } else if CommandLine.arguments.contains("--doctor") { DoctorChecks.serve(CommandLine.arguments) } else { TerpPilotApp.main() } }          // see Grip
 }
 
 struct TerpPilotApp: App {
@@ -38,7 +38,7 @@ struct TerpPilotApp: App {
         Grip.helper = Bundle.main.executableURL.map { ($0, ["--let-go"]) }
         terp = Assistant()
         terp.show = { [weak self] in self?.open($0) }
-        terp.start()
+        terp.start(); DoctorChecks.ready(terp)
         bar = CapsulePanel(terp)
         Task.detached(priority: .utility) { await AntigravityBrain.tidy() }          // what was still open when it was quit
         let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

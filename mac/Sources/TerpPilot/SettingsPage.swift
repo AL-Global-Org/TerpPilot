@@ -52,6 +52,7 @@ struct SettingsPage: View {
             }
             Heading(text: "What Terp may do")
             Permissions(terp: terp, all: true)
+            DoctorView(terp: terp)
             Heading(text: "Never look at")
             Privates(terp: terp)
             Text("Terp asks before it sends, posts, deletes, buys or allows something, and before it types into a terminal. That is decided by its code, not by a model, and it can't be turned off.")
