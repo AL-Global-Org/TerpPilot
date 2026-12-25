@@ -70,7 +70,7 @@ public enum Gate {
         case "pc": step.string("act") ?? ""
         default: ""
         }
-        let hit = verbs.first { v in ([name] + seen).contains { says(plain($0), v) } }
+        let hit = verbs.first { v in ([name] + seen).contains { says($0, v) } }
         let enters = (step.act == "key" && Chord(step.string("keys") ?? "")?.key == "return" || step.act == "hold" && Fingers.keys(step.string("keys") ?? "")?.contains("return") == true) && verbs.contains { ["send", "post", "submit", "publish", "reply", "tweet"].contains($0) }
         return hit != nil || enters ? "the user said not to \(hit == "clos" ? "close" : hit ?? "send") it. Leave that out and end with done" : nil
     }
