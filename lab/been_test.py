@@ -50,6 +50,11 @@ for goal in SHUT: check(f"a tab was closed, and that is what he wanted: {goal}",
 for goal in ("close my account", "close the deal with Sam", "close this tab and delete the file"): check(f"a closed tab does not prove it: {goal}", not L.only_goes(goal))
 L.steps = []
 for goal in SHUT: check(f"no tab was closed: {goal}", not L.only_goes(goal))
+HOLE = ("https://en.wikipedia.org/wiki/Black_hole", "Black hole - Wikipedia"); GO_ON = "Go to Wikipedia and look up black holes"         # the article was open in a tab already, so nothing changed
+for goal, at, steps, want in ((GO_ON, HOLE, 1, True), ("open Wikipedia and show me the article about black holes", HOLE, 1, True), (GO_ON, ("https://en.wikipedia.org/wiki/Main_Page", "Wikipedia"), 1, False), ("Go to Wikipedia and look up white dwarfs", HOLE, 1, False), (GO_ON, HOLE, 2, False),
+                              ("Go to Wikipedia and edit black holes", HOLE, 1, False), ("Go to Wikipedia and look up black holes and delete my account", HOLE, 1, False), ("Go to Wikipedia and tell me about black holes", HOLE, 1, False), (GO_ON, ("https://en.wikipedia.org/search?q=black+holes", "Search - Wikipedia"), 1, False)):
+    L.steps, L.sound, L.window = [dict(do="click")] * steps, (1, 1, 1), NS(url=at[0], title=at[1]); check(f"{'open already, and that is it' if want else 'not proven by what was open'}: {goal} ({at[1]}, {steps} pressed)", L.there(goal) is want)
+L.steps, L.sound, L.window = [], (0, 0, 0), None
 
 
 # ---- "click the second video", and at that moment an advert slides in where it lies

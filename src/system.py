@@ -830,6 +830,40 @@ class Files:
             k.CancelIoEx(int(h), None)
 
 
+PROGRESS = c.WINFUNCTYPE(w.DWORD, *[c.c_longlong] * 4, w.DWORD, w.DWORD, w.HANDLE, w.HANDLE, P)
+pc.k.CopyFileExW.argtypes, pc.k.CopyFileExW.restype = [w.LPCWSTR, w.LPCWSTR, PROGRESS, P, P, w.DWORD], w.BOOL
+
+
+def poured(a, b, stopped):
+    """One file, copied by Windows: with its dates and with what hangs on it, such as the mark that it came from the internet. Never over one that is there. stopped is asked all the time."""
+    if stopped() or not pc.k.CopyFileExW(a, b, PROGRESS(lambda *_: bool(stopped())), None, None, 1):         # 1: only if there is none yet
+        why = 1235 if stopped() else c.get_last_error()
+        raise Trouble("stopped; the original is untouched") if why == 1235 else Trouble("there is not enough room for it there") if why in (39, 112) else c.WinError(why)
+    return b
+
+
+def round_and_round(top, to):
+    """For copying a folder: which links in it to leave out, because they lead back to a folder they lie in, or into the copy, and there would be no end."""
+    real = lambda p: os.path.normcase(os.path.realpath(p))
+    ways = {top: (real(top), frozenset((real(top), real(to))))}
+
+    def leave(folder, names):
+        (here, above), out = ways.pop(folder), []
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                kind = os.lstat(path).st_file_attributes
+            except OSError:
+                continue
+            at = real(path) if kind & 0x400 else os.path.join(here, os.path.normcase(name))          # only a link can lead anywhere else
+            if at in above:
+                out.append(name)
+            elif kind & 0x410:
+                ways[path] = at, above | {at}
+        return out
+    return leave
+
+
 def bin_folder(drive):
     """His part of the Recycle Bin on that drive."""
     import win32api
@@ -1995,12 +2029,18 @@ class System:
         self.save()
         return lost, why, count
 
-    def carry(self, a, b, move, did=None, new=None):
-        """Move, rename or copy one thing. What is already there is never replaced without a yes, and then it goes to the Recycle Bin."""
+    def carry(self, a, b, move, did=None, new=None, stopped=None):
+        """Move, rename or copy one thing. What is already there is never replaced without a yes, and then it goes to the Recycle Bin. stopped: has he called it off, for who has a stop of its own."""
+        bring = lambda x, y: poured(x, y, stopped or (lambda: self.halt))
         real, ours = lambda p: os.path.normcase(os.path.realpath(p)), False
         same = os.path.normcase(a) == os.path.normcase(b) or os.path.exists(b) and real(a) == real(b)       # the second: one of them is said through a short name or a linked folder
         if same and not move:                   # it lies there already: the copy gets a name of its own beside it
             b, same = tidy.free(b, folder=os.path.isdir(a)), False
+        within = lambda x, y: real(x).startswith(real(y).rstrip(os.sep) + os.sep)
+        if os.path.isdir(a) and within(b, a):   # the copy would find itself and never end
+            raise Trouble(f"{os.path.basename(b)} would end up inside {os.path.basename(a)} itself")
+        if os.path.exists(b) and not same and within(a, b):       # Harbor in Harbor: the old one takes along what was to come in its place
+            raise Trouble(f"{os.path.basename(a)} is inside the {os.path.basename(b)} that it would replace, so I left both as they are")
         if os.path.exists(b) and not same:
             bin_takes([b])
             if not self.host.approve(f"Replace {os.path.basename(b)} in {os.path.basename(os.path.dirname(b))}", "The old one goes to the Recycle Bin"):
@@ -2015,20 +2055,17 @@ class System:
         try:
             if move and not far:
                 os.rename(a, b)
-            elif os.path.isdir(a):
-                ours = not os.path.lexists(b)
-                shutil.copytree(a, b)
             else:
-                with open(a, "rb") as x, open(b, "xb") as y:
-                    ours = True
-                    while piece := x.read(1 << 23):
-                        if self.halt:
-                            raise Trouble("stopped; the original is untouched")
-                        y.write(piece)
-                shutil.copystat(a, b)
+                ours = not os.path.lexists(b)
+                shutil.copytree(a, b, ignore=round_and_round(a, b), copy_function=bring) if os.path.isdir(a) else bring(a, b)
         except (OSError, Trouble) as e:
             if ours and not isinstance(e, FileExistsError):         # only the half copy that was begun here goes away again, never what was there before
                 shutil.rmtree(b, True) if os.path.isdir(b) else os.path.exists(b) and os.remove(b)
+            if isinstance(e, shutil.Error):     # a folder: all that did not work, with both names and why
+                bad = [os.path.basename(x[0]) for x in e.args[0]]
+                raise Trouble(f"{bad[0]} could not be copied" + f", and {len(bad) - 1} more" * (len(bad) > 1) + ", so I took the half copy away again")
+            if isinstance(e, FileExistsError):
+                raise Trouble(f"{os.path.basename(b)} already exists there by now, so I left both as they are")
             raise e if isinstance(e, Trouble) else Trouble("another program has that file open" if getattr(e, "winerror", 0) == 32 else f"Windows said no: {e.strerror or e}")
         if not os.path.exists(b) or os.path.isfile(b) and os.path.getsize(b) != size_ or move and not far and not same and os.path.exists(a):
             raise Trouble("it did not arrive as it should")

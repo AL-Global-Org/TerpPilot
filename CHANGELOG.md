@@ -2,6 +2,35 @@
 
 Every release, the newest first. To get it, close TerpPilot and run `update.cmd`: your settings and history stay. `.venv\Scripts\python src\doctor.py --report` says which one you have.
 
+## 0.4.17
+
+Presses in small tools made with Python no longer get lost, a form is never sent with the choice of the row before, two videos no longer play at once, and TerpPilot sees when what you asked for was open already.
+
+### Fixed
+
+- **Several buttons in a row in small tools made with Tk,** Python's own windows. A quarter of a second after a press, such a program looks where the mouse really is, finds it somewhere else and forgets a press that is just going on. TerpPilot often presses the next button at just that moment, so it could stop half way with "nothing in the picture changed". Now it lets that moment pass, and wakes the program up before it presses.
+- **Two videos at once.** If the video you asked for was open in another tab already, TerpPilot went there and played it, and the one you came from went on playing behind it. Now that one is paused in its own tab as soon as the new one is seen to play. If you only go to another tab, your video goes on as before.
+- **"I'll do the first one, you do the rest" with a list to choose from.** Some forms empty their boxes after each entry and keep what was chosen. A row that had nothing for that field was sent with the choice of the row before. Now it is left out, and the card names it. If you left the list at what the form begins with, or chose that, such a row gets it too, and the card shows it.
+- **Sliders that a website has made itself.** Many sites draw their own slider with a square handle. At a scaling of 125 such a handle can be one point higher than wide, and TerpPilot took the slider for an upright one, pulled the handle up and down, and said "the slider stands at 12 percent, not 40". Now it asks the page which way the slider goes. Upright ones work too, and one that stands at its end comes back from there.
+- **A menu entry is found by its name also when its shortcut is part of it,** as in "Rename (F2)" or "Pin Ctrl+Shift+P". Many programs that are made of a web page write it like that. Before, it was told that there is no such entry and had to try again.
+- **"Go to Wikipedia and look up black holes" when that article is open already.** Nothing was left to press, so TerpPilot ended with "The window does not show it, though". Now it looks whether the address or the title says what you asked for.
+- **"Remember that my favorite restaurant is closed on Mondays"** took the place of which one it is. How something is just now is a fact of its own now.
+- **Copying a folder into one of its own folders** copied the copy as well, on and on. Now TerpPilot says that it would end up inside itself, and does nothing. And a folder "Harbor" that lies in another "Harbor" can no longer replace the one it lies in.
+- **"Stop" while a whole folder is being copied** ends it at once, and the half copy goes away again. Before, only single files listened for it. If one file in the folder cannot be copied, you hear which one, not a long technical list. A link in the folder that leads back into it is left out.
+- **What hangs on a file is copied with it,** such as Windows' mark that it came from the internet. TerpPilot copied only what is in the file, so a copy of a downloaded program opened without the usual warning. What comes out of a downloaded zip gets that mark now as well.
+- **Headings you wrote yourself in `memory.md`** went away together with the last note. They stay now. "Forget everything you know about me" takes them along, after a yes, and "undo that" brings back all of it, also what was learned from how you ask.
+- "Forget the last ten minutes" while another program holds one of your lists: saying it again now does the rest. Before, that list was no longer known to have anything new in it.
+- "Oh là, stop !" stops in French, as "Oh non, stop !" did.
+- `doctor.py` ended with an error if the address of a proxy had no number for its port. Now it says what is wrong with it, without showing a password in it.
+
+### Known gaps
+
+- Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
+
+### Thanks
+
+- [giBiLatoR](https://github.com/giBiLatoR) for the repairs of the sliders and of the menu names, each with its tests.
+
 ## 0.4.16
 
 On screens where Windows shows everything at its normal size, clicks in windows that paint their own words could land beside the word. That is repaired, and small letters there are read much better. Names far down in lists that load more are found, and three times as fast. And ordinary requests that TerpPilot refused now work: things to do at 10 or on Monday morning, showing it how something is done, and, in five more languages, remembering what you tell it.
@@ -454,7 +483,7 @@ Two things that went wrong in real use: a search that looked for the wrong words
 
 ### Fixed
 
-- **"Search rainy piano in the search bar and pick a song" searches for rainy piano.** The second "search", in "search bar", was taken for a new start, so it searched for "bar and pick a song". "Pick", "choose" and "select" now begin a second step like "play" and "open", and an "um" is no longer searched for. What you type in quotation marks is searched for word for word.
+- **"Search rainy piano in the search bar and select a song" searches for rainy piano.** The second "search", in "search bar", was taken for a new start, so it searched for "bar and select a song". "Pick", "choose" and "select" now begin a second step like "play" and "open", and an "um" is no longer searched for. What you type in quotation marks is searched for word for word.
 - **"Pause the video" works when Windows' media controls do not answer.** They stop on some PCs, and then nothing could be paused. Now the button of the video in front is pressed, and seen to have worked. With another window in front, it looks for the video that plays. "Play" works the same way, and going to the next video on YouTube does too.
 - **"Play" goes on with what "pause" stopped.** When the music was paused while a video stood still in front, the music goes on, and "next song" is the music's.
 

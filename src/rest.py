@@ -280,6 +280,7 @@ class Look(teach.Watch):
     rows = True
 
     def __init__(self, host, keys):
+        self.outset = {}                        # what each list of a form showed when he had not touched it yet: that very one, on that very page
         self.books, self.forms = {}, {}
         super().__init__(host, keys)
 
@@ -299,6 +300,12 @@ class Look(teach.Watch):
         spot = hwnd, tab_of(sight)
         if any(r["role"] in bulk.FIELDS for r in sight.body):
             self.forms[spot] = sight.body
+            count = {}
+            for r in sight.body:
+                if r["role"] == "ComboBox":
+                    name = flat(r["label"])[:99]
+                    count[name] = count.get(name, -1) + 1
+                    self.outset.setdefault((spot, teach.address(sight.url), name, r["hint"], count[name]), flat(r.get("value")))
         at = (*spot, teach.address(sight.url))
         old, begun = self.books.get(at), any(d["do"] == "set" for d in self.steps)
         if old and time.time() - old["at"] < 3:
@@ -713,20 +720,26 @@ class Rest:
             raise Trouble("the form is not there any more, and I did not see what opens it. Open it and say it again")
         typed = [(r, f.said) for r, f in zip(there, fields) if r and f.said and f.d["role"] == "Edit"]
         stays = not first and bool(typed) and all(flat(filler.held(r)) == said for r, said in typed)
+        kept = {n for n, f in enumerate(fields) if f.way and f.d["role"] in CHOSEN and f.said and (r := filler.now(dict(role=f.d["role"], d=f.d, want=f.said), rows)) and filler.holds(r, f.said)}        # it empties its boxes, and what he chose stays chosen
         if stays and self.warned != len(steps):
             self.warned = len(steps)        # typing over it could change the one he just saved. If he says it again and pressed nothing, that form is like that
             raise Trouble("the form still shows the one you saved. If a button starts a new one, press it. Then say it again")
         notes += ["The form does not empty itself, so I type over what is in it"] * stays
+        began, idle = getattr(watch, "outset", {}), {}        # idle: what a row gets that has nothing for this choice. He chose what the form begins with, or left it, so nobody can see whether a choice stays: that one, chosen anew
+        for n, f in enumerate(fields):
+            if f.way and f.d["role"] in CHOSEN and there[n] and not stays and (not f.said or n in kept and f.said == began.get((spot, teach.address(f.d.get("url") or ""), flat(f.d["name"])[:99], f.d["auto"], f.d["nth"]))):
+                idle[n] = f.said or flat(filler.held(there[n]))
         over = f"Not in this list: the {len(above)} above it" if len(above) > 1 else "Not in this list: the one above it"
         plan = Plan(spot=spot, site=site, fields=fields, first=first, then=then, open=opened, stays=stays, items=[], above=[], out=0, at=time.time(), over=over)
-        taken = lambda row: [f.way.make(row) or "" for f in fields if f.way and f.d["role"] != "CheckBox"]
+        taken = lambda row: [(f.way.make(row) or "") if f.way.make(row) != "" else idle.get(n, "") for n, f in enumerate(fields) if f.way and f.d["role"] != "CheckBox"]        # as it would be sent
         in_it = self.already(shelf, spot, book, [taken(book.rows[n]) for n in at], list(map(taken, above + rest)))
         out, doubt = [], []
         for n, row in enumerate(above + rest):
             cells = [f.way.make(row) if f.way else f.said for f in fields]
-            why = self.unfit(row, fields, cells, stays) or in_it(taken(row)) and "is in the form's own list already"
+            why = self.unfit(row, fields, cells, range(len(fields)) if stays else kept - set(idle)) or in_it(taken(row)) and "is in the form's own list already"
             if not any(x for f, x in zip(fields, cells) if f.way):
                 continue
+            cells = [x or idle.get(n) or x for n, x in enumerate(cells)]
             if why:
                 out += [f"{short(next(filter(None, row)), 30)} {why}"] * (n >= len(above))
                 continue
@@ -740,12 +753,12 @@ class Rest:
         return plan
 
     @staticmethod
-    def unfit(row, fields, cells, stays):
-        """Why this row cannot go in the way his did, or nothing."""
-        for f, x in zip(fields, cells):
+    def unfit(row, fields, cells, kept):
+        """Why this row cannot go in the way his did, or nothing. kept: the fields that still show the row before, by their number."""
+        for n, (f, x) in enumerate(zip(fields, cells)):
             if x is None:
                 return f"({quoted(', '.join(row[c] for c in f.way.cols))} does not fit {f.name})"
-            if not x and f.way and f.d["role"] in CHOSEN and stays:
+            if not x and f.way and f.d["role"] in CHOSEN and n in kept:
                 return f"(nothing for {f.name})"
         if TOTAL.match(next(filter(None, row), "")) and any(not x and f.way and f.used for f, x in zip(fields, cells)):
             return "is no row of its own"
