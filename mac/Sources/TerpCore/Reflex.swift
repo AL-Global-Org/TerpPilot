@@ -21,6 +21,7 @@ public enum Reflex: Equatable {
     case unmark
     case choose([Row])                      // several have that name
     case numbers
+    case grid
     case seek(String, Bool)                 // the words, and upwards?
     case onward
     case arrange([Reflexes.Spot])
@@ -89,7 +90,7 @@ public enum Reflexes {
         (#"(?:take (?:a )?)?screen ?shot(?: (?:this|that|it))?"#, pc("screenshot")), (#"lock (?:the |my )?(?:screen|mac|computer)"#, pc("lock")),
         (#"(?:erase|clear|delete|remove|scratch)(?: all)?(?: of)? (?:the text|that text|what (?:you|i)(?: just)? (?:wrote|typed|said))"#, .erase),
         (#"undo(?: (?:it|that|this|everything|all of (?:it|that)))?(?: again)?|take (?:it|that) back|put (?:it|them|that|everything) back(?: (?:the way|how) (?:it was|they were))?"#, .step(["do": "undo"])),
-        (#"(?:clear|remove|erase|get rid of|hide) (?:the )?(?:marks?|circles?|drawings?|arrows?|numbers|hints|labels)|clear (?:it|that|the screen)"#, .unmark),
+        (#"(?:clear|remove|erase|get rid of|hide) (?:the )?(?:marks?|circles?|drawings?|arrows?|numbers|hints|labels)|clear (?:it|that|the screen)|"# + ungrid, .unmark),
     ].map { (Rule($0.0), $0.1) }
 
     private static func pc(_ act: String) -> Reflex { .step(["do": "pc", "act": act]) }
@@ -365,6 +366,8 @@ public enum Reflexes {
         if said.isEmpty { return nil }
         if let url = spelled(text) { return .go(url, String(url.dropFirst(8).dropLast())) }
         if numbering.full(said) != nil { return screen == nil ? nil : .numbers }
+        if gridding.full(said) != nil { return screen == nil ? nil : .grid }
+        if ["grid", "the grid"].contains(said), screen != nil, named("grid", look()) == nil, screen.flatMap({ menuMatch("grid", $0) }) == nil { return .grid }          // many apps have a button of that name
         if enough2.full(said) != nil { return .unwatch }
         if let k = Knacks.asked(text) { return .step(k) }
         if aloud.full(said) != nil { return screen?.selection == nil ? nil : .aloud }

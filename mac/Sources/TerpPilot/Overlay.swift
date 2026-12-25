@@ -63,8 +63,17 @@ import TerpCore
         counting?.cancel()
         if all.isEmpty { tidy() } else { counting = Task { try? await Task.sleep(for: .seconds(Pilot.lasts(all.count))); if !Task.isCancelled { numbers([]) } } }
     }
+    /// The squares over a window. The numbers are what one says to go in.
+    private(set) var cells: [CGRect] = []
+    func grid(_ all: [CGRect]) {
+        if !all.isEmpty { ready() }
+        withAnimation(.easeOut(duration: 0.15)) { cells = all }
+        gridding?.cancel()
+        if all.isEmpty { tidy() } else { gridding = Task { try? await Task.sleep(for: .seconds(Pilot.lasts(80))); if !Task.isCancelled { grid([]) } } }
+    }
+    @ObservationIgnored private var gridding: Task<Void, Never>?
     @ObservationIgnored private var counting: Task<Void, Never>?
-    func clear() { withAnimation(.easeOut(duration: 0.25)) { rings = []; touch = nil; at = nil; badges = [] }; tidy() }
+    func clear() { withAnimation(.easeOut(duration: 0.25)) { rings = []; touch = nil; at = nil; badges = []; cells = [] }; tidy() }
     /// Only the circles.
     func unmark() { withAnimation(.easeOut(duration: 0.2)) { rings = [] }; tidy() }
     func rest(_ after: Double = 0.9) {
@@ -77,7 +86,7 @@ import TerpCore
             tidy()
         }
     }
-    private func tidy() { Task { try? await Task.sleep(for: .seconds(0.6)); if at == nil, touch == nil, rings.isEmpty, badges.isEmpty { panels.forEach { $0.close() }; panels = []; screens = "" } } }     // as large as the screens, so not kept
+    private func tidy() { Task { try? await Task.sleep(for: .seconds(0.6)); if at == nil, touch == nil, rings.isEmpty, badges.isEmpty, cells.isEmpty { panels.forEach { $0.close() }; panels = []; screens = "" } } }     // as large as the screens, so not kept
 }
 
 struct Glass: View {
@@ -95,6 +104,7 @@ struct Glass: View {
                     .transition(still ? .opacity : .scale(scale: 1.12).combined(with: .opacity)).id(t.id)
             }
             ForEach(overlay.rings) { RingView(ring: $0, origin: origin).transition(.opacity) }
+            if !overlay.cells.isEmpty { Squares(cells: overlay.cells, origin: origin).transition(.opacity) }
             // Only on the display where the control is, not at the edge of the other one.
             ForEach(overlay.badges.filter { shows($0.rect) }) { b in
                 let x: CGFloat = max(14, b.rect.minX - origin.x), top: CGFloat = b.rect.height > 44 ? b.rect.minY + 10 : b.rect.midY
@@ -111,6 +121,37 @@ struct Glass: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
     private func shows(_ r: CGRect) -> Bool { CGRect(origin: origin, size: size).contains(CGPoint(x: r.midX, y: r.midY)) }
+}
+
+/// Thin lines, dark beside light, so that they are seen on anything. The last square has only its middle marked, where the press goes.
+private struct Squares: View {
+    var cells: [CGRect], origin: CGPoint
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Lines(cells: cells, origin: origin).stroke(Look.solid.opacity(0.7), lineWidth: 3)
+            Lines(cells: cells, origin: origin).stroke(Look.lime, lineWidth: 1)
+            ForEach(Array(cells.enumerated()), id: \.offset) { i, r in
+                let x: CGFloat = r.midX - origin.x, y: CGFloat = r.midY - origin.y
+                if cells.count > 1 { digit(i + 1, r).position(x: x, y: y) }
+                else { Circle().fill(Look.lime).stroke(Look.solid, lineWidth: 1).frame(width: 5, height: 5).position(x: x, y: y) }
+            }
+        }
+    }
+    private func digit(_ n: Int, _ r: CGRect) -> some View {
+        let size: CGFloat = min(17, 0.7 * min(r.width, r.height)), roomy: Bool = min(r.width, r.height) > 34
+        return Text("\(n)").font(.system(size: size, weight: .bold).monospacedDigit()).foregroundStyle(roomy ? Look.onLime : Look.lime)
+            .padding(.horizontal, roomy ? 7 : 0).padding(.vertical, roomy ? 2 : 0)
+            .background(roomy ? Look.lime.opacity(0.85) : Color.clear, in: .rect(cornerRadius: 7))
+            .shadow(color: .black.opacity(roomy ? 0.3 : 0.9), radius: roomy ? 3 : 1).fixedSize()
+    }
+}
+private struct Lines: Shape {
+    var cells: [CGRect], origin: CGPoint
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        for c in cells { p.addRect(c.offsetBy(dx: -origin.x, dy: -origin.y)) }
+        return p
+    }
 }
 
 private struct Number: View {

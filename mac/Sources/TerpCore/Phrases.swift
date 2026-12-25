@@ -120,7 +120,7 @@ extension Reflexes {
     static let aloud = Rule(#"read (?:this|it|that|the (?:selection|selected text|marked text)|what i(?:'ve| have)? (?:selected|marked))(?: (?:to me|out loud|aloud|out|for me))*"#)
 
     /// Is this one of the phrases above, and finished? Most of them may go on after a breath: "read this ... and explain it", "tell me when it says build ... succeeded".
-    static func longer(_ said: String) -> Bool { numbering.full(said) != nil || enough2.full(said) != nil }
+    static func longer(_ said: String) -> Bool { numbering.full(said) != nil || gridding.full(said) != nil || enough2.full(said) != nil }
     private static let later = Rule("^(?:please )?(?:and )?" + tell)
     static func isLater(_ text: String) -> Bool { later.has(Words.joined(text)) || later.has(plain(text)) }
 }
