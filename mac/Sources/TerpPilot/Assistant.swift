@@ -155,6 +155,7 @@ import TerpCore
         let away: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.waker.close(); if self.job != nil || self.speaking || self.dictating { self.stop() }; self.hangUp() } }
         // The numbers belong to the window they were made for.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let p = self?.pilot { Task.detached { p.lookAgain() } } } }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.permits.look(); self?.listenForEscape() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] n in MainActor.assumeIsolated { self?.dozing = true }; away(n) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.dozing = false } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main, using: away)
