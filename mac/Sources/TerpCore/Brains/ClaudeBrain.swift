@@ -3,14 +3,15 @@ import Foundation
 /// The official `claude` program, as the user signed it in. One long-lived process per conversation, all tools removed.
 public final class ClaudeBrain: Brain, @unchecked Sendable {
     public let name: String, room = 48_000, sees = true
-    private let rules: String, tools: String
+    private let rules: String, tools: String, once: Bool
     private let lock = NSRecursiveLock()            // getting ready and the first question may come at the same moment, and need the same one
     private var p: Program?, spare: Program?, told = 0
     /// It uses the plan it is signed in with, never a key that is billed, and nothing of a Claude Code that Terp may have been started from.
     static func drop(_ names: some Sequence<String>) -> [String] { names.filter { ($0.hasPrefix("CLAUDE") || $0.hasPrefix("ANTHROPIC")) && !["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"].contains($0) } }
     private static var drop: [String] { drop(ProcessInfo.processInfo.environment.keys) }
 
-    public init(model: String, rules: String, web: Bool = false) { name = model; self.rules = rules; tools = web ? "WebSearch" : "" }
+    /// `once`: there will be no second conversation, so none is kept ready.
+    public init(model: String, rules: String, web: Bool = false, once: Bool = false) { name = model; self.rules = rules; tools = web ? "WebSearch" : ""; self.once = once }
     public static let login = Login(find: { Program.claude() }, check: ["auth", "status"], start: ["auth", "login"], drop: { drop })
     public static var installed: Bool { login.installed }
 
@@ -36,7 +37,7 @@ public final class ClaudeBrain: Brain, @unchecked Sendable {
         let p = try lock.withLock { () -> Program in
             let p = try start()
             told += text.count
-            if spare?.running != true { spare = try? make() }
+            if !once, spare?.running != true { spare = try? make() }
             return p
         }
         var content: [[String: Any]] = [["type": "text", "text": text]]
