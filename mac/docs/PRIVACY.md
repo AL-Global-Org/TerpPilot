@@ -1,6 +1,6 @@
 # Privacy
 
-TerpPilot for Mac has no server, no account and no statistics. Its makers get nothing. What leaves your Mac goes to the brain **you** chose, or somewhere you asked for.
+TerpPilot for Mac has no account and no statistics. Its makers get nothing. You choose whether to use a speech server, a model on another computer or other services.
 
 Ask it any time: **"What leaves this Mac?"** and **"What do you have on me?"**
 
@@ -8,7 +8,7 @@ Ask it any time: **"What leaves this Mac?"** and **"What do you have on me?"**
 
 | What | When | To |
 |---|---|---|
-| Your voice | never. Apple's speech recognition turns it into text on the Mac | nobody |
+| Your voice | Apple transcribes it on your Mac by default. If you turn on a speech server, it receives speech during calls. Listening for “Hey Terp” always runs on this Mac. | the speech server you chose, if enabled |
 | What you ask, the last eight lines of the talk, the text of the window in front, the titles of your other windows, what you had it remember, timers, alarms, and the names of your routines, lists, snippets and layouts | with every request that is more than a short command | the brain you chose |
 | What a step found: the clipboard, a passage of a document, your calendar, words in a picture, what a command printed | only when that brain asked for the step, to answer you | the brain you chose |
 | Pictures of windows | when a request needs one, and only if you switched them on | the brain you chose, if it can see |

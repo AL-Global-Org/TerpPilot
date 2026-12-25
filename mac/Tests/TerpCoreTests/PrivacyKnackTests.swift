@@ -123,6 +123,17 @@ private final class PrivacyDesk: Services {
         #expect(told("server", "http://10.0.0.5:8000/v1").contains("10.0.0.5")); #expect(told("claude").contains("Anthropic")); #expect(told("chatgpt").contains("OpenAI")); #expect(told("antigravity").contains("Google"))
         #expect(told("claude").contains("pictures")); #expect(!told("antigravity").contains("pictures of windows"))
     }
+
+    @Test func aLocalBrainCanStillUseRemoteSpeech() throws {
+        let data = Data(#"{"brain":"apple","pictures":false,"serverAddress":"","speechServer":{"enabled":true,"address":"https://voice.example/private/v1"}}"#.utf8)
+        var prefs = try JSONDecoder().decode(PrivacyKnack.Setup.self, from: data)
+        let said = PrivacyKnack.leaves(prefs)
+        #expect(said.contains("voice.example"))
+        #expect(!said.contains("private/v1"))
+        #expect(said.contains("even for short commands"))
+        prefs.speechServer?.enabled = false
+        #expect(!PrivacyKnack.leaves(prefs).contains("voice.example"))
+    }
 }
 
 @Suite struct PrivacyHelpers {

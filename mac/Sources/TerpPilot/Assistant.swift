@@ -133,8 +133,16 @@ import TerpCore
         pilot.emit = { [weak self] e in DispatchQueue.main.async { MainActor.assumeIsolated { self?.on(e) } } }          // in this order, and all of them before the job counts as over
         pilot.approve = { [weak self] what in await self?.ask(what) ?? false }
         pilot.room = { [weak self] w in await MainActor.run { self.map { $0.watches.count < 12 || $0.watches.contains { $0.same(as: w) } } ?? false } }
-        ears.heard = { [weak self] t, age in Task { @MainActor in if age == self?.ears.age { self?.hear(t) } } }
+        ears.heard = { [weak self] t, age in Task { @MainActor in if age == self?.ears.age { self?.hear(t, age: age) } } }
         ears.broke = { [weak self] why in Task { @MainActor in self?.hangUp(); self?.tell(why, bad: true) } }
+        ears.onServerNotice = { [weak self] note, age in
+            Task { @MainActor in
+                guard let self, self.ears.age == age else { return }
+                if self.heardAge != age { self.heard = ""; self.tried = "" }
+                self.put(note)
+            }
+        }
+        applySpeechServer()
         voice.changed = { [weak self] on in self?.sounding(on) }
         waker.changed = { [weak self] on in self?.awaits = on }
         waker.news = { [weak self] e in self?.wake(e) }
@@ -198,12 +206,23 @@ import TerpCore
         if prefs.brain != old.brain || prefs.serverAddress != old.serverAddress { talk = [] }
         if old.speaks && !prefs.speaks { voice.hush() }          // also in the middle of a sentence
         if prefs.shortcut != old.shortcut { shortcutTaken = !key.use(prefs.shortcut) }
+        if prefs.speechServer != old.speechServer { applySpeechServer() }
         overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded; DiagramWindow.shared.recorded = prefs.recorded
         brains.use(prefs)
         if prefs.outside != old.outside { openGate() }
         if prefs.language != old.language { hangUp(); speakIn(prefs.language) }          // the ears open again in the new one
     }
     private func speakIn(_ t: Tongue) { ears.tongue = t; waker.tongue = t; pilot.tongue = t; Task.detached(priority: .utility) { t.warm() } }
+    @ObservationIgnored private var heardAge = 0
+    func applySpeechServer() {
+        let config = prefs.speechServer
+        let key = config.enabled ? Keychain.get(Keychain.speechServer(config.address)) : ""
+        if ears.configureSpeechServer(config, key: key) {
+            beginning.clear(); pilot.forgetOpenedApp()
+            heard = ""; tried = ""
+            put("Using Apple for the rest of this call. Please repeat any unfinished request.")
+        }
+    }
     private func refresh() {
         alarms = services.alarms; notes = services.notes; routines = services.routines
         guard privates != services.closed.all else { return }
@@ -229,12 +248,14 @@ import TerpCore
         Task {
             // The microphone may still be opening, and the last word may still be on its way.
             while self.opening && mine == self.round { try? await Task.sleep(for: .milliseconds(50)) }
+            guard mine == self.round, self.open else { return }
+            await self.ears.flush()
             try? await Task.sleep(for: .milliseconds(380)); guard mine == self.round, self.open else { return }
             for _ in 0..<20 where Date().timeIntervalSince(self.changedAt) < 0.25 { try? await Task.sleep(for: .milliseconds(40)) }
             while self.trying { try? await Task.sleep(for: .milliseconds(40)) }
             guard mine == self.round, self.open else { return }
             self.settling = false
-            if !self.heard.isEmpty, !self.speaking { self.commit() }          // also while something runs: then it waits its turn. An answer that is spoken would wipe it away
+            if !self.heard.isEmpty, !self.speaking, self.heardAge == self.ears.age { self.commit() }          // also while something runs: then it waits its turn. An answer that is spoken would wipe it away
             self.finishPush()          // the numbers and the ring on the screen stay
         }
     }
@@ -323,7 +344,7 @@ import TerpCore
     // MARK: hearing
 
     @ObservationIgnored private var overheard = ""
-    private func hear(_ text: String) {
+    private func hear(_ text: String, age: Int? = nil) {
         guard open, !muted else { return }
         if speaking || Date() < deaf {              // it may be hearing itself. Only "stop" gets through
             overheard = text
@@ -332,7 +353,9 @@ import TerpCore
             } else if tongue.isStop(text) { ears.cut(); stop() }
             return
         }
-        guard text != heard else { return }
+        let current = age ?? ears.age
+        guard text != heard || current != heardAge else { return }
+        heardAge = current
         if dictating, heard.isEmpty { aiming = job == nil || unasked ? Task.detached { [desktop] in desktop.current()?.key } : nil }
         if heard.isEmpty { readAhead() }
         heard = text; changedAt = Date(); lastWord = Date()
@@ -366,7 +389,7 @@ import TerpCore
         if turn != nil, job == nil, !busy, !speaking { next() }
         if phase == .holding, Date().timeIntervalSince(askedAt) > 180 { reply(false) }          // an old question is not answered by accident
         if !busy, !speaking, !locked, !talking, !late.isEmpty { let l = late.joined(separator: ". "); late = []; put(l); speak(l) }
-        if !heard.isEmpty, open, !speaking {
+        if !heard.isEmpty, open, !speaking, !ears.transcribing, heardAge == ears.age {
             let still = Date().timeIntervalSince(changedAt)
             // A no counts at once. After a yes there may still come a "wait".
             if phase == .holding { let v = Slips.hangs(heard) ? nil : tongue.verdict(heard, to: wants); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }

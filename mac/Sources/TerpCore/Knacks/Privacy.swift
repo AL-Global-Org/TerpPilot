@@ -127,13 +127,21 @@ struct PrivacyKnack: Knack {
     }
 
     /// What of the settings says where things go. The rest of that file is not looked at.
-    struct Setup: Codable { var brain = "apple", serverAddress = "", pictures = false }
+    struct Setup: Codable {
+        var brain = "apple", serverAddress = "", pictures = false
+        var speechServer: SpeechServerConfig? = nil
+    }
     static func leaves(_ s: Setup) -> String {
         let to = ["chatgpt": "OpenAI", "claude": "Anthropic", "anthropic": "Anthropic", "antigravity": "Google"][s.brain]
         let host = URL(string: s.serverAddress)?.host ?? "", here = ["127.0.0.1", "localhost", "::1"].contains(host)
+        let speech: String
+        if let server = s.speechServer, server.enabled {
+            let name = URL(string: server.address)?.host.map { " at \($0)" } ?? ""
+            speech = "You chose a speech server\(name). It can receive your voice during calls, even for short commands. Listening for Hey Terp stays on this Mac. "
+        } else { speech = "Apple turns your voice into text on this Mac. " }
         let brain: String
-        if s.brain == "apple" || s.brain == "server" && here { brain = "The model you chose runs on this Mac, so your requests and what is in your windows stay here." }
-        else { brain = "Your voice and short commands stay here. Anything longer goes to \(to ?? (host.isEmpty ? "the server you chose" : "your server, \(host)")): what you ask, the text of the window in front, the titles of the others, and your notes and timers\(s.pictures && s.brain != "antigravity" ? ", and pictures of windows when they are needed" : "")." }
-        return brain + " Only when you ask for it, a town goes to Open-Meteo for the weather, programs are looked up with Homebrew and GitHub, and a helper you give to Claude, ChatGPT or Gemini sends its question there. My makers get nothing."
+        if s.brain == "apple" || s.brain == "server" && here { brain = "The model you chose runs on this Mac, so the text it reads and what is in your windows stay here." }
+        else { brain = "For longer requests I send what you ask, the text of the window in front, the titles of the others, and your notes and timers\(s.pictures && s.brain != "antigravity" ? ", and pictures of windows when they are needed" : "") to \(to ?? (host.isEmpty ? "the server you chose" : "your server, \(host)"))." }
+        return speech + brain + " Only when you ask for it, a town goes to Open-Meteo for the weather, programs are looked up with Homebrew and GitHub, and a helper you give to Claude, ChatGPT or Gemini sends its question there. My makers get nothing."
     }
 }

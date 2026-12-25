@@ -62,6 +62,8 @@ struct SettingsPage: View {
                     }
                 }
             }
+            Heading(text: "Hearing")
+            SpeechServerSettings(terp: terp)
             Heading(text: "On screen")
             Block {
                 Line(title: "Show what Terp presses", about: "A pointer of its own glides to each control. Your mouse stays where it is.") { Toggle("Show what Terp presses", isOn: $terp.prefs.pointer).labelsHidden().toggleStyle(Switch()) }
@@ -113,6 +115,110 @@ struct Agents: View {
             if FileManager.default.fileExists(atPath: terp.gateBook.path) {
                 Line(title: "What they asked for", about: "Who, what and when. What was on the screen is not in it.") { Button("Show") { _ = NSWorkspace.shared.open(terp.gateBook) }.buttonStyle(Pill()) }
             }
+        }
+    }
+}
+
+/// Optional local or LAN OpenAI-compatible speech recognition server (Whisper, Parakeet, etc.), with automatic Apple fallback.
+struct SpeechServerSettings: View {
+    @Bindable var terp: Assistant
+    @State private var key = ""
+    @State private var finding = false
+    @State private var testing = false
+    @State private var models: [String] = []
+    @State private var note: (ok: Bool, text: String)?
+
+    private var keyName: String { Keychain.speechServer(terp.prefs.speechServer.address) }
+
+    var body: some View {
+        Block {
+            Line(
+                title: "Use your own speech server",
+                about: "Sends your voice to an OpenAI-compatible /audio/transcriptions server (Whisper, Parakeet, Speaches). Apple's on-device recognition stays the default and takes over automatically if the server is off."
+            ) {
+                Toggle("Use your own speech server", isOn: $terp.prefs.speechServer.enabled).labelsHidden().toggleStyle(Switch())
+            }
+            if terp.prefs.speechServer.enabled {
+                VStack(alignment: .leading, spacing: 10) {
+                    field("Address", $terp.prefs.speechServer.address, "http://127.0.0.1:8000/v1")
+                    HStack(spacing: 8) {
+                        field("Model", $terp.prefs.speechServer.model, "whisper-1 or parakeet")
+                        Button(finding ? "Looking" : "Find", action: discover).buttonStyle(Pill()).disabled(finding || testing)
+                        Button(testing ? "Trying" : "Try", action: testServer).buttonStyle(Pill()).disabled(testing || finding)
+                    }
+                    if !models.isEmpty {
+                        HStack(spacing: 6) {
+                            Text("Found").font(.system(size: 13)).foregroundStyle(Look.dim).frame(width: 170, alignment: .leading)
+                            Menu(terp.prefs.speechServer.model.isEmpty ? models[0] : terp.prefs.speechServer.model) {
+                                ForEach(models, id: \.self) { m in Button(m) { terp.prefs.speechServer.model = m } }
+                            }.menuStyle(.button).buttonStyle(Pill()).fixedSize()
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    HStack {
+                        Text("Key, if it needs one").font(.system(size: 13.5)).foregroundStyle(Look.dim).frame(width: 170, alignment: .leading).accessibilityHidden(true)
+                        Box(text: $key, hint: "Optional", secret: true).accessibilityLabel("Speech server key")
+                            .onChange(of: key) { _, v in
+                                if Keychain.set(keyName, v.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                                    terp.applySpeechServer()
+                                }
+                            }
+                    }
+                    if let note {
+                        Text(note.text).font(.system(size: 13)).foregroundStyle(note.ok ? Look.lime : Look.red).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("Use a server you trust. It receives audio and can supply a spoken yes. Changing these settings switches the rest of this call to Apple. The new server starts on your next call.")
+                        .font(.system(size: 12.5)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 2)
+            }
+        }
+        .onAppear { key = Keychain.get(keyName) }
+        .onChange(of: terp.prefs.speechServer.address) { _, _ in key = Keychain.get(keyName) }
+    }
+
+    private func field(_ t: String, _ v: Binding<String>, _ hint: String) -> some View {
+        HStack {
+            Text(t).font(.system(size: 13.5)).foregroundStyle(Look.dim).frame(width: 170, alignment: .leading).accessibilityHidden(true)
+            Box(text: v, hint: hint).accessibilityLabel(t)
+        }
+    }
+
+    private func discover() {
+        finding = true; note = nil; models = []
+        let address = terp.prefs.speechServer.address
+        let apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            do {
+                let found = try await SpeechServer.discoverModels(address: address, apiKey: apiKey)
+                models = found
+                if terp.prefs.speechServer.model.isEmpty, let first = found.first {
+                    terp.prefs.speechServer.model = first
+                }
+                note = (true, found.isEmpty ? "Connected. Enter the model name if your server needs one." : "Found \(found.count) model\(found.count == 1 ? "" : "s").")
+            } catch let d as Down {
+                note = (false, d.description)
+            } catch {
+                note = (false, "The speech server could not be reached.")
+            }
+            finding = false
+        }
+    }
+
+    private func testServer() {
+        testing = true; note = nil
+        let cfg = terp.prefs.speechServer
+        let apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            do {
+                let ms = try await SpeechServer.test(config: cfg, apiKey: apiKey)
+                note = (true, "It works (\(ms) ms).")
+            } catch let d as Down {
+                note = (false, d.description)
+            } catch {
+                note = (false, "The speech server could not be reached.")
+            }
+            testing = false
         }
     }
 }

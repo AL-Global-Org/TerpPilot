@@ -42,6 +42,7 @@ struct Preferences: Codable, Equatable {
     var chatgptModel = "", claudeModel = "claude-sonnet-5-6", thinkerModel = "claude-opus-5-6", geminiModel = "gemini-4-hydrogen-low", geminiThinker = "gemini-4-neon-medium", serverAddress = "http://127.0.0.1:11434/v1", serverModel = "", serverSees = false, serverThinks = false
     var speaks = true, voice = "", voiceSpeed = 1.0
     var language = Tongue.en            // what the user speaks, and what the brains answer in
+    var speechServer = SpeechServerConfig()
     var shortcut = 0
     var bar = false                     // stays on screen while Terp is asleep
     var spot: Spot?                     // where the user dragged it
@@ -56,7 +57,7 @@ struct Preferences: Codable, Equatable {
         let c = try d.container(keyedBy: CodingKeys.self)
         func get<T: Decodable>(_ k: CodingKeys, _ v: inout T) { if let x = try? c.decode(T.self, forKey: k) { v = x } }
         get(.ready, &ready); get(.brain, &brain); get(.chatgptModel, &chatgptModel); get(.claudeModel, &claudeModel); get(.thinkerModel, &thinkerModel); get(.geminiModel, &geminiModel); get(.geminiThinker, &geminiThinker); get(.serverAddress, &serverAddress); get(.serverModel, &serverModel); get(.serverSees, &serverSees); get(.serverThinks, &serverThinks)
-        get(.speaks, &speaks); get(.voice, &voice); get(.voiceSpeed, &voiceSpeed); get(.language, &language); get(.shortcut, &shortcut); get(.bar, &bar); get(.wake, &wake); get(.spot, &spot); get(.pointer, &pointer); get(.recorded, &recorded); get(.pictures, &pictures); get(.outside, &outside)
+        get(.speaks, &speaks); get(.voice, &voice); get(.speechServer, &speechServer); get(.voiceSpeed, &voiceSpeed); get(.language, &language); get(.shortcut, &shortcut); get(.bar, &bar); get(.wake, &wake); get(.spot, &spot); get(.pointer, &pointer); get(.recorded, &recorded); get(.pictures, &pictures); get(.outside, &outside)
     }
 }
 
@@ -79,6 +80,10 @@ enum Keychain {
     static func server(_ address: String) -> String {
         guard let c = URLComponents(string: address.trimmingCharacters(in: .whitespaces)), let h = c.host else { return "server" }
         return "server \(c.scheme ?? "")://\(h.lowercased())" + (c.port.map { ":\($0)" } ?? "")
+    }
+    static func speechServer(_ address: String) -> String {
+        guard let c = URLComponents(string: address.trimmingCharacters(in: .whitespaces)), let h = c.host else { return "speech-server" }
+        return "speech-server \(c.scheme ?? "")://\(h.lowercased())" + (c.port.map { ":\($0)" } ?? "")
     }
 }
 

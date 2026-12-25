@@ -19,7 +19,7 @@
 	</dict></array>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
-	<key>NSMicrophoneUsageDescription</key><string>Terp listens while you talk to it, and for “Hey Terp” only if you switch that on. Your speech becomes text on this Mac.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Terp listens during calls and, if enabled, for “Hey Terp” on this Mac. Apple transcribes locally unless you choose a speech server for calls.</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Your speech becomes text on this Mac.</string>
 	<key>NSAppleEventsUsageDescription</key><string>For the things you ask for: pausing music, dark mode, and the like.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key><string>To tell you what is on your calendar when you ask, and to add an entry after you said yes.</string>

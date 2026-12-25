@@ -39,7 +39,7 @@ It is a native Mac app in Swift, with no Python, no Electron and no other packag
 - **Quick things are instant.** "Open Notes", "scroll down", "click Save" and "volume 30" need no AI model and send nothing anywhere.
 - **It does whole jobs.** "Add dinner with Maya on Friday at 8 pm" fills in the form and presses the button.
 - **It asks before what you can't take back.** Sending, posting, buying and deleting wait for your yes. That is decided by code, not by the AI.
-- **It can stay on your Mac.** Speech always becomes text on your Mac. With Apple's model or your own, your windows' text stays with you too.
+- **It can stay on your Mac.** Apple turns speech into text on your Mac by default. If you choose a speech server, it receives your audio. With Apple's model or your own on this Mac, your windows' text stays with you too.
 - **You can keep it out.** Say "never look at Chase", and it reads, pictures and presses nothing there.
 - **It tells you when something did not work**, instead of saying "done".
 
@@ -194,7 +194,7 @@ The rules are in the app's code. No model can change them, and no text on a page
 
 | What | Where it goes |
 |---|---|
-| Your voice | Becomes text on your Mac, whichever brain you choose |
+| Your voice | Apple transcribes it on this Mac by default. An optional speech server receives audio and returns text, including spoken confirmations. Choose one you trust. App names and screen labels used as recognition hints stay on this Mac. |
 | Short commands | Nowhere, apart from the few that ask the internet: weather, updates, "is my internet working", opening a page |
 | Your request, recent talk, the text of the window in front, the titles of your other windows, your notes, routines and timers | To the brain you chose. With Apple's model, nowhere |
 | What a terminal command prints, after your yes | To the brain you chose |

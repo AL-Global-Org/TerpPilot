@@ -324,7 +324,7 @@ public final class WebBrain: Brain, @unchecked Sendable {
         catch let e as URLError where e.code == .networkConnectionLost { return try await URLSession.shared.bytes(for: r, delegate: Stay()) }
     }
     /// A question, and the key with it, goes to the address that was entered and nowhere else.
-    private final class Stay: NSObject, URLSessionTaskDelegate {
+    final class Stay: NSObject, URLSessionTaskDelegate {
         func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest n: URLRequest) async -> URLRequest? { nil }
     }
     private struct Elsewhere: Error { let address: String }
