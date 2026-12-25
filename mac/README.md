@@ -193,6 +193,10 @@ The rules are in the app's code. No model can change them, and no text on a page
 | Short commands | Nowhere, apart from the few that ask the internet: weather, updates, "is my internet working", opening a page |
 | Your request, recent talk, the text of the window in front, the titles of your other windows, your notes, routines and timers | To the brain you chose. With Apple's model, nowhere |
 | What a terminal command prints, after your yes | To the brain you chose |
+| "What's the weather?" | The name of your town, to Open-Meteo |
+| "What needs updating?", "install VLC", "is there a new version of you?" | To Homebrew, Apple and GitHub, only when you ask |
+| Research helpers | What you asked, to the brain you chose, which searches the web for it. With the text of a window attached, the search is off |
+| Other agents, if you let them in | A program you allowed can read your open windows, except private ones. Off until you switch it on |
 | Pictures of windows | Off until you switch them on. Then to a brain that can see pictures. If you allowed Screen Recording but left this off, Terp reads the words in a window that has no readable text, and only the words go to the brain |
 | History, notes, routines, timers | Plain files in `~/Library/Application Support/TerpPilot`, which only your user can read |
 | Keys | The Keychain |

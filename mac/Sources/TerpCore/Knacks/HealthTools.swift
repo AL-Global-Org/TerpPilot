@@ -48,7 +48,8 @@ struct HealthHere: HealthTools {
         p.environment = env
         do { try p.run() } catch { throw Trouble("macOS could not start \(URL(fileURLWithPath: path).lastPathComponent)") }
         // Read at once: a long list fills the pipe, and the program would wait for ever.
-        DispatchQueue.global().async { got.end(out.fileHandleForReading.readDataToEndOfFile()) }
+        // On a thread of its own: when all of the shared ones are busy, the answer would be there and nobody would fetch it.
+        Thread.detachNewThread { got.end(out.fileHandleForReading.readDataToEndOfFile()) }
         let late = Date().addingTimeInterval(seconds)
         while true {
             if !p.isRunning, let text = got.text { return (Int(p.terminationStatus), text) }
