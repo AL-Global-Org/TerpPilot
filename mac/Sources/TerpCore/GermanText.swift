@@ -19,7 +19,7 @@ public enum GermanText {
         "Say “done” to end": "Sag „fertig“ zum Beenden",
         "Tap the key instead of holding it, then say “dictation”": "Tippe die Taste nur an, statt sie zu halten, und sag dann „Diktat“",
         "I don't dictate into a terminal.": "In ein Terminal diktiere ich nicht.",
-        "Go on?": "Der Satz war noch nicht zu Ende. Was genau soll ich tun?",
+        "Go on?": "Und weiter?",
         "Say that again?": "Sag das bitte noch einmal.",
         "The microphone could not be opened.": "Das Mikrofon ließ sich nicht öffnen.",
         "I stopped hearing you. Try again.": "Ich höre dich nicht mehr. Versuch es noch einmal.",

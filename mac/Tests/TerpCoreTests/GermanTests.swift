@@ -152,6 +152,8 @@ private func buttonRisk(_ name: String, _ kind: Kind = .button, url: String = ""
     @Test func pausesAndFragments() {
         #expect(Words.settles("Öffne Safari und") == 1.8)
         #expect(Words.settles("Öffne") == 1.8)
+        #expect(Words.settles("Öffne die") == 1.8)
+        #expect(Words.settles("Schreib eine Mail mit") == 1.8)
         #expect(Words.settles("Öffne Safari") == 0.75)
         #expect(Words.settles("Ich möchte eine Mail schreiben") == 0.7)
         #expect(Words.stump("Öffne") != nil)
@@ -162,6 +164,18 @@ private func buttonRisk(_ name: String, _ kind: Kind = .button, url: String = ""
         #expect(Words.stump("Lösch die") != nil)
         #expect(Words.whole("Öffne", "den Browser") == "Öffne den Browser")
         #expect(Words.whole("Öffne", "Zeig mir das Wetter") == "Zeig mir das Wetter")
+
+        for fragment in ["Was ist", "Was ist die", "Wie spät", "Wie spät ist", "Wo ist", "Kannst du mir", "Ich möchte"] {
+            #expect(Words.stump(fragment) != nil, "\(fragment)")
+            #expect(Words.settles(fragment) == 1.8, "\(fragment)")
+        }
+        for complete in ["Was ist die Uhrzeit", "Was ist das", "Wie spät ist es", "Was steht hier?", "Ich möchte eine Mail schreiben", "Kannst du Safari öffnen?"] {
+            #expect(Words.stump(complete) == nil, "\(complete)")
+        }
+        #expect(Words.whole("Was ist", "die Uhrzeit") == "Was ist die Uhrzeit")
+        #expect(Words.whole("Wie spät", "ist es") == "Wie spät ist es")
+        #expect(Words.whole("Kannst du mir", "die Uhrzeit sagen") == "Kannst du mir die Uhrzeit sagen")
+        #expect(Words.whole("Was ist", "Zeig mir das Wetter") == "Zeig mir das Wetter")
     }
 
     @Test func detectsQuestions() {

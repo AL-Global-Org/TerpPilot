@@ -38,11 +38,13 @@ public enum German {
 
     // MARK: utterance boundaries
 
-    static let half = Rule(#"\b(?:und|oder|aber|weil|dass|der|den|dem|ein|eine|einen|einem|für|von|im|äh|ähm)\W*$"#, .caseInsensitive)
+    static let half = Rule(#"\b(?:und|oder|aber|weil|dass|der|die|den|dem|ein|eine|einen|einem|für|von|im|in|mit|auf|zu|zum|zur|am|beim|über|äh|ähm)\W*$"#, .caseInsensitive)
     static let wish = Rule(#"^\W*ich (?:möchte|will|brauche|hätte gern|würde gern)\b"#, .caseInsensitive)
     static let telling = Rule(#"^\W*(?:(?:also|gut|okay|ok|und|hey|äh|ähm|aber)\W+)*(?:ich|wir|mein|meine|unser|unsere|es|er|sie|da|das ist|eigentlich)\b"#, .caseInsensitive)
     private static let verbs = #"offne|starte|geh(?:e)?|klick(?:e)?|druck(?:e)?|wahl(?:e)?|wechsel|wechsle|schreib(?:e)?|tipp(?:e)?|such(?:e)?|find(?:e)?|zeig(?:e)?|sag(?:e)?|schalt(?:e)?|stell(?:e)?|setz(?:e)?|trag(?:e)?|losch(?:e)?|entfern(?:e)?|verschieb(?:e)?|zieh(?:e)?|scroll(?:e)?|mach(?:e)?|schließ(?:e)?|schliess(?:e)?|schick(?:e)?|send(?:e)?"#
-    static let begun = Rule("(?:(?:hey|ok|okay|bitte|terp|und|dann|jetzt|also|kannst du|konntest du|ich mochte|ich will) )*(?:\(verbs))(?: (?:mir|mal|auf|nach|zu|zum|zur|in))?(?: (?:der|die|den|dem|ein|eine|einen|mein|meine|meinen))?")          // "Lösch das" is complete
+    private static let starts = "(?:\(verbs))(?: (?:mir|mal|auf|nach|zu|zum|zur|in))?(?: (?:der|die|den|dem|ein|eine|einen|mein|meine|meinen))?"
+    private static let fragments = #"(?:was|wer|wo|wann|wie|warum|wieso|weshalb|welche[rsnm]?|(?:was|wer|wo|wann|wie|warum|wieso|weshalb) (?:ist|sind|war|waren|wird|werden|hat|haben|kann|kannst|soll|muss)(?: (?:der|die|den|dem|ein|eine|einen|einem|mein|meine|meinen))?|wie (?:spat|viel|viele|lange|oft|hoch|gross|groß|weit|alt)(?: (?:ist|sind|war|waren))?|(?:kannst|konntest|wurdest|magst|darfst) du(?: (?:mir|mal|bitte))?|ich (?:mochte|will|brauche|hatte gern|wurde gern)(?: (?:ein|eine|einen|den|die|das|mal|bitte))?)"#
+    static let begun = Rule("(?:(?:hey|ok|okay|bitte|terp|und|dann|jetzt|also|kannst du|konntest du|ich mochte|ich will) )*(?:\(starts)|\(fragments))")          // "Lösch das" is complete
     static let anew = Rule("^(?:(?:bitte|terp|nein|ok|okay|hey|kannst du|konntest du) )*(?:\(verbs)|spiel(?:e)?|pause|stopp?|halt|abbrechen|vergiss|was|wer|wo|wann|warum|wie|welche[rsnm]?|ja|nein|lies|merk|erinner(?:e)?)\\b")
     static let scraps: Set<String> = ["und", "oder", "aber", "weil", "dass", "der", "die", "das", "den", "dem", "ein", "eine", "einen", "fur", "von", "mit", "im", "ah", "ahm"]
     static let tiny: Set<String> = ["ja", "ne", "jo", "da", "ab", "an", "zu", "um", "er", "es", "ok"]
