@@ -142,7 +142,7 @@ public final class Pilot: @unchecked Sendable {
         if !armed { arm() }
         lock.withLock { if !more { job += 1 } }
         if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false) }
-        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false
+        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false; tallies = []; bulked = []
         screen = desktop.current(); spoken = goal
         var already: [String] = []
         if let c = lock.withLock({ choice }) {
@@ -181,10 +181,19 @@ public final class Pilot: @unchecked Sendable {
         stopRolling()
         // Half a sentence goes to no brain: it would make something up.
         if already.isEmpty, let what = Words.stump(goal) { return finish(.ask, what) }
-        do { return try await plan(goal, talk, already) }
-        catch is Halt { return finish(.stopped, "", aloud: false) }
+        do { return counted(try await plan(goal, talk, already)) }
+        catch is Halt { return finish(.stopped, tallies.map { $0.report(stopped: true) }.joined(separator: " "), aloud: false) }
         catch let d as Declined { return finish(.declined, "Okay, I left it: \(d.what.cut(60)).") }
-        catch { return finish(halted ? .stopped : .error, halted ? "" : plainly(error)) }
+        catch { return counted(finish(halted ? .stopped : .error, halted ? "" : plainly(error))) }
+    }
+    /// How many of a list were done is said as it was counted here. The brain wrote its sentence before anything was pressed.
+    private func counted(_ o: Outcome) -> Outcome {
+        guard !tallies.isEmpty else { return o }
+        var o = o
+        let said = tallies.map { $0.report() }.joined(separator: " ")
+        o.say = [.done, .answer].contains(o.status) || o.say.isEmpty ? said : said + " " + o.say
+        o.aloud = true
+        return o
     }
 
     /// What was done before the user said no. That part stays as it is, so they have to know.
@@ -681,6 +690,39 @@ public final class Pilot: @unchecked Sendable {
         emit(.step(line, ok: true, ms: Int(1000 * Date().timeIntervalSince(t))))
     }
 
+    // MARK: a whole list, see Bulk.swift
+
+    private var tallies: [Bulk.Tally] = [], bulked: Set<String> = []          // what came of each list in this job, and which items were pressed
+    private func each(_ step: Step) async throws {
+        try check()
+        guard let s = screen, !(s is Display) else { throw Trouble("there is no window in front; open an app first") }
+        try await notice(step, nil, s)
+        let t = Date(), tally = Bulk.Tally(), click: (Row) -> Step = { Step(["do": "click", "id": $0.id]) }
+        let hands = Bulk.Hands(
+            check: { [self] in try check() },
+            risk: { [self] r in Gate.risk(click(r), s, typed: written(s), spoken: words, known: known, picked: picked) },
+            ruled: { [self] r in Gate.ruledOut(click(r), s, goal: spoken) },
+            ask: { [self] what, at in try await ask(what, at: at) },
+            begins: { [self] r in
+                if tally.done == 0 { prior = Dictionary(s.rows.map { ($0.id, $0.looks) }, uniquingKeysWith: { a, _ in a }) }
+                emit(.touch(r.frame, amber: false)); last = Press(step, r, s); draft = nil; moved = true; aged = true; picked = true
+            },
+            upset: { [self] in
+                if let what = news(s) { return what }
+                guard let p = last, let d = p.dialog(s) ?? inFront(of: s).flatMap({ p.dialog($0) }), !p.told.contains(d) else { return nil }
+                last?.told.insert(d); return d
+            },
+            seal: { [self] in seal($0) }, keep: { [self] in keep($0) })
+        func note(_ ok: Bool) { let line = tally.report(); steps.append(line); emit(.step(line, ok: ok, ms: Int(1000 * Date().timeIntervalSince(t)))) }
+        do { try await Bulk.run(step, s, shown: shownAs, pressed: &bulked, tally: tally, hands) }
+        catch {
+            if tally.done > 0 || tally.half != nil { tallies.append(tally); ran.append(step); note(false) }          // a part of it is done, and that is told
+            throw error
+        }
+        typed = nil; tallies.append(tally); told.append(tally.report()); ran.append(step); served += 1
+        note(tally.done > 0 || tally.total == 0)
+    }
+
     // MARK: what came of the last press
 
     /// The window in front, if it is a dialog that the app of this window has opened.
@@ -1124,8 +1166,9 @@ public final class Pilot: @unchecked Sendable {
                 if case .failed(let e) = piece { if halted { throw Halt() }; brain.stop(); throw e }
                 guard case .step(let step) = piece, trouble == nil, asked == nil, ending == nil else { continue }     // nothing runs after a problem or an ending
                 do {
-                    if waits, Self.actions.subtracting(["scroll", "mark"]).union(Self.reaching).union(["run", "play"]).contains(step.act) || step.act == "pc" { throw Trouble("the user only wants to be told, so nothing may be pressed or written. Use watch, a timer, or ask") }
+                    if waits, Self.actions.subtracting(["scroll", "mark"]).union(Self.reaching).union(["run", "play", "each"]).contains(step.act) || step.act == "pc" { throw Trouble("the user only wants to be told, so nothing may be pressed or written. Use watch, a timer, or ask") }
                     if Self.actions.contains(step.act) { try await act(step) }
+                    else if step.act == "each" { try await each(step) }
                     else if Self.reaching.contains(step.act) { try await reach(step) }
                     else if Self.hosted.contains(step.act) {
                         if let s = screen, let why = Gate.ruledOut(step, s, goal: spoken) { throw Trouble(why) }
