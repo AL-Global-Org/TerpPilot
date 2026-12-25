@@ -196,10 +196,13 @@ private struct Missing: View {
             Image(systemName: "hand.raised.fill").foregroundStyle(Look.amber).font(.system(size: 17))
             VStack(alignment: .leading, spacing: 2) {
                 Text(terp.permits.hands ? "Terp can't hear you yet" : "Terp can't see your windows yet").font(.system(size: 14, weight: .semibold))
-                Text(terp.permits.hands ? "Allow the microphone, or just type." : "Turn on TerpPilot under Accessibility. Opening apps and websites already works.").font(.system(size: 13)).foregroundStyle(Look.dim)
+                Text(terp.permits.hands ? "Allow the microphone, or just type." : "\(HandsPane.turnOn(terp.permits.appName, bundled: terp.permits.isAppBundle)) Opening apps and websites already works.").font(.system(size: 13)).foregroundStyle(Look.dim)
             }
             Spacer()
-            Button("Allow") { terp.permits.hands ? terp.permits.askMic() : terp.permits.askHands() }.buttonStyle(Pill(kind: .amber))
+            if !terp.permits.hands && terp.permits.askedHands && terp.permits.isAppBundle {
+                Button("Show app") { terp.permits.revealApp() }.buttonStyle(Pill())
+            }
+            Button(!terp.permits.hands && terp.permits.askedHands ? "Open Settings" : "Allow") { terp.permits.hands ? terp.permits.askMic() : terp.permits.askHands() }.buttonStyle(Pill(kind: .amber))
         }
         .padding(14).background(Look.softer, in: .rect(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Look.amber.opacity(0.4)))
     }
@@ -384,7 +387,7 @@ private struct RoutineSheet: View {
     /// Some words mean something else already, and two routines cannot share a name.
     private var clash: String? {
         let n = Words.clean(r.name).joined(separator: " ")
-        return taken.contains(n) ? "There is a routine with that name." : !n.isEmpty && (Words.isStop(n) || Words.verdict(n) != nil || Words.mode(n) != nil) ? "Those words mean something else already." : nil
+        return taken.contains(n) ? "There is a routine with that name." : !n.isEmpty && (Words.isStop(n) || Words.verdict(n) != nil || Words.mode(n) != nil || Words.voiceSpeed(n, current: 1) != nil) ? "Those words mean something else already." : nil
     }
     private var good: Bool { clash == nil && !Words.clean(r.name).isEmpty && goals.contains { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty } }
     var body: some View {

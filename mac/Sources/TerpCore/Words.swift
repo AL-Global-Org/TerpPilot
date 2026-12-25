@@ -129,4 +129,51 @@ public enum Words {
     private static let asks = Rule(#"\b(?:tell (?:me|us)|what|what's|which|who|who's|when|where|why|how|read|explain|summari[sz]e|sum up|short version|tldr|describe|check|is there|are there|do i|did|let me know|find out|look up|count)\b"#, .caseInsensitive)
     /// Is part of the request something to be told, or only something to be done?
     public static func wantsWords(_ text: String) -> Bool { text.contains("?") && !polite.has(text) || asks.has(text) }
+
+    // MARK: voice speed
+
+    // The whole sentence has to be about how Terp talks. "Read page 2" and "text Sam that we talk at 2" are requests like any other.
+    private static let speedLead = #"(?:(?:hey|ok|okay|terp|terp ?pilot|please|now|and|so|just|actually|no|yeah|oh|wait|can you|could you|would you|will you|i want you to|i need you to|i'd like you to) )*"#
+    private static let speedTail = #"(?: (?:please|terp|terp ?pilot|thanks|thank you|now|again|for me|from now on|bro|man))*"#
+    private static let speedTalk = #"(?:(?:speak|talk)(?: (?:to me|out loud|aloud))?|read (?:to me|out loud|aloud))"#
+    private static let speedName = #"(?:(?:the|your|my) )?(?:(?:voice|speech|speaking|talking) (?:speed|rate)|speed of your (?:voice|speech))"#
+    private static let speedCount = #"\d+(?:\.\d+)?(?: ?(?:x|%|times|percent))?"#
+    private static let speedBit = #"(?:(?:just|even|much|way|slightly|somewhat|a tad|a little|a little bit|a bit|a lot) )*"#
+    private static let speedNumber = Rule(#"(\d+(?:\.\d+)?) ?(%|percent)?"#)
+    private static let speedNoise = Rule(#"\.(?!\d)|[^\p{L}\p{N}'.% ]+"#)
+
+    private static func speedRule(_ core: String) -> Rule { Rule(speedLead + "(?:" + core + ")" + speedTail) }
+    /// `more`: "faster" and its kin. `less`: what it is too much of now, as in "you talk too slow". `verb` and `way`: "speed" and "up". `raise`: "raise the voice speed".
+    private static func speedTurn(more: String, less: String, verb: String, way: String, raise: String) -> Rule {
+        let by = "(?: (?:by )?\(speedCount))?"
+        let talks = "\(speedTalk) \(speedBit)(?:\(speedCount) )?(?:\(more))(?: a (?:little|bit|little bit|lot))?\(by)"
+        let voice = "make your (?:voice|speech) \(speedBit)(?:\(speedCount) )?(?:\(more))\(by)|\(verb) \(way) (?:your (?:voice|speech|talking)|when you(?:'re)? (?:talk|speak|talking|speaking))\(by)|\(verb) your (?:voice|speech) \(way)\(by)"
+        let named = "(?:\(raise)) \(speedName)\(by)|\(speedName) (?:\(way)|\(more))\(by)"
+        let wrong = "(?:you're|you are|you) (?:talk|speak|talking|speaking) \(speedBit)too (?:\(less))|(?:don't|do not|stop) (?:talk|speak|talking|speaking) (?:so|too|that) (?:\(less))"
+        return speedRule("\(talks)|\(voice)|\(named)|\(wrong)")
+    }
+    private static let speedFaster = speedTurn(more: "faster|quicker|quickly|more quickly|fast", less: "slow|slowly", verb: "speed", way: "up", raise: "increase|raise|turn up")
+    private static let speedSlower = speedTurn(more: "slower|slowly|more slowly|slow", less: "fast|quickly|quick", verb: "slow", way: "down", raise: "decrease|reduce|lower|turn down")
+    private static let speedReset = speedRule(#"reset \#(speedName)(?: (?:back )?to (?:normal|default))?|(?:(?:set|change|put|turn) \#(speedName) (?:back )?to|(?:go|change|switch) back to) (?:the |your )?(?:normal|default|regular)(?: (?:voice|speech|speaking|talking) (?:speed|rate))?|\#(speedTalk) (?:normally|normal|(?:at |in )?(?:a |the |your )?(?:normal|default|regular) (?:speed|rate|pace))|(?:normal|default|regular) (?:voice|speech|speaking|talking) (?:speed|rate)"#)
+    private static let speedSet = speedRule(#"(?:set|change|put|turn|make) \#(speedName) (?:to |at )?\#(speedCount)(?: speed)?|\#(speedName) (?:to |at )?\#(speedCount)|\#(speedTalk) at (?:\d+(?:\.\d+)? ?(?:x|%|times|percent)(?: (?:the )?(?:normal )?speed)?|(?:[01]\.\d+|2\.0)(?: speed)?|[12] speed)|(?:speak|talk)(?: to me)? \d+(?:\.\d+)? ?(?:x|%|percent)"#)
+    private static let speedDouble = speedRule(#"\#(speedTalk) (?:twice as (?:fast|quickly)|(?:at )?(?:double|twice)(?: the)?(?: normal)? speed)"#)
+    private static let speedHalf = speedRule(#"\#(speedTalk) (?:half as (?:fast|quickly)|(?:at )?half(?: the)?(?: normal)? speed)"#)
+
+    /// The new speed of Terp's voice, if that is all the sentence asks for: "speak faster", "talk 20% slower", "set voice speed to 1.5".
+    public static func voiceSpeed(_ text: String, current: Double) -> Double? {
+        let t = speedNoise.replace(text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "×", with: "x"), " ").flat
+        func clamp(_ v: Double) -> Double { min(2.0, max(0.75, (v * 20).rounded() / 20)) }
+        if speedReset.full(t) != nil { return 1.0 }
+        if speedDouble.full(t) != nil { return clamp(current * 2) }
+        if speedHalf.full(t) != nil { return clamp(current / 2) }
+        let faster = speedFaster.full(t) != nil, slower = speedSlower.full(t) != nil, sets = speedSet.full(t) != nil
+        guard faster || slower || sets else { return nil }
+        guard let m = speedNumber.find(t), let raw = m[1].flatMap(Double.init) else { return clamp(current + (faster ? 0.15 : -0.15)) }
+        // "Speak 10 faster" can only mean percent.
+        let percent = m[2] != nil || raw >= 5, n = percent ? raw / 100 : raw
+        if sets { return (0.25...5).contains(n) ? clamp(n) : nil }
+        if percent { return clamp(current * (faster ? 1 + n : 1 - n)) }
+        if n > 1 { return clamp(faster ? current * n : current / n) }
+        return clamp(current + (n == 0 || n == 1 ? 0.15 : n) * (faster ? 1 : -1))
+    }
 }
