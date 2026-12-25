@@ -45,33 +45,35 @@ extension String {
 /// What was heard, as it should be written. Rules only, no model, so nothing is ever made up. The same rules as on Windows, in src/dictate.py.
 /// A sign that is said is only taken for one where nobody would say it as a word: "the Victorian period" stays.
 public enum Dictation {
-    private static let um = #"(?:um+|uh+|uhm+|erm+)\b"#
-    private static let firstUm = Pat(#"(^|[.!?]\s+|\n)(?:"# + um + #"[,.]?\s*)+(\w?)"#), moreUm = Pat(#"(?:[,.]?\s+"# + um + #")+[,.]?(?=\s|$)"#)
+    private static let um = #"(?:um+|uh+|uhm+|erm+)\b(?![-'’])"#
+    private static let firstUm = Pat(#"(^|[.!?]\s+|\n)(?:"# + um + #"[,.]?\s*)+(\w?)"#), moreUm = Pat(#"(?<!\bword)(?:[,.]?\s+"# + um + #")+[,.]?(?=\s|$)"#)
     private static let twice = Pat(#"\b(the|a|an|to|of|and|i|we|my|your|for|with)(?:,? \1\b)+"#)
     private static let takeBack = Pat(#"(?:^|(?<=[.,!?;:\n]))\s*(?:(?:no|wait|oh|actually|okay),? )*(?:scratch|strike) that(?=\s*(?:[.,!?;]|$))[.,!?;]*\s*"#)
     /// "A comma", "the new line": spoken about, not meant.
-    private static let not = ["a", "an", "the", "this", "that", "our", "my", "your", "his", "her", "their", "its", "one", "whole", "word", "brand", "in", "per", "each", "every"].map { #"(?<!\b\#($0) )"# }.joined()
-    private static let line = Pat(#"([,.]?)\s*"# + not + #"\b(new paragraph|new line|next line|(?:next )?bullet point)\b(?! (?:of|for|from|is|was|has)\b)[,.:]?\s*"#)
+    private static let not = ["a", "an", "the", "this", "that", "our", "my", "your", "his", "her", "their", "its", "one", "whole", "word", "brand", "in", "per", "each", "every"].map { #"(?<!\b\#($0) )"# }.joined() + #"(?<!\b(?:is|was|are|were|be|has|have|had|need|needs|with|there's) no )"#
+    /// "The first bullet point": counted, and so spoken about.
+    private static let counted = #"(?<!\banother )(?<!\b(?:the|my|your|our|his|her|their|this|that|each|every) (?:first|second|third|fourth|fifth|last|final|next|previous|same|only|other|top|main|single) )"#
+    private static let line = Pat(#"([,.]?)\s*"# + not + counted + #"\b(new paragraph|new line|next line|(?:next )?bullet point)\b(?! (?:of|for|from|is|was|has|characters?|styles?|symbols?|breaks?|formatting|lists?)\b)[,.:]?\s*"#)
     private static let greets = Pat(#"(?:^|\n)(?:dear|hi|hello|hey|good (?:morning|afternoon|evening)|(?:kind |best |warm )?regards|best(?: wishes)?|cheers|thanks|thank you|sincerely|love)\b[^\n,.!?]{0,40}$"#)
-    private static func sign(_ name: String) -> Pat { Pat(#"[,.]?\s*"# + not + #"\b"# + name + #"\b[.,?!]*"#) }
+    private static func sign(_ name: String) -> Pat { Pat(#"[,.]?\s*"# + not + #"\b"# + name + #"\b(?![ -](?:separated|delimited|keys?)\b)[.,?!]*"#) }
     private static let marks: [(Pat, String)] = [
-        (sign("question mark"), "?"), (sign("exclamation (?:mark|point)"), "!"), (sign("full stop"), "."), (sign("semi ?colon"), ";"),
-        (Pat(#",?(?<!oxford)\s*"# + not + #"\bcomma\b,?"#), ","), (Pat(#",?\s*"# + not + #"\bcolon[,:.]"#), ":"),
+        (sign("question mark"), "?"), (sign("exclamation (?:mark|point)"), "!"), (sign(#"(?<!\b(?:come|comes|came|coming|slowed|rolled) to )(?<!\bcomplete )full stop"#), "."), (sign("semi ?colon"), ";"),
+        (Pat(#",?(?<!oxford)\s*"# + not + #"\bcomma\b(?![ -](?:separated|delimited|splices?|keys?)\b),?"#), ","), (Pat(#",?\s*"# + not + #"(?<!\b(?:of|with) )\bcolon[,:.]"#), ":"),
         (Pat(#"(?<=[.!?])\s+period(?:\.|$)"#), ""), (Pat(#"[,.]?\s+period[,.]?(?=\s*(?:new (?:line|paragraph)|next line)\b)"#), "."),
         (Pat(#",?\s*"# + not + #"\bem[ -]?dash\b,?\s*"#), " — "), (Pat(#",?\s*"# + not + #"\ben[ -]?dash\b,?\s*"#), " – "), (Pat(#"(?<=\w),? "# + not + #"hyphen,? (?=\w)(?!(?:is|was|and|or|in|between|goes)\b)"#), "-"),
         (Pat(#"[,.]?\s*\bdot,? dot,? dot\b[,.]?"#), "…"), (Pat(#",?\s*"# + not + #"\bampersand\b,?\s*"#), " & "), (Pat(#"(?<=\d) percent sign\b"#), "%"),
     ]
     private static let paren = Pat(#",? open paren(?:thes[ie]s)?,? (.+?),? close paren(?:thes[ie]s)?\b"#), bracket = Pat(#",? open (?:square )?brackets?,? (.+?),? close (?:square )?brackets?\b"#)
     private static let quotes = [
-        Pat(#",?\s*\b(?:open )?quotes?\b[,:]?\s+(.+?)[,.]?\s*\b(?:un-?quote|end (?:of )?quote|close quotes?)\b,?"#),
-        Pat(#"(?:,|(?<= says)|(?<= said)|(?<= called)|(?<= titled)|(?<= named)|(?<= word)|(?<= words)|(?<= phrase)) in quotes,? (?!and\b|or\b|but\b|on\b|at\b|for\b|with\b|to\b|when\b|because\b|please\b)((?:[^\s,.!?;]+ ?){1,5}),?(?=[\s.!?;]|$)"#)]
+        Pat(#",?\s*\b(?:open )?quotes?\b[,:]?\s+((?:(?!\bquotes?\b).)+?)[,.]?\s*\b(?:un-?quote|end (?:of )?quote|close quotes?)\b,?"#),
+        Pat(#"(?:,|(?<= says)|(?<= said)|(?<= called)|(?<= titled)|(?<= named)|(?<= word)|(?<= words)|(?<= phrase)) in quotes,? (?!and\b|or\b|but\b|on\b|at\b|for\b|with\b|to\b|when\b|because\b|please\b|is\b|was\b|are\b|were\b|has\b|have\b|had\b|will\b|would\b|should\b|can\b|as\b|in\b|of\b|by\b|from\b|if\b|then\b|which\b|who\b)((?:[^\s,.!?;]+ ?){1,5}),?(?=[\s.!?;]|$)"#)]
     private static let openQuote = Pat(#",?\s*"# + not + #"\bopen quotes?\b[,.:]?\s*(?=\S)"#), closeQuote = Pat(#",?\s*"# + not + #"\bclose quotes?\b(?=[\s.,!?;]|$)"#)
     private static let after = Pat(#"\b(says?|said|called|titled|named|words?|phrase) ((?:[^\s,.!?;]+ ){0,3}[^\s,.!?;]+) in quotes(?=[.,!?;]|$)"#)
     private static let quoted = Pat(#"\bquote,? un-?quote,? (\w[\w'’-]*)"#)
-    private static let caps = [Pat(#"(?<!\bin )\ball caps on\b[,.]?\s*(.+?)(?:[,.]?\s*\ball caps off\b|$)"#, [.caseInsensitive, .dotMatchesLineSeparators]),
+    private static let caps = [Pat(#"(?<!\b(?:in|turn|turned|leave|left|had|have) )\ball caps on\b[,.]?\s*(.+?)(?:[,.]?\s*\ball caps off\b|$)"#, [.caseInsensitive, .dotMatchesLineSeparators]),
                                Pat(#"(?<!\bin )\ball caps,? (?!(?:and|or|is|are|was|but|with|for|in|on|off|to|text|letters|please|lock)\b)([\w'’-]+)"#)]
     // Money, cities and letters are talked about in the same word, and a word that is lost is worse than a small letter.
-    private static let capital = Pat(#"(?<=[\w,] )(?<!\b(?:venture|working|human|raise|raising|seed|social|new|more|less|foreign|political|initial|private|equity|share|some|no|any|enough|need|needs|needed|with|of|for|as|and|or|to|their|has|have|had|is|was|are|make|makes|state|national|former|old|small|fixed|growth|risk|much|return|on|invest|invested|deploy|provide|provided|natural|cultural|preserve) )"# + not + #"capital (?!(?:city|cities|gains?|letters?|markets?|punishment|expenditures?|investments?|of|is|was|are|were|and|or|but|that|which|for|to|from|in|on|at|by|with|as|if|so|than|then|when|because|will|would|can|could|should|has|have|had|needs?|costs?|goods|stock|funds?|funding|allocation|requirements?|budget|projects?|spending|raise|raised|structure|flows?|one|ratios?|crimes?|offen[cs]es?|campaign|account|assets?|improvements?|region|district|now|today|again|please|here|there|not|we|i|you|they|he|she|it|this|the|our|my|your|a|an|urgently|soon|quickly|fast)\b)(\p{L}[\w'’-]+)"#)
+    private static let capital = Pat(#"(?<=[\w,] )(?<!\b(?:venture|working|human|raise|raising|seed|social|new|more|less|foreign|political|initial|private|equity|share|some|no|any|enough|need|needs|needed|with|of|for|as|and|or|to|their|has|have|had|is|was|are|make|makes|state|national|former|old|small|fixed|growth|risk|much|return|on|invest|invested|deploy|provide|provided|natural|cultural|preserve) )"# + not + #"capital (?!(?:city|cities|gains?|letters?|markets?|punishment|expenditures?|investments?|of|is|was|are|were|and|or|but|that|which|for|to|from|in|on|at|by|with|as|if|so|than|then|when|because|will|would|can|could|should|has|have|had|needs?|costs?|allowances?|adequacy|appreciation|equipment|outlays?|formation|loss|losses|controls?|base|calls?|goods|stock|funds?|funding|allocation|requirements?|budget|projects?|spending|raise|raised|structure|flows?|one|ratios?|crimes?|offen[cs]es?|campaign|account|assets?|improvements?|region|district|now|today|again|please|here|there|not|we|i|you|they|he|she|it|this|the|our|my|your|a|an|urgently|soon|quickly|fast)\b)(\p{L}[\w'’-]+)"#)
     private static let letter = Pat(#"\bcapital letter ([a-z])\b(?!['’])"#)
 
     // MARK: numbers
@@ -102,6 +104,7 @@ public enum Dictation {
         }
         return total + now
     }
+    private static let measure = Pat(#"^[ -](?:second|minute|hour|day|week|month|mile|foot|inch|page|dollar|pound|euro)\b"#)
     private static func year(_ text: String) -> Int? {
         let w = text.lowercased().replacingOccurrences(of: "-", with: " ").split(separator: " ").map(String.init)
         guard w.count > 1, let a = ["nineteen": 1900, "twenty": 2000][w[0]], let b = value(w.dropFirst().joined(separator: " ")), (10...99).contains(b) else { return nil }
@@ -128,8 +131,9 @@ public enum Dictation {
             let w = m.all
             if digits.has(w) { return w.words.map(plain).joined() }
             guard w.contains(" ") || w.contains("-"), !either.has(s.part(0, m.at)) else { return w }
-            guard let n = year(w) ?? value(w) else { return w }
             let unit = s.part(m.end).lowercased()
+            if year(w) != nil, measure.find(unit) != nil { return w }          // "twenty fifteen minute talks"
+            guard let n = year(w) ?? value(w) else { return w }
             if unit.hasPrefix(" percent") { return "\(n)" }
             for (k, big) in [(1_000_000_000, "billion"), (1_000_000, "million")] where n >= k && w.lowercased().hasSuffix(big) && n % k == 0 { return "\(n / k) \(big)" }
             return year(w) != nil ? "\(n)" : grouped(n)
@@ -165,12 +169,15 @@ public enum Dictation {
     // MARK: corrections
 
     // "Tuesday, no, make that Thursday". A day replaces a day, a number a number, a name a name; anything else only when it is plain which words are meant.
-    private static let cue = Pat(#"([,.;!\u2014-])\s*(?=(?:oh|uh|wait|no|sorry|actually|well|or|i mean|make|change)\b)((?:(?:oh|uh|wait|no|sorry|actually|well|or rather)[,.]? )*)((?:make|change) (?:that|it)\b(?: to\b)?|i meant?\b|it's|that's|that should be)?[,:]?\s*"#)
+    private static let cue = Pat(#"([,.;!\u2014-])\s*(?=(?:oh|uh|wait|no|sorry|actually|well|or|i mean|make|change)\b)((?:(?:oh|uh|wait|no(?! one\b)|sorry|actually|well|or rather)[,.]? )*)((?:make|change) (?:that|it)\b(?: to\b)?|i meant?\b|it's|that's|that should be)?[,:]?\s*"#)
     private static let kinds = [
         #"\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tomorrow|tonight|yesterday)"#,
         #"\b(?:january|february|march|april|may|june|july|august|september|october|november|december)(?: \d{1,2}(?:st|nd|rd|th)?)?"#,
         #"(?<![\w.,:$€£])[$€£]?\d[\d,]*(?:[.:]\d+)?(?: ?(?:a\.?m\.?|p\.?m\.?|%|percent|o'clock|hundred|thousand|million|billion))*|\b"# + number + #"(?: (?:hundred|thousand|million|billion|percent|o'clock|[ap]\.?m\.?))*"#,
     ].map { Pat($0 + #"(?![\w-])"#) }
+    /// "Ten, well five of them were free" tells more. "No, make it quick" and "make it work" are about how, and replace no word.
+    private static let ofThem = Pat(#"^\S+ of (?:them|these|those|us|which|whom)\b"#)
+    private static let becomes = set("work happen count stick last stop go look sound feel seem up so quick fast slow short brief long clear sure possible better worse easy easier simple fun nice good great right quicker faster shorter longer bigger smaller snappy official public known")
     private static let name = Pat(#"[A-Z][\w'’-]*(?: [A-Z][\w'’-]*)*"#, [])
     private static func set(_ t: String) -> Set<String> { Set(t.split(separator: " ").map(String.init)) }
     static let starts = set("the a an i we he she they it you this that these those my our your his her their please if when and but so or in on at for to from with can could would should will do does did is are was were what who where why how not no yes there here then as by of ask tell call send give let's i'm it's")
@@ -242,13 +249,14 @@ public enum Dictation {
             let lead = (m[2] ?? "").replacingOccurrences(of: "[,. ]+", with: " ", options: .regularExpression).lowercased().trimmed
             let made = say.hasPrefix("make") || say.hasPrefix("change"), sure = made && !lead.isEmpty || ["i mean", "i meant", "that should be"].contains(say)
             if head.isEmpty || rest.isEmpty || !(sure || !lead.isEmpty && ",—-".contains(mark)) || ["it's", "that's"].contains(say) && lead.isEmpty { continue }
+            if lead == "well", ofThem.find(rest) != nil { continue }
             let u = unit(rest, name: sure)
             var size = u?.1 ?? 0, spot = u.flatMap { last($0.0, head) }
             let part = (clause.find(rest, here: true)?.all ?? "").words
             if spot == nil, sure, !say.contains("mean"), mark == ",", !part.isEmpty {
                 let own = lastSentence(head), offset = head.long - own.long, back = Array(Pat(#"\S+"#).all(own).suffix(8))
                 let same = back.filter { Words.clean($0.all) == Words.clean(part[0]) }          // "the red one, no, make that the blue one"
-                if !same.isEmpty || part.count <= 2 && back.count > part.count {
+                if !same.isEmpty || part.count <= 2 && back.count > part.count && !becomes.contains(Words.clean(part[0]).first ?? "") {
                     spot = (offset + (same.last ?? back[back.count - min(part.count, back.count)]).at, head.long); size = part.joined(separator: " ").long
                 }
             }
@@ -330,7 +338,7 @@ public enum Dictation {
             }
             if !typed.isEmpty {
                 var next = self
-                next.pieces = Sheet.joined(pieces, text); let c = next.turn(many)
+                next.pieces = Sheet.joined(pieces, text, foreign); let c = next.turn(many)
                 if mine, !c.back.isEmpty || next.pieces.reduce(0, { $0 + $1.count }) < 1500 { self = next; return c }
                 // The user wrote something themselves since then. What is new goes there, but nothing is changed behind their back.
                 if !mine, !c.back.trimmed.isEmpty, Pat(#"\w"#).has(c.back) { throw Trouble("something else stands there now, so I changed nothing") }
@@ -342,8 +350,8 @@ public enum Dictation {
         private static func plain(_ t: String) -> String {
             t.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: "\u{a0}", with: " ").replacingOccurrences(of: "“", with: "\"").replacingOccurrences(of: "”", with: "\"").replacingOccurrences(of: "’", with: "'")
         }
-        private static func joined(_ all: [String], _ t: String) -> [String] {
-            guard let sign = alone[Words.joined(t)], var l = all.last else { return all + [t] }
+        private static func joined(_ all: [String], _ t: String, _ foreign: Bool) -> [String] {
+            guard !foreign, let sign = alone[Words.joined(t)], var l = all.last else { return all + [t] }
             while let c = l.last, " .,".contains(c) { l.removeLast() }
             return all.dropLast() + [l, sign]
         }
@@ -357,7 +365,7 @@ public enum Dictation {
         /// As it goes into this box: behind "I think we" it begins with a space and a small letter.
         private func fit(_ many: Bool) -> String {
             var whole = ""
-            for p in pieces { whole += (whole.isEmpty || alone.values.contains(p) ? "" : " ") + p }
+            for p in pieces { whole += (whole.isEmpty || !foreign && alone.values.contains(p) ? "" : " ") + p }
             var t = foreign ? whole.replacingOccurrences(of: #" *\n *"#, with: "\n", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: " ")) : Dictation.written(whole)
             if t.isEmpty { return "" }
             if !many { t = t.replacingOccurrences(of: #"\s*\n\s*"#, with: " ", options: .regularExpression).trimmed }

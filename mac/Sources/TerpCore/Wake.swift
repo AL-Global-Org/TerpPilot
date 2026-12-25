@@ -47,7 +47,7 @@ public enum Wake {
             // Quoted in the middle of a sentence.
             if let c = raw[i].first, "\"“”‘'«".contains(c) { return false }
             let sentence = (0..<i).last { raw[$0].last.map { ".!?…".contains($0) } ?? false }.map { $0 + 1 } ?? 0
-            if sentence < i, into.contains(plain[i - 1]) { return false }
+            if sentence < i, into.contains(plain[i - 1]) || plain[i] == "hay" { return false }          // "we put hay tarp on it"
             if plain[max(sentence, i - 4)..<i].contains(where: telling.contains) { return false }
         }
         let last = raw[i + n - 1]
