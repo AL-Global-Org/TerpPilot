@@ -193,10 +193,15 @@ public final class MacServices: Services, @unchecked Sendable {
         p.arguments = ["-onlyin", FileManager.default.homeDirectoryForCurrentUser.path, q]
         p.standardOutput = out; p.standardError = FileHandle.nullDevice
         try p.run()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 6) { if p.isRunning { p.terminate() } }
+        let stop = stopped, end = Date().addingTimeInterval(6)
+        DispatchQueue.global().async { while p.isRunning { if Date() > end || stop() { p.terminate(); return }; Thread.sleep(forTimeInterval: 0.05) } }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let hits = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").map(String.init).filter { !$0.contains("/Library/") && !$0.contains("/node_modules/") && !$0.contains("/.") }
             .filter { !folder || Self.isFolder($0) }
+        p.waitUntilExit()
+        if stopped() { throw Halt() }
+        // Ended before it was through: then nothing found does not mean that there is nothing.
+        guard !hits.isEmpty || p.terminationReason == .exit else { throw Trouble("Spotlight took too long to search") }
         guard !hits.isEmpty else { return "No \(folder ? "folder" : "file") in the home folder has \(words.joined(separator: " and ")) in its name." }
         let date = { (p: String) in (try? FileManager.default.attributesOfItem(atPath: p)[.modificationDate] as? Date) ?? .distantPast }
         let (best, exact) = Self.ranked(hits.prefix(5000).map { ($0, date($0)) }, words), first = URL(fileURLWithPath: best[0])
@@ -263,7 +268,7 @@ public final class MacServices: Services, @unchecked Sendable {
         p.executableURL = URL(fileURLWithPath: path); p.arguments = args; p.standardOutput = out; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
         try p.run()
         for _ in 0..<600 where p.isRunning { if stopped() { p.terminate(); throw Halt() }; Thread.sleep(forTimeInterval: 0.02) }
-        if p.isRunning { p.terminate(); throw Trouble("macOS did not answer") }
+        if p.isRunning { p.terminate(); throw Unsure("macOS did not say whether that worked. It may be asking you something, or still be busy with it") }
         guard p.terminationStatus == 0 else { throw Trouble("macOS did not let me do that") }
         return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     }
@@ -327,9 +332,9 @@ public final class MacServices: Services, @unchecked Sendable {
         case "screen off": try tool("/usr/bin/pmset", ["displaysleepnow"])
         case "sleep": try tool("/usr/bin/pmset", ["sleepnow"])
         case "restart", "shut down", "log out":
-            do { try tool("/usr/bin/osascript", ["-e", "tell application \"System Events\" to \(act)"]) } catch let h as Halt { throw h } catch { throw Trouble("macOS did not let me do that. Allow TerpPilot to control System Events in System Settings, Privacy, Automation") }
+            do { try tool("/usr/bin/osascript", ["-e", "tell application \"System Events\" to \(act)"]) } catch let h as Halt { throw h } catch let u as Unsure { throw u } catch { throw Trouble("macOS did not let me do that. Allow TerpPilot to control System Events in System Settings, Privacy, Automation") }
         case "empty trash":
-            do { try tool("/usr/bin/osascript", ["-e", "tell application \"Finder\" to empty trash"]) } catch let h as Halt { throw h } catch { throw Trouble("the Trash could not be emptied. Allow TerpPilot to control the Finder in System Settings, Privacy, Automation") }
+            do { try tool("/usr/bin/osascript", ["-e", "tell application \"Finder\" to empty trash"]) } catch let h as Halt { throw h } catch let u as Unsure { throw u } catch { throw Trouble("the Trash could not be emptied. Allow TerpPilot to control the Finder in System Settings, Privacy, Automation") }
         case "wifi on", "wifi off":
             guard let d = Self.wifi(try tool("/usr/sbin/networksetup", ["-listallhardwareports"])) else { throw Trouble("this Mac has no Wi-Fi") }
             let on = act == "wifi on"
