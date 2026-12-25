@@ -90,7 +90,7 @@ You need a Mac with Apple silicon and **macOS 26** or later.
 
 The first start walks you through three things:
 
-1. **Accessibility**, so that Terp can read and press the buttons in your windows.
+1. **Accessibility**, so that Terp can read and press the buttons in your windows. macOS 27 calls it **Device Control and Data Access**, and from 27.3 on **System & App Protection Override**. There you add TerpPilot yourself with the plus button, see the [manual](docs/MANUAL.md#start).
 2. **Microphone**, open only while you talk to it.
 3. **A brain.** Apple's model needs no account. You can change this at any time in Settings.
 
