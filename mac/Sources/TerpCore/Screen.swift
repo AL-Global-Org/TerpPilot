@@ -164,6 +164,8 @@ public protocol Desktop: AnyObject {
     func current() -> Screen?
     func windows() -> [WindowInfo]
     func view(_ number: Int) throws -> Screen
+    /// The same window, only to be read: it stays where it is.
+    func peek(_ number: Int) throws -> Screen
     func open(_ app: String) throws -> Screen
     func go(_ url: String, from: Screen?) throws -> Screen
     func has(_ app: String) -> Bool
@@ -177,6 +179,7 @@ public protocol Desktop: AnyObject {
     func whole(_ number: Int) throws -> Screen
 }
 public extension Desktop {
+    func peek(_ number: Int) throws -> Screen { throw Trouble("I can only read the window in front here") }
     func until(_ stop: @escaping () -> Bool) {}
     func window(of app: String) throws -> Screen { try open(app) }
     func whole(_ number: Int) throws -> Screen { throw Trouble("I can only see windows here") }

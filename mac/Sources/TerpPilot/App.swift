@@ -3,7 +3,7 @@ import SwiftUI
 import TerpCore
 
 @main enum Start {
-    static func main() { if CommandLine.arguments.contains("--let-go") { Grip.serve() } else if CommandLine.arguments.contains("--doctor") { DoctorChecks.serve(CommandLine.arguments) } else { TerpPilotApp.main() } }          // see Grip
+    static func main() { if CommandLine.arguments.contains("--let-go") { Grip.serve() } else if CommandLine.arguments.contains("--doctor") { DoctorChecks.serve(CommandLine.arguments) } else if CommandLine.arguments.dropFirst().first == "--mcp" { OutsideBridge.run() } else { TerpPilotApp.main() } }          // see Grip
 }
 
 struct TerpPilotApp: App {
@@ -63,7 +63,7 @@ struct TerpPilotApp: App {
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { open(nav.at.rawValue); return false }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
 
-    func applicationWillTerminate(_ n: Notification) { terp?.renew(); MacServices.endCommands() }          // nothing that Terp started stays behind
+    func applicationWillTerminate(_ n: Notification) { terp?.renew(); terp?.shutGate(); MacServices.endCommands() }          // nothing that Terp started stays behind
     func open(_ page: String) {
         nav.at = Nav.Place(rawValue: page) ?? .home
         if window == nil {
