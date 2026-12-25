@@ -232,9 +232,10 @@ public final class Pilot: @unchecked Sendable {
             case .step(let raw):
                 let before = told.count, own = Knacks.of(raw["do"] ?? "") != nil
                 if own {
-                    let q = Knacks.question(Step(raw), spoken: words)
+                    let step = try services?.ready(Step(raw), screen, heard: true) ?? Step(raw)
+                    let q = Knacks.question(step, spoken: words)
                     if let q { try await ask(q, at: nil) }
-                    do { try await serve(Step(raw)) } catch { if let q, !(error is Trouble), !(error is Pass) { seal(q.cut(80)) }; throw error }
+                    do { try await serve(step) } catch { if let q, !(error is Trouble), !(error is Pass) { seal(q.cut(80)) }; throw error }
                     return finish(.done, told.count > before ? told.last! : "", aloud: told.count > before)
                 }
                 try await serve(Step(raw))
@@ -1124,11 +1125,12 @@ public final class Pilot: @unchecked Sendable {
                 if case .failed(let e) = piece { if halted { throw Halt() }; brain.stop(); throw e }
                 guard case .step(let step) = piece, trouble == nil, asked == nil, ending == nil else { continue }     // nothing runs after a problem or an ending
                 do {
-                    if waits, Self.actions.subtracting(["scroll", "mark"]).union(Self.reaching).union(["run", "play"]).contains(step.act) || step.act == "pc" { throw Trouble("the user only wants to be told, so nothing may be pressed or written. Use watch, a timer, or ask") }
+                    if waits, Self.actions.subtracting(["scroll", "mark"]).union(Self.reaching).union(["run", "play", "shortcut"]).contains(step.act) || step.act == "pc" { throw Trouble("the user only wants to be told, so nothing may be pressed or written. Use watch, a timer, or ask") }
                     if Self.actions.contains(step.act) { try await act(step) }
                     else if Self.reaching.contains(step.act) { try await reach(step) }
                     else if Self.hosted.contains(step.act) {
                         if let s = screen, let why = Gate.ruledOut(step, s, goal: spoken) { throw Trouble(why) }
+                        let step = try services?.ready(step, screen, heard: false) ?? step
                         let grave = Gate.grave(step)
                         if let q = grave ?? Gate.planted(step, spoken: words) ?? Knacks.question(step, spoken: words) { try await ask(q, at: nil) }
                         // Also when it broke off: a part of it is done then, and "undo" must not reach behind it.
