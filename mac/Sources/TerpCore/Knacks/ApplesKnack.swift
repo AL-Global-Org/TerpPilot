@@ -6,7 +6,7 @@ import Foundation
 struct ApplesKnack: Knack {
     let acts: Set<String> = ["reminders", "notes"]
     let guide = #"""
-    {"do":"reminders","how":"add","text":"Pay rent","due":"2027-01-01 17:00","list":"House"}   Apple's Reminders app, only if they name it. "due" (the time is optional) and "list" only if they said one. It cannot repeat
+    {"do":"reminders","how":"add","text":"Pay rent","due":"2027-01-01 17:00","list":"House"}  Apple's Reminders app, only if they name it. "due" (the time is optional) and "list" only if they said one. It cannot repeat
     {"do":"reminders","how":"read","when":"today"}   what is open there. "when": today, tomorrow, week, overdue or all. {"do":"reminders","how":"done","text":"Pay rent"} checks one off
     {"do":"notes","how":"new","name":"Ideas","text":"..."}   a new note in Apple's Notes app. {"do":"notes","how":"add","name":"Ideas","text":"..."} adds to the end of one. "selection":"yes" instead of "text" takes what is selected
     """#

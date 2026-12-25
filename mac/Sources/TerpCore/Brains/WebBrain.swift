@@ -61,6 +61,7 @@ public final class WebBrain: Brain, @unchecked Sendable {
         case .appTransportSecurityRequiresSecureConnection: "macOS does not allow plain http to \(who). Use https, or a machine in your own network."
         case .notConnectedToInternet: "macOS did not let me reach \(who). Check TerpPilot under Privacy & Security, Local Network."
         case .timedOut: "\(model) took too long to answer."
+        case .networkConnectionLost: "The connection to \(who) broke off. Ask me once more."
         default: "\(who) is there, but no model answers at that port. Is it running?"
         }
     }
@@ -106,8 +107,9 @@ public final class WebBrain: Brain, @unchecked Sendable {
             var parts: [[String: Any]] = [["type": "text", "text": text]]
             if let picture { parts.insert(["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": picture.base64EncodedString()]], at: 0) }
             content = parts
-            body = ["model": name, "max_tokens": 16000, "stream": true, "output_config": ["effort": "low"],
-                    "system": [["type": "text", "text": rules, "cache_control": ["type": "ephemeral"]]], "messages": talk + [["role": "user", "content": content]]]
+            // The rules are long and the same all day, so they are kept for an hour. What was said in this conversation is kept for the usual five minutes.
+            body = ["model": name, "max_tokens": 16000, "stream": true, "output_config": ["effort": "low"], "cache_control": ["type": "ephemeral"],
+                    "system": [["type": "text", "text": rules, "cache_control": ["type": "ephemeral", "ttl": "1h"]]], "messages": talk + [["role": "user", "content": content]]]
             if web { body["tools"] = [["type": "web_search_20260318", "name": "web_search", "max_uses": 2]] }
         } else {
             if !key.isEmpty { r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
@@ -116,10 +118,11 @@ public final class WebBrain: Brain, @unchecked Sendable {
             if let most { body["max_tokens"] = most }
             if extras {
                 body["temperature"] = 0.3
+                if most == nil { body["stream_options"] = ["include_usage": true] }          // tells whether it read all of it
                 if !thinks { body["reasoning_effort"] = "none"; body["chat_template_kwargs"] = ["enable_thinking": false] }          // the one is for Ollama and the like, the other for vLLM and SGLang
             }
         }
-        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        r.httpBody = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)          // the same bytes for the same question
         return r
     }
 
@@ -177,9 +180,15 @@ public final class WebBrain: Brain, @unchecked Sendable {
 
     enum Bit: Equatable { case text(String), refused(String), failed(String), nothing }
     /// One line of the event stream, from either maker.
-    static func read(_ line: String, _ maker: Maker) -> Bit {
-        guard line.hasPrefix("data:"), let o = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8)) as? [String: Any] else { return .nothing }
+    static func read(_ line: String, _ maker: Maker) -> Bit { object(line).map { read($0, maker) } ?? .nothing }
+    /// Some servers put an error, or all of the answer, on a line of its own without the mark.
+    static func object(_ line: String) -> [String: Any]? {
+        let t = line.hasPrefix("data:") ? line.dropFirst(5) : line.hasPrefix("error:") ? line.dropFirst(6) : line.hasPrefix("{") ? line[...] : ""
+        return t.isEmpty ? nil : try? JSONSerialization.jsonObject(with: Data(t.utf8)) as? [String: Any]
+    }
+    static func read(_ o: [String: Any], _ maker: Maker) -> Bit {
         if let e = o["error"] as? [String: Any] { return .failed(e["message"] as? String ?? "unknown") }
+        if let e = o["error"] as? String { return .failed(e) }
         if maker == .anthropic {
             let d = o["delta"] as? [String: Any]
             if d?["type"] as? String == "text_delta" { return .text(d?["text"] as? String ?? "") }
@@ -187,29 +196,62 @@ public final class WebBrain: Brain, @unchecked Sendable {
             return .nothing
         }
         guard let c = (o["choices"] as? [[String: Any]])?.first else { return .nothing }
-        let d = c["delta"] as? [String: Any]
+        let d = (c["delta"] ?? c["message"]) as? [String: Any]
         if let no = d?["refusal"] as? String, !no.isEmpty { return .refused(no) }
         if c["finish_reason"] as? String == "content_filter" { return .refused("content filter") }
         return (d?["content"] as? String).map { .text($0) } ?? .nothing
     }
 
+    /// What a server says beside the words: thoughts in a field of their own, how much it read, and why it ended.
+    static func beside(_ o: [String: Any]) -> (thought: String, read: Int?, end: String?) {
+        let c = (o["choices"] as? [[String: Any]])?.first, d = c?["delta"] as? [String: Any]
+        return ((d?["reasoning_content"] ?? d?["reasoning"]) as? String ?? "", (o["usage"] as? [String: Any])?["prompt_tokens"] as? Int, c?["finish_reason"] as? String)
+    }
+    /// Small models can get stuck and say the same thing for ever. Is that what the end of this looks like?
+    static func circles(_ text: String) -> Bool {
+        let t = Array(text.utf8.suffix(2400))
+        return (3...200).contains { n in
+            let need = max(8 * n, 240)
+            guard t.count >= need, (t.count - need + n..<t.count).reversed().allSatisfy({ t[$0] == t[$0 - n] }) else { return false }
+            return Set(t.suffix(n).filter { $0 >= 128 || (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) }).count > 1
+        }
+    }
+    private static let ending = Rule(#"^[ \t]*\{"do": ?"(?:done|answer|ask|fail|look)".*\}[ \t]*$"#, .anchorsMatchLines)
+    /// Up to its first ending it is a good answer: nothing runs after that.
+    static func upToEnding(_ all: String) -> String? {
+        guard let e = ending.find(all)?[0], let r = all.range(of: e) else { return nil }
+        return String(all[..<r.upperBound])
+    }
+    /// Some servers silently drop the beginning of what is too long for them, and with it every rule. No language has nine characters to a token.
+    static func dropped(_ tokens: Int?, of characters: Int) -> Bool { tokens.map { $0 > 0 && $0 < characters / 9 } ?? false }
+    /// Seconds until it is worth asking again, or nothing. Only for what goes by.
+    static func again(_ code: Int, _ after: String?, near: Bool) -> Double? {
+        guard [408, 429, 502, 503, 504, 529].contains(code) || code == 500 && !near else { return nil }
+        let s = after.flatMap(Double.init) ?? 1
+        return s <= 5 ? max(s, 0.5) : nil
+    }
+
     public func ask(_ text: String, picture: Data?, onText: @escaping @Sendable (String) -> Void) async throws -> String {
         let r = try request(text, picture), maker = maker, who = host, model = name, elsewhere = Self.inNetwork(address), extras = extras, habit = habit
-        let (mine, first) = lock.withLock { (age, talk.first?["content"] as? String) }
+        let (mine, first, sent) = lock.withLock { (age, talk.first?["content"] as? String, rules.count + text.count + talk.reduce(0) { $0 + (($1["content"] as? String)?.count ?? 0) }) }
         let job = Task { () throws -> String in
-            var all = "", hidden = Hidden()
+            var all = "", hidden = Hidden(), wrote = "", looked = 0, tokens: Int?, end: String?, closed = false
+            let from = Date()
             // Thoughts are no steps, so nothing is passed on while these may be thoughts.
             var held: String? = near && Self.habits[habit] != .plain ? "" : nil
             func give(_ t: String) {
                 all += t
                 guard held != nil else { return onText(t) }
                 held! += t
-                if let e = held!.range(of: "</think>") { let rest = String(held![e.upperBound...]); held = nil; Self.habits[habit] = .thinks; if !rest.isEmpty { onText(rest) } }
+                if let e = held!.suffix(t.count + 8).range(of: "</think>") { let rest = String(held![e.upperBound...]); held = nil; Self.habits[habit] = .thinks; if !rest.isEmpty { onText(rest) } }
             }
             await readOn(first)
             try Task.checkCancellation()
             do {
-                let (bytes, answer) = try await URLSession.shared.bytes(for: r, delegate: Stay())
+                var (bytes, answer) = try await Self.reach(r)
+                if let h = answer as? HTTPURLResponse, let wait = Self.again(h.statusCode, h.value(forHTTPHeaderField: "retry-after"), near: near) {
+                    try await Task.sleep(for: .seconds(wait)); (bytes, answer) = try await Self.reach(r)
+                }
                 let code = (answer as? HTTPURLResponse)?.statusCode ?? 0
                 guard code == 200 else {
                     var why = ""
@@ -224,13 +266,31 @@ public final class WebBrain: Brain, @unchecked Sendable {
                     }
                 }
                 for try await l in Whole(bytes: bytes) {
-                    switch Self.read(l, maker) {
+                    if l.hasPrefix("data:"), l.dropFirst(5).trimmingCharacters(in: .whitespaces) == "[DONE]" { break }          // not every server hangs up then
+                    guard let o = Self.object(l) else { continue }
+                    if maker == .anthropic { if o["type"] as? String == "message_stop" { closed = true } }
+                    else { let b = Self.beside(o); wrote += b.thought; tokens = b.read ?? tokens; end = b.end ?? end }
+                    let bit = Self.read(o, maker)
+                    if case .text(let t) = bit { wrote += t }
+                    if near {
+                        if wrote.utf8.count - looked > 300 {
+                            looked = wrote.utf8.count
+                            if Self.circles(wrote) {
+                                if steps, held == nil, let good = Self.upToEnding(all) { return good }
+                                throw Down("\(model) got stuck repeating itself. Ask me once more. If it happens often, use a larger model.")
+                            }
+                        }
+                        if Date().timeIntervalSince(from) > 300 { throw Down("\(model) took too long to answer.") }
+                    }
+                    switch bit {
                     case .text(let t): let shown = hidden.add(t); if !shown.isEmpty { give(shown) }
                     case .refused: throw Down("\(model) turned that one down.")
                     case .failed(let why): throw Down("\(who) had a problem: \(why.cut(120))")
                     case .nothing: break
                     }
                 }
+                if maker == .anthropic, !closed { throw URLError(.networkConnectionLost) }          // half an answer is none
+                if extras, Self.dropped(tokens, of: sent) { throw Down("\(model) only read a part of what I sent. Give it a longer context, 32,000 tokens or more.") }
                 let rest = hidden.rest(); if !rest.isEmpty { give(rest) }
                 if let held { if Self.habits[habit] == nil { Self.habits[habit] = .plain }; if !held.isEmpty { onText(held) } }
                 else if near, all.contains("</think>") { Self.habits[habit] = .thinks }
@@ -238,7 +298,9 @@ public final class WebBrain: Brain, @unchecked Sendable {
                 if e.code == .cannotFindHost, let elsewhere { throw Elsewhere(address: elsewhere) }
                 throw Down(Self.why(e, who, model))
             }
-            return near ? Self.bare(all) : all
+            let answer = near ? Self.bare(all) : all
+            if answer.allSatisfy(\.isWhitespace) { throw Down("\(model) gave no answer" + (end == "length" ? " before it ran out of room." : ".")) }
+            return answer
         }
         lock.withLock { self.job = job }
         defer { lock.withLock { if self.job == job { self.job = nil } } }          // a newer question may be on its way
@@ -255,6 +317,11 @@ public final class WebBrain: Brain, @unchecked Sendable {
         }
         lock.withLock { if age == mine { talk += [["role": "user", "content": text], ["role": "assistant", "content": all.isEmpty ? "(nothing)" : all]] } }
         return all
+    }
+    /// A line kept open since the last question may be dead by now, which shows only when it is used. Nothing has come back then, so it is asked once more.
+    private static func reach(_ r: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        do { return try await URLSession.shared.bytes(for: r, delegate: Stay()) }
+        catch let e as URLError where e.code == .networkConnectionLost { return try await URLSession.shared.bytes(for: r, delegate: Stay()) }
     }
     /// A question, and the key with it, goes to the address that was entered and nowhere else.
     private final class Stay: NSObject, URLSessionTaskDelegate {

@@ -23,10 +23,10 @@ struct SpaceKnack: Knack {
     let acts: Set<String> = ["space", "tidy", "untidy", "installers"]
     var guide: String {
         """
-        {"do":"space"}                             what takes the most room in the home folder, for "what is eating my space". "in":"downloads" (or desktop, documents, movies, music, pictures) looks only there
-        {"do":"tidy"}                              sorts the files in Downloads into folders by kind. "older":30 takes only those older than so many days, "kind":"pictures" only one of installers, archives, pictures, videos, music, documents. The user sees the plan first
-        {"do":"untidy"}                            puts the sorted downloads back where they were, also days later
-        {"do":"installers"}                        old .dmg and .pkg files in Downloads go to the Trash, after a yes
+        {"do":"space"}  what takes the most room in the home folder. "in":"downloads" (or desktop, documents, movies, music, pictures) only there
+        {"do":"tidy"}  sorts Downloads into folders by kind. "older":30 only what is older than so many days, "kind" only one of installers, archives, pictures, videos, music, documents. They see the plan first
+        {"do":"untidy"}  puts them back where they were, also days later
+        {"do":"installers"}  old .dmg and .pkg files in Downloads go to the Trash
         """
     }
 

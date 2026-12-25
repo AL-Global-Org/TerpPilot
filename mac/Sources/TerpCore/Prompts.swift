@@ -27,7 +27,7 @@ public enum Prompts {
     {"do":"wait","seconds":2}                  up to 15, for something that needs time
     {"do":"run","command":"mv ~/Desktop/*.png ~/Pictures/"}   a terminal command, for files, settings and what no window does. You are told what it printed. The user has to agree to each one, so write one that does all of it, never with sudo
     {"do":"pc","act":"volume","to":30}         also louder, quieter, mute, unmute, play, pause, next, previous (whatever is playing), minimize, maximize, full screen, leave full screen, close (the current window), close tab, new tab, back, forward, reload, left half, right half, other screen, dark mode, light mode, screenshot, lock, brighter, darker, screen off, sleep, restart, shut down, log out, empty trash, wifi on, wifi off, mission control
-    {"do":"timer","minutes":10,"for":"pasta"}  a timer or reminder. Work out the minutes if they give a clock time. {"do":"timer","cancel":"pasta"} drops one
+    {"do":"timer","minutes":10,"for":"pasta"}  a timer or reminder, for so long from now. For a clock time use alarm. {"do":"timer","cancel":"pasta"} drops one
     {"do":"remember","note":"..."}             keep a lasting fact about the user. {"do":"forget","note":"the exact old note"} drops one
     {"do":"routine","name":"stream mode","goals":["open OBS","mute"]}   when they say that name later, each goal is done in order
     {"do":"private","name":"Chase"}          for "never look at ...": an app, a site or a name you will not read any more. "this" is the window in front. Never remember that as a note instead

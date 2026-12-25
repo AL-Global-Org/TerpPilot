@@ -11,6 +11,7 @@ public final class CodexBrain: Brain, @unchecked Sendable {
     @Locked private var turn: String?
     @Locked private var asked = false
     @Locked private var again = false
+    @Locked private var late = false                        // its answer was whole, but its turn is not over yet
     private var _n = 0, last: Task<String, Error>?, ended = 0          // how often it was told to stop. What was asked before that is not begun any more
     private func number() -> Int { lock.withLock { _n += 1; return _n } }
     private static let fine: Set<String> = ["userMessage", "agentMessage", "reasoning"]
@@ -35,7 +36,7 @@ public final class CodexBrain: Brain, @unchecked Sendable {
     private func start() async throws -> Program {
         if let p, p.running { return p }
         guard let exe = Program.find("codex") else { throw Down("Codex is not installed on this Mac.") }
-        thread = nil
+        thread = nil; late = false
         let made = try Program(exe, ["app-server"] + Self.servers().flatMap { ["-c", "mcp_servers.\($0).enabled=false"] } + Self.off.flatMap { ["--disable", $0] } + ["-c", "web_search=\"\(web ? "live" : "disabled")\""], drop: Self.keys)
         p = made
         do {
@@ -107,6 +108,11 @@ public final class CodexBrain: Brain, @unchecked Sendable {
         return try await t.value
     }
     private func one(_ text: String, _ picture: Data?, _ mine: Int, _ onText: @escaping @Sendable (String) -> Void) async throws -> String {
+        while late {
+            guard let p, p.running, let m = try? await p.json() else { late = false; break }
+            if m["id"] != nil, m["method"] != nil { try refuse(m) }
+            if m["method"] as? String == "turn/completed" { late = false }
+        }
         if again { thread = nil; again = false }
         let id = try await open()
         asked = true
@@ -129,6 +135,7 @@ public final class CodexBrain: Brain, @unchecked Sendable {
                 close(); throw Down("Codex tried to use a tool of its own, so I stopped it.")
             case "item/completed" where type == "agentMessage":
                 last = item["text"] as? String ?? last
+                if !last.isEmpty, item["phase"] as? String == "final_answer" { late = true; return last }          // the user's own hooks run now, for up to two seconds
             case "turn/completed":
                 let t = params["turn"] as? [String: Any] ?? [:]
                 if t["status"] as? String == "failed" { throw Self.down((t["error"] as? [String: Any])?["message"] as? String ?? "no reason given") }

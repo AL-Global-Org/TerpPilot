@@ -21,7 +21,7 @@ protocol CallPlace: AnyObject {
 /// Only the call is muted, so Terp still hears "unmute me". "Mute" alone is the sound of the Mac, and not for here.
 struct MeetingsKnack: Knack {
     let acts: Set<String> = ["meeting"]
-    let guide = #"    {"do":"meeting","act":"mute"}   the user themselves in their video call (Zoom, Teams, Meet, Slack, Discord, FaceTime, Webex), whatever window is in front. act: mute, unmute, camera off, camera on, raise hand, lower hand, muted (tells whether they are), seen (tells whether the camera is on), leave. "app":"Zoom" only if they named it. If it fails, tell them why and do not press such a button yourself"#
+    let guide = #"{"do":"meeting","act":"mute"}  the user in their video call (Zoom, Teams, Meet, Slack, Discord, FaceTime, Webex), whatever window is in front. act: mute, unmute, camera off, camera on, raise hand, lower hand, muted (are they?), seen (is the camera on?), leave. "app":"Zoom" only if they named it. If it fails, tell them why and do not press such a button yourself"#
 
     // MARK: the words
 
