@@ -445,7 +445,7 @@ public struct AgendaKnack: Knack {
         case .run: return "Okay, \(when) I'll do this: \(Self.yours(p.what))."
         }
     }
-    private func drop(_ id: UUID, _ store: Store) throws {
+    func drop(_ id: UUID, _ store: Store) throws {
         Self.lock.lock(); defer { Self.lock.unlock() }
         var book = store.load(Self.file, PlanBook())
         guard book.plans.contains(where: { $0.id == id }) else { throw Trouble("that is over already") }
