@@ -120,6 +120,7 @@ public final class Pilot: @unchecked Sendable {
     private var held = false                                // this job has asked for a yes
     private var last: Press?                                // what was pressed last, and the window before it
     private var told: [String] = [], served = 0, usedModel = false
+    private var after: (goal: String?, used: Watch?)?       // what the user wants once that has happened, for a brain that says how to see it
     private var heard = ""                              // everything that came back in this job
     /// What a brain was told besides the window. None of it may leave in a web address unasked.
     private var known: String { heard + " " + (services?.facts() ?? "") + " " + desktop.windows().map(\.title).joined(separator: " ") }
@@ -142,7 +143,7 @@ public final class Pilot: @unchecked Sendable {
         if !armed { arm() }
         lock.withLock { if !more { job += 1 } }
         if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false) }
-        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false
+        steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false; after = nil
         screen = desktop.current(); spoken = goal
         var already: [String] = []
         if let c = lock.withLock({ choice }) {
@@ -168,10 +169,13 @@ public final class Pilot: @unchecked Sendable {
             catch is Declined { return finish(.declined, "Okay, I still don't look there.") }
             catch { return finish(.fail, plainly(error)) }
         }
+        // "As soon as it says Uploaded, open Twitch." Only the user's own sentence gets here, never a step of a brain.
+        if let r = Knacks.asked(goal) == nil ? Reflexes.react(goal) : nil { return quick ? nil : await react(r, talk) }
         // What comes after waiting would run now, not then.
-        if parts.dropLast().contains(where: Reflexes.isLater) { return finish(.fail, "I can tell you when something has happened, but I can't go on by myself then. Ask me only to tell you, and give me the rest afterwards.") }
+        if parts.dropLast().contains(where: Reflexes.isLater) { return finish(.fail, "I did not understand what to wait for. Say it like this: as soon as it says Uploaded, open Twitch.") }
         for (i, part) in parts.enumerated() {               // "open Hacker News and tell me the top story": the first half needs no thought
             if i < parts.count - 1, Reflexes.rolls(Reflexes.plain(part)) { break }
+            if i > 0, i == parts.count - 1, let r = Reflexes.react(part) { return await react(r, talk) }          // "open the shop and press Claim the moment it appears"
             guard let done = await reflex(part) else { break }
             if done.status != .done { return done }
             already.append(part)
@@ -185,6 +189,54 @@ public final class Pilot: @unchecked Sendable {
         catch is Halt { return finish(.stopped, "", aloud: false) }
         catch let d as Declined { return finish(.declined, "Okay, I left it: \(d.what.cut(60)).") }
         catch { return finish(halted ? .stopped : .error, halted ? "" : plainly(error)) }
+    }
+
+    /// Waits for something in this window, and keeps in the user's own words what is to happen then.
+    private func react(_ h: Heard, _ talk: [String]) async -> Outcome {
+        guard case .wait(let r) = h else { if case .no(let why) = h { return finish(.fail, why) }; return finish(.fail, "") }
+        stopRolling()
+        do {
+            guard let s = screen else { throw Trouble("there is no window in front to watch") }
+            guard let until = r.until else { return try await led(r, talk) }
+            var allowed = false, until2 = until, more = ""
+            if case .there(let n) = until {
+                if Reflexes.human.has(n) { throw Trouble("that is a check for people, so you have to press it yourself") }
+                if Gate.forbids(n, spoken) { throw Trouble("you said not to press that") }
+                if Reflexes.costs.has(n) {              // nobody knows the price yet
+                    until2 = .shows(n); more = "I don't press “\(n.cut(40))” by myself, because it can cost you something. I'll tell you as soon as it is there"
+                } else if Gate.label(n) {
+                    _ = try Watch(s, until)             // is there anything to wait for at all?
+                    try await ask("Press “\(n.cut(80))” in \(s.app) by myself, once, as soon as it appears in the next ten minutes", at: nil); allowed = true
+                }
+            }
+            let w: Watch
+            do { w = try Watch(s, until2, goal: r.goal, allowed: allowed) } catch { if until == .bar || error is Watch.Missing { return try await led(r, talk) }; throw error }          // the brain may know what to look for
+            guard await room(w) else { throw Trouble(Self.full) }
+            try check()
+            emit(.watch(w)); let line = "Waiting for \(w.what)"; steps.append(line); emit(.step(line, ok: true, ms: 0))
+            return finish(.done, more.isEmpty ? w.vow : more)
+        } catch is Halt { return finish(.stopped, "", aloud: false)
+        } catch is Declined { return finish(.declined, "Okay, I don't wait for it.")
+        } catch { return finish(.fail, plainly(error)) }
+    }
+    /// A brain says which words will show it. It gets only that part, as something to tell, and never what comes then.
+    private func led(_ r: Wait, _ talk: [String]) async throws -> Outcome {
+        after = (r.goal, nil)
+        let o = try await plan("tell me when " + r.said, talk, [])
+        guard let goal = r.goal, after?.used == nil, [.done, .answer].contains(o.status) else { return o }
+        return finish(.fail, (o.say.isEmpty ? "" : o.say + " ") + "But I can't see here when that happens, so I won't do this by myself then: \(goal.cut(80)).")
+    }
+    /// It has happened. What the user wanted then goes the same way as anything they say, with all its questions.
+    public func follow(_ w: Watch, talk: [String] = [], armed: Bool = false) async -> Outcome? {
+        guard let goal = w.goal else { return nil }
+        if !armed { arm() }
+        if w.needsWindow, desktop.current()?.key != w.key {
+            w.raise()
+            let end = Date().addingTimeInterval(1.5)
+            while desktop.current()?.key != w.key, Date() < end, !halted { try? await Task.sleep(for: .milliseconds(50)) }
+            guard desktop.current()?.key == w.key else { return Outcome(status: halted ? .stopped : .fail, say: halted ? "" : "I could not bring \(w.app) to the front, so I did not do this: \(goal.cut(80)).", steps: [], ms: 0, usedModel: false, aloud: !halted) }
+        }
+        return await run(goal, talk: talk, armed: true)
     }
 
     /// What was done before the user said no. That part stays as it is, so they have to know.
@@ -956,9 +1008,10 @@ public final class Pilot: @unchecked Sendable {
         } else {
             if step.act == "watch" {
                 guard let s = screen else { throw Trouble("there is no window in front") }
-                let w = try Watch(s, shows: step.string("shows"), gone: step.string("gone"))
+                let w = try Watch(s, Watch.until(step), goal: after?.goal)
                 guard await room(w) else { throw Trouble(Self.full) }
-                emit(.watch(w))
+                if after?.used != nil, after?.goal != nil { throw Trouble("one watch is enough, and there is one now. End with done") }          // or it would be done twice
+                emit(.watch(w)); after?.used = w
                 steps.append(step.told(nil)); ran.append(step); served += 1
                 return
             }
@@ -1158,7 +1211,7 @@ public final class Pilot: @unchecked Sendable {
 
             var kind = ending?.act ?? ""
             // Once it watches, nothing is left to do but wait, however often a model wants to look again.
-            if trouble == nil, already.isEmpty, !failed, ["", "look", "see"].contains(kind), !ran.isEmpty, ran.allSatisfy({ $0.act == "watch" }) { return finish(.done, Self.promise) }
+            if trouble == nil, already.isEmpty, !failed, ["", "look", "see"].contains(kind), !ran.isEmpty, ran.allSatisfy({ $0.act == "watch" }) { return finish(.done, after?.used?.vow ?? Self.promise) }
             if kind == "answer", trouble == nil, ran.count > served, !Words.wantsWords(goal), !failed { trouble = "you did something, so end with done and a check that shows it worked" }
             if kind == "answer" && failed && trouble == nil { trouble = "you said this was done and the check failed, so end with done and a check that holds now, or with fail" }
             if kind == "done", trouble == nil, halves, one {
@@ -1186,7 +1239,7 @@ public final class Pilot: @unchecked Sendable {
                     } catch is Declined { return finish(.declined, "Okay, I left that page alone.\(soFar())") }
                     catch let h as Halt { throw h } catch { trouble = "\(error)" }
                 case "done":
-                    if already.isEmpty, !ran.isEmpty, ran.allSatisfy({ $0.act == "watch" }) { return finish(.done, Self.promise) }
+                    if already.isEmpty, !ran.isEmpty, ran.allSatisfy({ $0.act == "watch" }) { return finish(.done, after?.used?.vow ?? Self.promise) }
                     if ran.isEmpty, already.isEmpty, !e.say.isEmpty, Words.wantsWords(goal) { return finish(.answer, e.say) }        // a question, and nothing was touched
                     let expect = (e.raw["expect"] as? [Any] ?? [e.raw["expect"]].compactMap { $0 }).compactMap { $0 as? [String: Any] ?? ($0 as? String).map { ["shows": $0] } }.map(Step.init)
                     if expect.isEmpty && served == ran.count && served > 0 {

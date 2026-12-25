@@ -32,7 +32,7 @@ public enum Prompts {
     {"do":"private","name":"Chase"}          for "never look at ...": an app, a site or a name you will not read any more. "this" is the window in front. Never remember that as a note instead
     {"do":"find","words":"budget pdf"}         look for files by name. You are told what was found. With "kind":"folder" a folder, and the Finder opens it when only one has that name
     {"do":"undo"}                              takes back what you did for the last request
-    {"do":"watch","shows":"Build Succeeded"}   for "tell me when ...": waits for these words in this window, or with "gone" until these are not there any more. Use words that you can be sure of, or ask. Then end with done. It only tells the user: nothing can be done "later" or "when that happens"
+    {"do":"watch","shows":"Build Succeeded"}   for "tell me when ...": waits for these words in this window, or with "gone" until these are not there any more. Use words that you can be sure of, or ask. Or {"do":"watch","number":"Price","below":50} (or "above") for the number beside these words, {"do":"watch","changes":"Status"} for what stands beside them, "changes":true for the whole window. Then end with done. A watch only looks: never write a step for "later" or "when that happens". If the user wants something done then, it is kept in their own words and runs by itself, so leave it out
 
     These move you somewhere and must be the last line. You get the new place next. When going there is the whole goal, add "say" and you are finished:
     {"do":"go","url":"https://...","say":"..."}  open a web address. For a search, use the site's own results address
