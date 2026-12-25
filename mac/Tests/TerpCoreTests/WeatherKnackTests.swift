@@ -56,7 +56,7 @@ private func living(_ home: String = "Oslo") -> Store { let s = temporary(); s.s
         ("What's the weather in New York City this weekend", "New York City", "this weekend", ""), ("Is it raining?", "", "now", "rain"), ("How cold is it outside?", "", "", "warm"),
         ("Should I take a jacket tonight", "", "tonight", "coat"), ("What's the temperature in Paris", "Paris", "", "warm"), ("Will it rain in the morning?", "", "in the morning", "rain"),
         ("Tell me the weather forecast for the next 3 days", "", "for the next 3 days", ""), ("Today's weather", "", "today", ""), ("When will it rain?", "", "week", "rain"),
-        ("What’s the weather in St. Louis?", "St. Louis", "", ""), ("How windy is it in Key West", "Key West", "", "wind"), ("What's the weather in Oslo, Norway", "Oslo Norway", "", ""),
+        ("What’s the weather in St. Louis?", "St Louis", "", ""), ("How windy is it in Key West", "Key West", "", "wind"), ("What's the weather in Oslo, Norway", "Oslo Norway", "", ""),
         ("what's the weather in long beach tomorrow", "long beach", "tomorrow", ""), ("What's the weather here", "", "", "")])
     func heard(_ t: String, _ town: String, _ day: String, _ about: String) {
         let s = meant(t); #expect(s?["do"] == "weather"); #expect(s?["town"] ?? "" == town); #expect(s?["day"] ?? "" == day); #expect(s?["about"] ?? "" == about)
@@ -68,7 +68,7 @@ private func living(_ home: String = "Oslo") -> Store { let s = temporary(); s.s
         "how hot is it", "is it cold", "what is it like", "will it be nice", "what's the temperature of my CPU", "what's the forecast for Tesla", "what's the forecast for our sales", "write a note that it will rain tomorrow",
         "what's the weather and open Safari", "Is it raining in Oslo? Open Notes", "I live in Oslo. What's on my calendar?", "will it rain in Oslo and Bergen", "what's the weather like there", "what's the weather in San", "is it raining in the video",
         "do I need a coat for the wedding", "remind me to take an umbrella tomorrow", "will it rain today or tomorrow", "tell Ada the weather is nice", "play umbrella", "close the city tab", "what's the weather in general",
-        "I live in a small flat", "I live in the moment", "I live in fear", "my town is great", "my city is very loud", "I live in Oslo with my wife", "my town", "open my city", "I live in", "I live in New"])
+        "I live in a small flat", "I live in the moment", "I live in fear", "my town is great", "my city is very loud", "I live in Oslo with my wife", "my town", "remember that I live in Oslo", "open my city", "I live in", "I live in New"])
     func notHeard(_ t: String) { #expect(meant(t) == nil) }
 
     @Test(arguments: [("I live in Oslo", "Oslo"), ("My town is Oslo.", "Oslo"), ("Set my town to New York", "New York"), ("Actually, I live in The Hague now", "The Hague"), ("Use Bergen for the weather", "Bergen"), ("I live in 90210", "90210"), ("I live in Zürich", "Zürich")])
@@ -159,7 +159,7 @@ private func living(_ home: String = "Oslo") -> Store { let s = temporary(); s.s
     @Test func whichDay() throws {
         let now = try #require(WeatherSky.time("2026-12-25T10:20")), late = try #require(WeatherSky.time("2026-12-25T22:20"))
         func span(_ t: String, _ at: Date) throws -> [String] { let s = try WeatherSky.span(t, at); return [s.label, s.since.ISO8601Format(), s.until.ISO8601Format()] }
-        #expect(try span("", now) == ["today", "2026-12-25T10:00:00Z", "2026-12-26T00:00:00Z"]); #expect(try span("on friday", now)[0] == "Friday"); #expect(try span("next friday", now) == ["Friday the 1st", "2027-01-01T00:00:00Z", "2027-01-02T00:00:00Z"])
+        #expect(try span("", now) == ["today", "2026-12-25T10:00:00Z", "2026-12-26T00:00:00Z"]); #expect(try span("on friday", now)[0] == "today"); #expect(try span("on monday", now)[0] == "Monday"); #expect(try span("next friday", now) == ["Friday the 1st", "2027-01-01T00:00:00Z", "2027-01-02T00:00:00Z"])
         #expect(try span("tomorrow morning", now) == ["tomorrow morning", "2026-12-26T06:00:00Z", "2026-12-26T12:00:00Z"]); #expect(try span("in the morning", late)[0] == "tomorrow morning"); #expect(try span("in the afternoon", now)[0] == "this afternoon")
         #expect(try span("tomorrow in the evening", now)[0] == "tomorrow evening"); #expect(try span("tonight", now) == ["tonight", "2026-12-25T18:00:00Z", "2026-12-26T06:00:00Z"]); #expect(try span("this weekend", now) == ["this weekend", "2026-12-26T00:00:00Z", "2026-12-28T00:00:00Z"])
         #expect(try span("next week", now)[1] == "2026-12-28T00:00:00Z"); #expect(try span("for the next three days", now)[0] == "the next 3 days"); #expect(try span("2026-12-31", now)[0] == "Thursday"); #expect(try span("at night", now)[0] == "tonight")

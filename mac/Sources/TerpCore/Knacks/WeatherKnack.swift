@@ -55,11 +55,11 @@ struct WeatherKnack: Knack {
     /// The cheap look first: nearly nothing that is said gets past it.
     private static let about = Rule(#"weather|forecast|\brain|pouring|drizzl|shower|umbrella|snow|coat|jacket|sweater|hoodie|jumper|\btemp|windy|\bsun|\bget (?:dark|light)\b|\bit\b.*\b(?:like|warm|hot|cold|freezing|chilly|nice|cloudy|foggy|dry)\b|\bhow (?:warm|hot|cold|chilly)|\blive in\b|\b(?:town|city)\b"#)
     private static let within = Rule("(.+?) (?:(?:over|down|up|out) )?(?:in|for|at|near|around) (.+)")
-    private static let outside = Rule(" (?:outside|out there|outdoors)\\b"), degrees = Rule(" in (?:degrees )?(celsius|fahrenheit)\\b")
+    private static let outside = Rule(" (?:outside|out there|outdoors|here)\\b"), degrees = Rule(" in (?:degrees )?(celsius|fahrenheit)\\b")
     private static let nameless = Rule("(?:the )?(?:weather|forecast|temp).*"), present = Rule("is it (?:still )?(?:raining|pouring|drizzling|snowing)")
     private static let here: Set<String> = ["here", "me", "home", "town", "my town", "our town", "my city", "my area", "the city", "this area", "my place", "my house"]
 
-    private static let set = Rule("(?:(?:change|set|switch) (?:my |the )?(?:weather )?(?:town|city)(?: for the weather)? to|(?:my|our) (?:town|city)(?: for the weather)? is(?: now)?(?: called)?|(?:i|we) (?:now )?live in|remember (?:that )?i live in) (.+)|use (.+) for the weather")
+    private static let set = Rule("(?:(?:change|set|switch) (?:my |the )?(?:weather )?(?:town|city)(?: for the weather)? to|(?:my|our) (?:town|city)(?: for the weather)? is(?: now)?(?: called)?|(?:i|we) (?:now )?live in) (.+)|use (.+) for the weather")
     private static let drop = Rule("forget (?:my|which|what) (?:town|city)(?: (?:i live in|i'm in|it is))?|forget where i live"), which = Rule("(?:what's|what is|which is) my (?:town|city)|(?:which|what) (?:town|city) do i live in|where do i live")
 
     /// "On this page" and "there" are cut off as politeness before it gets here. With them it is not about the weather at home.
