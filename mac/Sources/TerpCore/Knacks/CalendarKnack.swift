@@ -125,6 +125,7 @@ struct CalendarKnack: Knack {
         if CalendarWhen.between(e.start, e.end, clock) == 0 || e.end.timeIntervalSince(e.start) < 43200 { return CalendarWhen.hours(e.start, e.end, clock) }
         return "from \(CalendarWhen.hour(e.start, clock)) to \(CalendarWhen.dayName(e.end, clock)), \(CalendarWhen.month(e.end, now(), clock)), \(CalendarWhen.hour(e.end, clock))"
     }
+    func quiet(_ step: Step) -> Bool { !["warn", "quiet"].contains(step.string("act") ?? "") }          // a new entry, too: it tells what else is on at that time
     func told(_ step: Step) -> String {
         if step.act == "event" { return "Added “\((step.string("title") ?? "").flat.cut(48))” to your calendar" }
         switch step.string("act") {

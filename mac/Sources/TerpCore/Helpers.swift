@@ -236,6 +236,12 @@ public final class Helpers: @unchecked Sendable {
         stop([id])
         change { all in windows[id] = nil; all.removeAll { $0.id == id } }
     }
+    /// Those begun since then, or all of them. Who still works on something is ended.
+    public func forget(since: Date?) {
+        let gone = Set(all.filter { h in since.map { h.at >= $0 } ?? true }.map(\.id))
+        stop(Array(gone))
+        change { all in for id in gone { windows[id] = nil }; all.removeAll { gone.contains($0.id) } }
+    }
     /// TerpPilot ends, and so do they. What was still being worked on is shown as cut off the next time, and goes on only if the user says so.
     public func close() { let old = lock.withLock { defer { runs = [:] }; return Array(runs.values) }; old.forEach { $0.end() } }
 

@@ -11,6 +11,8 @@ public final class MacServices: Services, @unchecked Sendable {
     public private(set) var notes: [String] { get { lock.withLock { _notes } } set { lock.withLock { _notes = newValue } } }
     public private(set) var routines: [Routine] { get { lock.withLock { _routines } } set { lock.withLock { _routines = newValue } } }
     public var changed: () -> Void = {}
+    /// The user had things forgotten: since then, or all of it. Whoever else holds some of it drops it now.
+    public var erased: (Date?) -> Void = { _ in }
     /// Where "undo" is kept.
     public var keep: (@escaping () throws -> Void) -> Void = { _ in }
     /// Asked while a command runs.
@@ -78,7 +80,15 @@ public final class MacServices: Services, @unchecked Sendable {
         }
     }
     private func moment(_ s: Screen?) -> Moment {
-        Moment(screen: s, store: store, practice: practice, isPrivate: { [weak self] n in self?.isPrivate(n, nil) == true }, stopped: { [weak self] in self?.stopped() ?? true }, keep: { [weak self] back in self?.keep(back) })
+        Moment(screen: s, store: store, practice: practice, isPrivate: { [weak self] n in self?.isPrivate(n, nil) == true }, stopped: { [weak self] in self?.stopped() ?? true }, keep: { [weak self] back in self?.keep(back) }, erase: { [weak self] since, work in if let self { try self.erase(since, work) } else { throw Halt() } })
+    }
+    private func erase(_ since: Date?, _ work: () throws -> Void) throws {
+        // Behind the lock, or a timer that rings meanwhile would write the old lists once more. Read again also if it broke off.
+        defer { changed(); erased(since) }
+        try lock.withLock {
+            defer { _alarms = store.load("timers", []); _notes = store.load("memory", []); _routines = store.load("routines", []) }
+            try work()
+        }
     }
     /// What the knacks want to tell or do now. It may read files, so not on the main thread.
     public func dueKnacks() -> [Due] { let m = moment(nil); return Knacks.all.flatMap { $0.due(m) } }

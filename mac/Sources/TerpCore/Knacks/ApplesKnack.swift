@@ -179,6 +179,7 @@ struct ApplesKnack: Knack {
         return "Make a note in Notes" + (name.isEmpty ? "" : " called “\(name.flat.cut(80))”") + (text.isEmpty && !picks ? "" : ": \(what)")
     }
 
+    func quiet(_ step: Step) -> Bool { step.act == "reminders" && !["add", "done"].contains(step.string("how") ?? "") }
     func told(_ step: Step) -> String {
         let text = (step.string("text") ?? "what was selected").flat.cut(40), name = (step.string("name") ?? "").flat.cut(40)
         switch (step.act, step.string("how")) {

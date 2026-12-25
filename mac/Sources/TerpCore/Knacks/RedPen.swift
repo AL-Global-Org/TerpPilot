@@ -26,6 +26,7 @@ struct RedPenKnack: Knack {
         let act = Self.checks.full(said) != nil ? "check" : Self.length.full(said) != nil ? "length" : Self.reads.full(said) != nil ? "read" : nil
         return act.map { ["do": "redpen", "act": $0] }
     }
+    func quiet(_ step: Step) -> Bool { step.string("act") != "length" }
     func told(_ step: Step) -> String { ["length": "Counted the words", "read": "Read it back"][step.string("act") ?? ""] ?? "Looked for mistakes" }
 
     // MARK: the window

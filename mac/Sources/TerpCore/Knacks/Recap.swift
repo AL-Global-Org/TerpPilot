@@ -52,6 +52,7 @@ struct RecapKnack: Knack {
         default: return nil
         }
     }
+    func quiet(_ step: Step) -> Bool { step.act == "whatchanged" }
     func told(_ step: Step) -> String {
         switch step.act {
         case "copyanswer": "Copied my answer"
