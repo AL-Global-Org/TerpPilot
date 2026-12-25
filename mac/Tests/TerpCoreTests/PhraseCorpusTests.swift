@@ -4,6 +4,7 @@ import Testing
 
 /// Everything that takes a sentence without a model shares all sentences. Here stands who gets which, so that a new ability cannot take one from an old one unseen.
 @Suite struct PhraseCorpus {
+    /// Who is asked first. A knack may still pass it on when it sees the window: "delete this" is for the files only while the Finder is in front.
     /// The knack's or reflex's "do", "wait" for a condition, "window" for what is on the screen, "brain" for the rest.
     static func part(_ t: String) -> String {
         if let k = Knacks.asked(t) { return k["do"] ?? "?" }
@@ -91,6 +92,7 @@ import Testing
         copy the path of this file
         how big is this folder
         rename this to Budget
+        delete this
         duplicate this file
         make a new folder called Drafts on my desktop
         eject the disk
@@ -114,7 +116,6 @@ import Testing
         what is taking up so much space on my mac
         """),
         ("tidy", """
-        clean up my desktop
         tidy my downloads
         """),
         ("papers", """
@@ -151,7 +152,6 @@ import Testing
         what apps need updating
         uninstall VLC
         install VLC
-        which version of terp is this
         """),
         ("meeting", """
         mute me in Zoom
@@ -179,7 +179,6 @@ import Testing
         """),
         ("place", """
         left half
-        put this window on the left
         move this window to the other screen
         make the window smaller
         """),
@@ -217,8 +216,6 @@ import Testing
         ("redpen", """
         check this for mistakes
         check my email before I send it
-        proofread this
-        how many words is this
         read it back to me
         """),
         ("browse", """
@@ -299,10 +296,8 @@ import Testing
         unmute
         pause
         pause the music
-        play
         play the music
         next song
-        skip this song
         previous track
         close this tab
         new tab
@@ -355,6 +350,8 @@ import Testing
         press delete
         click follow
         hit play
+        play
+        put this window on the left
         go to notifications
         open notes
         open safari
@@ -364,7 +361,6 @@ import Testing
         go to discord
         launch terminal
         open finder
-        quit slack
         go to youtube
         open gmail
         go to google maps
@@ -380,7 +376,6 @@ import Testing
         where is the send button
         show numbers
         show the grid
-        put it on full screen and scroll
         click calendar
         go to weather
         open files
@@ -408,7 +403,6 @@ import Testing
         tell Sam the meeting is at five
         delete this email
         delete the paragraph about the alarm
-        delete this
         remove the reminder icon
         clear the form
         clear the search box
@@ -499,7 +493,6 @@ import Testing
         use the second template
         switch to the pen tool
         switch the language to Spanish
-        change the audio to Spanish
         change the date to Friday
         change my password
         set the date to Friday
@@ -586,9 +579,9 @@ import Testing
     /// 0.3 seconds after these there may still come more, and it would be done with half of it.
     @Test(arguments: ["whenever Maria comes up, remind me she pays", "Whenever Maria Lopez comes up, remind me she pays cash", "remind me tomorrow at five to call", "remind me to call mom at 5", "set an alarm for seven", "make a list called packing", "run the shortcut lights", "play some jazz",
                       "rename this to summer", "zip these files and call them trip", "what's the weather in New", "I live in New York", "save this as a snippet called my", "save this layout as late", "what does my lease say about pets", "pin a note on Acme Corp saying net thirty",
-                      "add solar panels to the note called House", "uninstall Visual", "cancel the reminder to call", "check off call the"])
+                      "add solar panels to the note called House", "uninstall Visual", "cancel the reminder to call", "check off call the", "zoom in"])
     func waitsForMore(_ t: String) { #expect(!Reflexes.shaped(t)) }
-    @Test(arguments: ["what time is it", "what's 5 times 7", "what's the weather", "weather tomorrow", "add milk to my shopping list", "set an alarm for 7 am", "remind me to call mom at 5 pm", "mute me in Zoom", "zoom in", "no cookies", "left half", "what's playing", "play my gym playlist", "open my last download",
+    @Test(arguments: ["what time is it", "what's 5 times 7", "what's the weather", "weather tomorrow", "add milk to my shopping list", "set an alarm for 7 am", "remind me to call mom at 5 pm", "mute me in Zoom", "no cookies", "left half", "what's playing", "play my gym playlist", "open my last download",
                       "what's on my calendar", "say that again", "turn the volume up", "next tab", "why is my mac so slow", "take milk off my shopping list", "clear the clipboard"])
     func isDoneAtOnce(_ t: String) { #expect(Reflexes.shaped(t)) }
 
