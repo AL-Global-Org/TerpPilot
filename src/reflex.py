@@ -5,6 +5,7 @@ that are visible right now. Anything longer, unclear or risky gives nothing here
 """
 import difflib
 import re
+import unicodedata
 from collections import namedtuple
 from urllib.parse import quote_plus, urlsplit
 
@@ -30,7 +31,7 @@ TENS = {w: 10 * n for n, w in enumerate("twenty thirty forty fifty sixty seventy
 SONG = r"(?: (?:it|this|that|the (?:music|song|video|track|stream|podcast|movie|show)|my music|music|(?:this|that) (?:song|video|stream)))?"
 VERB = r"(?:open|go|close|click|play|search|scroll|switch|turn|pause|show|move|drag|put|bring|refresh|reload)"
 AGAIN = re.compile(rf"({VERB})\b(?: (?!and\b|then\b|but\b)[\w']+){{0,3}}? (?=\1\b(?!(?<=search) (?:bar|box|field)\b))")        # "go to the, um, go to the YouTube tab": he started over. "Search Marlo in the search bar" is no new start
-ASKED = re.compile(r"^(?:(?!\b(?:and|then|but)\b).)*\b(?:can|could|would) you\b.*(?<!\band )(?<!\bthen )\b(?=(?:can|could|would) you\b)")
+ASKED = re.compile(r"^(?:(?!\b(?:and|then|but)\b).)*?\b(?:can|could|would|will) you\b(?P<first>.*?)(?<!\band )(?<!\bthen )\b(?=(?:can|could|would|will) you\b(?P<next>.*))")
 FIXED = [(re.compile(p), kind, value) for p, kind, value in (
     (r"(?:go |take me |navigate )?back(?: (?:a|one) page| to the (?:last|previous) page)?", "page", "back"),
     (r"(?:go |take me |navigate )?forward(?: (?:a|one) page)?", "page", "forward"),
@@ -93,11 +94,19 @@ HOMEPAGE = re.compile(r"(?:(?:go|take me|bring me|get me)(?: back)?(?: over)? to
 VERBS = re.compile(rf"^{VERB}\b")
 DANGLING = {"should", "could", "would", "can", "will", "if", "and", "but", "or", "because", "when", "while", "we", "i", "you", "they", "he", "she", "was", "is", "are", "be", "not", "don't", "never", "think", "want", "maybe", "about", "than", "then", "so"}
 CORRECTS = re.compile(r"^(?:(?:oh|uh|um|no|wait|okay|ok) )*(?:no|wait|actually|i mean|i meant|sorry|never ?mind|not that|instead|rather|don't)\b")
+ABOUT = r"(?:(?:like|about|around) )?"
 UNFINISHED = {"the", "a", "an", "my", "to", "on", "of", "in", "for", "at", "with", "this", "that", "new", "um", "uh", "like"}     # more is coming
 JOINED = re.compile(r"\b(?:and|then|but)\b")
 LISTED = re.compile(r"(?:(?:chat|dms?|conversation|messages) with )(.+)|(?!(?:new|group|voice|video|live|private|direct|next|last|first|other|same|this|that) \w+$)(.+) (?:channel|chat|dms?|conversation|playlist)")
 THINGS = {"file", "folder", "document", "picture", "photo", "image", "video", "screenshot", "recording", "pdf"}      # "open that file" means one of his, not the File menu; "click file" does mean the menu
 NAMED = {"me"}              # words of the names here, see half()
+MEANT = re.compile(r"(?i)[,.!?]\s*(?:okay|ok|yeah|yes|that's (?:it|all)|thats (?:it|all))[\s.!?]*$|^\W*(?:\w+\W+){0,4}?(?:search|look) (?:bing|duckduckgo|yahoo|safari|firefox) for\b")          # "for cats, okay", "search Bing for ...": not all of it is what is looked for
+# "Google the error on my screen": what those words are has to be read first
+POINTED = re.compile(r"(?:(?:for|up) )?(?:the|this|that|these|those|my|whatever|what) (?:.*\b(?:(?:on|in|from) (?:my|the|this) (?:screen|clipboard)|(?:i(?:'ve)?|i am|i'm) (?:just )?(?:got|get|getting|see|seeing|copied|selected|highlighted|marked))|(?:\w+ )?(?:error|warning)(?: (?:message|code|text|here))?|clipboard|(?:selected|highlighted|marked|copied) \w+|same (?:thing|one)|.*\b(?:of|on|in) (?:this|that) (?:page|video|tab|window|site|article)|.*\bplaying(?: (?:now|right now))?)")
+POINTED_TOO = {"the error", "the warning"}         # with nothing behind it that says which
+# "Search for the form and print it": the second half is no part of what is looked for
+MORE = re.compile(r" (?:and(?: then)?|then) (?:(?:print|forward|send|save|make|turn|put|set|take|close|mute|pause|copy|download|share|post|email|mail|add|delete|bookmark|skip|show|find|start|stop|minimize|maximize) (?:it|them|that|this|these|those|one|the|a|an|my|me|down|up|to)|(?:mute|unmute|pause|print|minimize|maximize|full ?screen)$)\b")
+ELSEWHERE = re.compile(r"(?:in|on) (?:a|an|another|a separate) (?:new |other |separate |different |fresh |second |private |incognito )*(?:tab|window) (?:for )?.+|.+ (?:in|on) (?:a|an|another) (?:new |other |separate |different |fresh |second |private |incognito )*(?:tab|window)")
 NO_SEARCH = re.compile(r"(?:(?:on|in|up|the|for) )*(?:it|this|that|these|those|him|her|them|one|something|anything|stuff|things?|up|on|here|bar|box|field|web|internet|(?:this|that|these|those) \w+)?(?: (?:up|on|here|else))*")
 KINDWORD = re.compile(r" (button|link|icon|page|section|option|menu|feed|timeline|screen)$")
 SAME = [{"home", "homepage", "home page"}, {"messages", "dms", "direct messages", "my dms", "chat", "inbox"}, {"notifications", "notifs", "alerts"},
@@ -152,25 +161,86 @@ def number(text):
     return n if 0 <= n <= 100 else None
 
 
-SPAN = r"(?:[\w.]+(?: [\w.]+)? and a half (?:hours?|minutes?|mins?|seconds?|secs?)|(?:half an|an?|[\d.]+|\w+(?: \w+)?) (?:hours?|minutes?|mins?|seconds?|secs?)(?: and a half)?)"
+SPAN = r"(?:[\w.]+(?: [\w.]+)? and a half (?:hours?|minutes?|mins?|seconds?|secs?)|(?:a |three )?quarters? of an hour|(?:half an?|an?|\w+ point \w+|[\d.]+|(?:(?:a|one|two|three|four|five|six|seven|eight|nine) )?hundred(?: and)? \w+(?: \w+)?|\w+(?: \w+)?) (?:hours?|minutes?|mins?|seconds?|secs?)(?: and a (?:half|quarter))?)"
 SPANS = rf"({SPAN}(?:(?: and)? {SPAN}){{0,2}})"
+
+
+def hundreds(text):
+    """An amount of time: as above, and "a hundred and five" as well. "Half" is a half here and not 50, or a half minute timer rings after 50 minutes."""
+    if text in ("half", "halfway", "full", "max", "maximum"):
+        return .5 if text == "half" else None
+    m = re.fullmatch(r"(?:(\w+) )?hundred(?: and)? (.+)", text)
+    if not m:
+        whole = re.fullmatch(r"(\w+) hundred", text)
+        return 100 * NUMBERS[whole[1]] if whole and 0 < NUMBERS.get(whole[1], 0) < 10 else number(text)
+    first, rest = 1 if m[1] in (None, "a") else NUMBERS.get(m[1]), number(m[2])
+    return 100 * first + rest if first and rest and rest < 100 else None
+
+
 CLOCK = [re.compile(x) for x in (
-    rf"(?:(?:set|start|make|put on|give me|add|create) )?(?:me )?(?:(?:an?|another|the|my) )?(?:(?P<b>[a-z]+(?: [a-z]+)?) )?timer (?:for|of|to) {SPANS}(?: (?:for|called|named|labeled) (?:the |my |an? )?(?P<a>.+))?",
-    rf"(?:(?:set|start|make|put on|give me|add|create) )?(?:me )?(?:(?:an?|another) )?{SPANS} timer(?: (?:for|called|named|labeled) (?:the |my |an? )?(?P<a>.+))?",
-    rf"remind me in {SPANS} (?:to |about |that )(?P<a>.+)", rf"remind me (?:to |about )(?P<a>.+) in {SPANS}")]
+    rf"(?:(?:set(?: up)?|start|make|put on|give me|add|create) )?(?:me )?(?:(?:an?|another|the|my) )?(?:(?P<b>[a-z]+(?: [a-z]+)?) )?timer (?:(?:for|of|to) )?{ABOUT}{SPANS}(?: (?:for|called|named|labeled) (?:the |my |an? )?(?P<a>.+))?",
+    rf"(?:(?:set(?: up)?|start|make|put on|give me|add|create) )?(?:me )?(?:(?:an?|another) )?{SPANS} timer(?: (?:for|called|named|labeled) (?:the |my |an? )?(?P<a>.+))?",
+    rf"remind me in {ABOUT}{SPANS} (?:to |about |that )(?P<a>.+)", rf"remind me (?:to |about )(?P<a>.+) in {ABOUT}{SPANS}",
+    rf"in {ABOUT}{SPANS} remind me (?:to |about |that )(?P<a>.+)", rf"(?:set|make|create|add|give me) (?:me )?a reminder (?:in|for) {ABOUT}{SPANS} (?:to |about |that )(?P<a>.+)",
+    rf"(?:(?:set(?: up)?|start|make|put on|give me|add|create) )?(?:an? )?timer for (?:the |my |an? )?(?P<a>[a-z]+(?: [a-z]+)?) for {ABOUT}{SPANS}")]
+# A time on the clock behind a length: "a timer for ten minutes for the pasta at five". One of the two would be lost. "Remind me in an hour to call mom at five" is clear
+ON_CLOCK = re.compile(rf"\b(?:at|by|before|after|until|till) (?:(?:a )?(?:half|quarter)\b|\d|(?:{'|'.join([*NUMBERS, *TENS])})\b)|\b(?:tomorrow|tonight|today|noon|midnight|every|each|(?<=\d )(?:am|pm|a m|p m)|o'clock)\b(?!')")
+LENGTH_FIRST = re.compile(r"in |remind me in |[a-z ]*?\ba reminder (?:in|for) ")
+TENTHS = re.compile(r"(?i)(?<![\d.:,/])(?:(\d*)\.(\d+)|(?:(\d+) ?)?([\u00bd\u00bc\u00be]))(?=[ -]?(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b)")
+PARTS_OF = {"\u00bd": "5", "\u00bc": "25", "\u00be": "75"}
+# "Cancel the timer for ten minutes", "change the timer to fifteen", "set a set a timer": these are no names of a new one
+NO_NAME = re.compile(r"\b(?:\w|said|says|say|the|my|an|this|that|your|no|not|don't|never|cancel|delete|remove|stop|end|kill|clear|drop|disable|enable|dismiss|silence|mute|skip|forget|move|push|shift|missed|miss|check|pause|resume|unpause|snooze|change|adjust|edit|reset|restart|extend|"
+                     r"lengthen|shorten|increase|decrease|reduce|update|switch|turn|on|off|set|start|make|put|add|create|give|keep|use|find|open|show|is|was|were|did|does|do|has|have|had|what|when|why|how|which|old|other|existing|current|running)\b")
+# ... but these are: "set a push up timer", "a check in timer for ten minutes"
+COMPOUND = re.compile(r"\b(?:check ?(?:in|up|out)|start up|make ?up|push ?ups?|stop motion|show ?time|open house|take ?off)\b")
+# He takes it back or says it again in the same breath: "to call mom, no, at six", "for the pasta, make that twelve", "never mind". "To say no to the raffle", "for the no knead bread" and "I mean it" are what it is about
+TURNED = re.compile(r"\b(?:(?<!\bto )(?<!\bsay )never ?mind|scratch that|on second thought|i meant|i mean(?! it\b)|(?<!\bto )(?<!\bthe )actually|no don't|or rather|make (?:it|that)(?= (?:\d|at\b|for\b|in\b|a (?:quarter|half)\b|half\b|quarter\b|" + "|".join([*NUMBERS, *TENS]) + r"\b)))\b|\b(?<!\bto )(?:forget|cancel) (?:it|that|about it)$|"
+                    r"(?<!\bsay)(?<!\bsays)(?<!\bsaid)(?<!\bsaying)(?<!\bthe)(?<!\ba)(?<!'s)(?<!\bis)(?<!\bare)(?<!\bhas)(?<!\bhave)(?<!\bwith)(?<!\bmy)(?<!\bi'm)(?<!\bam)(?<!\bso)(?<!\bfeel) (?:no|nope|sorry|oops)\b|(?<!\bto)(?<!\bthe)(?<!\ba)(?<!'t)(?<!\bi)(?<!'ll)(?<!\bwill)(?<!\bcan)(?<!\bshould) (?:wait|hold on)(?! (?:for|in|at|on|by|until|till|with|here|there|times?|list)\b)\b|"
+                    r"\b(?:to to|the the|a a)\b|\b(?:or|not) at (?=\d|(?:" + "|".join(NUMBERS) + r")\b)")
+# A second one without its unit: "for the soup, twelve for the rice", "to pick up Emma, at five to pick up Liam"
+SECOND = re.compile(r"\b(?:\d+|" + "|".join([*NUMBERS, *TENS]) + r") for the\b|\b(?:at|in) (?:\d[\d ]*|(?:(?:" + "|".join([*NUMBERS, *TENS]) + r") ?){1,3})(?:o'?clock |[ap]m )?(?<= )(?:to|about) (?!(?:\d|noon|midnight|" + "|".join([*NUMBERS, *TENS]) + r")\b)")
+# The time behind it is not the reminder's when the words before it want it: "to tell Sam the meeting is at five", "to ask Ken if he can work on Saturday"
+WANTS = re.compile(r"^that\b|\b(?:is|are|was|were|am|be|starts?|starting|begins?|leaves|leaving|closes?|opens|ends|arrives?|arriving|departs?|lands?|due|happens|(?:he|she|it|that|there|who|what|where|when|dinner|lunch|mom|dad|everyone|meeting|call|party|game|show)'s|(?:is|are|he|she|they|we|you) (?:not )?\w+ing)$|"
+                   r"\b(?:if|whether|because|when|who|which|why|i'm|i'll|he's|she's|we're|we'll|they're|you're)\b.* |\b(?:trip|meeting|flight|train|book|game|show|shift|flights|trains|class|one|email|bill) that .+")
+
+
+def unclear(label):
+    """Words behind a timer or a reminder that are more than what it is for: a change of mind, or one more of them. Whoever thinks sorts that out."""
+    return JOINED.search(label) or TURNED.search(label) or SECOND.search(label + " ")
+
+
+def pointed(text, said):
+    """The command with its lengths as he said them: "1.5 hours" is not "1 5 hours", and ".5 hours" are not five."""
+    return plain(TENTHS.sub(lambda m: f"{m[1] or m[3] or 0} point {m[2] or PARTS_OF[m[4]]} ", text)) if TENTHS.search(text) else said
+
+
+def tenths(amount):
+    """"One point five". Nothing for "1.30 hours": that can be ninety minutes as well."""
+    whole, _, rest = amount.partition(" point ")
+    whole, rest = number(whole), str(NUMBERS.get(rest, rest))
+    return float(f"{whole}.{rest}") if whole is not None and (len(rest) == 1 and rest.isdecimal() or rest in ("25", "75")) else None
 
 
 def seconds(span):
-    """"Two and a half hours" as a number, or nothing."""
-    total = 0.0
+    """"Two and a half hours" as a number, or nothing. "Ten minutes. Ten minutes." is ten, and "five minutes, ten minutes" is no sum: he corrects himself."""
+    total, last = 0.0, 4000
+    if len(same := re.findall(SPAN, span)) > 1 and len(set(same)) == 1:
+        span = same[0]
     for x in re.finditer(SPAN, span):
-        words_, more = x[0].replace(" and a half", ""), .5 if " and a half" in x[0] else 0
+        words_, more = re.sub(" and a (?:half|quarter)", "", x[0]), .5 if " and a half" in x[0] else .25 if " and a quarter" in x[0] else 0
         amount, unit = words_.rsplit(" ", 1)
         amount = re.sub(r"^and ", "", amount)
-        n = .5 if amount == "half an" else 1 if amount in ("a", "an") else float(amount.replace("point", ".")) if re.fullmatch(r"\d+(?:(?:\.|point)\d+)?", amount) else number(amount)
+        if unit == "hour" and amount.endswith(" of an"):        # "a quarter of an hour"
+            amount, more = "a", -.25 if amount.startswith("three") else -.75
+        half = more or amount in ("half", "half a", "half an", "a half")
+        size = dict(h=3600, m=60, s=1)[unit[0]]
+        if size >= last:
+            return None
+        last = 0 if half else size               # nor are "half an hour. Thirty minutes."
+        n = .5 if amount in ("half", "half a", "half an", "a half") else int(amount[0]) + .5 if unit[0] == "h" and re.fullmatch(r"[1-9] 5", amount) else 1 if amount in ("a", "an") else tenths(amount) if " point " in amount else float(amount.replace("point", ".")) if re.fullmatch(r"\d+(?:(?:\.|point)\d+)?", amount) else hundreds(amount)
         if n is None:
             return None
-        total += (n + more) * dict(h=3600, m=60, s=1)[unit[0]]
+        total += (n + more) * size
     return total
 
 
@@ -223,9 +293,14 @@ def clock(said):
     if total is None:
         return None
     label = (m.groupdict().get("a") or m.groupdict().get("b") or "").strip()
-    if not 1 <= total <= 86400 or JOINED.search(label) or re.search(rf"\b(?:timer|{SPAN})\b", label):
+    if m.groupdict().get("b") and NO_NAME.search(COMPOUND.sub("", label)) or re.match(r"make (?:the|my) timer\b", said) or m.re is CLOCK[3] and WANTS.search(label):
+        return None                             # "cancel the timer for ten minutes"; "to ask Ken if he is home in an hour"
+    label = "" if label in ("new", "me") else label          # "a new timer", "a timer for me": that is not what it is called
+    if number(label) is not None or ON_CLOCK.search(label) and not LENGTH_FIRST.match(said):
+        return None
+    if not 1 <= total <= 86400 or unclear("to " * (" to " + label in said) + label) or re.search(rf"\b(?:timer|{SPAN})\b", label):
         return None                             # two of them, or something else as well: that is for the brain
-    if label and said.startswith("remind me") and " to " + label in said:
+    if label and re.search(r"\b(?:remind me|a reminder)\b", said) and " to " + label in said:
         label = "to " + label                   # it rings with "Time to call mom"
     return round(total), label
 
@@ -240,13 +315,34 @@ def lasting(seconds):
 NONE_OF_IT = re.compile(r"(?i)^((?:\W*(?:please|okay|ok|hey|oh|and|so|terp ?pilot|terp)\b)*\W*)no (?=(?:(?:full ?screen(?: mode)?|scrolling|mute|muting|sound|music|(?:dark|light|night|airplane|flight) mode|night light|screen ?shots?|wi-?fi|bluetooth|captions?|subtitles?|dictation)(?:,? (?:please|thanks|thank you|now))*\W*$|(?:alarms?|timers?|reminders?)\b))")
 
 
+FALSE_ENDS = (UNFINISHED - {"this", "that", "new"} | DANGLING - {"i", "you", "we", "he", "she", "they", "was", "is", "are", "be", "about"} | {"sorry", "wait", "no", "nope", "actually", "mean", "meant", "rather", "oops", "er", "erm", "uhm", "hmm", "oh", "mind", "please", "just"}
+              ) - {"on", "in", "at", "not", "don't", "never", "or", "if", "when", "while", "because", "than", "will", "can"}
+OTHERWISE = {"not", "don't", "dont", "never", "before", "after", "when", "while", "or", "if", "instead", "until", "till", "unless", "without", "except", "because"}
+
+
+def began(first, again):
+    """Did he break off and begin anew? "Go to the, um, go to YouTube" and "open Disc, open Discord" yes. "Open Word, open Excel" is two things, and "close Notepad, don't close the calculator" is the opposite of the second."""
+    a, b = [w for w in first.split() if w not in ("uh", "um", "uhm", "er")], again.strip()
+    return not a or a == ["hear", "me"] or not set(a) & OTHERWISE and (first.split()[-1] in FALSE_ENDS or b.startswith(" ".join(a)))
+
+
+def anew(said):
+    """The same without what he broke off."""
+    while m := ASKED.match(said):
+        if not began(m["first"].strip(), m["next"]):
+            break
+        said = said[m.end():]
+    said = START.sub("", said + " ").strip()
+    while (m := AGAIN.match(said)) and began(m[0][len(m[1]):].strip(), said[m.end() + len(m[1]):]):
+        said = said[m.end():]
+    return said
+
+
 def plain(text):
     """The command without the politeness around it, and without a false start."""
     text = NONE_OF_IT.sub(r"\1i do not want any ", text)
     text = re.sub(r"\bvolume (?:but|too|two) (?=\w)", "volume to ", " ".join(words.clean(words.pluses(text))))        # how "volume to 30" is often misheard
-    text = START.sub("", ASKED.sub("", text) + " ").strip()
-    while AGAIN.match(text):
-        text = text[AGAIN.match(text).end():]
+    text = anew(text)
     said = casual(END.sub("", text).strip())
     easy = casual(eased(said))
     return easy if easy != said and any(rule.fullmatch(easy) for rule, *_ in FIXED) else said
@@ -326,6 +422,16 @@ HELD = "thewordsinquotes"
 QUOTED = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d')
 
 
+# "Search for cats, I mean dogs", "Bitcoin, no, Ethereum", "close the tab and open Discord, wait no, don't close it". With a mark in front of it one such word is enough; without one it can be a title: "No Doubt", "Actually Romantic"
+TITLES = re.compile(r"\b(?:show and tell|kiss and tell|plug and play|come and play|stop and play|point and click|click and (?:collect|drag)|pick and choose)\b", re.I)          # one thing each, whatever comes behind
+TAKEN = re.compile(r"(?:[,;.!?\u2026\u2013\u2014]|\s-)[\s.\"\u201d]*(?:(?:uh|um|uhm|er|oh|ah|and|but|or|well|okay|ok|hmm)\b[\s,.]*)*(?:(?:no|nope|nah)\b(?! (?:rush|hurry|worries|problem))|wait\b|actually\b|i mean\b(?! it\b)|i meant\b|sorry\b|scratch that\b|never ?mind\b|not\b|"
+                   r"forget (?:it|that|about)\b|don['\u2019]?t\b(?! worry)|do not\b|make (?:that|it) (?:an? )?\w+\W*$|or rather\b|rather\b|instead\b|"
+                   r"just kidding\b|kidding\b|on second thoughts?\b|(?:hang|hold) on\b|w?oops\b|cancel (?:that|it|the)\b|stop\W*$|(?:leave|keep) (?:it|that|this|the|them)\b)|"
+                   r"\b(?:no,? wait|wait,? no|oh,? wait\b|(?:just|i'm|only) kidding\W*$|on second thoughts?\b|or rather\b|scratch that|i mean(?! it\b)|i meant|actually,? (?:no|don['\u2019]?t|not)|no (?:in|on|for) \w+\W*$|(?<!for )(?<!search )never ?mind\W*$)", re.I)
+# "Open Netflix and turn the volume to 40 when I say movie night", "... every night at eleven": what stands at the end is about all of it, so none of it is for now
+ALL_LATER = re.compile(r"\b(?:(?:whenever|each time|every ?time) i\b|(?:when|if|once|as soon as) i(?:'m)? (?:say|get|come|leave|start|finish|wake|press|hit|type|call|go|sit|am|done|back|home|ready)\b|(?:every|each) (?:single )?(?:other )?(?:day|night|morning|evening|afternoon|week|weekday|weekend|hour|(?:mon|tues|wednes|thurs|fri|satur|sun)day)s?\b|(?:and )?call (?:that|this|it|all that) (?!off\b|in\b|back\b|up\b)\w+)", re.I)
+
+
 def parts(text):
     """"Open Hacker News and tell me the top story" is two requests, "search for salt and pepper" is one."""
     if WHOLE.match(text):
@@ -333,12 +439,25 @@ def parts(text):
     said = [p for p in re.split(r"(?<=[.!?\u2026])\s+", text.strip()) if words.clean(p)]
     if len(said) > 1 and all(words.has_order(p) or shaped(p) for p in said) and not any(CORRECTS.match(" ".join(words.clean(p))) for p in said[1:]):
         return [p for s in said for p in parts(s)]          # "Open Discord. Click general." is two as well
-    out, at, hunting, quoted = [], 0, bool(HUNT.match(plain(text))), [m.span() for m in QUOTED.finditer(text)]
+    out, at, hunting, quoted = [], 0, bool(HUNT.match(plain(text))), [m.span() for rule in (QUOTED, TITLES) for m in rule.finditer(text)]
     for m in THEN.finditer(text):
         if m.start() > at and not any(a < m.start() < b for a, b in quoted) and not (hunting and not out and m[1].casefold() not in AFTER_SEARCH):
             out.append(text[at:m.start()])
             at, hunting = m.end(), bool(HUNT.match(plain(text[m.end():])))
+    if out:                                     # he takes something back behind it, or it is all for later: none of it is done before somebody has understood the whole
+        rest = QUOTED.sub(" ", text if HUNT.match(plain(out[0])) else text[len(out[0]):])
+        if TAKEN.search(rest) or ALL_LATER.search(QUOTED.sub(" ", text[at:])):
+            return [text]
     return [p for p in out + [text[at:]] if plain(p)]
+
+
+# In front of a request these are no chatter: "Don't do it yet. Close the calculator.", "If my mom calls. Close it.", "In ten minutes. Pause it.", "And then my boss goes. Close it."
+# "Like I said. Open Discord." and "That's not what I said. Open Discord." are chatter all the same
+NOT_NOW = re.compile(r"(?!(?:(?:like|as) i (?:just )?(?:said|told you)(?: before| already)?|(?:no )?(?:that's|this is|it's) (?:not )?(?:exactly )?what i (?:just )?said)$)(?:(?:(?:please|just|okay|ok|no|but|and|so|hey) )*(?:(?:don't|dont|do not)\b(?! (?:worry|mind|know|think|care|like|get me wrong|panic|need|have|want|feel|understand|remember)\b)|wait (?:until|till|for|a|with)\b|hold off\b|not (?:yet|now)\b|never\b(?! ?mind)|under no\b|i (?:don't|never) want you to\b|you (?:should|must) (?:never|not)\b|(?:say|suppose|imagine|pretend|let's say|assume) (?:that )?(?:i|he|she|they|you|we)\b|repeat after me\b|"
+                     r"(?:each|every) (?:other )?(?:\w+ )?(?:day|night|morning|evening|afternoon|week|weekend|weekday|month|hour|\w+day)\b|on (?:weekdays|weekends|the weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b|(?:next|this) (?:week|month|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b(?! (?:was|is|has|i|we)\b)|"
+                     r"in a (?:(?:little )?(?:bit|while)|moment)$|soon$|in case\b|at the (?:very )?end of\b|"
+                     r"(?:if|when|whenever|once|until|till|unless|as soon as|after|every time|while)\b(?! (?:you|all$|that$|again$|more$|possible|(?:we're|i'm|you're) at it|it's (?:ok|okay|not|no|possible)))|(?:in|for) (?:(?!i\b|the\b|my\b)[\w.]+ ){1,4}?(?:seconds?|minutes?|mins?|hours?|days?)$|(?:at|by|around) (?!the way$|last$|least$|all$)(?:[\w:'.]++ ?){1,4}$|(?:tomorrow|tonight|later)(?: (?:at|on|in|morning|night|evening|today|tonight)\b.*)?$).*|"
+                     r".*\b(?:not|don't|dont) .*\byet|.*\b(?:say|says|said|saying|goes|asks?(?: me)?|asked(?: me)?|(?:was|were|is|am|are|i'm|he's|she's|they're|be) like|(?:said|says|say) to (?:me|him|her|them|us)|(?:told|tells?|telling) (?:me|him|her|them|us)|for example|for instance))")
 
 
 def gist(text):
@@ -350,10 +469,13 @@ def gist(text):
     text = re.sub(r"\s+([.,!?])\s*(?=\w)", r"\1 ", text)          # the voice service writes "right, cool .Um, go back"
     text = re.sub(r"^.*\b[\w']+(?:-|\u2014|\u2013)(?=[\s,.]+(?:(?:uh|um|no|just|can you|like)[\s,]+)*(?:open|go|click|play|search|scroll|pause|close|show)\b)[\s,.]*", "", text, flags=re.I)      # "go to the general chan- uh, just click Robin"
     said = [p for p in re.split(r"(?<=[.!?\u2026])\s+", text.strip()) if words.clean(p)]
+    said = [p for i, p in enumerate(said) if not i or words.clean(p) != words.clean(said[i - 1]) or not re.match(r"close\b", plain(p))]          # heard twice, or said twice because nothing seemed to happen: that closes one tab, not two
     while len(said) > 1:
         first, rest = said[0], " ".join(said[1:])
         core = plain(first).split()
         if not any(words.has_order(p) or shaped(p) for p in said[1:]) or CORRECTS.match(" ".join(words.clean(said[1]))) and words.has_order(first):
+            break
+        if NOT_NOW.fullmatch(" ".join(words.clean(first))) and not words.has_order(first):
             break
         broken = bool(core) and core[-1] in UNFINISHED and bool(VERBS.match(" ".join(core))) and not HUNT.match(" ".join(core))
         chatter = (not words.has_order(first) and not shaped(first) and "?" not in first and not (core and core[-1] in DANGLING | UNFINISHED - {"this", "that", "new", "like"})
@@ -380,11 +502,29 @@ def lead(row):
     return next((" ".join(words.clean(p)) for p in re.split(r"\s*[(,]\s*", row.get("label") or "") if set(words.clean(p)) - NOISE and not COUNT.fullmatch(p.strip())), "")
 
 
+def plain_letters(text):
+    """"Beyonc\u00e9" as it is typed in a hurry. Only our own letters: in other alphabets such a mark makes another letter."""
+    return text if text.isascii() else unicodedata.normalize("NFC", re.sub("(?<=[a-z])[\u0300-\u036f]+", "", unicodedata.normalize("NFD", text)))
+
+
+HEARD = [(re.compile(p), to) for p, to in ((r"ph", "f"), (r"t?th", "0"), (r"ch", "C"), (r"sh", "S"), (r"c(?=[eiy])|z", "s"), (r"ck|c|q", "k"), (r"x", "ks"), (r"h(?![aeiouy])", ""), (r"(.)\1+", r"\1"))]
+
+
+def heard(word):
+    """What the ear keeps of a word: its consonants and where a vowel stands between them, which vowel comes first, and which one ends it."""
+    for rule, to in HEARD:
+        word = rule.sub(to, word)
+    word = re.sub(r"(?<=[^aeiouy])(?:ie|ei|ey|ee|i)$", "y", word)
+    word = re.sub(r"(?<=[^aeiouy])e$", "", word)
+    return re.sub(r"[aeiouy]+", ".", word), re.findall(r"[aeiouy]", word)[:1], word[-1:] if word[-1:] in "aouy" else ""
+
+
 def alike(want, name):
-    """The same name in another spelling, "Robin" and "Robin". Not "follow" and "unfollow", "subscribe" and "subscribed", "on" and "off"."""
+    """The same name in another spelling, "Kristen" and "Kristin". Letters alone do not tell: "contact" and "contract", "Marina" and "Martina", "shopping" and "shipping" are nearly the same
+    and mean something else, so it has to sound the same too. Nor "follow" and "unfollow", "subscribe" and "subscribed", "on" and "off", or two long numbers."""
     a, b = want.split(), name.split()
-    return len(a) == len(b) and all(x == y or min(len(x), len(y)) > 4 and x[0] == y[0] and not x.startswith(y) and not y.startswith(x)
-                                    and difflib.SequenceMatcher(None, x, y).ratio() >= .84 for x, y in zip(a, b))
+    return len(a) == len(b) and all(x == y or min(len(x), len(y)) > 4 and x.isalpha() and y.isalpha() and not x.startswith(y) and not y.startswith(x)
+                                    and difflib.SequenceMatcher(None, x, y).ratio() >= .8 and heard(plain_letters(x)) == heard(plain_letters(y)) for x, y in zip(a, b))
 
 
 def label(row):
@@ -591,6 +731,11 @@ def hunt(text, page, look, tabs, recent, desktop):
         return None
     what, site = next(g for g in (m[2], m[4], m[6], m[9]) if g), next((g for g in (m[1], m[3], m[5], m[7], m[8]) if g), None)
     what = re.sub(r"^(?:(?:um|uh|uhm) )+(?=\w)", "", what)
+    if TAKEN.search(text) or MEANT.search(text) or POINTED.fullmatch(what) or what in POINTED_TOO or MORE.search(what) or ELSEWHERE.fullmatch(what) or re.search(r"\b(?:search for|(?:can|could|would) you)\b", what):
+        return None                                 # he changed his mind on the way, or it has to be read first, or it is two things
+    if not site and ((at := re.fullmatch(r".+ (?:on|in) (?:the )?([\w ]+)", what)) and at[1] in HOMES and at[1] not in {*ENGINES, "wikipedia"} or m[4] and re.match(r"(?:(?:in|on|through) )?(?:(?:the|my|our|this|these|those) (?:\w+ )?(?:logs?|code|code ?base|docs?|documentation|manual|wiki|registry|settings|terminal|output|library|playlists?|channel|server|store|app|transcript|chat|thread|results?|list|table|sheet)|online) for \w", what)
+                     or m[4] and (at := re.match(r"(?:(?:in|on) )?(\w+(?: \w+)?) for \w", what)) and at[1] in HOMES):
+        return None                                 # "a ThinkPad on eBay", "search eBay for ...", "search the logs for ...": not a thing to type in here
     wiki = lambda: re.match(r"https://[\w-]+\.(?:m\.)?wikipedia\.org/", getattr(page, "url", "") or "")       # only right once the page has been read
     if not site and (named := re.fullmatch(r"(.+) (?:on|in|from) (?:the )?wikipedia", what)):
         if not tabs or look() is None or not wiki():
@@ -618,10 +763,16 @@ def hunt(text, page, look, tabs, recent, desktop):
     return Reflex("search", (box, what, address), f"results for {what}") if box or address else None
 
 
+# The whole of it is taken back at its end: "watch me do this, never mind", "switch the sound to my headphones, no, don't". No part of a name, a title or a question
+TAKES_BACK = re.compile(r"(?i)\w[^\w'\"\u201d]*[,.;!?\u2026][\s.]*(?:(?:oh|uh|um|okay|ok)[\s,]+)*(?:no,? wait|wait,? no|never ?mind|scratch that|forget it|actually,? no|no,? (?:don['\u2019]t|stop)|no\. stop)[\s.!]*$")
+
+
 def find(text, page, look=None, desktop=None):
     """What to do for these words in this window, or nothing. look() reads the window and gives what is visible; it is only called
     when the words are about something in it, because the tabs alone are ten times faster to read. desktop knows the
     installed apps and the tabs of other browser windows."""
+    if tongue.code == "en" and TAKES_BACK.search(text):
+        return None
     said = plain(text)
     look, tabs, web = look or (lambda: getattr(page, "body", [])), getattr(page, "tabs", ()), hasattr(page, "tap")
     recent = getattr(desktop, "seen", {})
@@ -641,13 +792,19 @@ def find(text, page, look=None, desktop=None):
     if web and rolls(said):
         way = "up" if re.search(r"\bup\b", said) else "down"
         return Reflex("roll", (way, "slower" if "slow" in said else "faster" if re.search(r"\b(?:fast|quick)", said) else None), "until you say stop")
-    if step := when.asked(said):                # "wake me at half past six", "remind me every day at nine to ..."
+    over = lambda label: re.search(r"(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)(?<!\bSt)(?<!\bJr)(?<!\bProf)(?<!\b\w)[.!?]\s+\w", label)        # "for the pasta. Liam, stop that": the next sentence is not what it is for
+    timed = pointed(text, said)
+    if step := when.asked(timed):               # "wake me at half past six", "remind me every day at nine to ..."
         if "for" in step:
             step["for"] = (re.search(r"\W+".join(map(re.escape, step["for"].split())), text, re.I) or [step["for"]])[0]
+            if over(step["for"]):
+                return None
         return Reflex("timer", step, "set")
-    timer = clock(said)
+    timer = clock(timed)
     if timer:
         label = timer[1] and (re.search(r"\W+".join(map(re.escape, timer[1].split())), text, re.I) or [timer[1]])[0]        # "call Sam", as he wrote it
+        if label and over(label):
+            return None
         return Reflex("timer", {"seconds": timer[0], **({"for": label} if label else {})}, lasting(timer[0]) + (f", {'' if label.startswith('to ') else 'for '}{label}" if label else ""))
     if not said or len(said.split()) > 9 or JOINED.search(said):
         return None

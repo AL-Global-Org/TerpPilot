@@ -546,7 +546,7 @@ After these, end with done and no expect.'''
         self.show()
 
     def quick(self, text, window=None):
-        said = key(text)
+        said = re.sub(r"^(?:switch|shut) off (?=.*\b(?:alarm|timer|reminder)s?\b)", "turn off ", re.sub(r"^(?:turn|switch|shut) (.*\b(?:alarm|timer|reminder)s?) off$", r"turn off \1", key(text)))
         if WHAT.fullmatch(said):
             return dict(do="habit", act="list", aloud=True)
         if STOP_WATCHING.fullmatch(said):
@@ -559,11 +559,16 @@ After these, end with done and no expect.'''
             asks, alarm = m.re is ALARMS, m.re is ALARMS or m["kind"] == "alarm"
             name = m["a"] or not asks and m["b"] or ""
             mine = [t for t in self.timers.list if (t.get("kind") == "alarm") == alarm and (asks or alarm or m["kind"] == "reminder" or not t.get("kind")) and (not name or when.called(t, name))]
+            if not asks and m["all"] and m["kind"] == "reminder" and any(not t.get("kind") and not t["what"].startswith("to ") for t in mine):
+                return None                     # "delete all reminders", and one of them may be the timer for the pasta
             if mine and (asks or m["all"] and m["s"] and not name or len(mine) == 1 and not m["s"]):
                 return dict(do="habit", act="timers", ids=[self.timers.name(t) for t in mine], **({} if asks else {"cancel": True}), aloud=True)
         if self.timers and self.timers.list and (m := LEFT.fullmatch(said) or DROP.fullmatch(said)):       # with none of ours running he means one on the screen
             name = m["a"] or m["b"] or ""
             mine = [t for t in self.timers.list if set(name.split()) <= set(key(t["what"]).split())]
+            if m.re is DROP:                    # "cancel the timer", and only the alarm is set: that one stays
+                timer = bool(re.search(r"\btimer\b", said))
+                mine = [t for t in mine if t.get("kind") != "alarm" and not (timer and not name and t.get("kind"))]
             if m.re is LEFT:
                 return dict(do="habit", act="timers", what=name) if mine else None
             return dict(do="habit", act="timers", cancel=mine[0]["what"], aloud=True) if len(mine) == 1 else None
