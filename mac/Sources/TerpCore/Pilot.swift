@@ -804,7 +804,7 @@ public final class Pilot: @unchecked Sendable {
         if let why = Gate.ruledOut(step, s, goal: spoken) { throw Trouble(why) }
         var approved: String?
         // In a game its own buttons are moves, too.
-        func risk() -> String? { playing && step.act == "click" ? Gate.reach([s.row(step.id)?.name ?? ""], on: "", playing: true) : Gate.risk(step, s, typed: written(s), spoken: words, known: known, picked: picked) ?? (guest ? Guests.question(step, s) : nil) }
+        func risk() -> String? { playing && step.act == "click" && !Gate.isOwn(s.bundle) ? Gate.reach([s.row(step.id)?.name ?? ""], on: "", playing: true) : Gate.risk(step, s, typed: written(s), spoken: words, known: known, picked: picked) ?? (guest ? Guests.question(step, s) : nil) }
         if risk() != nil {
             // The question and what is compared afterwards come from the same look at the window.
             try s.readAll()
