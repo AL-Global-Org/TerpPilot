@@ -19,7 +19,13 @@ public enum AX {
             return out!
         }
         guard isSelf(e) else { return f() }
-        return DispatchQueue.main.sync { f() }
+        // Not `main.sync`: a pop-up that was pressed keeps the main queue busy until it closes, and nothing could read or choose what is in it. Its own loop still runs these blocks.
+        var out: T?
+        let done = DispatchSemaphore(value: 0)
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { out = f(); done.signal() }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+        done.wait()
+        return out!
     }
 
     static func get(_ e: AXUIElement, _ a: String) -> CFTypeRef? {
@@ -129,7 +135,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
         self.closed = closed; self.pid = pid; self.window = window; self.key = key
         root = AXUIElementCreateApplication(pid)
         let a = NSRunningApplication(processIdentifier: pid)
-        app = a?.localizedName ?? ""; bundle = a?.bundleIdentifier ?? ""
+        app = a?.localizedName ?? ""; bundle = AX.home != nil && pid == getpid() ? "" : a?.bundleIdentifier ?? ""          // a practice window is not Terp's own, see Gate.own
         isBrowser = Self.browsers.contains(bundle)
         AXUIElementSetMessagingTimeout(root, 1.5)
         heading = AX.string(window, kAXTitleAttribute) ?? ""
