@@ -146,7 +146,7 @@ private func helperDone(_ task: String, _ state: Helper.State = .done, ago: Doub
         #expect(begin(h, "have an agent research solar panels", searches: false).say.contains("can't search the web"))
         #expect(await helperWait { h.all[0].state == .failed } && h.all[0].trouble.contains("too long") && r.brains[0].closed)
         _ = h.obey(h.asked("try the solar one again")!)
-        #expect(await helperWait { h.all[0].trouble == "Nothing left." } && r.said.last == "The solar panel research did not work. Nothing left.")
+        #expect(await helperWait { h.all[0].trouble == "Nothing left." && r.said.last == "The solar panel research did not work. Nothing left." })
         // Cut off by the end of the program: shown, not begun again by itself.
         let q = HelperRoom { _, _ in HelperBrain(["x"], open: false) }, one = q.helpers(s); _ = begin(one, "have an agent research tall trees"); one.close()
         let two = q.helpers(s); #expect(two.all[0].state == .cut && two.asked("stop the agents") == .stop([]))
