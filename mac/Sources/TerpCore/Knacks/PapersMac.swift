@@ -38,7 +38,7 @@ enum PapersMac {
         if PapersKnack.turned.contains(ext) {
             data = try output("/usr/bin/textutil", ["-convert", "txt", "-noload", "-encoding", "UTF-8", "-stdout", path], most: 3_000_000, until: end, m)
         } else {
-            data = try PapersKnack.aside(until: end, m.check) { _ in plain(path) } ?? nil
+            data = try PapersKnack.aside(until: end, m.check) { _ -> Data in plain(path) ?? Data() }
         }
         guard let d = data else { return no("it could not be read in time") }
         let text = words(d)
