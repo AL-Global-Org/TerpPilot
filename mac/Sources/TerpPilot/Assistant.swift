@@ -148,7 +148,10 @@ import TerpCore
         ticker = t
     }
     @ObservationIgnored private var looked = Date.distantPast
+    /// An app without a window is put to sleep by App Nap, and an alarm would ring minutes late or be missed. The Mac itself may still sleep.
+    @ObservationIgnored private var awake: NSObjectProtocol?
     func start() {
+        awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Timers, alarms and reminders")
         Keys.learn(); DiagramWindow.shared.start()
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"), object: nil, queue: .main) { _ in MainActor.assumeIsolated { Keys.learn() } }
         // Nobody is there to talk to: the microphone closes, and nothing waits for a yes.
