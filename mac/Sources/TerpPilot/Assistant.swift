@@ -112,7 +112,7 @@ import TerpCore
         voice.changed = { [weak self] on in self?.sounding(on) }
         key.down = { [weak self] in Task { @MainActor in self?.keyDown() } }
         key.up = { [weak self] in Task { @MainActor in self?.keyUp() } }
-        overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded
+        overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded; DiagramWindow.shared.recorded = prefs.recorded
         beat()
     }
     /// Twenty times a second while something goes on, twice while Terp sleeps.
@@ -125,7 +125,7 @@ import TerpCore
     }
     @ObservationIgnored private var looked = Date.distantPast
     func start() {
-        Keys.learn()
+        Keys.learn(); DiagramWindow.shared.start()
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"), object: nil, queue: .main) { _ in MainActor.assumeIsolated { Keys.learn() } }
         // Nobody is there to talk to: the microphone closes, and nothing waits for a yes.
         let away: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; if self.job != nil || self.speaking || self.dictating { self.stop() }; self.hangUp() } }
@@ -161,7 +161,7 @@ import TerpCore
         if prefs.brain != old.brain || prefs.serverAddress != old.serverAddress { talk = [] }
         if old.speaks && !prefs.speaks { voice.hush() }          // also in the middle of a sentence
         if prefs.shortcut != old.shortcut { shortcutTaken = !key.use(prefs.shortcut) }
-        overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded
+        overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded; DiagramWindow.shared.recorded = prefs.recorded
         brains.use(prefs)
     }
     private func refresh() {
