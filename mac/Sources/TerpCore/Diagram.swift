@@ -249,13 +249,13 @@ public struct Picture: Equatable, Sendable {
 // MARK: - where everything goes
 
 public extension Diagram {
-    func layout(_ letters: Letters = .guess) -> Picture { var p = Plan(self, letters); return p.picture() }
+    func layout(_ letters: Letters = .guess) -> Picture { var p = Sketch(self, letters); return p.picture() }
 }
 
 /// In layers, as Sugiyama did it: arrows that run backwards are turned round, every box gets a layer, every arrow a place in each layer it passes,
 /// the order in a layer is chosen for few crossings, and then all is pulled straight. The words of an arrow have a place in a layer of their own,
 /// and arrows change sides only between two layers. So nothing can lie on anything else, however odd the diagram is.
-private struct Plan {
+private struct Sketch {
     let d: Diagram, letters: Letters
     var words: [Picture.Words] = [], labels: [Picture.Words?] = [], sizes: [CGSize] = []
     static let edge: CGFloat = 30, gap: CGFloat = 30, near: CGFloat = 16
