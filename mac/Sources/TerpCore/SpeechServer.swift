@@ -39,16 +39,25 @@ public enum SpeechServer {
 
     public typealias Sender = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
-    /// Validates the server base URL, allowing plain HTTP only on this Mac or a private network (`WebBrain.isHome`).
-    public static func validatedBaseURL(_ raw: String) throws -> URL {
+    /// Validates the server base URL, allowing plain HTTP only on this Mac or a private network (`WebBrain.isHome`),
+    /// and rejecting names that resolve to public addresses (`WebBrain.leadsAway`).
+    public static func validatedBaseURL(_ raw: String, resolveHost: Bool = true) throws -> URL {
         let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: " /\n\t"))
         guard !trimmed.isEmpty, let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https"),
               let host = url.host, !host.isEmpty else {
             throw Down("Give the server's address, such as http://127.0.0.1:8000/v1.")
         }
-        if scheme == "http" && !WebBrain.isHome(trimmed) {
-            throw Down("Use https for a speech server outside your network.")
+        if scheme == "http" {
+            if !WebBrain.isHome(trimmed) {
+                throw Down("Use https for a speech server outside your network.")
+            }
+            if resolveHost, !WebBrain.isPrivate(host), host.lowercased() != "localhost" {
+                let addrs = WebBrain.stands(for: host)
+                if !addrs.isEmpty && WebBrain.leadsAway(addrs) {
+                    throw Down("Use https for a speech server outside your network.")
+                }
+            }
         }
         return url
     }
@@ -201,6 +210,18 @@ public enum SpeechServer {
         return parseTranscript(data)
     }
 
+    /// Probes `<address>/audio/transcriptions` with a short silent WAV and returns round-trip latency in milliseconds.
+    public static func test(
+        config: SpeechServerConfig,
+        apiKey: String = "",
+        send: Sender? = nil
+    ) async throws -> Int {
+        let started = Date()
+        let silence = [Float](repeating: 0, count: sampleRate / 2) // 0.5s
+        _ = try await transcribe(samples: silence, config: config, apiKey: apiKey, send: send)
+        return max(1, Int((Date().timeIntervalSince(started) * 1000).rounded()))
+    }
+
     /// Parses JSON `{"text": "..."}` or plain-text responses from `/v1/audio/transcriptions`.
     public static func parseTranscript(_ data: Data) -> String {
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -266,7 +287,7 @@ public final class ServerSpeechBuffer: @unchecked Sendable {
 
     public init(
         speechThreshold: Float = 0.012,
-        silenceSeconds: Double = 0.55,
+        silenceSeconds: Double = 0.38,
         preRollSeconds: Double = 0.25,
         minSpeechSeconds: Double = 0.18,
         maxUtteranceSeconds: Double = 25.0

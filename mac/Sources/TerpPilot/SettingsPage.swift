@@ -68,6 +68,7 @@ struct SpeechServerSettings: View {
     @Bindable var terp: Assistant
     @State private var key = ""
     @State private var finding = false
+    @State private var testing = false
     @State private var models: [String] = []
     @State private var note: (ok: Bool, text: String)?
 
@@ -86,7 +87,8 @@ struct SpeechServerSettings: View {
                     field("Address", $terp.prefs.speechServer.address, "http://127.0.0.1:8000/v1")
                     HStack(spacing: 8) {
                         field("Model", $terp.prefs.speechServer.model, "whisper-1 or parakeet")
-                        Button(finding ? "Looking" : "Find", action: discover).buttonStyle(Pill()).disabled(finding)
+                        Button(finding ? "Looking" : "Find", action: discover).buttonStyle(Pill()).disabled(finding || testing)
+                        Button(testing ? "Trying" : "Try", action: testServer).buttonStyle(Pill()).disabled(testing || finding)
                     }
                     if !models.isEmpty {
                         HStack(spacing: 6) {
@@ -144,6 +146,23 @@ struct SpeechServerSettings: View {
                 note = (false, "The speech server could not be reached.")
             }
             finding = false
+        }
+    }
+
+    private func testServer() {
+        testing = true; note = nil
+        let cfg = terp.prefs.speechServer
+        let apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            do {
+                let ms = try await SpeechServer.test(config: cfg, apiKey: apiKey)
+                note = (true, "It works (\(ms) ms).")
+            } catch let d as Down {
+                note = (false, d.description)
+            } catch {
+                note = (false, "The speech server could not be reached.")
+            }
+            testing = false
         }
     }
 }

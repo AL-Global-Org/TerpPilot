@@ -92,4 +92,16 @@ import Testing
         #expect(decoded.address == "http://127.0.0.1:8000/v1")
         #expect(decoded.model == "")
     }
+
+    @Test func testProbeSendsWAVAndMeasuresLatency() async throws {
+        let cfg = SpeechServerConfig(enabled: true, address: "http://127.0.0.1:8000/v1", model: "whisper-1")
+        let ok = HTTPURLResponse(url: URL(string: "http://127.0.0.1:8000/v1/audio/transcriptions")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        var gotBytes = 0
+        let ms = try await SpeechServer.test(config: cfg) { req in
+            gotBytes = req.httpBody?.count ?? 0
+            return (Data(#"{"text":""}"#.utf8), ok)
+        }
+        #expect(ms >= 1)
+        #expect(gotBytes > 16_000)
+    }
 }
