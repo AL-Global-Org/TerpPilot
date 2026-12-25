@@ -63,9 +63,10 @@ struct MeetingsKnack: Knack {
     private static let own: [String: (Rule, String)] = [
         "unmute": (Rule(#"\bunmute|\boff mute|"# + opens + #"\b(?:mic|microphone)\b"#, .caseInsensitive), "Turn your microphone on in the call"),
         "camera on": (Rule(opens + #"\b(?:camera|cam|webcam|my video)\b"#, .caseInsensitive), "Turn your camera on in the call"),
-        "leave": (Rule(#"\b(?:leave|exit|quit|out)\b.*\b(?:call|meeting|huddle|voice (?:chat|channel)|zoom|teams|meet|discord|slack|face ?time|webex)\b|\bhang up\b"#, .caseInsensitive), "Leave the call"),
+        "leave": (Rule(#"\b(?:leave|exit|quit|(?:get|me|us|drop|hop) out of)(?: (?:the|this|that|my|our|current|video|google|microsoft|cisco|zoom|teams|meet|discord|slack|face ?time|webex))* (?:(?:video)?call|meeting|huddle|voice (?:chat|channel)|zoom|teams|meet|discord|slack|face ?time|webex)\b|\bhang up\b"#, .caseInsensitive), "Leave the call"),
     ]
-    private static let not = Rule(#"\b(?:not|never|dont|without)\b|n't\b"#, .caseInsensitive)
+    /// "Is my microphone on?" is no wish to have it on, and "when they are all here" is not now.
+    private static let not = Rule(#"\b(?:not|never|dont|without|if|whether|when|once|after|until|how|why|what|which)\b|n't\b|\b(?:is|are|was) (?:my|the|it)\b|\b(?:am|do|did|have|should|must) i\b"#, .caseInsensitive)
 
     func question(_ step: Step, spoken: String) -> String? {
         guard let (rule, what) = Self.own[Meetings.act(step)] else { return nil }

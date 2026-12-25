@@ -79,7 +79,9 @@ struct ShortcutsKnack: Knack {
         var hit = Hit.none
         if said.isEmpty {
             // "That one" is the one that ran just now, not one from yesterday.
-            guard rule != nil, !shelf.last.isEmpty, now.timeIntervalSince(shelf.at) < 600, names.contains(shelf.last) else { throw Trouble("say which shortcut, with its name") }
+            guard rule != nil else { throw Trouble("say which shortcut, with its name") }
+            // Without one, "ask me before you start it" was about something else.
+            guard !shelf.last.isEmpty, now.timeIntervalSince(shelf.at) < 600, names.contains(shelf.last) else { if rule == "ask" { throw Pass() }; throw Trouble("say which shortcut, with its name") }
             hit = find(shelf.last, in: names)
         } else { hit = find(said, in: names) }
         switch hit {

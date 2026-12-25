@@ -314,7 +314,10 @@ struct HealthKnack: Knack {
         }
     }
     static func wear(_ text: String) -> String {
-        guard let cycles = HealthReads.profile(text, "Cycle Count") else { return "This Mac has no battery that I can see." }
+        guard let cycles = HealthReads.profile(text, "Cycle Count") else {
+            // In another language, or nothing at all: that does not mean that there is none.
+            return text.contains("Power:") && !text.contains("Battery Information") ? "This Mac has no battery that I can see." : "macOS did not tell me how the battery is. It is in System Settings, Battery."
+        }
         let state = HealthReads.profile(text, "Condition"), most = HealthReads.profile(text, "Maximum Capacity")
         return (most.map { "The battery still holds \($0.replacingOccurrences(of: "%", with: " percent")) of what it held when it was new" } ?? "macOS does not say how much the battery still holds") + ", after \(cycles) charge cycle\(cycles == "1" ? "" : "s")."
             + (state.map { $0 == "Normal" ? " macOS calls its condition normal." : " macOS says: \($0)." } ?? "")

@@ -415,6 +415,7 @@ struct MusicKnack: Knack {
     }
     /// What was on goes on.
     private func goOn(_ app: MusicApp, _ m: Moment, _ box: MusicBox, _ state: (MusicApp) throws -> Now) throws -> String {
+        if m.isPrivate(app.rawValue) { throw Trouble("you keep \(app.rawValue) private") }
         try wake(app, m, box)
         if try state(app).plays { return "\(app.rawValue) is playing already." }
         _ = try box.script(app, MusicScripts.control(app), ["play", ""])

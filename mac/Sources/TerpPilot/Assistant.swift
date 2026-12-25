@@ -397,7 +397,7 @@ import TerpCore
         switch door {
         case .ask(let t): typing = true; if !t.isEmpty { given = t }
         // A page could open the microphone and then talk to it through the speakers.
-        case .listen: if browser { tell("A web page wanted me to listen. Press \(shortcut) if you want to talk", aloud: false) } else { call() }
+        case .listen: if browser { tell("A link wanted me to listen. Press \(shortcut) if you want to talk", aloud: false) } else { call() }
         }
     }
 
