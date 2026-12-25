@@ -42,6 +42,7 @@ struct Mark: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 40, paused: !moves || still)) { t in
+            let _ = { Without.marks += 1 }()
             let time = t.date.timeIntervalSinceReferenceDate, bands = levels?.now ?? []
             HStack(spacing: size * 0.095) {
                 ForEach(0..<5, id: \.self) { i in

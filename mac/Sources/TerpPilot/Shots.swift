@@ -24,6 +24,24 @@ import TerpCore
         }
     }
 
+    /// `TerpPilot --idle SECONDS`: how much of a processor core the bar needs while nothing happens, and then the window with it.
+    static func idle(_ seconds: Double) {
+        let t = Assistant(store: Store(folder: FileManager.default.temporaryDirectory.appendingPathComponent("terp-try-\(UUID().uuidString)")))
+        t.prefs.ready = true; t.prefs.speaks = false; t.prefs.bar = true
+        let bar = CapsulePanel(t); setvbuf(stdout, nil, _IOLBF, 0)
+        func used() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
+        func measure(_ what: String) async {
+            try? await Task.sleep(for: .seconds(2.5))
+            let from = used(), at = Date(), n = (Without.places, Without.settles, Without.bodies, Without.marks); try? await Task.sleep(for: .seconds(seconds))
+            print("IDLE \(what): \((1000 * (used() - from) / Date().timeIntervalSince(at)).rounded() / 10) % of a core, visible \(bar.isVisible), places \(Without.places - n.0) settles \(Without.settles - n.1) bodies \(Without.bodies - n.2) marks \(Without.marks - n.3)")
+        }
+        Task { @MainActor in
+            await measure("the bar")
+            if Without.has("sample") { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/sample"); p.arguments = ["\(getpid())", "3", "-mayDie", "-file", "/tmp/idle.txt"]; try? p.run(); await withCheckedContinuation { c in p.terminationHandler = { _ in c.resume() } } }
+            let w = Delegate.window(MainView(terp: t, nav: Nav())); w.orderFront(nil); await measure("bar and window"); w.orderOut(nil); await measure("window hidden"); exit(0)
+        }
+    }
+
     /// `TerpPilot --drag FOLDER`: moves the bar about with a mouse that is made up and only its own window hears of.
     static func drag(to folder: String) {
         let dir = URL(fileURLWithPath: folder); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

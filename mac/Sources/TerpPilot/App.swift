@@ -31,6 +31,7 @@ struct TerpPilotApp: App {
             Task { do { let m = try await WebBrain.models(address: CommandLine.arguments[i + 1], key: ""); print(m.address, m.names) } catch { print("BAD", error) }; exit(0) }; return
         }
         if let i = CommandLine.arguments.firstIndex(of: "--type") { Shots.type(Int(CommandLine.arguments[i + 1]) ?? 10); return }
+        if let i = CommandLine.arguments.firstIndex(of: "--idle") { Shots.idle(Double(CommandLine.arguments[i + 1]) ?? 5); return }
         if let i = CommandLine.arguments.firstIndex(of: "--drag") { Shots.drag(to: CommandLine.arguments[i + 1]); return }
         if let i = CommandLine.arguments.firstIndex(of: "--demo") { Demo.run(to: CommandLine.arguments[i + 1]); return }
         if let i = CommandLine.arguments.firstIndex(of: "--try") { Shots.live(to: CommandLine.arguments[i + 1]); return }
