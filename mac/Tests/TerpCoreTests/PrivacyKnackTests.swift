@@ -129,7 +129,7 @@ private final class PrivacyDesk: Services {
     @Test func areForgotten() {
         let s = temporary()
         s.save("helpers", [Helper(task: "new", at: Date()), Helper(task: "old", at: Date().addingTimeInterval(-7200))])
-        let h = Helpers(store: s) { _ in throw Down("no") }
+        let h = Helpers(store: s) { _, _ in throw Down("no") }
         h.forget(since: Date().addingTimeInterval(-600))
         #expect(h.all.map(\.task) == ["old"]); #expect(s.load("helpers", [Helper]()).map(\.task) == ["old"])
         h.forget(since: nil); #expect(h.all.isEmpty)
