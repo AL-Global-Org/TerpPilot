@@ -21,7 +21,7 @@ One press of enter counts once, what is yours is no longer looked for on website
 ### Known gaps
 
 - Painted letters of 10 pixels on a dark background are still hard to read: about one in five is missed.
-- If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like. That is being repaired for the next larger version.
+- If you hold shift, ctrl or alt in another program just when TerpPilot presses a key in a browser, the page can take it for shift+enter or the like, and letters can get lost. That is being repaired for the next larger version.
 
 ### Thanks
 
