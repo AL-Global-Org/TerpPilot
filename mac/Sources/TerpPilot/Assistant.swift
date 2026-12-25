@@ -22,7 +22,7 @@ import TerpCore
     private(set) var dictating = false
     private(set) var failed = false
     /// What comes next. `of`: the run of a routine it belongs to.
-    struct Next: Equatable { var goal: String, of: Int? = nil }
+    struct Next: Equatable { var goal: String, of: Int? = nil, after: Watch? = nil }          // `after`: what had to happen first
     private(set) var waiting: [Next] = []
     private(set) var undoable = false                            // for a few seconds after something that can be taken back
     private(set) var watches: [Watch] = []
@@ -282,7 +282,7 @@ import TerpCore
     private func tick() {
         for a in services.due() { ring(a) }
         askKnacks()
-        if !watches.isEmpty, !looking, !locked, Date().timeIntervalSince(lookedAt) > 2 { lookOut() }
+        if !watches.isEmpty, !looking, !locked, Date().timeIntervalSince(lookedAt) > 0.25 { lookOut() }
         if undoable, Date().timeIntervalSince(undoAt) > 9 { undoable = false }
         if let t = trial, let b = t.began, !t.shown, phase == .listening, Date().timeIntervalSince(b) > 0.3 { promote(t.goal, t.place, b) }
         if !waiting.isEmpty, job == nil, !busy, !speaking { next() }
@@ -388,7 +388,7 @@ import TerpCore
 
     // MARK: a job
 
-    private func begin(_ goal: String, quick: Bool, of: Int? = nil) {
+    private func begin(_ goal: String, quick: Bool, of: Int? = nil, after: Watch? = nil) {
         let more = of != nil && of == chain; chain = of
         voice.hush(); pilot.arm(); halting = false; trying = quick; streamed = ""
         let place = ears.place, pen = writer
@@ -397,7 +397,10 @@ import TerpCore
         let past = talk, app = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
         job = Task {
             await pen?.value                                // what was dictated before is written first
-            let o = await Task.detached { [pilot] in await pilot.run(goal, talk: past, quick: quick, armed: true, more: more) }.value
+            let o = await Task.detached { [pilot] in
+                if let after { return await pilot.follow(after, talk: past, armed: true) }
+                return await pilot.run(goal, talk: past, quick: quick, armed: true, more: more)
+            }.value
             brains.done()
             await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }          // everything it told on the way has arrived by now
             let shown = trial?.shown == true
@@ -434,7 +437,7 @@ import TerpCore
         overlay.rest()
         if o.aloud || o.voice != nil { speak(o.voice ?? o.say) }
         // The steps of a routine build on each other, so nothing goes on after one that did not work.
-        if [.stopped, .declined, .error, .ask].contains(o.status), !instead { waiting = [] }
+        if [.stopped, .declined, .error, .ask].contains(o.status), !instead { waiting = o.status == .stopped ? [] : waiting.filter { $0.after != nil } }          // what was waited for has nothing to do with this job
         else if let chain, ![.done, .answer].contains(o.status) { waiting.removeAll { $0.of == chain } }
         instead = false
         if let place { after(place) }                       // last, so that a "stop" in it has the last word
@@ -451,11 +454,12 @@ import TerpCore
         if let n = waiting.first, n.of == nil, let r = services.routine(for: n.goal) { waiting.replaceSubrange(0..<1, with: steps(of: r)) }
         guard !waiting.isEmpty, job == nil, !speaking else { return }
         let n = waiting.removeFirst()
-        begin(n.goal, quick: false, of: n.of)
+        begin(n.goal, quick: false, of: n.of, after: n.after)
     }
     private func steps(of r: Routine) -> [Next] { runs += 1; return r.goals.map { Next(goal: $0, of: runs) } }
 
     func stop() {
+        for w in watches where w.presses { remove(w) }      // nothing is pressed after a "stop"
         waiting = []; instead = false; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
         halting = job != nil; voice.hush(); pilot.stopRolling(); pilot.halt(); pilot.dropChoice()
         if phase == .holding { reply(false) }
@@ -474,8 +478,8 @@ import TerpCore
         case .said(let s):
             guard phase == .working, !halting else { return }
             streamed += (streamed.isEmpty ? "" : " ") + s; line = streamed; sub = ""; yours = false; shownAt = Date(); speak(s)
-        case .watch(let w): watches.removeAll { $0.same(as: w) }; watches.append(w)
-        case .unwatch: watches = []
+        case .watch(let w): for o in watches where o.same(as: w) { remove(o) }; watches.append(w)
+        case .unwatch: for w in watches { w.drop() }; watches = []; waiting.removeAll { $0.after != nil }
         case .released: overlay.release()
         case .hold, .repair: break
         }
@@ -506,20 +510,25 @@ import TerpCore
 
     private func lookOut() {
         looking = true; lookedAt = Date()
-        let all = watches
+        let all = watches.filter { $0.isDue() }
+        if all.isEmpty { looking = false; return }
         Task {
             let news = await Task.detached { all.map { ($0.id, $0.look()) } }.value
             looking = false
             for (id, n) in news where watches.contains(where: { $0.id == id }) {
                 switch n {
                 case .nothing: break
-                case .happened(let t): watches.removeAll { $0.id == id }; NSSound(named: "Glass")?.play(); announce(t)
+                case .happened(let t):
+                    let w = watches.first { $0.id == id }
+                    watches.removeAll { $0.id == id }; NSSound(named: "Glass")?.play(); announce(t)
+                    guard let w, let goal = w.goal else { break }
+                    if locked { late.append("I did not do this, because the Mac was locked: \(goal.cut(80))") } else { waiting.append(Next(goal: goal, after: w)) }          // after what is still to be done
                 case .lost(let t): watches.removeAll { $0.id == id }; announce(t + ".")
                 }
             }
         }
     }
-    func remove(_ w: Watch) { watches.removeAll { $0.id == w.id } }
+    func remove(_ w: Watch) { w.drop(); watches.removeAll { $0.id == w.id } }
     func undo() { guard !busy, job == nil else { return }; undoable = false; begin("undo that", quick: false) }
 
     // MARK: telling

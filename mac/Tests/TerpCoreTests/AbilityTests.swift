@@ -371,7 +371,7 @@ private let twice = [Row(id: 1, kind: .button, label: "Remove", frame: at(300, 2
 
 @Suite struct Phrases3 {
     @Test func politeLater() async {
-        let s = Fake(form), d = Desk(s), (p, b) = pilot(d, []); #expect(await p.run("Can you tell me when it says Ready and open Calculator")?.status == .fail); #expect(d.did.isEmpty && b.asked.isEmpty)
+        let s = Fake(form), d = Desk(s), (p, b) = pilot(d, []), log = Log(p); #expect(await p.run("Can you tell me when it says Ready and open Calculator")?.status == .done); #expect(d.did.isEmpty && b.asked.isEmpty && log.watches.map(\.goal) == ["open Calculator"])
     }
     @Test func noWebSearch() { for t in ["look for errors in this file", "find typos in this document"] { #expect(reflex(t) == nil, "\(t)") } }
     @Test func aHeadingIsNoEdge() {

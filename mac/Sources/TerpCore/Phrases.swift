@@ -84,7 +84,9 @@ extension Reflexes {
     // MARK: waiting for something
 
     private static let tell = #"(?:tell me|let me know|ping me|say something|notify me|give me a shout|warn me|alert me) (?:when|once|as soon as) "#
-    private static let finished = Rule(tell + #"(?:it|this|that|(?:the|my|this|that) (?:\w+ )?(?:download|upload|export|import|build|install|installation|installer|update|render|rendering|copy|copying|copies|transfer|backup|sync|conversion|scan|compile|test|tests|page|file|files|video|job|progress|progress bar))(?:'s| is| are| has| have| gets)?(?: (?:all|completely))? ?(?:done|finished|finishes|ready|complete|completed|completes|through|over|loaded|loads|ends)"#)
+    private static let done0 = #"(?:it|this|that|(?:the|my|this|that) (?:\w+ )?(?:download|upload|export|import|build|install|installation|installer|update|render|rendering|copy|copying|copies|transfer|backup|sync|conversion|scan|compile|test|tests|page|file|files|video|job|progress|progress bar))(?:'s| is| are| has| have| gets)?(?: (?:all|completely))? ?(?:done|finished|finishes|ready|complete|completed|completes|through|over|loaded|loads|ends)"#
+    static let over = Rule(done0)
+    private static let finished = Rule(tell + "(?:\(done0))")
     private static let appears = Rule(tell + #"(?:it|this|that|the (?:page|window|screen)) (?:says|shows|reads) (?:the word |the words )?(.+)"#)
     static let enough2 = Rule(#"(?:stop|quit|you can stop|don't) (?:watching|waiting)(?: (?:it|this|that|for it|for that))?|never mind (?:watching|waiting)"#)
     /// What to wait for: the words that will show up, or nothing for a progress bar.
