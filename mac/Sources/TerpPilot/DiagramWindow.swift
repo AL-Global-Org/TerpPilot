@@ -12,7 +12,11 @@ struct DiagramPaper {
 }
 
 @MainActor @Observable final class DiagramModel {
-    var diagram: Diagram?, picture = Picture(), zoom: CGFloat = 1, began = Date(), note = ""
+    var diagram: Diagram?
+    var picture = Picture()
+    var zoom: CGFloat = 1
+    var began = Date()
+    var note = ""
     var lasts: Double { min(2.6, 0.5 + 0.2 * Double(picture.boxes.count)) }
 }
 
