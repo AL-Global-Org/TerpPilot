@@ -42,6 +42,7 @@ import TerpCore
     var live: Bool { phase != .asleep && phase != .opening && open }
     var busy: Bool { phase == .working || phase == .holding }
     private(set) var open = false                                // the microphone is on
+    private(set) var awaits = false                              // it is on, but only for "Hey Terp"
     var mood: Mark.Mood { phase == .holding ? .ask : phase == .working ? .working : failed ? .broken : open && !muted ? .on : .off }
     var shortcut: String { Shortcut.choices[max(0, min(prefs.shortcut, Shortcut.choices.count - 1))].name }
 
@@ -51,6 +52,9 @@ import TerpCore
     @ObservationIgnored let services: MacServices
     @ObservationIgnored private let ears = Ears()
     @ObservationIgnored private let voice = Voice()
+    @ObservationIgnored private let waker = Waker()
+    @ObservationIgnored private var dozing = false               // the Mac sleeps
+    @ObservationIgnored private var woken = false                // this call began with the phrase
     @ObservationIgnored private let desktop: MacDesktop
     @ObservationIgnored private let pilot: Pilot
     @ObservationIgnored private let key = Shortcut()
@@ -110,6 +114,8 @@ import TerpCore
         ears.heard = { [weak self] t, age in Task { @MainActor in if age == self?.ears.age { self?.hear(t) } } }
         ears.broke = { [weak self] why in Task { @MainActor in self?.hangUp(); self?.tell(why, bad: true) } }
         voice.changed = { [weak self] on in self?.sounding(on) }
+        waker.changed = { [weak self] on in self?.awaits = on }
+        waker.news = { [weak self] e in self?.wake(e) }
         key.down = { [weak self] in Task { @MainActor in self?.keyDown() } }
         key.up = { [weak self] in Task { @MainActor in self?.keyUp() } }
         overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded
@@ -117,7 +123,7 @@ import TerpCore
     }
     /// Twenty times a second while something goes on, twice while Terp sleeps.
     private func beat() {
-        let idle = phase == .asleep && !open && !opening && line.isEmpty && job == nil
+        let idle = phase == .asleep && !open && !opening && line.isEmpty && job == nil && !waker.called
         let t = Timer(timeInterval: idle ? 0.5 : 0.05, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.tick(); self?.beat() } }
         t.tolerance = idle ? 0.2 : 0.02
         RunLoop.main.add(t, forMode: .common)                       // also while a menu is open
@@ -128,12 +134,13 @@ import TerpCore
         Keys.learn()
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"), object: nil, queue: .main) { _ in MainActor.assumeIsolated { Keys.learn() } }
         // Nobody is there to talk to: the microphone closes, and nothing waits for a yes.
-        let away: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; if self.job != nil || self.speaking || self.dictating { self.stop() }; self.hangUp() } }
+        let away: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.waker.close(); if self.job != nil || self.speaking || self.dictating { self.stop() }; self.hangUp() } }
         // The numbers belong to the window they were made for.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let p = self?.pilot { Task.detached { p.lookAgain() } } } }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main, using: away)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] n in MainActor.assumeIsolated { self?.dozing = true }; away(n) }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.dozing = false } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main, using: away)
-        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] n in away(n); MainActor.assumeIsolated { self?.locked = true } }
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] n in MainActor.assumeIsolated { self?.locked = true }; away(n) }
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.locked = false } }
         shortcutTaken = !key.use(prefs.shortcut); pilot.sight = { [weak self] s in await Camera.of(s, keep: await MainActor.run { self?.prefs.pictures == true }, hidden: { self?.desktop.hidden() ?? [] }, closed: self?.services.closed) }
         if CGPreflightScreenCaptureAccess() { Task.detached(priority: .utility) { Eyes.warm() } }
@@ -204,9 +211,9 @@ import TerpCore
     func call() {
         guard !open, !opening else { return }
         guard prefs.ready else { return show("home") }          // first choose what Terp may do, and who thinks
-        opening = true; endAfter = false; settling = false; failed = false; typing = false
+        opening = true; endAfter = false; woken = false; settling = false; failed = false; typing = false
         round += 1
-        let mine = round, start = ears.open()
+        let mine = round, start = ears.open(after: waker.close())
         if phase == .asleep { phase = .opening; put("One moment") }
         Task {
             let got = await start.value
@@ -248,6 +255,33 @@ import TerpCore
     }
     func mute() { muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(muted ? "Muted" : "Listening") }
 
+    // MARK: "Hey Terp"
+
+    private func wake(_ e: WakeTurn.Event) {
+        switch e {
+        case .none, .forget: break
+        case .woke(let t): if !busy { failed = false; took = ""; line = t.isEmpty ? "Yes?" : t; sub = ""; yours = !t.isEmpty; shownAt = Date() }
+        case .waits: NSSound(named: "Tink")?.play()
+        case .gaveUp: if !busy { put("") }
+        case .request(let t): obey(Words.mend(t))
+        }
+    }
+    /// The words count as if they were typed, so they are never a yes. Then the microphone opens for "stop" and for answers, and closes when the job is over.
+    private func obey(_ t: String) {
+        if Words.isStop(t) { return stop() }
+        if phase == .holding { call(); endAfter = true; woken = true; return put(line, "Say yes or no") }
+        if Words.isGoodbye(t) || Words.verdict(t) != nil { return busy ? () : put("") }
+        if Words.mode(t) == .dictate {
+            call()
+            let mine = round
+            Task { while self.opening && mine == self.round { try? await Task.sleep(for: .milliseconds(50)) }; if mine == self.round, self.open { self.request(t) } }
+            return
+        }
+        request(t)
+        guard job != nil || !waiting.isEmpty else { return }
+        call(); endAfter = true; woken = true
+    }
+
     // MARK: hearing
 
     private func hear(_ text: String) {
@@ -280,6 +314,8 @@ import TerpCore
     }
 
     private func tick() {
+        waker.look(want: prefs.wake && prefs.ready && permits.mic && !locked && !dozing && !open && !opening, hush: speaking || Date() < deaf)
+        if waker.called { shownAt = Date() }
         for a in services.due() { ring(a) }
         askKnacks()
         if !watches.isEmpty, !looking, !locked, Date().timeIntervalSince(lookedAt) > 2 { lookOut() }
@@ -438,6 +474,7 @@ import TerpCore
         else if let chain, ![.done, .answer].contains(o.status) { waiting.removeAll { $0.of == chain } }
         instead = false
         if let place { after(place) }                       // last, so that a "stop" in it has the last word
+        if woken, o.status == .ask { endAfter = false }     // it asked something back, and nobody holds a key
         if waiting.isEmpty { if !speaking { finishPush() }; if open { names() } } else { next() }
     }
     /// The key was let go, and everything said has been dealt with: the microphone closes.

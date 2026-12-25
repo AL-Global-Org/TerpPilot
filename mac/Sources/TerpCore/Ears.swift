@@ -64,7 +64,9 @@ public final class Ears: @unchecked Sendable {
     private var line: Task<Void, Never>?, watch: NSObjectProtocol?, hints: [String] = []
     public var muted: Bool { get { lock.withLock { _muted } } set { lock.withLock { _muted = newValue }; if newValue { levels.rest() } } }
 
-    public init() {}
+    /// With a sieve these ears only wait for the phrase: the model gets sound while somebody speaks, and nothing in between.
+    private let sieve: WakeSieve?
+    public init(sieve: WakeSieve? = nil) { self.sieve = sieve }
 
     public static func locale() async -> Locale? {
         let mine = Locale.current.language.languageCode?.identifier == "en" ? Locale.current : Locale(identifier: "en_US")
@@ -83,7 +85,7 @@ public final class Ears: @unchecked Sendable {
         try await Self.prepare()
         guard let l = await Self.locale() else { throw Down("English speech is not available on this Mac.") }
         let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-        let a = SpeechAnalyzer(modules: [t], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        let a = SpeechAnalyzer(modules: [t], options: .init(priority: sieve == nil ? .userInitiated : .utility, modelRetention: .processLifetime))
         guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else { throw Down("The speech model did not load.") }
         try? await a.setContext(Self.context(lock.withLock { hints }))
         try await a.prepareToAnalyze(in: f)
@@ -182,6 +184,16 @@ public final class Ears: @unchecked Sendable {
         put.yield(AnalyzerInput(buffer: out))
     }
 
+    private func sift(_ b: AVAudioPCMBuffer) {
+        guard let sieve else { return take(b) }
+        guard !muted else { return sieve.rest() }
+        let (through, over) = sieve.take(b)
+        through.forEach(take)
+        guard over else { return }
+        let (a, at) = lock.withLock { (analyzer, clock) }
+        Task { try? await a?.finalize(through: at) }            // no more sound comes to tell the model that this was all
+    }
+
     // Opening and closing take their turns, in the order they were asked for: a quick double tap must not open twice, or leave the microphone on.
     private func inTurn<T: Sendable>(_ f: @escaping @Sendable () async -> T) -> Task<T, Never> {
         lock.withLock {
@@ -190,7 +202,8 @@ public final class Ears: @unchecked Sendable {
             return t
         }
     }
-    public func open() -> Task<Result<Void, Error>, Never> { inTurn { do { try await self.start(); return .success(()) } catch { await self.end(); return .failure(error) } } }
+    /// `before`: other ears that have to close first.
+    public func open(after before: Task<Void, Never>? = nil) -> Task<Result<Void, Error>, Never> { inTurn { await before?.value; do { try await self.start(); return .success(()) } catch { await self.end(); return .failure(error) } } }
     @discardableResult public func close() -> Task<Void, Never> { inTurn { await self.end() } }
     public func stop() async { await close().value }
 
@@ -219,7 +232,7 @@ public final class Ears: @unchecked Sendable {
     private func tap(_ e: AVAudioEngine) throws {
         let i = e.inputNode, f = i.outputFormat(forBus: 0)
         guard f.sampleRate > 0, f.channelCount > 0 else { throw Down("No microphone found. Plug one in, then try again.") }
-        i.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] b, _ in self?.take(b) }        // nil: whatever the microphone gives at that moment
+        i.installTap(onBus: 0, bufferSize: sieve == nil ? 1024 : 4096, format: nil) { [weak self] b, _ in self?.sift(b) }        // nil: whatever the microphone gives at that moment
         e.prepare()
         do { try e.start() } catch { i.removeTap(onBus: 0); throw Down("The microphone could not be opened.") }
     }

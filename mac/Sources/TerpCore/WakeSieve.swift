@@ -1,0 +1,21 @@
+import AVFoundation
+import Accelerate
+
+/// `WakeGate` for the sound of the microphone. What it holds back is in memory only, for three seconds at most.
+public final class WakeSieve: @unchecked Sendable {
+    private let lock = NSLock()
+    private var gate = WakeGate<AVAudioPCMBuffer>()
+    public init() {}
+    public var voice: Bool { lock.withLock { gate.voice } }
+    public func call() { lock.withLock { gate.call() } }
+    public func rest() { lock.withLock { gate.rest() } }
+
+    func take(_ b: AVAudioPCMBuffer) -> (through: [AVAudioPCMBuffer], over: Bool) {
+        let n = Int(b.frameLength)
+        guard n > 0, let c = b.floatChannelData else { return ([b], false) }            // cannot be measured, so it is not held back
+        var level: Float = 0
+        for i in 0..<(b.format.isInterleaved ? 1 : Int(b.format.channelCount)) { level = max(level, vDSP.rootMeanSquare(UnsafeBufferPointer(start: c[i], count: n))) }
+        let seconds = Double(n) / b.format.sampleRate
+        return lock.withLock { gate.take(b, level: level, seconds: seconds) }
+    }
+}
