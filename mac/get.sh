@@ -120,7 +120,9 @@ main() {
 TEXT
   fi
   if [[ -n "$had" ]]; then say "If it cannot press buttons any more, switch TerpPilot off and on again in System Settings, Privacy & Security, Accessibility."; fi
-  say "Then press Control-Option-L and say: open Calculator"; echo
+  say "Then press Control-Option-L and say: open Calculator"
+  # macOS may run a marked app from a hidden copy until somebody has moved it in the Finder.
+  say "If its permissions do not hold, quit it, drag it from Applications to the desktop and back, and open it again."; echo
 }
 
 main "$@"
