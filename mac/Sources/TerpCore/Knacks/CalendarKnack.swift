@@ -64,6 +64,7 @@ struct CalendarKnack: Knack {
     private static let begins: Set<String> = ["what", "what's", "whats", "how", "how's", "when", "when's", "whens", "where", "where's", "am", "will", "do", "is", "are", "have", "any", "anything", "my", "tell", "read", "give", "check", "let", "run", "walk", "take", "which", "good", "add", "put", "enter", "write", "book", "schedule", "always", "from", "remind", "warn", "notify", "ping", "alert", "stop", "don't", "never"]
 
     func asked(_ said: String, _ text: String) -> [String: String]? {
+        if Reflexes.isLater(text) || Reflexes.react(text) != nil { return nil }          // "when the stream goes live, …" waits for something in the window
         guard let first = said.split(separator: " ").first, Self.begins.contains(String(first)), said.count < 160 else { return nil }
         let t = now()
         for (act, rule) in Self.says {

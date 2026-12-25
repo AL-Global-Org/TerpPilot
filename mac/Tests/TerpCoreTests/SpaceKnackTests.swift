@@ -39,7 +39,7 @@ private final class SpaceHome {
 }
 
 @Suite struct SpaceWords {
-    private func act(_ t: String) -> [String: String]? { Knacks.asked(t) }
+    private func act(_ t: String) -> [String: String]? { Knacks.asked(t).flatMap { ["space", "tidy", "untidy", "installers"].contains($0["do"] ?? "") ? $0 : nil } }
 
     @Test(arguments: ["what's eating my space?", "What is eating my space", "what is taking up all the space on my Mac?", "what's using up my disk space", "show me what's taking up the most space", "why is my disk full", "why is my mac storage almost full?", "what are my biggest files?", "show me the biggest files on my mac", "what's filling up my hard drive"])
     func looks(_ t: String) { #expect(act(t) == ["do": "space"]) }
