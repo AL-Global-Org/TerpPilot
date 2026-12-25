@@ -42,7 +42,10 @@ struct HealthHere: HealthTools {
         p.executableURL = URL(fileURLWithPath: path); p.arguments = args
         p.standardOutput = out; p.standardError = out; p.standardInput = FileHandle.nullDevice
         // The parsers read English. The printing tools take the language of the Mac unless SOFTWARE says that LANG counts.
-        p.environment = ProcessInfo.processInfo.environment.merging(["LC_ALL": "C", "LANG": "C", "SOFTWARE": "TerpPilot"]) { $1 }
+        // Only the letters are UTF-8, or `ps` would write "Büro.app" in signs that fit no app.
+        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("LC_") }
+        env["LANG"] = "C"; env["LC_CTYPE"] = "en_US.UTF-8"; env["SOFTWARE"] = "TerpPilot"
+        p.environment = env
         do { try p.run() } catch { throw Trouble("macOS could not start \(URL(fileURLWithPath: path).lastPathComponent)") }
         // Read at once: a long list fills the pipe, and the program would wait for ever.
         DispatchQueue.global().async { got.end(out.fileHandleForReading.readDataToEndOfFile()) }

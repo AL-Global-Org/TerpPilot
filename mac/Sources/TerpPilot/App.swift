@@ -55,7 +55,7 @@ struct TerpPilotApp: App {
     func application(_ a: NSApplication, open urls: [URL]) {
         let sender: Int32? = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
         let app: NSRunningApplication? = sender.flatMap { NSRunningApplication(processIdentifier: $0) }
-        let browser: Bool = app?.bundleIdentifier.map { MacDesktop.isBrowser($0) } ?? false
+        let browser: Bool = !Door.trusts(app?.bundleIdentifier, sent: sender != nil)          // or anything else that shows links
         guard let door = urls.lazy.compactMap({ Door($0) }).first else { return }          // one at a time
         if let terp { terp.enter(door, from: browser) } else { doors = [(door, browser)] }
     }

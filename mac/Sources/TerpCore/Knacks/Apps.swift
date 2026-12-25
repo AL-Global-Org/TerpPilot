@@ -37,8 +37,11 @@ public struct AppsKnack: Knack {
     private static let noName: Set<String> = ["it", "this", "that", "these", "those", "them", "one", "a", "an", "my", "your", "all", "everything", "something", "another", "other", "new", "latest", "newest", "update", "updates", "extension", "extensions", "plugin", "plugins", "driver", "drivers",
         "package", "packages", "font", "fonts", "theme", "version", "versions", "apps", "programs", "dependencies", "requirements", "and", "or", "then", "but", "from", "to", "on", "in", "into", "for", "with", "without", "of", "if", "when", "not", "app", "me", "how", "macos"]
 
+    /// "Install Grammarly on this page" is about a button there, and `plain` takes the end of it away.
+    private static let here = Rule(#"\b(?:page|screen|site|website|tab|browser|safari|chrome|here|there)\b"#)
+
     public func asked(_ said: String, _ text: String) -> [String: String]? {
-        guard said.count < 80, Self.verb.has(said) || said == "is there a new you" else { return nil }
+        guard said.count < 80, Self.verb.has(said) || said == "is there a new you", Self.here.all(Words.joined(text)).count <= Self.here.all(said).count else { return nil }
         func step(_ act: String, _ name: String? = nil) -> [String: String] { var s = ["do": "software", "act": act]; s["name"] = name; return s }
         if Self.asks.contains(where: { $0.full(said) != nil }) { return step("outdated") }
         if Self.every.full(said) != nil { return step("update", "everything") }
@@ -203,6 +206,9 @@ public struct AppsKnack: Knack {
         return rows.count == all.count ? rows : nil
     }
 
+    /// The question looks things up for a while, and "stop" has to end that, too.
+    public func ready(_ step: Step, _ m: Moment, heard: Bool) throws -> Step { desk.heed(m.stopped); return step }
+
     enum Plan { case go(String, [Package], brew: String), tell(String), fail(String) }
 
     /// Everything is looked up before the question, because the question has to show it. What there is to ask is kept for `serve`.
@@ -233,16 +239,16 @@ public struct AppsKnack: Knack {
             let stays = p.cask ? "Its settings and your files stay in your Library." : "Its settings stay, and so does what was installed along with it."
             return (.go(act, [p], brew: brew), Self.unnamed(p, name, spoken) + "Remove \(p.name) from this Mac: \(p.kind) \(p.token), version \(p.here ?? p.version), with Homebrew. \(stays)")
         }
-        let fresh = refresh(brew, 25, Self.never).fresh, stale = fresh ? "" : " I could not reach Homebrew's list just now, so this can be old."
+        let fresh = refresh(brew, 25, desk.quits).fresh, stale = fresh ? "" : " I could not reach Homebrew's list just now, so this can be old."
         return act == "install" ? install(name, spoken, brew, stale) : update(all ? nil : name, spoken, brew, stale)
     }
 
     private func install(_ name: String, _ spoken: String, _ brew: String, _ stale: String) -> (Plan, String?) {
         let want = Self.tokens(name)
-        let back = hands.run(want.flatMap { t in ["--cask", "--formula"].map { Self.call(brew, ["info", "--json=v2", $0, t]) } }, 30, Self.never)
+        let back = hands.run(want.flatMap { t in ["--cask", "--formula"].map { Self.call(brew, ["info", "--json=v2", $0, t]) } }, 30, desk.quits)
         guard back.contains(where: { $0 != nil }) else { return (.fail(Self.silent), nil) }
         guard let p = back.lazy.compactMap({ $0.flatMap { $0.code == 0 ? Self.info($0.out)?.first : nil } }).first else {
-            let near = hands.run([Self.call(brew, ["search", "--cask", want[0]])], 20, Self.never).first.flatMap { $0 }.map { Self.names($0.out) } ?? []
+            let near = hands.run([Self.call(brew, ["search", "--cask", want[0]])], 20, desk.quits).first.flatMap { $0 }.map { Self.names($0.out) } ?? []
             return (.tell("Homebrew has nothing called \(name.cut(60))." + (near.isEmpty ? " It may be in the App Store or on its maker's page." : " The nearest: \(Self.list(Array(near.prefix(4)))). Say install and the one you want.")), nil)
         }
         if let v = p.here { return (.tell("\(p.name) is already here, version \(v)." + (p.late ? " There is an update to \(p.version). Say update everything for it." : "")), nil) }
@@ -259,7 +265,7 @@ public struct AppsKnack: Knack {
     }
 
     private func update(_ name: String?, _ spoken: String, _ brew: String, _ stale: String) -> (Plan, String?) {
-        guard let back = hands.run([Self.call(brew, ["outdated", "--json=v2"])], 40, Self.never).first ?? nil, let late = Self.outdated(back.out) else { return (.fail(Self.silent), nil) }
+        guard let back = hands.run([Self.call(brew, ["outdated", "--json=v2"])], 40, desk.quits).first ?? nil, let late = Self.outdated(back.out) else { return (.fail(Self.silent), nil) }
         var want = late.filter { !$0.pinned }
         if let name {
             guard let there = installed(brew) else { return (.fail(Self.silent), nil) }
@@ -269,7 +275,7 @@ public struct AppsKnack: Knack {
             if want.isEmpty { return (.tell("Homebrew has no update for \(p.name).\(stale)"), nil) }
         }
         guard !want.isEmpty else { return (.tell("Everything from Homebrew is up to date.\(stale)"), nil) }
-        guard let rows = now(brew, want.map { ($0.cask, $0.token) }) else { return (.fail(Self.silent), nil) }
+        guard let rows = now(brew, want.map { ($0.cask, $0.token) }, desk.quits) else { return (.fail(Self.silent), nil) }
         let can = zip(want, rows).filter { !$0.1.root }, root = rows.filter { $0.root }
         let left = root.isEmpty ? "" : " Not \(Self.list(root.map(\.name))): that needs your administrator password, so run brew upgrade in Terminal."
         guard !can.isEmpty else { return (.tell("I can't do these updates.\(left)\(stale)"), nil) }
@@ -279,7 +285,7 @@ public struct AppsKnack: Knack {
     }
 
     private func installed(_ brew: String) -> [Package]? {
-        (hands.run([Self.call(brew, ["info", "--json=v2", "--installed"])], 40, Self.never).first ?? nil).flatMap { $0.code == 0 ? Self.info($0.out) : nil }
+        (hands.run([Self.call(brew, ["info", "--json=v2", "--installed"])], 40, desk.quits).first ?? nil).flatMap { $0.code == 0 ? Self.info($0.out) : nil }
     }
     /// The one with exactly this name. An app goes before a tool.
     static func pick(_ name: String, _ all: [Package]) -> Package? {
@@ -471,7 +477,10 @@ struct AppsHands: Sendable {
 /// What waits between the question and the yes, and what Homebrew is doing now. Gone when the app is quit, as it should be: an old yes counts for nothing.
 final class AppsDesk: @unchecked Sendable {
     private let lock = NSLock()
-    private var plan: (id: String, plan: AppsKnack.Plan, at: Date)?, doing: String?, stop = false, done: [String] = [], listed = Date.distantPast
+    private var plan: (id: String, plan: AppsKnack.Plan, at: Date)?, doing: String?, stop = false, done: [String] = [], listed = Date.distantPast, asking: () -> Bool = { false }
+
+    func heed(_ stopped: @escaping () -> Bool) { lock.withLock { asking = stopped } }
+    var quits: () -> Bool { lock.withLock { asking } }
 
     /// Also takes the place of one that got no yes.
     func keep(_ p: AppsKnack.Plan, for id: String) { lock.withLock { plan = (id, p, Date()) } }
