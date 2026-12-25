@@ -13,7 +13,7 @@ Setup works on PCs with an ARM chip and on a new Windows, opening the settings n
 - **Setup for typing only** did not install Microsoft's Visual C++ runtime where it was missing, and then ended with an error. It installs it now, as it does with a voice.
 - **"Press Ctrl+Alt+L and talk"** was the last line of setup with the voice off as well. Then it says now: press Ctrl+Alt+K and type.
 - **A script that ran `start.cmd` and read its output** waited until TerpPilot was closed. It goes on at once now.
-- **The line that adds TerpPilot to Claude Code** named any Python, and most lack the packages for it. The settings and `python src/terppilot.py --help` give it with TerpPilot's own Python and the whole paths. If you added it before and it does not start, remove it and add it again with the new line. Started with another Python, it says that and shows the line.
+- **The line that adds TerpPilot to Claude Code** named any Python, and most lack the packages for it. The settings and `python src/terppilot.py --help` give it with TerpPilot's own Python and the whole paths. That also works for a folder with a `$` or with letters of another alphabet in its name. If you added it before and it does not start, remove it and add it again with the new line. Started with another Python, it says that and shows the line.
 - **`act open Notepad` from another program** failed when no window was open, or all were minimized. It opens the app now. A step that needs a window still says that there is none.
 
 ### Known gaps
