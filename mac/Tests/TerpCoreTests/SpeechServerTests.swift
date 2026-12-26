@@ -278,6 +278,31 @@ import Testing
         #expect(events.log.isEmpty)
     }
 
+    @Test func aTapAtAnApprovalStillEndsTheCall() async {
+        let events = Events()
+        let ears = Ears(recognize: { _, _, _ in events.add("remote"); return "yes" },
+                        local: { _ in events.add("local"); return "yes" })
+        ears.configureSpeechServer(SpeechServerConfig(enabled: true), key: "")
+        #expect(ears.beginBatch())
+        ears.finishCapture()
+        ears.cut(question: true)
+        let speaking = ears.pressForAnswer(when: false)
+        #expect(speaking.release(after: 0.18) == .hangUp)
+        #expect(speaking.release(after: 0.8) == .ignore)
+        ears.muted = true
+        let muted = ears.pressForAnswer(when: true)
+        #expect(muted.release(after: 0.4) == .hangUp)
+        #expect(muted.release(after: 1) == .ignore)
+        ears.muted = false
+        let ready = ears.pressForAnswer(when: true)
+        #expect(ready.release(after: 0.401) == .submit)
+        #expect(ready.release(after: 0.4) == .hangUp)
+        ears.capture([Float](repeating: 0.2, count: 4000), age: ears.age)
+        await ears.close().value
+        await ears.flush()
+        #expect(events.log.isEmpty)
+    }
+
     @Test func aFreshHoldAnswersLocallyAndNeverResumesUploads() async {
         let events = Events()
         let ears = Ears(recognize: { _, _, _ in events.add("remote"); return "yes" },
