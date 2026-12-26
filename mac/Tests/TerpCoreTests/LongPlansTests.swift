@@ -38,6 +38,259 @@ import Testing
         #expect(checked.recap.contains("omitted") && checked.recap.count < 3000)
     }
 
+    private var stalled: [String] { Array(edits.prefix(2)) + Array(repeating: #"{"do":"look"}"#, count: 7) }
+    private var checklist: String {
+        goal + " " + (1...64).map { "Check item \($0)." }.joined(separator: " ") + " Do not submit or send the form."
+    }
+
+    @Test func explicitContinuationKeepsTheEndAndInspectsCurrentWork() async {
+        let s = form(), (p, b) = pilot(Desk(s), stalled + Array(edits.dropFirst(2)) + [done])
+        let first = await p.run(checklist, direct: true)
+        #expect(first?.status == .unproven && first?.say.contains("keep going") == true)
+        #expect(s.did.count == 2 && b.asked.count == 9)
+        let probe = await p.run("keep going", quick: true, direct: true)
+        #expect(probe == nil && b.asked.count == 9)
+        let next = await p.run("Keep going!", talk: ["user: a different task"], direct: true)
+        let prompt = b.asked.dropFirst(9).first ?? ""
+        #expect(prompt.contains(checklist) && prompt.contains("2 edits were verified"))
+        #expect(!prompt.contains("a different task") && prompt.contains("Row 3"))
+        #expect(next?.status == .done && s.did.count == 16)
+        #expect(s.rows.allSatisfy { $0.value == "Ada" })
+        let count = b.asked.count
+        let repeated = await p.run("keep going", direct: true)
+        #expect(repeated?.status == .ask && b.asked.count == count)
+    }
+
+    @Test(arguments: ["stop", "hang up", "privacy", "window", "url", "edit", "focus", "dialog", "title", "partial", "bundle"])
+    func aPauseBelongsToOneConversationAndForm(_ change: String) async {
+        let s = form(), (p, b) = pilot(Desk(s), stalled + [edits[2]])
+        let first = await p.run(goal, direct: true)
+        #expect(first?.say.contains("keep going") == true)
+        switch change {
+        case "stop": p.halt()
+        case "hang up": p.forgetOpenedApp()
+        case "privacy": p.forgetPlan()
+        case "window": s.key += 1
+        case "url": s.url = "https://example.org/other"
+        case "edit": s.rows[0].value = "Grace"
+        case "focus": s.at = 5
+        case "dialog": s.dialog = ["Save changes?"]
+        case "title": s.title = "Other draft"
+        case "partial": s.partial = true
+        case "bundle": s.bundle = "elsewhere"
+        default: Issue.record("Missing test setup")
+        }
+        let count = b.asked.count
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == count && s.did.count == 2)
+    }
+
+    @Test func recheckingDoesNotAppendAnEarlierEditAgain() async {
+        let append = #"{"do":"set","id":1,"value":"Ada","add":true}"# + "\n" + #"{"do":"look"}"#
+        let s = form(), (p, b) = pilot(Desk(s), [append] + Array(stalled.dropFirst(2)) + [append])
+        let first = await p.run(goal, direct: true)
+        #expect(first?.say.contains("keep going") == true)
+        p.forgetOpenedApp(keepPlan: true)     // automatic end of a voice turn
+        let before = b.asked.count
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == before + 1)
+        #expect(s.did.count == 1 && s.rows[0].value == "Ada")
+    }
+
+    @Test func recheckingDoesNotToggleACheckboxAgain() async {
+        let check = #"{"do":"click","id":1,"on":"Include summary"}"# + "\n" + #"{"do":"look"}"#
+        let s = form(), (p, _) = pilot(Desk(s), [check] + Array(stalled.dropFirst(2)) + [check])
+        s.rows[0] = Row(id: 1, kind: .checkbox, label: "Include summary", selected: false)
+        s.onPress = { page, _ in page.rows[0].selected = !(page.rows[0].selected ?? false) }
+        let first = await p.run(goal, direct: true)
+        #expect(first?.say.contains("keep going") == true)
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && s.pressed == [1] && s.rows[0].selected == true)
+    }
+
+    @Test(arguments: ["page", "field", "privacy"])
+    func aScrollDoesNotLiftTheFormCheck(_ change: String) async {
+        let scroll = #"{"do":"scroll","way":"down"}"# + "\n" + #"{"do":"look"}"#
+        let s = form(), (p, b) = pilot(Desk(s), stalled + [scroll, edits[2]])
+        _ = await p.run(goal, direct: true)
+        s.onScroll = { page in
+            if change == "page" { page.url = "https://example.org/elsewhere" }
+            else if change == "field" { page.rows[2].value = "Grace" }
+            else { p.forgetPlan() }
+        }
+        let before = b.asked.count
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == before + 1)
+        #expect(s.did.last == "scroll down" && s.rows[2].value != "Ada")
+    }
+
+    @Test func anIntentionalScrollRevealsTheNextField() async {
+        let scroll = #"{"do":"scroll","way":"down"}"# + "\n" + #"{"do":"set","id":3,"value":"stale"}"#
+        let end = #"{"do":"done","say":"Filled the rows.","expect":[{"id":3,"value":"Ada"}]}"#
+        let s = form(2), (p, b) = pilot(Desk(s), stalled + [scroll, edits[2], end])
+        _ = await p.run("Fill each of the three rows with Ada.", direct: true)
+        s.onScroll = { page in
+            page.rows.removeFirst()
+            page.rows.append(Row(id: 3, kind: .field, label: "Row 3"))
+        }
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .done && s.rows.last?.value == "Ada")
+        #expect(b.asked.dropFirst(10).first?.contains("Row 3") == true)
+        #expect(!s.did.contains(where: { $0.contains("stale") }))
+    }
+
+    @Test func checkingThenScrollingKeepsTheCreditButDoesNotRenewItTwice() async {
+        let checkAndScroll = #"{"do":"click","id":3,"on":"Include summary"}"# + "\n" + #"{"do":"scroll","way":"down"}"#
+        let s = form(4), (p, b) = pilot(Desk(s), stalled + [checkAndScroll] + Array(stalled.dropFirst(2)))
+        s.rows[2] = Row(id: 3, kind: .checkbox, label: "Include summary", selected: false)
+        s.onPress = { page, _ in page.rows[2].selected = true }
+        s.onScroll = { page in page.rows.remove(at: 2) }
+        _ = await p.run(goal, direct: true)
+        let before = b.asked.count
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .unproven && next?.say.contains("3 edits") == true)
+        #expect(next?.say.contains("keep going") == true && b.asked.count == before + 8)
+    }
+
+    @Test(arguments: ["from cell", "own name", "other cell", "selection", "different order", "clipped", "swapped controls", "extra name"])
+    func onlyTheRowNamedFromThisCellMayChangeItsLabel(_ test: String) throws {
+        let s = form(2)
+        let prefix = test == "clipped" ? String(repeating: "x", count: 300) : ""
+        var row = Row(id: 3, kind: .row, label: (prefix + "Order A, Old").cut(300), selected: false)
+        let source = test == "other cell" ? 1 : 2
+        func parts(_ order: String, _ field: Int, _ value: String) -> [Row.NamePart] {
+            [.init(field: nil, text: (prefix + order).hashValue), .init(field: field, text: value.hashValue)]
+        }
+        if test != "own name" { row.nameParts = parts("Order A", source, "Old") }
+        s.rows.append(row)
+        let first = Step(["do": "set", "id": 1, "value": "Ada"])
+        let verified = try #require(PlanProgress.Edit(first, on: s))
+        var checked = PlanProgress()
+        s.rows[0].value = "Ada"
+        checked.observe([verified], on: s, turn: 1, resumable: true)
+        let pause = try #require(checked.pause(goal, [first], on: s, prior: nil))
+        var live = PlanProgress.LiveForm(pause)
+        let edit = try #require(PlanProgress.Edit(Step(["do": "set", "id": 2, "value": "New"]), on: s))
+        let order = ["different order", "clipped"].contains(test) ? "Order B" : "Order A"
+        s.rows[1].value = "New"; s.rows[2].label = (prefix + order + ", New").cut(300)
+        if test != "own name" { s.rows[2].nameParts = parts(order, test == "swapped controls" ? 1 : source, "New") }
+        if test == "extra name" { s.rows[2].nameParts.append(.init(field: nil, text: "More".hashValue)) }
+        if test == "selection" { s.rows[2].selected = true }
+        let accepted = live.accept(edit, on: s)
+        #expect(accepted == (test == "from cell"))
+    }
+
+    @Test func aReturningRowMustStillMatch() throws {
+        let s = form(2), step = Step(["do": "set", "id": 1, "value": "Ada"])
+        s.scrollAnchor = 17
+        let edit = try #require(PlanProgress.Edit(step, on: s))
+        var checked = PlanProgress()
+        s.rows[0].value = "Ada"
+        checked.observe([edit], on: s, turn: 1, resumable: true)
+        let pause = try #require(checked.pause(goal, [step], on: s, prior: nil))
+        var live = PlanProgress.LiveForm(pause)
+        let old = s.rows
+        s.rows = [Row(id: 3, kind: .field, label: "Row 3")]
+        let revealed = live.scrolled(s)
+        #expect(revealed)
+        s.rows = old
+        s.rows[0].value = "Surprise"
+        let changed = live.scrolled(s)
+        #expect(!changed)
+        s.rows = old
+        s.scrollAnchor = 18
+        let otherArea = live.scrolled(s)
+        #expect(!otherArea)
+    }
+
+    @Test func appendUsesTheUTF16EndOfTheSameField() throws {
+        let s = form(2), value = "Ada 😀", step = Step(["do": "set", "id": 1, "value": value])
+        let edit = try #require(PlanProgress.Edit(step, on: s))
+        var checked = PlanProgress()
+        s.rows[0].value = value; s.at = 1; s.textRange = NSRange(location: value.utf16.count, length: 0)
+        checked.observe([edit], on: s, turn: 1, resumable: true)
+        let pause = try #require(checked.pause(goal, [step], on: s, prior: nil))
+        let live = PlanProgress.LiveForm(pause)
+        #expect(live.canAppend(s))
+        s.textRange = NSRange(location: value.count, length: 0)
+        #expect(!live.canAppend(s))
+    }
+
+    @Test(arguments: ["moved", "unknown", "in the middle", "selection"])
+    func noTestWritesToDiscoverTheCursor(_ change: String) async {
+        let s = form(), (p, _) = pilot(Desk(s), stalled + [#"{"do":"type","text":"!"}"#])
+        if change != "unknown" { s.textRange = NSRange(location: change == "moved" ? 3 : 1, length: change == "selection" ? 1 : 0) }
+        _ = await p.run(goal, direct: true)
+        if change == "moved" { s.textRange = NSRange(location: 1, length: 0) }
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && s.did.count == 2)
+    }
+
+    @Test(arguments: [Kind.popup, .radio, .slider, .tab, .row])
+    func aChangedChoiceInvalidatesTheOffer(_ kind: Kind) async {
+        let s = form(), (p, b) = pilot(Desk(s), stalled + [edits[2]])
+        s.rows.append(Row(id: 17, kind: kind, label: "Shipping", value: "Normal", selected: false))
+        _ = await p.run(goal, direct: true)
+        let before = b.asked.count
+        if kind == .popup || kind == .slider { s.rows[16].value = "Express" }
+        else { s.rows[16].selected = true }
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == before && s.did.count == 2)
+    }
+
+    @Test func continuationDoesNotGrantAnApproval() async {
+        let s = form()
+        s.rows.append(Row(id: 17, kind: .button, label: "Send"))
+        let (p, _) = pilot(Desk(s), stalled + [#"{"do":"click","id":17,"on":"Send"}"#])
+        var questions: [String] = []
+        p.approve = { questions.append($0); return false }
+        let first = await p.run(goal, direct: true)
+        #expect(first?.say.contains("keep going") == true && questions.isEmpty)
+        let next = await p.run("continue the task", direct: true)
+        #expect(next?.status == .declined && questions.count == 1 && s.did.count == 2)
+        #expect(!p.continuesPlan("continue"))
+    }
+
+    @Test func aChangeWhileFetchingTheNextStepStopsTheEdit() async {
+        let s = form(), (p, b) = pilot(Desk(s), stalled + [edits[2]])
+        _ = await p.run(goal, direct: true)
+        let before = b.asked.count
+        s.onRead = { page in
+            if b.asked.count > before { page.rows[0].value = "new owner" }
+        }
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == before + 1 && s.did.count == 2)
+        #expect(s.rows[0].value == "new owner" && s.rows[2].value.isEmpty)
+    }
+
+    @Test func noCarryOverToAProgramOrAStandingTask() async {
+        for guest in [true, false] {
+            let s = form(), (p, b) = pilot(Desk(s), stalled + [#"{"do":"ask","say":"Which task?"}"#])
+            _ = await p.run(checklist, direct: true)
+            let count = b.asked.count
+            _ = await p.run("keep going", guest: guest)
+            #expect(b.asked.dropFirst(count).allSatisfy { !$0.contains(checklist) && !$0.contains("edits were verified") })
+            #expect(!p.continuesPlan("continue") && s.did.count == 2)
+        }
+    }
+
+    @Test func expiredOrUnverifiedWorkNeverBecomesAContinuation() throws {
+        let s = form(), step = Step(["do": "set", "id": 1, "value": "Ada"])
+        let edit = try #require(PlanProgress.Edit(step, on: s))
+        var checked = PlanProgress()
+        s.rows[0].value = "Ada"
+        checked.observe([edit], on: s, turn: 1, resumable: true)
+        let now = Date()
+        let pause = try #require(checked.pause(goal, [step], on: s, prior: nil, now: now))
+        #expect(pause.stillApplies(s, now: now))
+        #expect(!pause.stillApplies(s, now: now.addingTimeInterval(300)))
+        #expect(checked.pause(goal, [step, Step(["do": "click", "id": 4])], on: s, prior: nil) == nil)
+        #expect(checked.pause(goal, [step, Step(["do": "run", "command": "echo hi"])], on: s, prior: nil) == nil)
+        var fresh = PlanProgress(resuming: pause)
+        fresh.observe([edit], on: s, turn: 1, resumable: true)
+        #expect(fresh.verified == 0)
+    }
+
     @Test func aGuestCannotRenew() async {
         let s = form(), (p, b) = pilot(Desk(s), edits + [done])
         let o = await p.run(goal, guest: true)

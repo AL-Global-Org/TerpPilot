@@ -57,6 +57,152 @@ struct PlanProgress {
         }
     }
 
+    /// An explicit continuation can carry the original request and checked edits
+    /// into a fresh plan. No tool replies, actions, approvals or form text survive.
+    struct Pause {
+        let goal: String
+        let checked: Int
+        let expires: Date
+        fileprivate let form: Form
+        fileprivate let marks: [Mark]
+        fileprivate let known: [Int: Form.Field]
+
+        func stillApplies(_ screen: Screen?, now: Date = Date()) -> Bool {
+            guard now < expires, let screen else { return false }
+            return Form(screen) == form
+        }
+    }
+
+    /// Track controls separately. A checked edit can change its own value
+    /// and move focus, but cannot vouch for another field or page.
+    fileprivate struct Form: Equatable {
+        struct Field: Equatable {
+            let identity: Int, value: Int, label: Int
+            let nameParts: [Row.NamePart]
+
+            func sameName(as next: Field, except id: Int) -> Bool {
+                if nameParts == next.nameParts { return label == next.label }
+                // A table can reuse row and cell IDs after a sort. Only the edited
+                // cell's value may differ. Even a clipped record name must match.
+                return nameParts.count == next.nameParts.count && zip(nameParts, next.nameParts).allSatisfy { old, new in
+                    old == new || (old.field == id && new.field == id)
+                }
+            }
+        }
+
+        let key: Int, bundle: String, page: Int, title: Int, area: Int?
+        let focus: Int?, selection: Int?, range: NSRange?
+        let fields: [Int: Field]
+
+        init?(_ s: Screen) {
+            guard !s.isClosed, !s.partial, s.dialog == nil else { return nil }
+            key = s.key; bundle = s.bundle; page = s.url.hashValue; title = s.title.hashValue
+            area = s.scrollAnchor
+            focus = s.focused()?.id; selection = s.selection?.hashValue; range = s.textRange
+            var visible: [Int: Field] = [:]
+            for r in s.rows where r.kind.holdsText || [.checkbox, .radio, .popup, .slider, .tab, .row].contains(r.kind) {
+                guard visible[r.id] == nil else { return nil }
+                var shape = Hasher(), value = Hasher()
+                shape.combine(r.kind.rawValue); shape.combine(r.hint)
+                shape.combine(r.web); shape.combine(r.enabled)
+                value.combine(r.selected)
+                value.combine(r.kind.holdsText && r.value.utf8.count >= 12_000 ? s.whole(r) : r.value)
+                visible[r.id] = Field(identity: shape.finalize(), value: value.finalize(), label: r.label.hashValue, nameParts: r.nameParts)
+            }
+            fields = visible
+        }
+
+        func sameWindow(_ next: Form) -> Bool {
+            key == next.key && bundle == next.bundle && page == next.page && title == next.title && area == next.area
+        }
+
+        func agrees(with next: Form, except id: Int) -> Bool {
+            sameWindow(next) && fields.count == next.fields.count && fields[id] != nil &&
+            fields.allSatisfy { key, field in
+                guard let after = next.fields[key], field.identity == after.identity else { return false }
+                // AX can name a table row after the very cell we just edited.
+                // It may relabel that row, never change the selection or any other value.
+                return (key == id || field.value == after.value) &&
+                    field.sameName(as: after, except: id)
+            }
+        }
+    }
+
+    /// A resumed task must prove each change before moving to the next.
+    /// The five-minute deadline is for picking up the pause, not for working.
+    struct LiveForm {
+        fileprivate private(set) var form: Form
+        private var seen: Set<Mark>
+        fileprivate private(set) var known: [Int: Form.Field]
+
+        init(_ pause: Pause) {
+            form = pause.form; known = pause.known
+            seen = Set(pause.marks)
+        }
+
+        func unchanged(_ screen: Screen?) -> Bool {
+            guard let screen else { return false }
+            return Form(screen) == form
+        }
+
+        /// A type step is checked as an append. Never discover a moved or
+        /// unknown insertion point by writing into the middle of a draft.
+        func canAppend(_ screen: Screen?) -> Bool {
+            guard let s = screen, let r = s.focused(), r.id == form.focus, r.kind.holdsText,
+                  form.fields[r.id] != nil, let at = s.textRange, at == form.range else { return false }
+            return at.length == 0 && at.location == s.whole(r).utf16.count
+        }
+
+        func repeats(_ edit: Edit) -> Bool { seen.contains(edit.mark) }
+
+        mutating func accept(_ edit: Edit, on s: Screen) -> Bool {
+            guard edit.matches(s), let next = Form(s),
+                  form.agrees(with: next, except: edit.mark.control) else { return false }
+            form = next
+            known.merge(next.fields, uniquingKeysWith: { _, updated in updated })
+            seen.insert(edit.mark)
+            return true
+        }
+
+        /// Only our own scroll can reveal a new group of controls. Match the
+        /// same scroll area or an overlapping control. Check returning rows too.
+        mutating func scrolled(_ s: Screen) -> Bool {
+            guard let next = Form(s), form.sameWindow(next), form.focus == next.focus,
+                  form.selection == next.selection, form.range == next.range,
+                  form.area != nil || next.fields.keys.contains(where: { form.fields[$0] != nil }),
+                  next.fields.allSatisfy({ known[$0.key] == nil || known[$0.key] == $0.value }) else { return false }
+            form = next
+            known.merge(next.fields, uniquingKeysWith: { current, _ in current })
+            return true
+        }
+    }
+
+    private var lastForm: Form?
+    private var earlier: [Int: Form.Field] = [:]
+
+    /// A scroll changes the view, never the number of verified edits.
+    mutating func moved(_ live: LiveForm) {
+        lastForm = live.form
+        earlier = live.known
+    }
+
+
+    init(resuming pause: Pause? = nil) {
+        // Do not pay for the same change twice, even across an explicit restart.
+        order = pause?.marks ?? []
+        recent = Set(order)
+    }
+
+    func pause(_ goal: String, _ ran: [Step], on screen: Screen?, prior: Pause?, now: Date = Date()) -> Pause? {
+        // Any unchecked edit, tool call, send, navigation or ambiguous click
+        // makes it unsafe to suggest an automatic continuation of this plan.
+        guard verified > 0, let lastForm, let screen, Form(screen) == lastForm,
+              ran.allSatisfy({ ["set", "type", "click", "focus", "scroll"].contains($0.act) }),
+              ran.filter({ ["set", "type", "click"].contains($0.act) }).count == verified else { return nil }
+        return Pause(goal: goal, checked: (prior?.checked ?? 0) + verified,
+                     expires: now.addingTimeInterval(300), form: lastForm, marks: order, known: earlier.merging(lastForm.fields, uniquingKeysWith: { _, latest in latest }))
+    }
+
     private var recent: Set<Mark> = []
     private var order: [Mark] = []
     private(set) var verified = 0
@@ -89,13 +235,22 @@ struct PlanProgress {
         return text
     }
 
-    mutating func observe(_ edits: [Edit], on screen: Screen?, turn: Int) {
+    mutating func observe(_ edits: [Edit], on screen: Screen?, turn: Int, resumable: Bool = false) {
         guard let screen else { return }
-        for edit in edits where edit.matches(screen) && recent.insert(edit.mark).inserted {
-            order.append(edit.mark)
-            if order.count > 512 { recent.remove(order.removeFirst()) }
-            last = turn; verified += 1
-        }
+        for edit in edits where edit.matches(screen) { credit(edit, turn: turn) }
+        if resumable && last == turn { lastForm = Form(screen) }
+    }
+
+    mutating func accepted(_ edit: Edit, by live: LiveForm, turn: Int) {
+        credit(edit, turn: turn)
+        moved(live)
+    }
+
+    private mutating func credit(_ edit: Edit, turn: Int) {
+        guard recent.insert(edit.mark).inserted else { return }
+        order.append(edit.mark)
+        if order.count > 512 { recent.remove(order.removeFirst()) }
+        last = turn; verified += 1
     }
 
     mutating func shouldRefresh(_ turn: Int) -> Bool {
