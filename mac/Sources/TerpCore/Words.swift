@@ -101,12 +101,14 @@ public enum Words {
     // MARK: when is a sentence over
 
     private static let half = Rule(#"(?:\.\.+|…)\W*$|\b(?:and|or|but|so|because|then|to|the|a|an|some|of|with|for|like|um|uh)\W*$"#, .caseInsensitive)
+    private static let closing = Rule(#"\b(?:close|quit|exit|shut down) .+"#, .caseInsensitive)
     private static let wish = Rule(#"^\W*i(?:'d like| want| need| would like)\b"#, .caseInsensitive)
     private static let telling = Rule(#"^\W*(?:(?:so|well|okay|ok|and|hey|um|also|but)\W+)*(?:i|i'm|i've|i'll|we|we're|we've|my|our|there's|there|it|it's|he|she|they|this|that|the|actually|basically)\b"#, .caseInsensitive)
 
     /// How many seconds of quiet mean that this is all. After half a sentence more is likely to come.
     public static func settles(_ text: String) -> Double {
         if half.has(text) || stump(text) != nil { return 1.8 }
+        if closing.has(text), !joined(text).hasSuffix(" window") { return 1.4 }
         if text.contains("?") || wish.has(text) { return 0.7 }
         return telling.has(text) ? 1.4 : 0.75
     }

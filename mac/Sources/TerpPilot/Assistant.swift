@@ -342,17 +342,19 @@ import TerpCore
             return write(t)
         }
         if Words.isGoodbye(t) && open { voice.hush(); hangUp(); return }
-        if Words.mode(t) != nil { beginning.clear(); pilot.forgetOpenedApp() }
-        switch Words.mode(t) {
+        if Words.mode(t) != nil { beginning.clear() }
+        guard let all = beginning.take(t, listening: spoken && open && !endAfter) else {
+            if !busy { put(t, "Listening…") }
+            return
+        }
+        let mode = Words.mode(all)
+        if mode != nil { pilot.forgetOpenedApp() }
+        switch mode {
         case .hush: quiet = true; return tell("Quiet mode is on", aloud: false)
         case .loud: quiet = false; return tell("I can talk again")
         case .dictate where endAfter || isDown && pushing: return tell("Tap the key instead of holding it, then say “dictation”", aloud: false)          // the microphone is only open while the key is held
         case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put("Dictating", "Say “done” to end"); return
         case nil: break
-        }
-        guard let all = beginning.take(t, listening: spoken && open && !endAfter) else {
-            if !busy { put(t, "Listening…") }
-            return
         }
         if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: all)); sub = "Next: \(all.cut(44))"; return }
         if let r = services.routine(for: all) { return run(r) }

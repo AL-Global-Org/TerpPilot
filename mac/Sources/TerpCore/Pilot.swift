@@ -206,7 +206,7 @@ public final class Pilot: @unchecked Sendable {
         if parts.dropLast().contains(where: Reflexes.isLater) { return finish(.fail, "I can tell you when something has happened, but I can't go on by myself then. Ask me only to tell you, and give me the rest afterwards.") }
         for (i, part) in parts.enumerated() {               // "open Hacker News and tell me the top story": the first half needs no thought
             if i < parts.count - 1, Reflexes.rolls(Reflexes.plain(part)) { break }
-            guard let done = await reflex(part) else { break }
+            guard let done = await reflex(part, quick: quick) else { break }
             if done.status != .done { return done }
             already.append(part)
             if already.count == parts.count { return done }
@@ -241,7 +241,7 @@ public final class Pilot: @unchecked Sendable {
 
     // MARK: reflexes
 
-    private func reflex(_ text: String) async -> Outcome? {
+    private func reflex(_ text: String, quick: Bool) async -> Outcome? {
         var read = false
         let look: () -> [Row] = { [self] in
             if !read { try? screen?.read(); read = true }
@@ -249,6 +249,8 @@ public final class Pilot: @unchecked Sendable {
         }
         let again = sought.flatMap { Reflexes.onward.full(Reflexes.plain(text)) != nil && $0.screen.key == screen?.key ? $0 : nil }
         guard let hit = again != nil ? .onward : Reflexes.find(text, screen: screen, desktop: desktop, rolling: rolling, rows: look) else { return nil }
+        // A pause in “quit Music ... window” is not permission to quit the whole app.
+        if quick, case .quit = hit { return nil }
         // Nobody else can do these better. What goes wrong with them is told, not handed to a brain, which would set the timer twice, or undo what it should not.
         let own = switch hit { case .scroll, .arrange, .seek, .onward, .watch, .unwatch, .numbers, .aloud, .how, .step, .film: true; default: false }
         emit(.began); dropNumbers(); endGuide()
@@ -279,7 +281,7 @@ public final class Pilot: @unchecked Sendable {
             case .app(let name):
                 screen = try desktop.open(name); note("Opened \(screen?.app ?? name)")
                 if let s = screen, !s.bundle.isEmpty, s.bundle != "com.apple.finder",
-                   Words.joined(s.app) == Words.joined(name) || (name == "music" && s.bundle == "com.apple.Music") {
+                   Words.joined(s.app) == Words.joined(name) || Words.joined(s.app) == MacDesktop.plain(name) || (name == "music" && s.bundle == "com.apple.Music") {
                     openedHere = OpenedApp(key: s.key, bundle: s.bundle, name: s.app, at: Date())
                 }
             case .go(let url, let name):
