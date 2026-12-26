@@ -41,7 +41,8 @@ import TerpCore
     private(set) var privates: [Shut]
     private(set) var helped: [Helper] = []                       // what helpers work on, and what they found
     var prefs: Preferences { didSet { if prefs != oldValue { store.save("settings", prefs); applied(oldValue) } } }
-    private(set) var shortcutTaken = false
+    private(set) var shortcut: String?             // the one macOS actually registered
+    var shortcutTaken: Bool { !Shortcut.choices.indices.contains(prefs.shortcut) || shortcut != Shortcut.choices[prefs.shortcut].name }
     let permits = Permits(), overlay = Overlay()
     var levels: Levels { ears.levels }
     private var tongue: Tongue { prefs.language }
@@ -55,7 +56,11 @@ import TerpCore
     private(set) var open = false                                // the microphone is on
     private(set) var awaits = false                              // it is on, but only for "Hey Terp"
     var mood: Mark.Mood { phase == .holding ? .ask : phase == .working ? .working : failed ? .broken : open && !muted ? .on : .off }
-    var shortcut: String { Shortcut.choices[max(0, min(prefs.shortcut, Shortcut.choices.count - 1))].name }
+    func retryShortcut() {
+        // Keep the key-up event for a press already in progress.
+        guard !isDown else { return }
+        shortcut = key.use(prefs.shortcut)
+    }
 
     // MARK: parts
 
@@ -91,7 +96,10 @@ import TerpCore
     @ObservationIgnored private var answerPress: Ears.AnswerPress?
     var answerHint: String {
         guard open, !muted else { return ui("Use the buttons to answer") }
-        if endAfter, ears.needsAnswerHold { return tongue == .de ? "\(shortcut) gedrückt halten. \(tongue.choice)" : "Hold \(shortcut). \(tongue.choice)" }
+        if endAfter, ears.needsAnswerHold {
+            guard let shortcut else { return ui("Use the buttons to answer") }
+            return tongue == .de ? "\(shortcut) gedrückt halten. \(tongue.choice)" : "Hold \(shortcut). \(tongue.choice)"
+        }
         return tongue.choice
     }
     @ObservationIgnored private var escaped = Date.distantPast
@@ -112,7 +120,8 @@ import TerpCore
     @ObservationIgnored private var sheet = 0                    // "stop" ends what is still to be written, "done" does not
     @ObservationIgnored private var halting = false
     @ObservationIgnored private var instead = false              // the no came with something else to do
-    @ObservationIgnored private var askedAt = Date.distantPast
+    @ObservationIgnored private var askedAt = ContinuousClock.now
+    private var approvalExpired: Bool { askedAt.duration(to: .now) >= .seconds(180) }
     @ObservationIgnored private var wants = ""                   // the question without "For Claude: " in front, to compare a yes with
     @ObservationIgnored private var writer: Task<Void, Never>?
     @ObservationIgnored private var looking = false              // at what is waited for
@@ -195,7 +204,7 @@ import TerpCore
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main, using: away)
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] n in MainActor.assumeIsolated { self?.locked = true }; away(n) }
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.locked = false } }
-        shortcutTaken = !key.use(prefs.shortcut); penName = penKey.usePen() ?? ""; pilot.sight = { [weak self] s in await Camera.of(s, keep: await MainActor.run { self?.prefs.pictures == true }, hidden: { self?.desktop.hidden() ?? [] }, closed: self?.services.closed) }
+        retryShortcut(); penName = penKey.usePen() ?? ""; pilot.sight = { [weak self] s in await Camera.of(s, keep: await MainActor.run { self?.prefs.pictures == true }, hidden: { self?.desktop.hidden() ?? [] }, closed: self?.services.closed) }
         openGate()
         if CGPreflightScreenCaptureAccess() { Task.detached(priority: .utility) { Eyes.warm() } }
         // Escape twice ends everything, in whichever app the mouse is being moved. The Escape that Terp presses in a game does not count.
@@ -221,7 +230,7 @@ import TerpCore
         // What was said to one brain is not passed on to another.
         if prefs.brain != old.brain || prefs.serverAddress != old.serverAddress { talk = [] }
         if old.speaks && !prefs.speaks { voice.hush() }          // also in the middle of a sentence
-        if prefs.shortcut != old.shortcut { shortcutTaken = !key.use(prefs.shortcut) }
+        if prefs.shortcut != old.shortcut { retryShortcut() }
         if prefs.speechServer != old.speechServer { applySpeechServer() }
         overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded; DiagramWindow.shared.recorded = prefs.recorded
         brains.use(prefs)
@@ -479,7 +488,7 @@ import TerpCore
         if undoable, Date().timeIntervalSince(undoAt) > 9 { undoable = false }
         if let t = trial, let b = t.began, !t.shown, phase == .listening, Date().timeIntervalSince(b) > 0.3 { promote(t.goal, t.place, b) }
         if turn != nil, job == nil, !busy, !speaking { next() }
-        if phase == .holding, Date().timeIntervalSince(askedAt) > 180 { reply(false) }          // an old question is not answered by accident
+        if phase == .holding, approvalExpired { reply(false) }          // an old question is not answered by accident
         if !busy, !speaking, !locked, !talking, !late.isEmpty { let l = late.joined(separator: ". "); late = []; put(l); speak(l) }
         if !heard.isEmpty, open, !speaking, !ears.transcribing, heardAge == ears.age {
             let still = Date().timeIntervalSince(changedAt)
@@ -488,7 +497,7 @@ import TerpCore
             else if phase == .holding { let v = Slips.hangs(heard) ? nil : tongue.verdict(heard, to: wants); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }
             else if pen {}                                  // it is written when the key is let go
             else if trying {}                               // the short command decides first, or it would be done twice
-            else if !dictating, !pilot.onGrid(heard), tongue.speechContinues(quietFor: ears.levels.quietFor, unchangedFor: still) {}
+            else if !dictating, !pilot.onGrid(heard), tongue.speechContinues(quietFor: ears.levels.quietFor, unchangedFor: still, text: heard, beginning: beginning) {}
             else if !busy, !dictating, tried != heard, still > 0.32, pilot.chooses(heard) || !pilot.mayChoose(heard) && (Reflexes.shaped(tongue.command(heard)) || services.routine(for: heard) != nil) {
                 tried = heard; early(heard)
             } else if still > (dictating ? 0.9 : pilot.onGrid(heard) ? 0.75 : tongue.settles(heard)) { commit() }
@@ -524,7 +533,9 @@ import TerpCore
         switch door {
         case .ask(let t): typing = true; if !t.isEmpty { given = t }
         // A page could open the microphone and then talk to it through the speakers.
-        case .listen: if browser { tell("A link wanted me to listen. Press \(shortcut) if you want to talk", aloud: false) } else { call() }
+        case .listen:
+            if browser { tell("A link wanted me to listen. " + (shortcut.map { "Press \($0)" } ?? "Click the microphone in TerpPilot") + " if you want to talk", aloud: false) }
+            else { call() }
         }
     }
 
@@ -878,20 +889,22 @@ import TerpCore
             speak(spoken + (german ? " Soll ich das tun?" : " Should I?"), by: german ? .de : .en)
         }
         // Start the click-entry delay only once setup (including cold NSSound init) has finished and the prompt is ready to render.
-        askedAt = Date()
+        askedAt = .now
         return await withCheckedContinuation { answer = $0 }
     }
     /// The view or menu that started the click owns the answer, even if
     /// the next prompt has exactly the same words. Keep the entry delay too.
     func click(_ yes: Bool, asked: UUID) {
         guard phase == .holding, asked == questionID else { return }
-        if !yes || Date().timeIntervalSince(askedAt) > 0.6 { reply(yes) }
+        if !yes || askedAt.duration(to: .now) > .milliseconds(600) { reply(yes) }
     }
     func reply(_ yes: Bool) {
         guard let a = answer else { return }
+        // A delayed timer tick must not leave a stale prompt open to a click or a spoken yes.
+        let accepted = yes && !approvalExpired
         answerPress = nil; ears.answered(); heard = ""; tried = ""
-        answer = nil; question = ""; phase = .working; line = yes ? "On it" : "Leaving it"; sub = ""
-        voice.hush(); a.resume(returning: yes)
+        answer = nil; question = ""; phase = .working; line = accepted ? "On it" : "Leaving it"; sub = ""
+        voice.hush(); a.resume(returning: accepted)
     }
 
     // MARK: other programs
@@ -1080,6 +1093,7 @@ import TerpCore
     /// Listens without a microphone: `demoHear` brings the words instead. From there on everything is real.
     func demo() { prefs.ready = true; prefs.speaks = false; open = true; phase = .listening; ticker = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } } }
     func demoHear(_ t: String) { ears.levels.pretend(); hear(t) }
+    func agePromptForTest() { askedAt = askedAt.advanced(by: .seconds(-181)) }
     func pretendAsk(_ q: String, caption: String? = nil) async -> Bool { await ask(q, caption: caption) }
     func pretend(_ p: Phase, open o: Bool = true, _ l: String, sub s: String = "", yours y: Bool = false, took t: String = "", question q: String = "", history h: [Record]? = nil, routines r: [Routine]? = nil, notes n: [String]? = nil, privates v: [Shut]? = nil, alarms a: [Alarm]? = nil, undo: Bool = false, watches w: [Watch] = [], plans p2: [Planned]? = nil) {
         ticker?.invalidate(); open = o; if y { ears.levels.pretend() }; phase = p; line = l; sub = s; yours = y; took = t; question = q; since = Date(); undoable = undo; watches = w

@@ -20,6 +20,11 @@ private struct Line<Right: View>: View {
 }
 
 struct SettingsPage: View {
+    private var shortcutHelp: String {
+        guard terp.shortcutTaken else { return "Works in every app. Tap to talk, or hold it while you speak." }
+        if let active = terp.shortcut { return "The selected shortcut is unavailable. \(active) still works." }
+        return "The selected shortcut is unavailable. Click the microphone to talk, or choose a different shortcut."
+    }
     private var spoken: String {
         let t = terp.prefs.language
         if deaf { return "macOS cannot turn spoken \(t.english) into text on this Mac. You can still type it." }
@@ -35,7 +40,8 @@ struct SettingsPage: View {
             BrainPicker(terp: terp)
             Heading(text: "Talking")
             Block {
-                Line(title: "Shortcut", about: terp.shortcutTaken ? "Another app uses this one. Choose a different one." : "Works in every app. Tap to talk, or hold it while you speak.") {
+                Line(title: "Shortcut", about: shortcutHelp) {
+                    if terp.shortcutTaken { Button("Retry") { terp.retryShortcut() }.accessibilityLabel("Retry selected shortcut") }
                     Picker("Shortcut", selection: $terp.prefs.shortcut) { ForEach(Shortcut.choices.indices, id: \.self) { Text(Shortcut.choices[$0].name).tag($0) } }.labelsHidden().fixedSize()
                 }
                 Line(title: "Language", about: spoken) {
@@ -468,7 +474,14 @@ struct Welcome: View {
                 case 0: title("Talk to your Mac.\nIt does the rest.", "Terp presses the real buttons in the apps you already have open, in the background, without touching your mouse.")
                 case 1: title("Two things to allow", "macOS needs your okay for each. You can take it back at any time."); Permissions(terp: terp).frame(width: 540)
                 case 2: title("Who does the thinking?", "Short commands never need it. For longer ones, choose where the text of your window may go."); BrainPicker(terp: terp, short: true).frame(width: 540)
-                default: title("Tap this and talk", "It works in every app. Say “open Calculator”, or “set a timer for ten minutes”. Say “stop” to end anything."); Key(text: terp.shortcut).scaleEffect(1.9).padding(.vertical, 18)
+                default:
+                    if let shortcut = terp.shortcut {
+                        title("Tap this and talk", "It works in every app. Say “open Calculator”, or “set a timer for ten minutes”. Say “stop” to end anything.")
+                        Key(text: shortcut).scaleEffect(1.9).padding(.vertical, 18)
+                    } else {
+                        title("The talk shortcut is unavailable", "After setup, click the microphone or type a request. You can choose a different shortcut in Settings.")
+                        Button("Retry shortcut") { terp.retryShortcut() }.buttonStyle(Pill(tall: 42))
+                    }
                 }
             }.padding(.top, step == 0 ? 20 : 8).id(step).transition(.opacity)
             Spacer(minLength: 16)

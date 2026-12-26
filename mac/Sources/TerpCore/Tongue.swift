@@ -74,8 +74,11 @@ public enum Tongue: String, Codable, CaseIterable, Sendable {
 
     /// In German the verb can still be coming even after the recognizer
     /// stops revising the first few words. Both the early and normal paths wait.
-    public func speechContinues(quietFor: TimeInterval, unchangedFor: TimeInterval) -> Bool {
-        self == .de && quietFor < 0.65 && unchangedFor < 4
+    public func speechContinues(quietFor: TimeInterval, unchangedFor: TimeInterval, text: String = "", beginning: Words.Beginning = .init()) -> Bool {
+        guard unchangedFor < 4 else { return false }
+        if self == .de { return quietFor < 0.65 }
+        // An artist or condition can follow a seemingly complete shortcut. Keep other English commands fast.
+        return self == .en && quietFor < 0.45 && !text.isEmpty && beginning.needsPause(text)
     }
 
     public func stump(_ text: String) -> String? {

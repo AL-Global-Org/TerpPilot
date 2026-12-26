@@ -94,6 +94,29 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
         #expect(s.did == ["scroll down"])
     }
 
+    @Test func aPauseBeforeATimerStaysLocal() {
+        for (start, rest) in [("How about", "a timer for 11 minutes"), ("I want you", "set a timer for 11 minutes"), ("Can you?", "start a timer for 11 minutes")] {
+            let request = Words.whole(start, rest)
+            #expect(Reflexes.clock(Reflexes.plain(request))?.seconds == 660)
+        }
+        let polite = Words.whole("How about", "a timer for ten minutes, please?")
+        #expect(Reflexes.clock(Reflexes.plain(polite))?.seconds == 600)
+        for rest in ["a timer for ten minutes for the pasta", "a timer for ten minutes called pasta please"] {
+            let named = Reflexes.clock(Reflexes.plain(Words.whole("How about", rest)))
+            #expect(named?.seconds == 600 && named?.what == "pasta")
+        }
+        for tail in ["and send it", "once the water boils", "after I get back", "when I start cooking", "if I ask", "tomorrow", "at 11", "at seven"] {
+            let timer = "a timer for ten minutes for the pasta " + tail
+            #expect(Reflexes.clock(timer) == nil)
+            #expect(Reflexes.plain(Words.whole("How about", timer)).hasPrefix("how about "))
+        }
+        #expect(Reflexes.clock("remind me in ten minutes to see if the water boils")?.seconds == 600)
+        #expect(Reflexes.clock(Reflexes.plain("What about a timer for an hour and ten minutes, for me?"))?.seconds == 4200)
+        #expect(Reflexes.plain("How about a timer for 5 minutes and send it").hasPrefix("how about "))
+        #expect(Reflexes.plain("How about delete the file") == "how about delete the file")
+        #expect(Reflexes.clock(Reflexes.plain("How about a timer for 10 minutes and send the file")) == nil)
+    }
+
     @Test func silenceDoesNotStartAJob() {
         let at = Date()
         for (start, rest, full) in [
@@ -203,6 +226,20 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
         #expect(b.asked.isEmpty)
     }
 
+    @Test func aSplitQuitKeepsTheOriginalAppAndDoesNotCallTheModel() async throws {
+        let s = Fake([]); s.app = "Music"; s.bundle = "com.apple.Music"
+        let d = Desk(s), (p, b) = pilot(d, [])
+        var pending = Words.Beginning()
+        _ = await p.run("Go to Apple Music")
+        let start = pending.take("and shut it", listening: true)
+        #expect(start == nil && d.did == ["open music"])
+        let tail = pending.take("down", listening: true)
+        let goal = try #require(tail)
+        let result = await p.run(goal)
+        #expect(result?.status == .done && d.did == ["open music", "quit music"])
+        #expect(b.asked.isEmpty)
+    }
+
     @Test func appContextIsNotTheForegroundWindow() async {
         for change in ["window", "app", "end", "stop", "other command"] {
             let s = Fake([]); s.app = "Music"; s.bundle = "com.apple.Music"
@@ -258,8 +295,8 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
 }
 
 @Suite struct TheWords {
-    @Test(arguments: ["stop", "Stop!", "okay stop", "stop it"]) func stops(_ t: String) { #expect(Words.isStop(t)) }
-    @Test(arguments: ["stop the timer in ten minutes and open mail", "don't stop believing", "nonstop flights"]) func isNoStop(_ t: String) { #expect(!Words.isStop(t)) }
+    @Test(arguments: ["stop", "Stop!", "okay stop", "stop it", "Oh no, stop!", "Oh stop", "Oh, please cancel"]) func stops(_ t: String) { #expect(Words.isStop(t)) }
+    @Test(arguments: ["stop the timer in ten minutes and open mail", "don't stop believing", "nonstop flights", "oh don’t stop", "oh stop the timer tomorrow"]) func isNoStop(_ t: String) { #expect(!Words.isStop(t)) }
     @Test(arguments: ["yes", "Yes, do it.", "yeah go ahead", "sure"]) func yes(_ t: String) { #expect(Words.verdict(t) == true) }
     @Test(arguments: ["no", "No, don't.", "don't send it", "wait", "yes no wait"]) func no(_ t: String) { #expect(Words.verdict(t) != true) }
     @Test(arguments: ["what is this about?", "the yesterday report"]) func unclear(_ t: String) { #expect(Words.verdict(t) == nil) }
@@ -338,6 +375,7 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
         #expect(Gate.ruledOut(shut, s, goal: "and shut it down") != nil)
         #expect(Gate.ruledOut(shut, s, goal: "shut it down") != nil)
         #expect(Gate.ruledOut(shut, s, goal: "shut down Apple Music") != nil)
+        #expect(Gate.ruledOut(shut, s, goal: "Go to Apple Music and shut it down") != nil)
         #expect(Gate.ruledOut(shut, s, goal: "turn off") != nil)
         #expect(Gate.ruledOut(reboot, s, goal: "restart it") != nil)
         #expect(Gate.ruledOut(logout, s, goal: "log out of Gmail") != nil)

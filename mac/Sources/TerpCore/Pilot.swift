@@ -86,14 +86,17 @@ public final class Pilot: @unchecked Sendable {
     private var lastApp: OpenedApp?, openedHere: OpenedApp?
     private var conversation = 0, startedIn = 0
     private static let quitLast = Rule(#"(?:(?:and|then|now|please|can you|could you|would you|go ahead and) )*(?:shut (?:it|that app|this app) down|shut down (?:that|this) app|quit (?:it|that app|this app)|close (?:that app|this app))(?: (?:now|please|for me))*"#)
+    static func quitsOpenedApp(_ text: String) -> Bool { quitLast.full(Words.joined(text)) != nil }
 
     private var pauseVersion = 0, paused: PlanProgress.Pause?
 
     /// Only a complete, direct request may pick up a checked task. A partial
     /// recognition, another program or a routine can't spend this opportunity.
     private static let continuation = Rule(#"(?:please )?(?:keep going|go on|continue|(?:continue|resume) (?:the |my |that )?(?:task|checklist|plan))(?: please)?"#)
+    private static let pickUp = Rule(#"(?:please )?(?:(?:finish|continue with) (?:the|my|that) (?:task|checklist|plan)|(?:carry on|continue|pick up) (?:from )?where (?:you|we) left off)(?: please)?"#)
     public func continuesPlan(_ request: String) -> Bool {
         let command = Words.joined(request)
+        if Self.pickUp.full(command) != nil { return lock.withLock { paused != nil } }
         guard Self.continuation.full(command) != nil else { return false }
         // Keep ordinary "Continue" buttons and spoken answers working.
         return !["go on", "continue"].contains(command) || lock.withLock { paused != nil }
@@ -231,7 +234,7 @@ public final class Pilot: @unchecked Sendable {
         if let fix, let v = vow, fix.steps.contains(v.line) { v.watch.drop(); emit(.drop(v.watch)); vow = nil }
         if let marked { return await rewrite(goal, marked) }
         if quick && Reflexes.wantsSong(goal) { return nil }     // a title or an artist might follow
-        if !guest, fix == nil, Self.quitLast.full(Words.joined(goal)) != nil {
+        if !guest, fix == nil, Self.quitsOpenedApp(goal) {
             // A partial transcript might still acquire a target or a condition.
             if quick { return nil }
             guard !more, let last = lock.withLock({ lastApp }), (0..<30).contains(Date().timeIntervalSince(last.at)),

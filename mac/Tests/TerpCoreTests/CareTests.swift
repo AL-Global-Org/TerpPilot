@@ -206,11 +206,70 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
         #expect(Words.whole("No, I", "scroll down") == "scroll down")
         #expect(Words.whole("No, I", "meant Safari") == "No, I meant Safari")
     }
+    @Test func aPauseBeforeTheLastWord() {
+        let at = Date()
+        for (first, rest, full) in [
+            ("And shut it…", "down", "And shut it down"),
+            ("and shut it", "down the street", "and shut it down the street"),
+            ("play a", "song on Spotify", "play a song on Spotify"),
+            ("play a song by", "Alice", "play a song by Alice"),
+            ("play a", "play a song", "play a song")
+        ] {
+            var pending = Words.Beginning()
+            let held = pending.take(first, listening: true, at: at)
+            let done = pending.take(rest, listening: true, at: at.addingTimeInterval(6))
+            #expect(held == nil && done == full)
+            #expect(!pending.waiting(at: at.addingTimeInterval(7)))
+            #expect(Pilot.quitsOpenedApp(full) == (rest == "down"))
+            #expect(Reflexes.wantsSong(full) == (rest == "play a song"))
+        }
+        var pending = Words.Beginning()
+        let lead = pending.take("Can you?", listening: true, at: at)
+        let more = pending.take("play a", listening: true, at: at.addingTimeInterval(3))
+        let song = pending.take("song", listening: true, at: at.addingTimeInterval(6))
+        #expect(lead == nil && more == nil && song == "Can you play a song")
+        #expect(Reflexes.wantsSong(song ?? ""))
+        #expect(Words.stump("write play a") == nil && Words.stump("don't shut it") == nil)
+    }
+    @Test func aFragmentDoesNotOwnTheNextRequest() {
+        let at = Date()
+        for start in ["and shut it", "play a", "play a song by"] {
+            for next in ["stop", "cancel", "never mind", "no", "yes", "hang up", "open Safari", "could you scroll down", "and shut it down"] {
+                var pending = Words.Beginning()
+                _ = pending.take(start, listening: true, at: at)
+                let command = pending.take(next, listening: true, at: at.addingTimeInterval(2))
+                #expect(command == next && !pending.waiting(at: at.addingTimeInterval(3)))
+            }
+            var pending = Words.Beginning()
+            _ = pending.take(start, listening: true, at: at)
+            let word = start == "and shut it" ? "down" : start == "play a" ? "song" : "Alice"
+            let expired = pending.take(word, listening: true, at: at.addingTimeInterval(12))
+            #expect(expired == word)
+        }
+    }
+    @Test func voiceStillQualifyingACommand() {
+        for (head, tail) in [("and shut it", "down"), ("play a", "song")] {
+            var pending = Words.Beginning()
+            _ = pending.take(head, listening: true)
+            #expect(Tongue.en.speechContinues(quietFor: 0.05, unchangedFor: 0.9, text: tail, beginning: pending))
+            #expect(!Tongue.en.speechContinues(quietFor: 0.6, unchangedFor: 0.9, text: tail, beginning: pending))
+            let command = pending.take(tail, listening: true)
+            #expect(command == head + " " + tail)
+        }
+        #expect(Tongue.en.speechContinues(quietFor: 0.05, unchangedFor: 0.9, text: "play a song"))
+        #expect(!Tongue.en.speechContinues(quietFor: 0.05, unchangedFor: 4, text: "play a song"))
+        #expect(!Tongue.en.speechContinues(quietFor: 0.05, unchangedFor: 0.4, text: "scroll down"))
+        #expect(Words.settles("play a song") < 0.8 && Words.settles("and shut it down") < 0.8)
+    }
     @Test func noBrainIsAsked() async {
         let (p, b) = pilot(Desk(Fake(form)), [#"{"do":"click","id":2}"#])
         let o = await p.run("Open"); #expect(o?.status == .ask && o?.say == "Open what?"); #expect(b.asked.isEmpty)
         let o2 = await p.run("I want you"); #expect(o2?.status == .ask && o2?.say == "Go on?"); #expect(b.asked.isEmpty)
         let o3 = await p.run("Can you"); #expect(o3?.status == .ask && o3?.say == "Go on?"); #expect(b.asked.isEmpty)
+        for text in ["and shut it", "play a", "play a song by"] {
+            let out = await p.run(text)
+            #expect(out?.status == .ask && b.asked.isEmpty)
+        }
     }
 }
 
