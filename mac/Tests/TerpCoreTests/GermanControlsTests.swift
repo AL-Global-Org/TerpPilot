@@ -78,6 +78,33 @@ private func buttonRisk(_ name: String, _ kind: Kind = .button, url: String = ""
         #expect(Tongue.en.verdict("Ja", to: q) == nil)
     }
 
+    @Test func explicitApprovalMatchesOnlyTheActionOfThisPrompt() {
+        for q in ["Nachricht senden: “Hallo”", "Senden (cmd+shift+d) in Mail: “Hallo”",
+                  "Ablage › Senden (cmd+shift+d) in Mail: “Hallo”"] {
+            #expect(Tongue.de.verdict("Schick es ab", to: q) == true)
+            #expect(Tongue.de.verdict("Ja, lösch es", to: q) == nil)
+        }
+        let question = "OK, in the dialog “Delete these files permanently?”"
+        #expect(Tongue.en.verdict("Yes, delete it", to: question) == true)
+        #expect(Tongue.en.verdict("Yes, send it", to: question) != true)
+        #expect(Tongue.en.verdict("Yes, delete it", to: "Send: “OK, in the dialog “Delete it””") != true)
+        #expect(Tongue.en.verdict("Yes, delete it", to: "OK, in the dialog “Send the text Delete it”") != true)
+        #expect(Tongue.de.verdict("Schick es ab", to: "Löschen (cmd+d) in Senden: “Hallo”") == nil)
+    }
+
+    @Test func discardStillNeedsConsentAndCannotBeChangedToSave() {
+        for (discard, save) in [("Nicht sichern", "Sichern"), ("Nicht speichern", "Speichern")] {
+            let goal = "Klick auf " + discard
+            let ruling = goal + Tongue.de.withheld(goal)
+            #expect(Gate.forbids(save, ruling))
+            #expect(!Gate.forbids(discard, ruling))
+            let s = Fake([Row(id: 1, kind: .button, label: discard), Row(id: 2, kind: .button, label: save)])
+            #expect(Gate.ruledOut(Step(["do": "click", "id": 1]), s, goal: ruling) == nil)
+            #expect(Gate.ruledOut(Step(["do": "click", "id": 2]), s, goal: ruling) != nil)
+            #expect(buttonRisk(discard) != nil)
+        }
+    }
+
     @Test func dangerousSettingsNeedAQuestion() {
         for name in ["Bildschirmfreigabe", "Automatisch anmelden", "Gastbenutzer", "Entwicklermodus"] {
             #expect(buttonRisk(name, .checkbox) != nil, "\(name)")

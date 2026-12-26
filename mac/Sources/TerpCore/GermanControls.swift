@@ -23,13 +23,25 @@ enum GermanControls {
     static let back = Rule(#"\W*(?:zurück|später|nicht jetzt|hilfe|mehr erfahren)\W*"#, .caseInsensitive)
     static let grave = Rule(#"\b(?:zugriff|erlaub\w*|berechtigung\w*|endgültig|unwiderruflich|dauerhaft|(?:nicht|kann nicht) (?:rückgängig|widerrufen)\w*|gelöscht|installier\w*|ersetz\w*|überschrieben|überschreiben|bezahl\w*|kostenpflichtig\w*|berechnet|abgebucht|abonn\w*|nutzungsbedingungen|neu ?start\w*|zurückgesetzt|zurücksetzen|veröffentlicht|gesendet|übertragen|verloren|abgemeldet|verlängert|beendet|entfernt|firewall)\b"#, .caseInsensitive)
 
-    /// Map only the action on the control. Recipients, selected rows, message
-    /// text and the content of a dialog cannot authorize a different action.
+    // A negative instruction against Save still rules out Sichern even
+    // when the user explicitly names the separate discard button.
+    private static let discard = Rule(#"(?:bitte )?(?:klick(?:e)?|druck(?:e)?|wahl(?:e)?)(?: auf)?(?: (?:den button|die taste|die schaltflache))? (nicht (?:sichern|speichern))(?: bitte)?(?: don't save it)?"#)
+    static func requestedDiscard(_ name: String, goal: String) -> Bool {
+        let label = Words.joined(name)
+        guard label == "nicht sichern" || label == "nicht speichern" else { return false }
+        return discard.full(Words.joined(goal))?[1] == label
+    }
+
+    // Use the final menu item. A shortcut includes the chord and app name
+    // after it. Neither the app nor any message body is an action.
+    private static let shortcut = Rule(#" \([\w+⌘⇧⌥⌃-]+\) in .+$"#)
     static func action(_ heading: String) -> String? {
-        switch Words.joined(heading) {
-        case "senden", "absenden", "abschicken", "verschicken", "jetzt senden": "send"
-        case "loschen", "endgultig loschen", "entfernen": "delete"
-        default: nil
+        let label = shortcut.replace(heading, "").components(separatedBy: " › ").last ?? ""
+        switch Words.joined(label) {
+        case "senden", "absenden", "abschicken", "verschicken", "jetzt senden",
+             "nachricht senden", "nachricht abschicken", "e mail senden", "email senden": return "send"
+        case "loschen", "endgultig loschen", "entfernen", "datei loschen", "nachricht loschen": return "delete"
+        default: return nil
         }
     }
 }
