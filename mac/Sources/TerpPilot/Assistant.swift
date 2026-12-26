@@ -867,7 +867,7 @@ import TerpCore
         let body = german ? caption ?? step : step
         let what = guest.map { german ? "Für \($0): \(body)" : "For \($0): \(body)" } ?? body
         let more = german ? " Auf dem Bildschirm steht noch mehr." : " There is more on the screen."
-        questionID = UUID(); askedAt = Date(); wants = step
+        questionID = UUID(); wants = step
         if admissionPrompt { admission = questionID }
         AccessibilityNotification.Announcement((german ? "TerpPilot fragt: " : "TerpPilot asks: ") + (what.count > 300 ? what.cut(300) + more : what)).post()
         phase = .holding; question = what; line = ui("Should I do this?"); sub = answerHint; yours = false
@@ -877,6 +877,8 @@ import TerpCore
             let spoken = what.count > 240 ? what.flat.cut(200) + more : what.flat + "."
             speak(spoken + (german ? " Soll ich das tun?" : " Should I?"), by: german ? .de : .en)
         }
+        // Start the click-entry delay only once setup (including cold NSSound init) has finished and the prompt is ready to render.
+        askedAt = Date()
         return await withCheckedContinuation { answer = $0 }
     }
     /// The view or menu that started the click owns the answer, even if
