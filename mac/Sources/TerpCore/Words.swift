@@ -53,7 +53,8 @@ public enum Words {
     private static let confirmation = Rule(#"(?:ok|okay|yes|continue|proceed|confirm|ja|weiter|fortfahren), in the dialog “(?:"# +
         #"(?:permanently )?(delete|remove|erase|discard)(?: (?:(?:this|the|these|all|all the|selected|\d+) )?(?:files?|documents?|items?|photos?|messages?|drafts?|posts?|changes?))?(?: permanently)?|"# +
         #"(send)(?: (?:(?:the|this|these|selected) )?(?:messages?|emails?|repl(?:y|ies)|invitations?))?(?: now)?|"# +
-        #"(?:(?:diese |die )?(?:datei|dateien|nachricht|nachrichten) )?(?:endgültig )?(löschen)|(senden))\?”"#, .caseInsensitive)
+        #"(?:(?:diese |die )?(?:datei|dateien|nachricht|nachrichten) )?(?:endgültig )?(löschen)|(senden))\?"# +
+        #"(?: (?:this (?:action )?(?:cannot|can['’]t) be undone|dies kann nicht rückgängig gemacht werden)[.!]?)?”"#, .caseInsensitive)
     /// "Send it" is no yes to a question about deleting.
     static func fits(_ said: [String], _ question: String, german: Bool = false) -> Bool {
         // A draft can contain the words “in the dialog” too. Never widen

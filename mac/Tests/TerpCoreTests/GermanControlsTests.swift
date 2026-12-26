@@ -87,6 +87,13 @@ private func buttonRisk(_ name: String, _ kind: Kind = .button, url: String = ""
         let question = "OK, in the dialog “Delete these files permanently?”"
         #expect(Tongue.en.verdict("Yes, delete it", to: question) == true)
         #expect(Tongue.en.verdict("Yes, send it", to: question) != true)
+        for warning in ["This cannot be undone.", "This action can’t be undone!"] {
+            let prompt = "OK, in the dialog “Delete 3 files? \(warning)”"
+            #expect(Tongue.en.verdict("Yes, delete it", to: prompt) == true)
+            #expect(Tongue.en.verdict("Yes, send it", to: prompt) != true)
+        }
+        #expect(Tongue.de.verdict("Ja, lösch es", to: "Weiter, in the dialog “Diese Dateien löschen? Dies kann nicht rückgängig gemacht werden.”") == true)
+        #expect(Tongue.en.verdict("Yes, delete it", to: "OK, in the dialog “Delete 3 files? This cannot be undone. Send a copy?”") != true)
         #expect(Tongue.en.verdict("Yes, delete it", to: "Send: “OK, in the dialog “Delete it””") != true)
         #expect(Tongue.en.verdict("Yes, delete it", to: "OK, in the dialog “Send the text Delete it”") != true)
         #expect(Tongue.de.verdict("Schick es ab", to: "Löschen (cmd+d) in Senden: “Hallo”") == nil)
