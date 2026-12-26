@@ -1168,12 +1168,12 @@ public final class Pilot: @unchecked Sendable {
         if why == nil { why = Gate.own(step, s) }          // also while playing
         if let why {
             let first = t.places.first, spot = first.map { CGRect(x: $0.x - 22, y: $0.y - 14, width: 44, height: 28) }
-            let was = pressing && careful == nil ? "" : try signature(Step(["do": "key"]), s)
+            let was: ApprovalState? = pressing && careful == nil ? nil : try signature(Step(["do": "key"]), s)
             try await ask(why, at: spot)
             // Something else may be there by now.
             guard desktop.current()?.key == s.key || s is Display else { throw Trouble("another window is in front now, so the yes was dropped") }
             if !(s is Display) { try s.read() }
-            let same = try pressing && careful == nil || signature(Step(["do": "key"]), s) == was
+            let same = try was == nil || signature(Step(["do": "key"]), s) == was
             guard same, (s.place ?? s.frame) == room else { throw Trouble("the window changed while waiting for the yes, so the yes was dropped") }
             // Where no words stand, only the whole picture can tell.
             if pressing { guard let now = await picture(s), there(now) == seen, !seen.isEmpty || g.map({ !now.differs($0) }) ?? false else { throw Trouble("the window changed while waiting for the yes, so the yes was dropped") } }

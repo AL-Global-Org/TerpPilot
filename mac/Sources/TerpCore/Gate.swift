@@ -323,22 +323,32 @@ public enum Gate {
         let name = (r.label.flat.isEmpty ? r.hint : r.label).flat
             .trimmingCharacters(in: CharacterSet(charactersIn: ":： "))
         let actions: Set<String>
+        let folder = ["go to folder", "go to the folder", "gehe zum ordner"].contains(name.lowercased())
         switch name.lowercased() {
         case "save as", "speichern unter", "sichern unter": actions = ["save", "sichern", "speichern"]
-        case "export as", "exportieren als": actions = ["export", "exportieren"]
-        case "go to folder", "go to the folder", "gehe zum ordner": actions = ["go", "öffnen", "gehe zu"]
+        case "export as", "exportieren als": actions = ["export", "exportieren", "save", "sichern", "speichern"]
+        case _ where folder: actions = ["go", "öffnen", "gehe zu"]
         case "file name", "filename", "dateiname": actions = ["open", "save", "öffnen", "speichern", "sichern"]
         default: return nil
         }
-        let buttons = s.rows.filter { panel.controls.contains($0.id) && $0.kind == .button && !$0.web && $0.enabled }
-        guard buttons.contains(where: { ["cancel", "abbrechen"].contains($0.label.flat.lowercased()) }),
-              buttons.contains(where: { actions.contains($0.label.flat.lowercased()) &&
-                  (panel.defaultButton == nil || panel.defaultButton == $0.id) }) else { return nil }
+        let members = s.rows.filter { panel.controls.contains($0.id) }
+        let buttons = members.filter { $0.kind == .button && !$0.web && $0.enabled }
+        // Finder also has a sheet with only a field and a list of completions.
+        // Do not infer this from a path, or let it excuse a different default.
+        let completions = folder && s.bundle.lowercased() == "com.apple.finder" && panel.defaultButton == nil
+            && members.allSatisfy { !$0.web && $0.kind != .button && (!$0.kind.holdsText || $0.id == r.id) }
+            && members.contains { $0.kind == .row }
+        if !completions {
+            guard buttons.contains(where: { ["cancel", "abbrechen"].contains($0.label.flat.lowercased()) }),
+                  buttons.contains(where: { actions.contains($0.label.flat.lowercased()) &&
+                      (panel.defaultButton == nil || panel.defaultButton == $0.id) }) else { return nil }
+        }
         let value = s.whole(r)
         guard !value.isEmpty, value.count <= 2000, !value.contains(where: \.isNewline) else { return nil }
         // A permission notice can precede a separate overwrite warning.
         // Keep both in the question. Compare all panel rows again after the yes.
-        let alerts = words.filter { concern($0) || lost.has(plain($0)) }
+        var alerts = words.filter { concern($0) || lost.has(plain($0)) }
+        if completions { alerts += members.filter { $0.kind == .row && $0.selected == true }.map(\.name) }
         let warning = alerts.isEmpty ? nil : whole(alerts.joined(separator: " · "), 800)
         present(.fileReturn(app: s.app, field: name, value: value, warning: warning))
         return "Press Return in \(s.app), in the “\(name)” field with “\(value)”"

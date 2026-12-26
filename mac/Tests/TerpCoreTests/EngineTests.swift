@@ -518,7 +518,7 @@ extension Pilot.Outcome: @retroactive Equatable { public static func == (a: Self
     }
 
     @Test func theFieldAndValueAreShownWithoutGuessingTheResult() throws {
-        for (name, action) in [("Save As:", "Save"), ("Export As", "Export"),
+        for (name, action) in [("Save As:", "Save"), ("Export As", "Export"), ("Export As", "Save"),
                                ("Go to Folder", "Go"), ("File name", "Open"),
                                ("Sichern unter:", "Sichern")] {
             let s = form(name, action)
@@ -530,6 +530,21 @@ extension Pilot.Outcome: @retroactive Equatable { public static func == (a: Self
             #expect(german.contains("Eingabetaste") && german.contains("report  1.csv"))
             #expect(!question.contains("Send") && !german.contains("Senden"))
         }
+    }
+
+    @Test func finderCompletionsWithoutButtonsAreStillAQuestion() throws {
+        let s = form("Go to Folder", "Go")
+        s.app = "Finder"; s.bundle = "com.apple.finder"
+        s.rows = [Row(id: 1, kind: .field, label: "Go to Folder", value: "/Users/Sh"),
+                  Row(id: 2, kind: .row, label: "/Users/Shared", selected: true)]
+        s.returnPanels = [ReturnPanel(id: 10, controls: [1, 2], defaultButton: nil)]
+        let question = try #require(Gate.risk(key, s, typed: nil))
+        #expect(question.hasPrefix("Press Return in Finder") && question.contains("/Users/Shared"))
+        s.bundle = "test.notes"
+        #expect(Gate.risk(key, s, typed: nil)?.hasPrefix("Send") == true)
+        s.bundle = "com.apple.finder"
+        s.returnPanels = [ReturnPanel(id: 10, controls: [1, 2], defaultButton: 9)]
+        #expect(Gate.risk(key, s, typed: nil)?.hasPrefix("Send") == true)
     }
 
     @Test(arguments: ["Replace the existing document?", "Allow access to Documents?", "Delete all other copies?", "Your edits will be lost"])
