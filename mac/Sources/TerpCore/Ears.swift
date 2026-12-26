@@ -62,6 +62,14 @@ public final class Ears: @unchecked Sendable {
     /// Everything heard since the last `cut`, again and again while it grows.
     /// The number tells which `cut` it came after: what was on its way before the last one does not count any more.
     public var heard: @Sendable (String, Int) -> Void = { _, _ in }
+    /// Deliver server utterances in capture order, on the same actor that consumes
+    /// them. The final word, for example “stop”, can be a command on its own.
+    public struct ServerPhrase: Sendable {
+        public let text: String
+        public let latest: String
+        public let window: Task<Int?, Never>?
+    }
+    public var serverHeard: (@MainActor @Sendable (ServerPhrase, Int) -> Void)?
     public var age: Int { lock.withLock { cuts } }
     public var broke: @Sendable (String) -> Void = { _ in }
     /// Notices carry the same generation as the transcript so stale failures stay silent.
@@ -88,9 +96,13 @@ public final class Ears: @unchecked Sendable {
     private var kept: [Piece] = [], seen: [Piece] = [], from = CMTime.zero, hard = CMTime.zero, clock = CMTime.zero, told = CMTime.zero, _muted = false, cuts = 0, telling = Telling()
     private var line: Task<Void, Never>?, watch: NSObjectProtocol?, hints: [String] = []
     private var speechServer = SpeechServerConfig(), speechServerKey = ""
-    private var batching = false, remoteAllowed = false, serverText = ""
+    private var batching = false, remoteAllowed = false, accepting = true
+    private var delivered: [(end: CMTime, text: String)] = []
+    private var dictationWindow: (@Sendable () -> Int?)?
+    private var atStart: Task<Int?, Never>?
+    private struct Utterance: Sendable { let samples: [Float], window: Task<Int?, Never>? }
     private var answering = false
-    private var serverQueue: [[Float]] = []
+    private var serverQueue: [Utterance] = []
     private var serverTask: Task<Void, Never>?
     private let serverBuffer = ServerSpeechBuffer()
     public var muted: Bool {
@@ -189,6 +201,12 @@ public final class Ears: @unchecked Sendable {
     /// Gives what is left. `tell`: also through `heard`.
     @discardableResult public func cut(_ place: CMTime? = nil, question: Bool = false, tell: Bool = true) -> String {
         let (a, at, more, age) = lock.withLock { () -> (SpeechAnalyzer?, CMTime, String, Int) in
+            if batching, let place, !question {
+                // A quick job owns only what it heard when it began. Keep the next
+                // utterance whether it is buffered, queued, in flight or already back.
+                delivered.removeAll { $0.end <= place }
+                return (nil, .zero, delivered.map(\.text).joined(separator: " "), cuts)
+            }
             // What was told may end a little after the sound that was counted.
             let now = max(clock, told); from = max(from, min(place ?? now, now)); invalidateBatch()
             kept = place == nil ? [] : kept.compactMap { p in left(p.raw, p.start, p.end, true).map { Piece(raw: p.raw, text: $0, start: p.start, end: p.end) } }
@@ -210,10 +228,22 @@ public final class Ears: @unchecked Sendable {
         }
     }
 
-    /// Flushes any buffered speech-server audio (e.g. when a push-to-talk key is released) and waits for pending server requests.
+    /// Stop accepting samples synchronously, including when the input is still
+    /// opening. The next explicit open is the only operation that resumes capture.
+    public func finishCapture() { lock.withLock { accepting = false } }
+
+    /// Window lookup begins at the start of speech, never when the server replies.
+    public func trackDictation(_ window: (@Sendable () -> Int?)?) {
+        lock.withLock { dictationWindow = window }
+    }
+
+    /// Include pending deliveries to the main actor before ending a call.
     public func flush() async {
         let task = lock.withLock {
-            if batching, !_muted, let tail = serverBuffer.flush() { enqueue(tail) }
+            if batching, !_muted {
+                if let tail = serverBuffer.flush() { enqueue(tail) }
+                atStart = nil
+            }
             return serverTask
         }
         await task?.value
@@ -232,7 +262,7 @@ public final class Ears: @unchecked Sendable {
     }
 
     private func take(_ b: AVAudioPCMBuffer) {
-        let (quiet, batch, age, appleReady) = lock.withLock { (_muted, batching, cuts, format.flatMap { f in feed.map { (f, $0) } }) }
+        let (quiet, batch, age, appleReady) = lock.withLock { (_muted || !accepting, batching, cuts, format.flatMap { f in feed.map { (f, $0) } }) }
         guard !quiet else { return }
         if let c = b.floatChannelData { levels.take(UnsafeBufferPointer(start: c[0], count: Int(b.frameLength)), rate: b.format.sampleRate) }
         if batch {
@@ -278,13 +308,19 @@ public final class Ears: @unchecked Sendable {
     private func invalidateBatch() {
         cuts += 1
         serverTask?.cancel(); serverTask = nil
-        serverText = ""; serverQueue.removeAll(); serverBuffer.reset()
+        delivered.removeAll(); atStart = nil; serverQueue.removeAll(); serverBuffer.reset()
     }
 
     func capture(_ samples: [Float], age: Int) {
         lock.withLock {
-            guard batching, !_muted, age == cuts, let utterance = serverBuffer.append(samples) else { return }
-            enqueue(utterance)
+            guard accepting, batching, !_muted, age == cuts else { return }
+            let began = !serverBuffer.hasSpeech
+            let utterance = serverBuffer.append(samples)
+            if began, serverBuffer.hasSpeech || utterance != nil {
+                atStart = dictationWindow.map { window in Task.detached { window() } }
+            }
+            if let utterance { enqueue(utterance) }
+            if !serverBuffer.hasSpeech { atStart = nil }
         }
     }
 
@@ -296,7 +332,8 @@ public final class Ears: @unchecked Sendable {
             Task { [weak self] in self?.onServerNotice("Too much speech was waiting. Please repeat the request.", age) }
             return
         }
-        serverQueue.append(samples)
+        serverQueue.append(Utterance(samples: samples, window: atStart))
+        atStart = nil
         guard serverTask == nil else { return }
         let age = cuts
         serverTask = Task<Void, Never> { [weak self] in
@@ -307,13 +344,14 @@ public final class Ears: @unchecked Sendable {
 
     private func drainSpeechServer(age: Int) async {
         while !Task.isCancelled {
-            let next: ([Float], SpeechServerConfig?, String)? = lock.withLock {
+            let next: (Utterance, SpeechServerConfig?, String)? = lock.withLock {
                 guard cuts == age else { return nil }
                 guard !serverQueue.isEmpty else { serverTask = nil; return nil }
                 let remote = remoteAllowed && !answering && !serverBuffer.inCooldown()
                 return (serverQueue.removeFirst(), remote ? speechServer : nil, remote ? speechServerKey : "")
             }
-            guard let (samples, config, key) = next else { return }
+            guard let (utterance, config, key) = next else { return }
+            let samples = utterance.samples
             do {
                 let text: String
                 if let config {
@@ -336,12 +374,7 @@ public final class Ears: @unchecked Sendable {
                 }
                 let clean = text.flat
                 guard !clean.isEmpty else { continue }
-                let combined: String? = lock.withLock {
-                    guard cuts == age, !Task.isCancelled else { return nil }
-                    serverText = serverText.isEmpty ? clean : "\(serverText) \(clean)"
-                    return serverText
-                }
-                if let combined { heard(combined, age) }
+                await publish(clean, window: utterance.window, age: age)
             } catch {
                 // A partial command must not run when its remaining words were lost.
                 let failed: Int? = lock.withLock {
@@ -353,6 +386,19 @@ public final class Ears: @unchecked Sendable {
                 return
             }
         }
+    }
+
+    @MainActor private func publish(_ text: String, window: Task<Int?, Never>?, age: Int) {
+        let phrase: ServerPhrase? = lock.withLock {
+            guard age == cuts, !Task.isCancelled else { return nil }
+            // Only the ordering matters for positional cuts in server mode.
+            told = told + CMTime(value: 1, timescale: 1)
+            delivered.append((told, text))
+            return ServerPhrase(text: delivered.map(\.text).joined(separator: " "), latest: text, window: window)
+        }
+        guard let phrase else { return }
+        if let serverHeard { serverHeard(phrase, age) }
+        else { heard(phrase.text, age) }
     }
 
     /// A finite local transcription has its own analyzer. It never installs a microphone tap,
@@ -430,9 +476,12 @@ public final class Ears: @unchecked Sendable {
             return t
         }
     }
-    public func open() -> Task<Result<Void, Error>, Never> { inTurn { do { try await self.start(); return .success(()) } catch { await self.end(); return .failure(error) } } }
+    public func open() -> Task<Result<Void, Error>, Never> {
+        lock.withLock { accepting = true }
+        return inTurn { do { try await self.start(); return .success(()) } catch { await self.end(); return .failure(error) } }
+    }
     @discardableResult public func close() -> Task<Void, Never> {
-        lock.withLock { batching = false; invalidateBatch() }
+        lock.withLock { accepting = false; batching = false; invalidateBatch() }
         return inTurn { await self.end() }
     }
     public func stop() async { await close().value }

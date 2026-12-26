@@ -69,16 +69,36 @@ struct SpeechServerSettings: View {
     @State private var key = ""
     @State private var finding = false
     @State private var testing = false
+    @State private var pending: Task<Void, Never>?
     @State private var models: [String] = []
     @State private var note: (ok: Bool, text: String)?
 
     private var keyName: String { Keychain.speechServer(terp.prefs.speechServer.address) }
 
+    private var secret: Binding<String> {
+        let slot = keyName
+        return Binding(get: { key }, set: { value in
+            guard slot == keyName else { return }
+            invalidate()
+            guard Keychain.set(slot, value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                note = (false, "The key could not be saved. The previous key is still in use.")
+                return
+            }
+            key = value
+            terp.applySpeechServer()
+        })
+    }
+
+    private func invalidate() {
+        pending?.cancel(); pending = nil
+        finding = false; testing = false; models = []; note = nil
+    }
+
     var body: some View {
         Block {
             Line(
                 title: "Use your own speech server",
-                about: "Sends your voice to an OpenAI-compatible /audio/transcriptions server (Whisper, Parakeet, Speaches). Apple's on-device recognition stays the default and takes over automatically if the server is off."
+                about: "Apple transcribes speech on this Mac by default. Turn this on to send audio to an OpenAI-compatible speech server. Apple handles spoken approvals on this Mac."
             ) {
                 Toggle("Use your own speech server", isOn: $terp.prefs.speechServer.enabled).labelsHidden().toggleStyle(Switch())
             }
@@ -101,24 +121,21 @@ struct SpeechServerSettings: View {
                     }
                     HStack {
                         Text("Key, if it needs one").font(.system(size: 13.5)).foregroundStyle(Look.dim).frame(width: 170, alignment: .leading).accessibilityHidden(true)
-                        Box(text: $key, hint: "Optional", secret: true).accessibilityLabel("Speech server key")
-                            .onChange(of: key) { _, v in
-                                if Keychain.set(keyName, v.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                                    terp.applySpeechServer()
-                                }
-                            }
+                        Box(text: secret, hint: "Optional", secret: true).accessibilityLabel("Speech server key")
                     }
                     if let note {
                         Text(note.text).font(.system(size: 13)).foregroundStyle(note.ok ? Look.lime : Look.red).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("Use a server you trust with your voice. Apple handles approval prompts on this Mac. Changing these settings switches the rest of this call to Apple. The new server starts on your next call.")
+                    Text("Use HTTPS to protect your audio. A key requires HTTPS unless the server runs on this Mac. Changing settings switches the rest of this call to Apple. The new server starts on your next call.")
                         .font(.system(size: 12.5)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 2)
             }
         }
         .onAppear { key = Keychain.get(keyName) }
-        .onChange(of: terp.prefs.speechServer.address) { _, _ in key = Keychain.get(keyName) }
+        .onChange(of: terp.prefs.speechServer.address) { _, _ in invalidate(); key = Keychain.get(keyName) }
+        .onChange(of: terp.prefs.speechServer.enabled) { _, _ in invalidate() }
+        .onDisappear { invalidate() }
     }
 
     private func field(_ t: String, _ v: Binding<String>, _ hint: String) -> some View {
@@ -131,38 +148,44 @@ struct SpeechServerSettings: View {
     private func discover() {
         finding = true; note = nil; models = []
         let address = terp.prefs.speechServer.address
-        let apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        Task {
+        let apiKey = Keychain.get(Keychain.speechServer(address))
+        pending = Task {
+            let result: Result<[String], Error>
             do {
-                let found = try await SpeechServer.discoverModels(address: address, apiKey: apiKey)
+                try Task.checkCancellation()
+                result = .success(try await SpeechServer.discoverModels(address: address, apiKey: apiKey))
+            } catch { result = .failure(error) }
+            guard !Task.isCancelled, terp.prefs.speechServer.address == address else { return }
+            finding = false; pending = nil
+            switch result {
+            case .success(let found):
                 models = found
                 if terp.prefs.speechServer.model.isEmpty, let first = found.first {
                     terp.prefs.speechServer.model = first
                 }
                 note = (true, found.isEmpty ? "Connected. Enter the model name if your server needs one." : "Found \(found.count) model\(found.count == 1 ? "" : "s").")
-            } catch let d as Down {
-                note = (false, d.description)
-            } catch {
-                note = (false, "The speech server could not be reached.")
+            case .failure(let error):
+                note = (false, (error as? Down)?.description ?? "The speech server could not be reached.")
             }
-            finding = false
         }
     }
 
     private func testServer() {
         testing = true; note = nil
         let cfg = terp.prefs.speechServer
-        let apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        Task {
+        let apiKey = Keychain.get(Keychain.speechServer(cfg.address))
+        pending = Task {
+            let result: (ok: Bool, text: String)
             do {
+                try Task.checkCancellation()
                 let ms = try await SpeechServer.test(config: cfg, apiKey: apiKey)
-                note = (true, "It works (\(ms) ms).")
-            } catch let d as Down {
-                note = (false, d.description)
+                result = (true, "It works (\(ms) ms).")
             } catch {
-                note = (false, "The speech server could not be reached.")
+                result = (false, (error as? Down)?.description ?? "The speech server could not be reached.")
             }
-            testing = false
+            guard !Task.isCancelled else { return }
+            testing = false; pending = nil
+            if cfg == terp.prefs.speechServer { note = result }
         }
     }
 }
@@ -208,7 +231,7 @@ struct Permissions: View {
                     }
                 }
             }
-            row("Microphone", "Open only while you talk to Terp. Speech becomes text on this Mac.", terp.permits.mic) { terp.permits.askMic() }
+            row("Microphone", "Open only while you talk to Terp. Apple transcribes on this Mac unless you choose a speech server.", terp.permits.mic) { terp.permits.askMic() }
             if all {
                 Line(title: "Pictures of windows", about: terp.prefs.brain == .apple ? "For games, drawings and apps without readable buttons. The brain on this Mac gets only the words in them." : "For games, drawings and apps without readable buttons. The picture goes to the brain you chose.") {
                     if terp.prefs.pictures && !terp.permits.picture { Button("Allow") { terp.permits.askPicture() }.buttonStyle(Pill()) }

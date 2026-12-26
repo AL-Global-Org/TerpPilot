@@ -5,7 +5,9 @@ import Foundation
 /// Apple's on-device speech recognition stays the default (`enabled == false`) and takes over automatically if the server is off.
 public struct SpeechServerConfig: Codable, Equatable, Sendable {
     public var enabled = false
-    public var address = "http://127.0.0.1:8000/v1"
+    public var address = "http://127.0.0.1:8000/v1" {
+        didSet { if address != oldValue { model = "" } }    // a model belongs to the previous endpoint
+    }
     public var model = ""
 
     public init(enabled: Bool = false, address: String = "http://127.0.0.1:8000/v1", model: String = "") {
@@ -39,9 +41,24 @@ public enum SpeechServer {
 
     public typealias Sender = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
+    /// Only canonical loopback literals and the exact localhost name. A LAN address,
+    /// host prefix, or name that happens to resolve to loopback is not a credential boundary.
+    private static func loopback(_ url: URL, raw: String) -> Bool {
+        guard let host = url.host?.lowercased(), let start = raw.range(of: "://")?.upperBound else { return false }
+        let authority = raw[start...].prefix { $0 != "/" }.lowercased()
+        let literal = host == "::1" ? "[::1]" : host
+        guard authority == literal + (url.port.map { ":\($0)" } ?? "") else { return false }
+        if literal == "localhost" || literal == "[::1]" { return true }
+        let parts = literal.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.first == "127" && parts.allSatisfy { part in
+            guard let octet = UInt8(part) else { return false }
+            return String(octet) == String(part)
+        }
+    }
+
     /// Validates the server base URL, allowing plain HTTP only on this Mac or a private network (`WebBrain.isHome`),
     /// and rejecting names that resolve to public addresses (`WebBrain.leadsAway`).
-    public static func validatedBaseURL(_ raw: String, resolveHost: Bool = true) throws -> URL {
+    public static func validatedBaseURL(_ raw: String, resolveHost: Bool = true, apiKey: String = "") throws -> URL {
         let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: " /\n\t"))
         guard !trimmed.isEmpty, let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https"),
@@ -49,7 +66,10 @@ public enum SpeechServer {
               url.query == nil, url.fragment == nil else {
             throw Down("Give the server's address, such as http://127.0.0.1:8000/v1.")
         }
-        if scheme == "http" {
+        if scheme == "http", !loopback(url, raw: trimmed) {
+            guard apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw Down("Use HTTPS to send a speech server key to another machine.")
+            }
             if !WebBrain.isHome(trimmed) {
                 throw Down("Use https for a speech server outside your network.")
             }
@@ -61,6 +81,14 @@ public enum SpeechServer {
             }
         }
         return url
+    }
+
+    private static func request(_ address: String, path: String, key: String, timeout: TimeInterval) throws -> URLRequest {
+        let token = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = try validatedBaseURL(address, apiKey: token)
+        var req = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: timeout)
+        if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return req
     }
 
     /// Resamples mono Float32 PCM from `sourceRate` to 16 kHz mono using linear interpolation.
@@ -139,12 +167,8 @@ public enum SpeechServer {
         apiKey: String = "",
         send: Sender? = nil
     ) async throws -> [String] {
-        let base = try validatedBaseURL(address)
-        let url = base.appendingPathComponent("models")
-        var req = URLRequest(url: url, timeoutInterval: 5)
+        var req = try request(address, path: "models", key: apiKey, timeout: 5)
         req.httpMethod = "GET"
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
 
         let (data, resp) = try await perform(req, timeout: 5, send: send)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -185,17 +209,13 @@ public enum SpeechServer {
         send: Sender? = nil
     ) async throws -> String {
         guard !samples.isEmpty else { return "" }
-        let base = try validatedBaseURL(config.address)
-        let url = base.appendingPathComponent("audio/transcriptions")
+        var req = try request(config.address, path: "audio/transcriptions", key: apiKey, timeout: 10)
         let boundary = "TerpPilot-\(UUID().uuidString)"
         let wav = encodeWAV(samples: samples, sampleRate: sampleRate)
         let body = multipartBody(wav: wav, model: config.model, boundary: boundary)
 
-        var req = URLRequest(url: url, timeoutInterval: 10)
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         req.httpBody = body
 
         let (data, resp) = try await perform(req, timeout: 10, send: send)
@@ -236,7 +256,7 @@ public enum SpeechServer {
             let cfg = URLSessionConfiguration.ephemeral
             cfg.timeoutIntervalForRequest = timeout
             cfg.timeoutIntervalForResource = timeout + 2
-            if let url = req.url?.absoluteString, WebBrain.isHome(url) {
+            if let url = req.url, WebBrain.isHome(url.absoluteString) || loopback(url, raw: url.absoluteString) {
                 cfg.connectionProxyDictionary = [:]          // local or LAN speech servers never go through a proxy
             }
             try Task.checkCancellation()

@@ -28,6 +28,63 @@ import Testing
         }
     }
 
+    @Test(arguments: [
+        "192.168.1.25", "10.0.0.5", "box.local", "localhost.example.com", "127.0.0.1.local",
+        "127.0.0.1@192.168.1.2", "127.1", "127.0.0.01", "127.0.0.999", "127.0.0.1%2elocal",
+        "localhost.evil.lan", "2130706433", "[::ffff:192.168.1.1]"
+    ])
+    func refusesCleartextKeysBeforeAnyRequest(_ host: String) async {
+        let cfg = SpeechServerConfig(enabled: true, address: "http://\(host):8000/v1")
+        let reject: SpeechServer.Sender = { _ in
+            Issue.record("A request reached the sender for \(host)")
+            throw Down("unexpected request")
+        }
+        do {
+            _ = try await SpeechServer.discoverModels(address: cfg.address, apiKey: " example ", send: reject)
+            Issue.record("Discovery accepted \(host)")
+        } catch { #expect(error is Down) }
+        do {
+            _ = try await SpeechServer.transcribe(samples: [0.2], config: cfg, apiKey: "example", send: reject)
+            Issue.record("Transcription accepted \(host)")
+        } catch { #expect(error is Down) }
+        do {
+            _ = try await SpeechServer.test(config: cfg, apiKey: "example", send: reject)
+            Issue.record("The probe accepted \(host)")
+        } catch { #expect(error is Down) }
+    }
+
+    @Test(arguments: [
+        "https://speech.example.com/v1", "http://localhost:8000/v1", "http://127.0.0.1:8000/v1",
+        "http://127.0.0.2:8000/v1", "http://[::1]:8000/v1", "http://192.168.1.25:8000/v1"
+    ])
+    func supportsSecureAndLocalServers(_ address: String) async throws {
+        let cfg = SpeechServerConfig(enabled: true, address: address)
+        let lan = address.hasPrefix("http://192."), key = lan ? "  " : " example "
+        let sender: SpeechServer.Sender = { req in
+            let auth = req.value(forHTTPHeaderField: "Authorization")
+            #expect(auth == (lan ? nil : "Bearer example"))
+            let url = try #require(req.url)
+            let ok = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+            let body = req.httpMethod == "GET" ? #"{"data":[{"id":"whisper"}]}"# : #"{"text":"hello"}"#
+            return (Data(body.utf8), ok)
+        }
+        let models = try await SpeechServer.discoverModels(address: address, apiKey: key, send: sender)
+        let text = try await SpeechServer.transcribe(samples: [0.2], config: cfg, apiKey: key, send: sender)
+        #expect(models == ["whisper"])
+        #expect(text == "hello")
+    }
+
+    @Test func changingServerDropsTheSelectedModel() throws {
+        var cfg = SpeechServerConfig(enabled: true, model: "whisper")
+        let same = cfg.address
+        cfg.address = same
+        #expect(cfg.model == "whisper")
+        let saved = try JSONEncoder().encode(cfg)
+        #expect(try JSONDecoder().decode(SpeechServerConfig.self, from: saved) == cfg)
+        cfg.address = "https://other.example.com/v1"
+        #expect(cfg.model.isEmpty)
+    }
+
     @Test func discoversASRModelsBeforeChatAndTTSModels() async throws {
         let ok = HTTPURLResponse(url: URL(string: "http://127.0.0.1:8000/v1/models")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         let payload = #"{"data":[{"id":"llama-3-8b"},{"id":"kokoro-tts"},{"id":"nvidia/parakeet-tdt-0.6b-v3"},{"id":"Systran/faster-whisper-small"}]}"#
@@ -109,6 +166,9 @@ import Testing
         private var entries: [String] = []
         var log: [String] { lock.withLock { entries } }
         func add(_ entry: String) { lock.withLock { entries.append(entry) } }
+        private var windows: [Task<Int?, Never>] = []
+        var targets: [Task<Int?, Never>] { lock.withLock { windows } }
+        func keep(_ target: Task<Int?, Never>?) { if let target { lock.withLock { windows.append(target) } } }
         weak var ears: Ears?
     }
 
@@ -204,6 +264,83 @@ import Testing
         await ears.flush()
         if action == "reconfigure" { #expect(events.log == ["local", "no", "local", "no"]) }
         else { #expect(events.log == ["local", "no", "remote", "yes"]) }
+    }
+
+    @Test func releaseDrainsOnlyWhatWasSpokenBeforeIt() async {
+        let events = Events()
+        let ears = Ears(recognize: { samples, _, _ in
+            events.add("sent \(samples.count)")
+            if let e = events.ears { e.capture([Float](repeating: 0.9, count: 4000), age: e.age) }
+            return "last words"
+        }, local: { _ in "unexpected" })
+        events.ears = ears
+        ears.serverHeard = { phrase, _ in events.add(phrase.latest) }
+        ears.configureSpeechServer(SpeechServerConfig(enabled: true), key: "")
+        #expect(ears.beginBatch())
+        let sound = [Float](repeating: 0.2, count: 4000)
+        ears.capture(sound, age: ears.age)
+        ears.finishCapture()
+        ears.capture(sound, age: ears.age)
+        await ears.flush()
+        #expect(!ears.transcribing)
+        await ears.flush()
+        #expect(events.log == ["sent 4000", "last words"])
+        // A pending microphone start or hardware change cannot reopen the gate.
+        #expect(ears.beginBatch())
+        ears.capture(sound, age: ears.age)
+        await ears.flush()
+        #expect(events.log == ["sent 4000", "last words"])
+    }
+
+    @Test func quickCutPreservesBufferedAndAlreadyRecognizedSpeech() async {
+        let events = Events()
+        let ears = Ears(recognize: { samples, _, _ in
+            samples.first == Float(0.2) ? "open Music" : "scroll down"
+        }, local: { _ in "unexpected" })
+        ears.heard = { text, _ in events.add(text) }
+        ears.configureSpeechServer(SpeechServerConfig(enabled: true), key: "")
+        #expect(ears.beginBatch())
+        let age = ears.age
+        ears.capture([Float](repeating: 0.2, count: 4000), age: age)
+        await ears.flush()
+        let position = ears.place
+        ears.capture([Float](repeating: 0.3, count: 4000), age: age)
+        let tail = ears.cut(position, tell: false)
+        #expect(tail.isEmpty && ears.transcribing && ears.age == age)
+        await ears.flush()
+        #expect(events.log == ["open Music", "scroll down"])
+        let rest = ears.cut(position, tell: false)
+        #expect(rest == "scroll down")
+        ears.cut()
+        #expect(ears.age != age)
+        #expect(ears.cut(ears.place, tell: false).isEmpty)
+    }
+
+    @Test(arguments: ["stop", "done"])
+    func voiceControlsAreSeparateAndBoundToTheCaptureWindow(_ control: String) async {
+        let events = Events()
+        let ears = Ears(recognize: { samples, _, _ in
+            samples.first == Float(0.2) ? "the draft" : control
+        }, local: { _ in "unexpected" })
+        ears.serverHeard = { phrase, _ in
+            if Words.isStop(phrase.latest) { events.add("cancel") }
+            else if Words.endsDictation(phrase.latest) { events.add("end") }
+            else { events.add(phrase.latest) }
+            events.keep(phrase.window)
+        }
+        ears.configureSpeechServer(SpeechServerConfig(enabled: true), key: "")
+        #expect(ears.beginBatch())
+        ears.trackDictation { 17 }
+        ears.capture([Float](repeating: 0.2, count: 4000), age: ears.age)
+        ears.trackDictation { 29 }
+        await ears.flush()
+        ears.capture([Float](repeating: 0.3, count: 4000), age: ears.age)
+        await ears.flush()
+        #expect(events.log == ["the draft", control == "stop" ? "cancel" : "end"])
+        let targets = events.targets
+        var windows: [Int?] = []
+        for task in targets { windows.append(await task.value) }
+        #expect(windows == [17, 29])
     }
 
     @Test func previousYesIsDiscardedEvenWhenServerIgnoresCancellation() async {

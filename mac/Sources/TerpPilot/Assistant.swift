@@ -19,7 +19,12 @@ import TerpCore
     private(set) var speaking = false
     private(set) var muted = false
     private(set) var quiet = false
-    private(set) var dictating = false
+    private(set) var dictating = false {
+        didSet {
+            if dictating { ears.trackDictation { [desktop] in desktop.current()?.key } }
+            else { ears.trackDictation(nil) }
+        }
+    }
     private(set) var failed = false
     /// What comes next. `of`: the run of a routine it belongs to.
     struct Next: Equatable { var goal: String, of: Int? = nil }
@@ -108,6 +113,7 @@ import TerpCore
         pilot.approve = { [weak self] what in await self?.ask(what) ?? false }
         pilot.room = { [weak self] w in await MainActor.run { self.map { $0.watches.count < 12 || $0.watches.contains { $0.same(as: w) } } ?? false } }
         ears.heard = { [weak self] t, age in Task { @MainActor in if age == self?.ears.age { self?.hear(t, age: age) } } }
+        ears.serverHeard = { [weak self] phrase, age in self?.receive(phrase, age: age) }
         ears.broke = { [weak self] why in Task { @MainActor in self?.hangUp(); self?.tell(why, bad: true) } }
         ears.onServerNotice = { [weak self] note, age in
             Task { @MainActor in
@@ -200,10 +206,29 @@ import TerpCore
         if open || opening { end() } else { call() }
     }
     /// By the user. What was dictated up to here still counts.
-    func end() { if dictating, !busy, !heard.isEmpty { commit() }; hangUp() }          // never a yes that was only half said
+    func end() {
+        // Only an explicit end of dictation drains text. Stop, mute, screen
+        // lock and cancelling an approval must still discard pending audio.
+        ears.finishCapture()
+        guard dictating, !busy, !settling else { hangUp(); return }
+        if !ears.transcribing {
+            if !heard.isEmpty, heardAge == ears.age { commit() }
+            hangUp()
+            return
+        }
+        settling = true
+        let mine = round
+        Task {
+            await ears.flush()
+            guard mine == round else { return }
+            if dictating, !busy, !heard.isEmpty, heardAge == ears.age { commit() }
+            hangUp()
+        }
+    }
     private func keyUp() {
         isDown = false
         guard pushing, Date().timeIntervalSince(pressed) > 0.4 else { return }      // held down: push to talk
+        ears.finishCapture()
         endAfter = true; settling = true
         let mine = round
         Task {
@@ -271,6 +296,31 @@ import TerpCore
     func mute() { muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(muted ? "Muted" : "Listening") }
 
     // MARK: hearing
+
+    private func receive(_ phrase: Ears.ServerPhrase, age: Int) {
+        guard open, !muted, age == ears.age else { return }
+        if Words.isStop(phrase.latest) { stop(); return }
+        if phase == .holding { hear(phrase.text, age: age); return }
+        if dictating || phrase.window != nil {
+            // Final utterances are separate dictation units. In particular,
+            // “done” never becomes the last word of the preceding sentence.
+            ears.cut(ears.place, tell: false)
+            heard = ""; tried = ""; aiming = nil
+            guard dictating, !speaking, Date() >= deaf else { return }
+            lastWord = Date()
+            if Words.endsDictation(phrase.latest) {
+                dictating = false
+                return tell("Dictation is off", aloud: false)
+            }
+            guard let target = phrase.window else {
+                return tell("I couldn't check the dictation window. Please repeat that.", bad: true, aloud: false)
+            }
+            aiming = target
+            write(Words.mend(phrase.latest))
+            return
+        }
+        hear(phrase.text, age: age)
+    }
 
     private func hear(_ text: String, age: Int? = nil) {
         guard open, !muted else { return }
@@ -378,12 +428,13 @@ import TerpCore
 
     private func write(_ t: String) {
         let desktop = desktop, before = writer, work = job, mine = sheet, book = book
-        let aim = job == nil ? aiming ?? Task.detached { desktop.current()?.key } : nil; aiming = nil          // where it was said. It is not written anywhere else
+        let aim = aiming ?? (job == nil ? Task.detached { desktop.current()?.key } : nil); aiming = nil          // where it was said. It is not written anywhere else
         if job == nil { pilot.arm() }                       // from here on, "stop" is for this
         writer = Task.detached {
             await before?.value; await work?.value          // in the order they were said, and never into the middle of a job
+            let target = await aim?.value
             guard await MainActor.run(body: { self.sheet == mine && !self.spoiled.contains(book) }), let s = desktop.current() else { return }
-            if let aim, await aim.value != s.key { return await MainActor.run { self.tell("You went to another window, so I did not write “\(t.cut(40))”", bad: true, aloud: false) } }
+            if aim != nil, target != s.key { return await MainActor.run { self.tell("You went to another window, so I did not write “\(t.cut(40))”", bad: true, aloud: false) } }
             let w = Words.dictated(t)
             // In a terminal, typed words can run. Dictation stays out of there.
             let step = Step(["do": "type", "text": w ?? ""])
