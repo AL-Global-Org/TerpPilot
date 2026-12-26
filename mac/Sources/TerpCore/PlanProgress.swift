@@ -65,6 +65,7 @@ struct PlanProgress {
         let expires: Date
         fileprivate let form: Form
         fileprivate let marks: [Mark]
+        fileprivate let known: [Int: Form.Field]
 
         func stillApplies(_ screen: Screen?, now: Date = Date()) -> Bool {
             guard now < expires, let screen else { return false }
@@ -76,7 +77,8 @@ struct PlanProgress {
     /// and move focus, but cannot vouch for another field or page.
     fileprivate struct Form: Equatable {
         struct Field: Equatable {
-            let identity: Int, value: Int
+            let identity: Int, value: Int, label: Int
+            let labelFields: Set<Int>
         }
 
         let key: Int, bundle: String, page: Int, title: Int, area: Int?
@@ -92,11 +94,11 @@ struct PlanProgress {
             for r in s.rows where r.kind.holdsText || [.checkbox, .radio, .popup, .slider, .tab, .row].contains(r.kind) {
                 guard visible[r.id] == nil else { return nil }
                 var shape = Hasher(), value = Hasher()
-                shape.combine(r.kind.rawValue); shape.combine(r.label); shape.combine(r.hint)
+                shape.combine(r.kind.rawValue); shape.combine(r.labelFields); shape.combine(r.hint)
                 shape.combine(r.web); shape.combine(r.enabled)
                 value.combine(r.selected)
                 value.combine(r.kind.holdsText && r.value.utf8.count >= 12_000 ? s.whole(r) : r.value)
-                visible[r.id] = Field(identity: shape.finalize(), value: value.finalize())
+                visible[r.id] = Field(identity: shape.finalize(), value: value.finalize(), label: r.label.hashValue, labelFields: r.labelFields)
             }
             fields = visible
         }
@@ -107,20 +109,25 @@ struct PlanProgress {
 
         func agrees(with next: Form, except id: Int) -> Bool {
             sameWindow(next) && fields.count == next.fields.count && fields[id] != nil &&
-            fields[id]?.identity == next.fields[id]?.identity &&
-            fields.allSatisfy { $0.key == id || next.fields[$0.key] == $0.value }
+            fields.allSatisfy { key, field in
+                guard let after = next.fields[key], field.identity == after.identity else { return false }
+                // AX can name a table row after the very cell we just edited.
+                // It may relabel that row, never change the selection or any other value.
+                return (key == id || field.value == after.value) &&
+                    (field.label == after.label || field.labelFields.contains(id))
+            }
         }
     }
 
     /// A resumed task must prove each change before moving to the next.
     /// The five-minute deadline is for picking up the pause, not for working.
     struct LiveForm {
-        private var form: Form
+        fileprivate private(set) var form: Form
         private var seen: Set<Mark>
-        private var known: [Int: Form.Field]
+        fileprivate private(set) var known: [Int: Form.Field]
 
         init(_ pause: Pause) {
-            form = pause.form; known = pause.form.fields
+            form = pause.form; known = pause.known
             seen = Set(pause.marks)
         }
 
@@ -143,7 +150,7 @@ struct PlanProgress {
             guard edit.matches(s), let next = Form(s),
                   form.agrees(with: next, except: edit.mark.control) else { return false }
             form = next
-            known[edit.mark.control] = next.fields[edit.mark.control]
+            known.merge(next.fields, uniquingKeysWith: { _, updated in updated })
             seen.insert(edit.mark)
             return true
         }
@@ -162,6 +169,14 @@ struct PlanProgress {
     }
 
     private var lastForm: Form?
+    private var earlier: [Int: Form.Field] = [:]
+
+    /// A scroll changes the view, never the number of verified edits.
+    mutating func moved(_ live: LiveForm) {
+        lastForm = live.form
+        earlier = live.known
+    }
+
 
     init(resuming pause: Pause? = nil) {
         // Do not pay for the same change twice, even across an explicit restart.
@@ -176,7 +191,7 @@ struct PlanProgress {
               ran.allSatisfy({ ["set", "type", "click", "focus", "scroll"].contains($0.act) }),
               ran.filter({ ["set", "type", "click"].contains($0.act) }).count == verified else { return nil }
         return Pause(goal: goal, checked: (prior?.checked ?? 0) + verified,
-                     expires: now.addingTimeInterval(300), form: lastForm, marks: order)
+                     expires: now.addingTimeInterval(300), form: lastForm, marks: order, known: earlier.merging(lastForm.fields, uniquingKeysWith: { _, latest in latest }))
     }
 
     private var recent: Set<Mark> = []
@@ -213,12 +228,20 @@ struct PlanProgress {
 
     mutating func observe(_ edits: [Edit], on screen: Screen?, turn: Int, resumable: Bool = false) {
         guard let screen else { return }
-        for edit in edits where edit.matches(screen) && recent.insert(edit.mark).inserted {
-            order.append(edit.mark)
-            if order.count > 512 { recent.remove(order.removeFirst()) }
-            last = turn; verified += 1
-        }
+        for edit in edits where edit.matches(screen) { credit(edit, turn: turn) }
         if resumable && last == turn { lastForm = Form(screen) }
+    }
+
+    mutating func accepted(_ edit: Edit, by live: LiveForm, turn: Int) {
+        credit(edit, turn: turn)
+        moved(live)
+    }
+
+    private mutating func credit(_ edit: Edit, turn: Int) {
+        guard recent.insert(edit.mark).inserted else { return }
+        order.append(edit.mark)
+        if order.count > 512 { recent.remove(order.removeFirst()) }
+        last = turn; verified += 1
     }
 
     mutating func shouldRefresh(_ turn: Int) -> Bool {

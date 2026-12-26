@@ -139,6 +139,39 @@ import Testing
         #expect(!s.did.contains(where: { $0.contains("stale") }))
     }
 
+    @Test func checkingThenScrollingKeepsTheCreditButDoesNotRenewItTwice() async {
+        let checkAndScroll = #"{"do":"click","id":3,"on":"Include summary"}"# + "\n" + #"{"do":"scroll","way":"down"}"#
+        let s = form(4), (p, b) = pilot(Desk(s), stalled + [checkAndScroll] + Array(stalled.dropFirst(2)))
+        s.rows[2] = Row(id: 3, kind: .checkbox, label: "Include summary", selected: false)
+        s.onPress = { page, _ in page.rows[2].selected = true }
+        s.onScroll = { page in page.rows.remove(at: 2) }
+        _ = await p.run(goal, direct: true)
+        let before = b.asked.count
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .unproven && next?.say.contains("3 edits") == true)
+        #expect(next?.say.contains("keep going") == true && b.asked.count == before + 8)
+    }
+
+    @Test(arguments: ["from cell", "own name", "other cell", "selection"])
+    func onlyTheRowNamedFromThisCellMayChangeItsLabel(_ test: String) throws {
+        let s = form(2)
+        var row = Row(id: 3, kind: .row, label: "Old", selected: false)
+        if test != "own name" { row.labelFields = test == "other cell" ? [1] : [2] }
+        s.rows.append(row)
+        let first = Step(["do": "set", "id": 1, "value": "Ada"])
+        let verified = try #require(PlanProgress.Edit(first, on: s))
+        var checked = PlanProgress()
+        s.rows[0].value = "Ada"
+        checked.observe([verified], on: s, turn: 1, resumable: true)
+        let pause = try #require(checked.pause(goal, [first], on: s, prior: nil))
+        var live = PlanProgress.LiveForm(pause)
+        let edit = try #require(PlanProgress.Edit(Step(["do": "set", "id": 2, "value": "New"]), on: s))
+        s.rows[1].value = "New"; s.rows[2].label = "New"
+        if test == "selection" { s.rows[2].selected = true }
+        let accepted = live.accept(edit, on: s)
+        #expect(accepted == (test == "from cell"))
+    }
+
     @Test func aReturningRowMustStillMatch() throws {
         let s = form(2), step = Step(["do": "set", "id": 1, "value": "Ada"])
         s.scrollAnchor = 17

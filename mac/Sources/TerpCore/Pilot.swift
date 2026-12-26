@@ -1564,6 +1564,7 @@ public final class Pilot: @unchecked Sendable {
                             try check()
                             guard let s = screen, (try? s.read()) != nil, live?.scrolled(s) == true,
                                   matchesForm() else { return changedForm() }
+                            if let live { progress.moved(live) }
                             // Don't follow another step based on the previous viewport.
                             ending = Step(["do": "look"])
                             continue
@@ -1571,9 +1572,10 @@ public final class Pilot: @unchecked Sendable {
                         if let edit {
                             if live != nil {
                                 guard let s = screen, (try? s.read()) != nil,
-                                      live?.accept(edit, on: s) == true else { return changedForm() }
-                            }
-                            edits.append(edit)
+                                      live?.accept(edit, on: s) == true, let live else { return changedForm() }
+                                // An immediately following scroll can hide the checked field.
+                                progress.accepted(edit, by: live, turn: turn + 1)
+                            } else { edits.append(edit) }
                         }
                     } else if step.act == "each" { try await each(step) }
                     else if Self.reaching.contains(step.act) { try await reach(step) }
