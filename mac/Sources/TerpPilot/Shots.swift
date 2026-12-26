@@ -136,6 +136,28 @@ import TerpCore
                 check("a question to the Mac's own model  →  \(t.line)  (\(Int(Date().timeIntervalSince(from) * 1000)) ms)", t.line.contains("56") || t.line.lowercased().contains("fifty-six"))
             }
             await wait(0.5); shot("try-window", w); shot("try-bar", bar)
+            // Two identical prompts. Finish a click on the first after the
+            // second has been on screen long enough to allow a real yes.
+            async let first = t.pretendAsk("Send: “Hi”")
+            await wait(1) { t.phase == .holding }
+            let prior = t.questionID
+            t.click(true, asked: prior)
+            check("a click already in flight cannot approve", t.phase == .holding)
+            t.click(false, asked: prior)
+            if t.phase == .holding { t.reply(true) }
+            let declined = await first
+            check("a fresh no works immediately", !declined)
+            async let second = t.pretendAsk("Send: “Hi”")
+            await wait(1) { t.phase == .holding }
+            let current = t.questionID
+            await wait(0.75)
+            t.click(true, asked: prior)
+            t.click(false, asked: prior)
+            check("old clicks cannot answer a repeated question", current != prior && t.phase == .holding)
+            t.click(true, asked: current)
+            if t.phase == .holding { t.reply(false) }
+            let confirmed = await second
+            check("a fresh yes can answer the new question", confirmed)
             for (name, end, want) in [("yes", { t.reply(true) }, true), ("no", { t.reply(false) }, false), ("saying yes", { t.said("yes") }, true), ("saying no", { t.said("no") }, false), ("stop", { t.stop() }, false)] as [(String, () -> Void, Bool)] {
                 async let a = t.pretendAsk("Send: “Hi”"); await wait(1) { t.phase == .holding }; await wait(0.2)
                 if name == "yes" { shot("try-hold", bar) }
