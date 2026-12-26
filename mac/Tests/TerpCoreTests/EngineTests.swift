@@ -12,7 +12,8 @@ final class Fake: Screen {
     var onPress: (Fake, Row) -> Void = { _, _ in }
     init(_ rows: [Row]) { self.rows = rows }
     var cover: Shut?
-    func read() throws { if isClosed { throw Closed.no } }
+    var onRead: (Fake) -> Void = { _ in }
+    func read() throws { if isClosed { throw Closed.no }; onRead(self) }
     var pressed: [Int] = [], failing: Error?
     func press(_ r: Row) throws { if let failing { throw failing }; did.append("press \(r.label)"); pressed.append(r.id); onPress(self, r) }
     func set(_ r: Row, _ v: String, add: Bool) throws { did.append("set \(r.label)=\(v)"); let i = rows.firstIndex { $0.id == r.id }!; rows[i].value = add ? rows[i].value + v : v; at = r.id }

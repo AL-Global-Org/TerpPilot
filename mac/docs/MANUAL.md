@@ -117,7 +117,15 @@ selected in it, the titles of your other windows, your notes, routines and timer
 A model of your own that runs on this Mac or in your own network, without a key, is the exception: it gets the text of the window in front as soon as the
 microphone opens and when you begin to speak, also for a short command. So it has read the window by the time you finish. Password managers stay out of that, too.
 
-Speech becomes text on your Mac, whichever brain you choose. Password fields are never read or typed in, and password managers are never read at all, neither their apps nor their pages in a browser. Pictures of windows are off until you
+Apple turns speech into text on this Mac by default. **Use your own speech server** sends audio to the address in Settings.
+Choose a server you trust with your voice. Use HTTPS for another computer. TerpPilot refuses to send a key over HTTP unless the address is loopback. A keyless HTTP connection on a local network still carries unencrypted audio. **Try** sends half a second of silence.
+
+When you hold the talk key, releasing it stops capture. A phrase already recorded may finish processing. If a question comes up, use the buttons or wait for the question to finish, hold the key again and say yes or no. Apple handles spoken answers on this Mac. If Apple is unavailable, use the buttons.
+App names, routine names and button labels used as speech hints stay local.
+If the server fails, Apple retries that phrase and transcribes locally for 20 seconds. If both fail, repeat the request.
+Changing speech server settings cancels any unfinished phrase and uses Apple until the next call.
+
+Password fields are never read or typed in, and password managers are never read at all, neither their apps nor their pages in a browser. Pictures of windows are off until you
 turn them on. With Screen Recording allowed but pictures off, Terp still reads the words drawn in a window that has no readable text, and only those words go to your brain. Keys are kept in the Keychain; history, notes, routines and timers are plain files in `~/Library/Application Support/TerpPilot` that
 only your user can read. TerpPilot has no server and collects nothing.
 

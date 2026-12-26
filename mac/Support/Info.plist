@@ -14,7 +14,7 @@
 	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
-	<key>NSMicrophoneUsageDescription</key><string>Terp listens only while you talk to it. Your speech becomes text on this Mac.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Terp listens while you talk to it. Apple transcribes on this Mac unless you choose a speech server to receive your audio.</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Your speech becomes text on this Mac.</string>
 	<key>NSAppleEventsUsageDescription</key><string>For the things you ask for: pausing music, dark mode, and the like.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>Only if you choose a model that runs on another machine in your network.</string>
