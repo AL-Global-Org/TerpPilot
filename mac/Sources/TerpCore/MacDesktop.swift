@@ -168,7 +168,7 @@ public final class MacDesktop: Desktop, @unchecked Sendable {
         return found
     }
 
-    private static func plain(_ name: String) -> String {
+    static func plain(_ name: String) -> String {
         var w = Words.joined(name)
         if w.hasSuffix("music folder") { return "music folder" }
         for p in ["the ", "my "] where w.hasPrefix(p) { w = String(w.dropFirst(p.count)) }

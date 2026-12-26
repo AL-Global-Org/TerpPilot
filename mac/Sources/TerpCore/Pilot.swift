@@ -251,8 +251,8 @@ public final class Pilot: @unchecked Sendable {
         for (i, part) in parts.enumerated() {               // "open Hacker News and tell me the top story": the first half needs no thought
             if i < parts.count - 1, Reflexes.rolls(Reflexes.plain(part)) { break }
             if !guest, i > 0, i == parts.count - 1, let r = Reflexes.react(part) { return await react(r, talk) }          // "open the shop and press Claim the moment it appears"
-            var tried = await reflex(part)
-            if tried == nil, parts.count == 1, part != goal, !halted { tried = await reflex(goal) }          // "Fertig" may also be what the button says
+            var tried = await reflex(part, quick: quick)
+            if tried == nil, parts.count == 1, part != goal, !halted { tried = await reflex(goal, quick: quick) }          // "Fertig" may also be what the button says
             guard let done = tried else { break }
             if done.status != .done { return done }
             already.append(part)
@@ -350,7 +350,7 @@ public final class Pilot: @unchecked Sendable {
 
     // MARK: reflexes
 
-    private func reflex(_ text: String) async -> Outcome? {
+    private func reflex(_ text: String, quick: Bool) async -> Outcome? {
         var read = false
         let look: () -> [Row] = { [self] in
             if !read { try? screen?.read(); read = true }
@@ -358,6 +358,12 @@ public final class Pilot: @unchecked Sendable {
         }
         let again = sought.flatMap { Reflexes.onward.full(Reflexes.plain(text)) != nil && $0.screen.key == screen?.key ? $0 : nil }
         guard let hit = again != nil ? .onward : Reflexes.find(text, screen: screen, desktop: desktop, rolling: rolling, rows: look) else { return nil }
+        // A window, location or condition can still follow the app name.
+        if quick {
+            if case .quit = hit { return nil }
+            if case .step(let args) = hit, args["do"] == "pc",
+               ["close", "close tab", "shut down"].contains(args["act"] ?? "") { return nil }
+        }
         // Nobody else can do these better. What goes wrong with them is told, not handed to a brain, which would set the timer twice, or undo what it should not.
         if guest, !Guests.quick(hit) { return nil }
         let own = switch hit { case .scroll, .arrange, .seek, .onward, .watch, .unwatch, .numbers, .grid, .aloud, .how, .step, .film: true; default: false }
@@ -398,7 +404,7 @@ public final class Pilot: @unchecked Sendable {
             case .app(let name):
                 screen = try desktop.open(name); note("Opened \(screen?.app ?? name)")
                 if let s = screen, !s.bundle.isEmpty, s.bundle != "com.apple.finder",
-                   Words.joined(s.app) == Words.joined(name) || (name == "music" && s.bundle == "com.apple.Music") {
+                   Words.joined(s.app) == Words.joined(name) || Words.joined(s.app) == MacDesktop.plain(name) || (name == "music" && s.bundle == "com.apple.Music") {
                     openedHere = OpenedApp(key: s.key, bundle: s.bundle, name: s.app, at: Date())
                 }
             case .go(let url, let name):

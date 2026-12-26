@@ -52,7 +52,7 @@ final class Desk: Desktop {
     func open(_ a: String) throws -> Screen { did.append("open \(a)"); return s! }
     func go(_ u: String, from: Screen?) throws -> Screen { did.append("go \(u)"); return s! }
     func has(_ a: String) -> Bool { apps.contains(a) }
-    func isRunning(_ a: String) -> Bool { a == "music" }
+    func isRunning(_ a: String) -> Bool { a == "music" || (apps.contains("chrome") && ["chrome", "google chrome"].contains(a)) }
     func quit(_ a: String) throws { did.append("quit \(a)") }
 }
 final class Script: Brain, @unchecked Sendable {
@@ -135,6 +135,47 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
         _ = pending.take("How about", listening: true, at: at)
         pending.clear()
         #expect(!pending.waiting(at: at))
+    }
+
+    @Test func noQuitOnAChangingTranscript() async {
+        let s = Fake([]); s.app = "Music"; s.bundle = "com.apple.Music"
+        let d = Desk(s), (p, b) = pilot(d, [])
+        for prefix in ["Shut down the Music", "close Music", "quit Music", "close the Music window", "close this tab"] {
+            #expect(Words.settles(prefix) > 1)
+            let pending = await p.run(prefix, quick: true)
+            #expect(pending == nil)
+        }
+        #expect(d.did.isEmpty && b.asked.isEmpty)
+        let act = Reflexes.find("shut down the Music window", screen: s, desktop: d, rolling: false, rows: { [] })
+        #expect(act == .step(["do": "pc", "act": "close"]))
+        let quit = await p.run("shut down Music")
+        #expect(quit?.status == .done && d.did == ["quit music"])
+    }
+
+    @Test func nicknamesKeepAnExactWindowAndBundle() async {
+        let s = Fake([]); s.app = "Google Chrome"; s.bundle = "com.google.Chrome"
+        let d = Desk(s), (p, b) = pilot(d, [])
+        d.apps.insert("chrome")
+        let partial = await p.run("close Chrome window", quick: true)
+        #expect(partial == nil && d.did.isEmpty)
+        _ = await p.run("Open Chrome", quick: true)
+        let done = await p.run("and shut it down")
+        #expect(done?.status == .done)
+        #expect(d.did == ["open chrome", "quit google chrome"])
+        _ = await p.run("Open Chrome")
+        s.bundle = "another.browser"
+        let refused = await p.run("shut it down")
+        #expect(refused?.status == .ask && d.did.count == 3)
+        #expect(b.asked.isEmpty)
+    }
+
+    @Test func aSplitModeIsStillAMode() {
+        var pending = Words.Beginning()
+        let first = pending.take("I want you", listening: true)
+        let rest = pending.take("to type everything I say", listening: true)
+        #expect(first == nil)
+        #expect(Words.mode(rest ?? "") == .dictate)
+        #expect(!pending.waiting())
     }
 
     @Test func musicFollowUpTakesNoModelOrPowerAction() async throws {

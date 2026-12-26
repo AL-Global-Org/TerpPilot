@@ -414,7 +414,7 @@ public enum Reflexes {
             let app = name == "apple music" ? "music" : name
             if let d = desktop, d.isRunning(app) {
                 if !said.hasSuffix(" window") { return .quit(app) }
-                return screen.map { Words.joined($0.app) == app } == true ? pc("close") : nil          // one window, not the whole app
+                return screen.map { Words.joined($0.app) == app || Words.joined($0.app) == MacDesktop.plain(app) } == true ? pc("close") : nil          // one window, not the whole app
             }
             if said.hasPrefix("close "), let r = named(said, look()) { return .click(r) }
             return screen.flatMap { menuMatch(said, $0) }

@@ -459,17 +459,11 @@ import TerpCore
             return write(t)
         }
         if Words.isGoodbye(known) && open { voice.hush(); hangUp(); return }
-        if Words.mode(known) != nil { beginning.clear(); pilot.forgetOpenedApp() }
+        if Words.mode(known) != nil { beginning.clear() }
         if let speed = Words.voiceSpeed(known, current: prefs.voiceSpeed) {
+            beginning.clear(); pilot.forgetOpenedApp()
             prefs.voiceSpeed = speed
             return tell("Okay, voice speed is now \(String(format: "%.2f", speed))x.")
-        }
-        switch Words.mode(known) {
-        case .hush: quiet = true; return tell("Quiet mode is on", aloud: false)
-        case .loud: quiet = false; return tell("I can talk again")
-        case .dictate where endAfter || isDown && pushing: return tell("Tap the key instead of holding it, then say “dictation”", aloud: false)          // the microphone is only open while the key is held
-        case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put("Dictating", "Say “done” to end"); return
-        case nil: break
         }
         if guest != nil, job != nil { endGuest() }          // the user comes first
         if Slips.isDropped(t) { beginning.clear(); if !busy, job == nil { put("Okay") }; return }          // "open Notes, no, never mind"
@@ -482,6 +476,15 @@ import TerpCore
             }
             t = whole
         } else { beginning.clear() }
+        let mode = Words.mode(tongue.command(t))
+        if mode != nil { pilot.forgetOpenedApp() }
+        switch mode {
+        case .hush: quiet = true; return tell("Quiet mode is on", aloud: false)
+        case .loud: quiet = false; return tell("I can talk again")
+        case .dictate where endAfter || isDown && pushing: return tell("Tap the key instead of holding it, then say “dictation”", aloud: false)          // the microphone is only open while the key is held
+        case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put("Dictating", "Say “done” to end"); return
+        case nil: break
+        }
         asked = t
         if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: t)); sub = "Next: \(t.cut(44))"; return }
         if let r = services.routine(for: t) { asked = ""; return run(r) }
