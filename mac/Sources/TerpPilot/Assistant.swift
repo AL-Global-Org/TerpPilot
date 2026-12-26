@@ -364,7 +364,9 @@ import TerpCore
     /// `keep`: the numbers on the screen, for the next time the key is held down.
     func hangUp(keep: Bool = false) {
         beginning.clear()
-        pilot.forgetOpenedApp()
+        // Automatic end of a push-to-talk or wake-word turn keeps the offer.
+        // An explicit hang-up still clears it.
+        pilot.forgetOpenedApp(keepPlan: keep)
         if open || opening { waker.before = ears.close() }
         if !keep, job != nil { sheet += 1 }                 // what should be written after this job is not any more: nobody knows where the cursor is then
         answerPress = nil

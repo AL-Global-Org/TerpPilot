@@ -72,22 +72,58 @@ struct PlanProgress {
         }
     }
 
-    /// Only the live, editable parts of the window matter. Ignore a moving clock.
-    /// The fingerprint is local to this process and is never an approval.
+    /// Track the editable controls separately. A checked edit can change its own
+    /// value and move focus, but cannot vouch for an unrelated field or page.
     fileprivate struct Form: Equatable {
-        let key: Int, bundle: String, page: Int, title: Int, fields: Int
+        let key: Int, bundle: String, page: Int, title: Int
+        let focus: Int?, selection: Int?, layout: Int
+        let values: [Int: Int]
+
         init?(_ s: Screen) {
             guard !s.isClosed, !s.partial, s.dialog == nil else { return nil }
             key = s.key; bundle = s.bundle; page = s.url.hashValue; title = s.title.hashValue
-            var hash = Hasher()
-            hash.combine(s.focused()?.id)
-            hash.combine(s.selection)
+            focus = s.focused()?.id; selection = s.selection?.hashValue
+            var shape = Hasher(), fields: [Int: Int] = [:]
             for r in s.rows where r.kind.holdsText || r.kind == .checkbox {
-                hash.combine(r.id); hash.combine(r.kind.rawValue); hash.combine(r.label)
-                hash.combine(r.hint); hash.combine(r.enabled); hash.combine(r.selected)
-                hash.combine(r.value.utf8.count >= 12_000 ? s.whole(r) : r.value)
+                guard fields[r.id] == nil else { return nil }
+                shape.combine(r.id); shape.combine(r.kind.rawValue); shape.combine(r.label)
+                shape.combine(r.hint); shape.combine(r.enabled)
+                var value = Hasher()
+                value.combine(r.selected)
+                value.combine(r.value.utf8.count >= 12_000 ? s.whole(r) : r.value)
+                fields[r.id] = value.finalize()
             }
-            fields = hash.finalize()
+            layout = shape.finalize(); values = fields
+        }
+
+        func agrees(with next: Form, except id: Int) -> Bool {
+            key == next.key && bundle == next.bundle && page == next.page && title == next.title &&
+            layout == next.layout && values.keys.contains(id) &&
+            values.allSatisfy { $0.key == id || next.values[$0.key] == $0.value }
+        }
+    }
+
+    /// A resumed task must prove each change before moving to the next.
+    /// The five-minute deadline is for picking up the pause, not for working.
+    struct LiveForm {
+        private var form: Form
+        private var seen: Set<Mark>
+
+        init(_ pause: Pause) { form = pause.form; seen = Set(pause.marks) }
+
+        func unchanged(_ screen: Screen?) -> Bool {
+            guard let screen else { return false }
+            return Form(screen) == form
+        }
+
+        func repeats(_ edit: Edit) -> Bool { seen.contains(edit.mark) }
+
+        mutating func accept(_ edit: Edit, on s: Screen) -> Bool {
+            guard edit.matches(s), let next = Form(s),
+                  form.agrees(with: next, except: edit.mark.control) else { return false }
+            form = next
+            seen.insert(edit.mark)
+            return true
         }
     }
 

@@ -85,6 +85,45 @@ import Testing
         #expect(next?.status == .ask && b.asked.count == count && s.did.count == 2)
     }
 
+    @Test func recheckingDoesNotAppendAnEarlierEditAgain() async {
+        let append = #"{"do":"set","id":1,"value":"Ada","add":true}"# + "\n" + #"{"do":"look"}"#
+        let s = form(), (p, b) = pilot(Desk(s), [append] + Array(stalled.dropFirst(2)) + [append])
+        let first = await p.run(goal, direct: true)
+        #expect(first?.say.contains("keep going") == true)
+        p.forgetOpenedApp(keepPlan: true)     // automatic end of a voice turn
+        let before = b.asked.count
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == before + 1)
+        #expect(s.did.count == 1 && s.rows[0].value == "Ada")
+    }
+
+    @Test func recheckingDoesNotToggleACheckboxAgain() async {
+        let check = #"{"do":"click","id":1,"on":"Include summary"}"# + "\n" + #"{"do":"look"}"#
+        let s = form(), (p, _) = pilot(Desk(s), [check] + Array(stalled.dropFirst(2)) + [check])
+        s.rows[0] = Row(id: 1, kind: .checkbox, label: "Include summary", selected: false)
+        s.onPress = { page, _ in page.rows[0].selected = !(page.rows[0].selected ?? false) }
+        let first = await p.run(goal, direct: true)
+        #expect(first?.say.contains("keep going") == true)
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && s.pressed == [1] && s.rows[0].selected == true)
+    }
+
+    @Test(arguments: ["page", "field", "privacy"])
+    func aScrollDoesNotLiftTheFormCheck(_ change: String) async {
+        let scroll = #"{"do":"scroll","way":"down"}"# + "\n" + #"{"do":"look"}"#
+        let s = form(), (p, b) = pilot(Desk(s), stalled + [scroll, edits[2]])
+        _ = await p.run(goal, direct: true)
+        s.onScroll = { page in
+            if change == "page" { page.url = "https://example.org/elsewhere" }
+            else if change == "field" { page.rows[2].value = "Grace" }
+            else { p.forgetPlan() }
+        }
+        let before = b.asked.count
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == before + 1)
+        #expect(s.did.last == "scroll down" && s.rows[2].value != "Ada")
+    }
+
     @Test func continuationDoesNotGrantAnApproval() async {
         let s = form()
         s.rows.append(Row(id: 17, kind: .button, label: "Send"))

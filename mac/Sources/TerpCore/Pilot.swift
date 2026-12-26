@@ -100,8 +100,11 @@ public final class Pilot: @unchecked Sendable {
     }
 
     public func forgetPlan() { lock.withLock { paused = nil; pauseVersion += 1 } }
-    public func forgetOpenedApp() {
-        lock.withLock { lastApp = nil; conversation += 1; forgetPlan() }
+    public func forgetOpenedApp(keepPlan: Bool = false) {
+        lock.withLock {
+            lastApp = nil; conversation += 1
+            if !keepPlan { forgetPlan() }
+        }
     }
     private var asking: Brain?
     private var leave: (() -> Void)?                    // ends the wait for a brain that does not answer any more
@@ -886,7 +889,7 @@ public final class Pilot: @unchecked Sendable {
 
     // MARK: the hands
 
-    private func act(_ step: Step) async throws {
+    private func act(_ step: Step, stillValid: () -> Bool = { true }) async throws {
         try check()
         guard let s = screen else { throw Trouble("there is no window in front; open an app first") }
         if let need = ["set": "value", "type": "text", "replace": "text", "key": "keys", "menu": "path"][step.act], need == "path" ? step.strings(need).isEmpty : step.string(need) == nil { throw Trouble("\(step.act) needs \(need.json)") }          // null is no empty text
@@ -929,6 +932,7 @@ public final class Pilot: @unchecked Sendable {
             if let old = row { guard let now = s.row(old.id) else { throw Trouble("that control is gone") }; row = now }
         }
         try check()
+        guard stillValid() else { throw Trouble("the form changed before I could finish") }
         let t = Date(), name = row?.name, was = Press(step, row, s)
         if let row, step.act != "mark" { emit(.touch(row.frame, amber: false)) }
         if ["click", "key", "menu"].contains(step.act) || prior.isEmpty { prior = Dictionary(s.rows.map { ($0.id, $0.looks) }, uniquingKeysWith: { a, _ in a }) }
@@ -1515,6 +1519,17 @@ public final class Pilot: @unchecked Sendable {
 
         let resumable = version != nil && already.isEmpty && !waits && !guest && fix == nil && after == nil
         var turn = -1, progress = PlanProgress(resuming: previous)
+        var live = previous.map(PlanProgress.LiveForm.init)
+        func matchesForm(read: Bool = false) -> Bool {
+            guard let live else { return true }
+            guard let s = screen, !read || (try? s.read()) != nil else { return false }
+            return desktop.current()?.key == s.key && live.unchanged(s)
+                && lock.withLock { version == pauseVersion && !self._halted }
+        }
+        func changedForm() -> Outcome {
+            brain.stop()
+            return halted ? finish(.stopped, "", aloud: false) : finish(.ask, "The form changed. Please tell me what to do here.")
+        }
         // Same allowance for a stalled plan. Only a new edit read back in
         // its intended field can renew it. Guests and watches get no renewals.
         while turn - progress.last < (eyes ? 30 : 6) {
@@ -1523,26 +1538,30 @@ public final class Pilot: @unchecked Sendable {
             if turn > 0 { emit(.thinking) }
             var trouble: String?, asked: String?, ending: Step?
             var edits: [PlanProgress.Edit] = []
+            guard matchesForm() else { return changedForm() }
             let (stream, over) = listen(brain, prompt, shot)
             defer { over() }
             for await piece in stream {
                 if case .failed(let e) = piece { if halted { throw Halt() }; brain.stop(); throw e }
                 guard case .step(let step) = piece, trouble == nil, asked == nil, ending == nil else { continue }     // nothing runs after a problem or an ending
-                if let previous {
-                    try check()
-                    guard lock.withLock({ pauseVersion == version }), let s = screen, desktop.current()?.key == s.key,
-                          !ran.isEmpty || ((try? s.read()) != nil && previous.stillApplies(s)) else {
-                        brain.stop()
-                        return finish(.ask, "The window changed. Please tell me what to do here.")
-                    }
-                }
+                guard matchesForm(read: true) else { return changedForm() }
                 do {
                     if guest, let no = Guests.barred(step) { throw Trouble(no) }
                     if waits, Self.actions.subtracting(["scroll", "mark"]).union(Self.reaching).union(["run", "play", "shortcut", "each"]).contains(step.act) || step.act == "pc" { throw Trouble("the user only wants to be told, so nothing may be pressed or written. Use watch, a timer, or ask") }
                     if Self.actions.contains(step.act) {
                         let edit = guest || waits ? nil : PlanProgress.Edit(step, on: screen)
-                        try await act(step)
-                        if let edit { edits.append(edit) }
+                        if let edit, live?.repeats(edit) == true {
+                            brain.stop()
+                            return finish(.ask, "I already checked that edit. What still needs doing?")
+                        }
+                        try await act(step, stillValid: { matchesForm() })
+                        if let edit {
+                            if live != nil {
+                                guard let s = screen, (try? s.read()) != nil,
+                                      live?.accept(edit, on: s) == true else { return changedForm() }
+                            }
+                            edits.append(edit)
+                        }
                     } else if step.act == "each" { try await each(step) }
                     else if Self.reaching.contains(step.act) { try await reach(step) }
                     else if Self.hosted.contains(step.act) {
