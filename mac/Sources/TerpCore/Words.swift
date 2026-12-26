@@ -151,7 +151,7 @@ public enum Words {
             }
             if cleanRest == "to", first.hasSuffix("want you") || first.hasSuffix("need you") { return trim + " to" }
             guard stump(rest) == nil, !isStop(rest), verdict(rest) == nil, restartsLeadIn.start(cleanRest) == nil else { return rest }
-            if first == "i want you" || first == "i need you", Rule(#"^(?:open|launch|go|scroll|play)\b"#).has(cleanRest) {
+            if first == "i want you" || first == "i need you", Rule(#"^(?:open|launch|go|scroll|play|set|start)\b"#).has(cleanRest) {
                 return trim + " to " + rest.flat
             }
             // "No, I" followed by a self-contained verb ("scroll down") is a fresh start, not "No, I scroll down".

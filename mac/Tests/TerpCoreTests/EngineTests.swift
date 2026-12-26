@@ -93,6 +93,15 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
         #expect(s.did == ["scroll down"])
     }
 
+    @Test func aPauseBeforeATimerStaysLocal() {
+        for (start, rest) in [("How about", "a timer for 11 minutes"), ("I want you", "set a timer for 11 minutes"), ("Can you?", "start a timer for 11 minutes")] {
+            let request = Words.whole(start, rest)
+            #expect(Reflexes.clock(Reflexes.plain(request))?.seconds == 660)
+        }
+        #expect(Reflexes.plain("How about delete the file") == "how about delete the file")
+        #expect(Reflexes.clock(Reflexes.plain("How about a timer for 10 minutes and send the file")) == nil)
+    }
+
     @Test func silenceDoesNotStartAJob() {
         let at = Date()
         for (start, rest, full) in [

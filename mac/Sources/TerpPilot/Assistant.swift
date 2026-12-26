@@ -112,7 +112,8 @@ import TerpCore
     @ObservationIgnored private var sheet = 0                    // "stop" ends what is still to be written, "done" does not
     @ObservationIgnored private var halting = false
     @ObservationIgnored private var instead = false              // the no came with something else to do
-    @ObservationIgnored private var askedAt = Date.distantPast
+    @ObservationIgnored private var askedAt = ContinuousClock.now
+    private var approvalExpired: Bool { askedAt.duration(to: .now) >= .seconds(180) }
     @ObservationIgnored private var wants = ""                   // the question without "For Claude: " in front, to compare a yes with
     @ObservationIgnored private var writer: Task<Void, Never>?
     @ObservationIgnored private var looking = false              // at what is waited for
@@ -479,7 +480,7 @@ import TerpCore
         if undoable, Date().timeIntervalSince(undoAt) > 9 { undoable = false }
         if let t = trial, let b = t.began, !t.shown, phase == .listening, Date().timeIntervalSince(b) > 0.3 { promote(t.goal, t.place, b) }
         if turn != nil, job == nil, !busy, !speaking { next() }
-        if phase == .holding, Date().timeIntervalSince(askedAt) > 180 { reply(false) }          // an old question is not answered by accident
+        if phase == .holding, approvalExpired { reply(false) }          // an old question is not answered by accident
         if !busy, !speaking, !locked, !talking, !late.isEmpty { let l = late.joined(separator: ". "); late = []; put(l); speak(l) }
         if !heard.isEmpty, open, !speaking, !ears.transcribing, heardAge == ears.age {
             let still = Date().timeIntervalSince(changedAt)
@@ -878,20 +879,22 @@ import TerpCore
             speak(spoken + (german ? " Soll ich das tun?" : " Should I?"), by: german ? .de : .en)
         }
         // Start the click-entry delay only once setup (including cold NSSound init) has finished and the prompt is ready to render.
-        askedAt = Date()
+        askedAt = .now
         return await withCheckedContinuation { answer = $0 }
     }
     /// The view or menu that started the click owns the answer, even if
     /// the next prompt has exactly the same words. Keep the entry delay too.
     func click(_ yes: Bool, asked: UUID) {
         guard phase == .holding, asked == questionID else { return }
-        if !yes || Date().timeIntervalSince(askedAt) > 0.6 { reply(yes) }
+        if !yes || askedAt.duration(to: .now) > .milliseconds(600) { reply(yes) }
     }
     func reply(_ yes: Bool) {
         guard let a = answer else { return }
+        // A delayed timer tick must not leave a stale prompt open to a click or a spoken yes.
+        let accepted = yes && !approvalExpired
         answerPress = nil; ears.answered(); heard = ""; tried = ""
-        answer = nil; question = ""; phase = .working; line = yes ? "On it" : "Leaving it"; sub = ""
-        voice.hush(); a.resume(returning: yes)
+        answer = nil; question = ""; phase = .working; line = accepted ? "On it" : "Leaving it"; sub = ""
+        voice.hush(); a.resume(returning: accepted)
     }
 
     // MARK: other programs
@@ -1080,6 +1083,7 @@ import TerpCore
     /// Listens without a microphone: `demoHear` brings the words instead. From there on everything is real.
     func demo() { prefs.ready = true; prefs.speaks = false; open = true; phase = .listening; ticker = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } } }
     func demoHear(_ t: String) { ears.levels.pretend(); hear(t) }
+    func agePromptForTest() { askedAt = askedAt.advanced(by: .seconds(-181)) }
     func pretendAsk(_ q: String, caption: String? = nil) async -> Bool { await ask(q, caption: caption) }
     func pretend(_ p: Phase, open o: Bool = true, _ l: String, sub s: String = "", yours y: Bool = false, took t: String = "", question q: String = "", history h: [Record]? = nil, routines r: [Routine]? = nil, notes n: [String]? = nil, privates v: [Shut]? = nil, alarms a: [Alarm]? = nil, undo: Bool = false, watches w: [Watch] = [], plans p2: [Planned]? = nil) {
         ticker?.invalidate(); open = o; if y { ears.levels.pretend() }; phase = p; line = l; sub = s; yours = y; took = t; question = q; since = Date(); undoable = undo; watches = w

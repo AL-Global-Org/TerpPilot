@@ -131,6 +131,24 @@ import TerpCore
             t.said("quiet time"); await wait(8) { t.alarms.count == 3 && !t.busy }; check("the routine ran both parts: \(t.alarms.count) timers", t.alarms.count == 3)
             t.said("Set"); await wait(4) { t.line == "Set what?" }; check("half a sentence  →  \(t.line)", t.line == "Set what?")
             await wait(0.3); t.said("a timer for 7 minutes"); await wait(8) { t.alarms.count == 4 && !t.busy }; check("and the rest of it: \(t.alarms.count) timers, “\(t.history.first?.goal ?? "")”", t.alarms.count == 4)
+            // Feed two recognition results through the assistant without opening a microphone.
+            // The first pause is longer than the old cutoff. No half request goes to the model.
+            t.pretend(.listening, open: true, "")
+            for (start, rest, whole) in [
+                ("I want you", "set a timer for 8 minutes", "I want you to set a timer for 8 minutes"),
+                ("Can you?", "set a timer for 9 minutes", "Can you set a timer for 9 minutes"),
+                ("How about", "a timer for 11 minutes", "How about a timer for 11 minutes"),
+            ] {
+                let n = t.history.count, alarms = t.alarms.count
+                t.said(start, spoken: true)
+                await wait(0.95)
+                check("waits after “\(start)”", !t.busy && t.line == start && t.sub == "Listening…" && t.history.count == n && t.alarms.count == alarms)
+                t.said(rest, spoken: true)
+                await wait(4) { t.history.count > n && !t.busy }
+                check("one local request for “\(whole)”", t.history.count == n + 1 && t.alarms.count == alarms + 1
+                      && t.history.first?.goal == whole && t.history.first?.usedModel == false)
+            }
+            t.pretend(.asleep, open: false, t.line)
             if CommandLine.arguments.contains("--ask") {           // uses the model of this Mac
                 let from = Date(); t.said("what is seven times eight?"); await wait(30) { !t.busy && t.line != "" && Date().timeIntervalSince(from) > 0.3 }
                 check("a question to the Mac's own model  →  \(t.line)  (\(Int(Date().timeIntervalSince(from) * 1000)) ms)", t.line.contains("56") || t.line.lowercased().contains("fifty-six"))
@@ -164,6 +182,20 @@ import TerpCore
                 end(); let got = await a; check("a question answered with \(name) gives \(got)", got == want)
             }
             t.stop(); await wait(0.3)
+            for route in ["click", "voice", "button"] {
+                async let old = t.pretendAsk("Send: “Hi”")
+                await wait(1) { t.phase == .holding }
+                t.agePromptForTest()
+                switch route {
+                case "click": t.click(true, asked: t.questionID)
+                case "voice": t.said("yes", spoken: true)
+                default: t.reply(true)
+                }
+                let answered = t.phase != .holding
+                if !answered { t.reply(false) }
+                let accepted = await old
+                check("an expired \(route) cannot approve between timer ticks", answered && !accepted && t.line == "Leaving it")
+            }
             // The card and its controls use German. Approval still belongs to
             // the original action, including after a wrong spoken answer.
             t.prefs.language = .de

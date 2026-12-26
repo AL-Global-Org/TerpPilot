@@ -43,6 +43,24 @@ import Testing
         goal + " " + (1...64).map { "Check item \($0)." }.joined(separator: " ") + " Do not submit or send the form."
     }
 
+    @Test(arguments: ["Please continue with the task", "Finish the checklist", "Carry on where you left off", "Pick up from where we left off"])
+    func aDirectRequestToFinishPicksUpOnlyTheSavedWork(_ words: String) async {
+        let s = form(), (p, b) = pilot(Desk(s), stalled + Array(edits.dropFirst(2)) + [done])
+        #expect(!p.continuesPlan(words))
+        let paused = await p.run(checklist, direct: true)
+        #expect(paused?.status == .unproven && s.did.count == 2)
+        for other in ["resume", "resume video", "go ahead", "yes", "continue to the next page", "finish the checklist and send it", "Don't finish the task"] {
+            #expect(!p.continuesPlan(other))
+        }
+        #expect(p.continuesPlan(words))
+        let probe = await p.run(words, quick: true, direct: true)
+        #expect(probe == nil && s.did.count == 2 && b.asked.count == 9)
+        let result = await p.run(words, direct: true)
+        #expect(result?.status == .done && s.did.count == 16)
+        #expect(b.asked.dropFirst(9).first?.contains(checklist) == true)
+        #expect(!p.continuesPlan(words))
+    }
+
     @Test func explicitContinuationKeepsTheEndAndInspectsCurrentWork() async {
         let s = form(), (p, b) = pilot(Desk(s), stalled + Array(edits.dropFirst(2)) + [done])
         let first = await p.run(checklist, direct: true)

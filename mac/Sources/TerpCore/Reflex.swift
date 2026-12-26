@@ -45,7 +45,7 @@ public enum Reflexes {
 
     // "How about …" can be a question. Only these complete, reversible
     // shortcuts get the same local route as the bare command.
-    private static let suggested = Rule(#"(?:how|what) about (scroll (?:up|down)|(?:go to|open) apple music)"#)
+    private static let suggested = Rule(#"(?:how|what) about (scroll (?:up|down)|(?:go to|open) apple music|(?:set |start )?a timer for [\w. ]+)"#)
 
     /// The command without the politeness around it, and without a false start.
     public static func plain(_ text: String) -> String {

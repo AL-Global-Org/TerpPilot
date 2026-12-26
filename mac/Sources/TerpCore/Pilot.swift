@@ -92,8 +92,10 @@ public final class Pilot: @unchecked Sendable {
     /// Only a complete, direct request may pick up a checked task. A partial
     /// recognition, another program or a routine can't spend this opportunity.
     private static let continuation = Rule(#"(?:please )?(?:keep going|go on|continue|(?:continue|resume) (?:the |my |that )?(?:task|checklist|plan))(?: please)?"#)
+    private static let pickUp = Rule(#"(?:please )?(?:(?:finish|continue with) (?:the|my|that) (?:task|checklist|plan)|(?:carry on|continue|pick up) (?:from )?where (?:you|we) left off)(?: please)?"#)
     public func continuesPlan(_ request: String) -> Bool {
         let command = Words.joined(request)
+        if Self.pickUp.full(command) != nil { return lock.withLock { paused != nil } }
         guard Self.continuation.full(command) != nil else { return false }
         // Keep ordinary "Continue" buttons and spoken answers working.
         return !["go on", "continue"].contains(command) || lock.withLock { paused != nil }
