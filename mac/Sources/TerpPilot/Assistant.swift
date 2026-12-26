@@ -85,7 +85,7 @@ import TerpCore
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var pressed = Date()
     @ObservationIgnored private var pushing = false
-    @ObservationIgnored private var answeringByKey = false
+    @ObservationIgnored private var answerPress: Ears.AnswerPress?
     var answerHint: String {
         guard open, !muted else { return "Use the buttons to answer" }
         if endAfter { return "Hold \(shortcut). \(tongue.choice)" }
@@ -250,9 +250,8 @@ import TerpCore
     private func keyDown() {
         pressed = Date(); pushing = !open && !opening; isDown = true
         if open, endAfter, phase == .holding {
-            guard !settling, !speaking, Date() >= deaf, ears.holdForAnswer() else { return }
-            answeringByKey = true
-            sub = "Listening for your answer…"
+            answerPress = ears.pressForAnswer(when: !settling && !speaking && Date() >= deaf)
+            if answerPress == .listening { sub = "Listening for your answer…" }
             return
         }
         if open || opening { end() } else { call() }
@@ -280,11 +279,15 @@ import TerpCore
     }
     private func keyUp() {
         isDown = false
-        let answering = answeringByKey
-        if answering {
-            answeringByKey = false
+        let answering = answerPress != nil
+        if let press = answerPress {
+            answerPress = nil
             guard open, phase == .holding else { return }
-            sub = answerHint
+            switch press.release(after: Date().timeIntervalSince(pressed)) {
+            case .hangUp: return end()
+            case .ignore: return
+            case .submit: sub = answerHint
+            }
         } else {
             guard pushing, Date().timeIntervalSince(pressed) > 0.4 else { return }      // held down: push to talk
         }
@@ -361,8 +364,9 @@ import TerpCore
         pilot.forgetOpenedApp()
         if open || opening { waker.before = ears.close() }
         if !keep, job != nil { sheet += 1 }                 // what should be written after this job is not any more: nobody knows where the cursor is then
-        answeringByKey = false
+        answerPress = nil
         round += 1; pen = false; penDone = false; marked = nil; open = false; opening = false; dictating = false; muted = false; ears.muted = false; endAfter = false; settling = false; heard = ""; aiming = nil
+        if phase == .holding { sub = answerHint }
         if !busy { phase = .asleep; put("") }
         pilot.stopRolling(); if !keep { pilot.dropChoice() }
     }
@@ -475,7 +479,8 @@ import TerpCore
         if !heard.isEmpty, open, !speaking, !ears.transcribing, heardAge == ears.age {
             let still = Date().timeIntervalSince(changedAt)
             // A no counts at once. After a yes there may still come a "wait".
-            if phase == .holding { let v = Slips.hangs(heard) ? nil : tongue.verdict(heard, to: wants); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }
+            if phase == .holding, isDown {}                 // a tap or the tail of the original press cannot answer
+            else if phase == .holding { let v = Slips.hangs(heard) ? nil : tongue.verdict(heard, to: wants); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }
             else if pen {}                                  // it is written when the key is let go
             else if trying {}                               // the short command decides first, or it would be done twice
             else if !dictating, !pilot.onGrid(heard), tongue.speechContinues(quietFor: ears.levels.quietFor, unchangedFor: still) {}
@@ -860,7 +865,7 @@ import TerpCore
     func click(_ yes: Bool, asked: Date? = nil) { if let asked, asked != askedAt { return }; if !yes || Date().timeIntervalSince(askedAt) > 0.6 { reply(yes) } }
     func reply(_ yes: Bool) {
         guard let a = answer else { return }
-        answeringByKey = false; ears.answered(); heard = ""; tried = ""
+        answerPress = nil; ears.answered(); heard = ""; tried = ""
         answer = nil; question = ""; phase = .working; line = yes ? "On it" : "Leaving it"; sub = ""
         voice.hush(); a.resume(returning: yes)
     }

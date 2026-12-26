@@ -264,6 +264,22 @@ public final class Ears: @unchecked Sendable {
     /// opening. The next explicit open is the only operation that resumes capture.
     public func finishCapture() { lock.withLock { accepting = false; answerKey = false } }
 
+    /// Until release, an answer press might still be a tap to end the call.
+    /// Track blocked presses too, so tapping while the prompt speaks still works.
+    public enum AnswerPress: Equatable {
+        case listening, blocked
+        public enum Release: Equatable { case hangUp, submit, ignore }
+
+        public func release(after duration: TimeInterval) -> Release {
+            if duration <= 0.4 { return .hangUp }
+            return self == .listening ? .submit : .ignore
+        }
+    }
+
+    public func pressForAnswer(when ready: Bool) -> AnswerPress {
+        ready && holdForAnswer() ? .listening : .blocked
+    }
+
     /// A second, deliberate key press can answer the current question only.
     /// This never reopens the ordinary command or server upload path.
     public func holdForAnswer() -> Bool {
