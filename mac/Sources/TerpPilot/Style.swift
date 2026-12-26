@@ -38,11 +38,19 @@ struct Mark: View {
     private var moves: Bool { mood == .on || mood == .working || speaking }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 40, paused: !moves || still)) { t in
+        TimelineView(.animation(minimumInterval: 1 / 24, paused: !moves || still)) { t in
             let time = t.date.timeIntervalSinceReferenceDate, bands = levels?.now ?? []
-            HStack(spacing: size * 0.095) {
-                ForEach(0..<5, id: \.self) { i in
-                    Capsule().fill(tone).frame(width: size * 0.115, height: max(size * 0.15, size * 0.86 * height(i, time, bands)))
+            Canvas { ctx, canvasSize in
+                let barW = size * 0.115
+                let gap = size * 0.095
+                let totalW = barW * 5 + gap * 4
+                let startX = (canvasSize.width - totalW) / 2
+                let midY = canvasSize.height / 2
+                let shading = GraphicsContext.Shading.color(tone)
+                for i in 0..<5 {
+                    let h = max(size * 0.15, size * 0.86 * height(i, time, bands))
+                    let rect = CGRect(x: startX + CGFloat(i) * (barW + gap), y: midY - h / 2, width: barW, height: h)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: barW / 2), with: shading)
                 }
             }
             .frame(width: size, height: size)

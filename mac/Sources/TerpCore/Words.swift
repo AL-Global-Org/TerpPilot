@@ -101,33 +101,83 @@ public enum Words {
     // MARK: when is a sentence over
 
     private static let half = Rule(#"(?:\.\.+|…)\W*$|\b(?:and|or|but|so|because|then|to|the|a|an|some|of|with|for|like|um|uh)\W*$"#, .caseInsensitive)
+    private static let closing = Rule(#"\b(?:close|quit|exit|shut down) .+"#, .caseInsensitive)
     private static let wish = Rule(#"^\W*i(?:'d like| want| need| would like)\b"#, .caseInsensitive)
     private static let telling = Rule(#"^\W*(?:(?:so|well|okay|ok|and|hey|um|also|but)\W+)*(?:i|i'm|i've|i'll|we|we're|we've|my|our|there's|there|it|it's|he|she|they|this|that|the|actually|basically)\b"#, .caseInsensitive)
 
     /// How many seconds of quiet mean that this is all. After half a sentence more is likely to come.
     public static func settles(_ text: String) -> Double {
         if half.has(text) || stump(text) != nil { return 1.8 }
+        if closing.has(text) { return 1.4 }
         if text.contains("?") || wish.has(text) { return 0.7 }
         return telling.has(text) ? 1.4 : 0.75
     }
 
     private static let begun = Rule(#"(?:(?:hey|ok|okay|please|terp|and|then|now|so|can you|could you|i want you to|i want to|let's) )*(open(?: up)?|launch|go(?: (?:back )?to)?|click(?: on)?|press|tap(?: on)?|hit|select|choose|pick|switch(?: (?:over )?to)?|type(?: in)?|write|search(?: for)?|look for|find|show me|tell me|turn(?: (?:on|off|up|down))?|set|put|add|delete|remove|move|drag|scroll to|bring up|close the|open the|go to the|click the|click on the|press the)(?: (?:the|a|an|my))?"#)
+    /// Only how a request begins: "can you", "I want you", "no, I", "how about". Whoever stops there is looking for the word, and has asked for nothing yet.
+    private static let leadIn = Rule(
+        #"^\W*(?:(?:um+|uh+|okay|ok|so|and|then|well|hey|hi|please|now|also|but|actually|yeah|yes|no|or|terp ?pilot|terp)\W+)*(?:(?:can|could|would|will|should|do|did|are|have) you|(?:can|could|should) (?:we|i)|you (?:can|could|should)|i(?: would|['’]d)?(?: (?:really |just )?(?:want|need|like|think|was))?(?: you)?|maybe(?: (?:you|we|i))?(?: (?:can|could|should))?|if (?:you|we|i)(?: (?:can|could|would))?|(?:how|what) about|what if|let['’]?s|let me|(?:is|are) there)(?: (?:please|just|maybe|also|really|to|go ahead and))*\W*$"#,
+        .caseInsensitive
+    )
     private static let tiny: Set<String> = ["hi", "no", "ok", "up", "go", "on", "in", "so", "do", "yo", "ya", "me", "we", "it", "ai", "tv", "pc", "hm", "x"]
     private static let hums = Rule(#"(?:(?:u+h*m+|u+h+|h+m+|e+r+m*|a+h+)(?: |$))+"#)
-    /// Only the start of a request: "Open", "Click on". Gives what to ask back. A scrap of a word, such as "Sc", is one too.
+    /// Only the start of a request: "Open", "Click on", "Can you", "I want you to". Gives what to ask back. A scrap of a word, such as "Sc", is one too.
     public static func stump(_ text: String) -> String? {
         let w = clean(text), t = w.joined(separator: " ")
         if let m = begun.full(t), let v = m[1] { return v.capital + " what?" }
+        if leadIn.full(text) != nil { return "Go on?" }
         if half.has(text), w.count < 3, w.allSatisfy({ ["and", "or", "but", "so", "because", "then", "to", "the", "a", "an", "some", "of", "with", "for", "like", "um", "uh"].contains($0) }) { return "Say that again?" }
         if hums.full(t) != nil { return "Say that again?" }
         if w.count == 1, t.count < 3, !tiny.contains(t), Int(t) == nil, t.allSatisfy({ $0.isASCII }) { return "I only caught “\(text.flat)”. Say it again?" }
         return nil
     }
     private static let anew = Rule(#"^(?:(?:please|terp|no|okay|ok|hey|can you|could you) )*(?:open|launch|go|click|press|tap|hit|select|choose|pick|switch|type|write|search|look|find|show|tell|turn|set|put|add|delete|remove|move|drag|scroll|bring|close|quit|play|pause|stop|cancel|never ?mind|forget|what|who|where|when|why|how|yes|no|mute|read|undo|remind|remember)\b"#)
-    /// "Open", a pause, "the browser": one request. What begins anew stands by itself.
+    private static let restartsLeadIn = Rule(#"^(?:(?:please|terp ?pilot|terp|okay|ok|hey|actually|wait) )*(?:stop|cancel|never ?mind|forget|no|yes|(?:can|could|would|will|should) (?:you|we|i)|i(?:'d| would)? (?:want|need|like)|(?:how|what) about|what if|let's|let me)\b"#)
+    /// "Open", a pause, "the browser": one request. "I want you to", a pause, "open Excel": one request too. What begins anew stands by itself.
     public static func whole(_ begun: String, _ rest: String) -> String {
+        let trim = begun.trimmingCharacters(in: CharacterSet(charactersIn: " .,…!?"))
+        if leadIn.full(begun) != nil {
+            let cleanRest = joined(rest)
+            // A recognizer can repeat some or all of the last segment when restarted.
+            let first = joined(begun)
+            if cleanRest == first || cleanRest.hasPrefix(first + " ") { return rest }
+            if first.hasSuffix(" to"), cleanRest.hasPrefix("to ") {
+                return String(trim.dropLast(2)) + rest.flat
+            }
+            guard stump(rest) == nil, !isStop(rest), verdict(rest) == nil, restartsLeadIn.start(cleanRest) == nil else { return rest }
+            // "No, I" followed by a self-contained verb ("scroll down") is a fresh start, not "No, I scroll down".
+            if Rule(#"^\W*no\b"#, .caseInsensitive).start(begun) != nil && anew.start(cleanRest) != nil { return rest }
+            return trim + " " + rest.flat
+        }
         guard Self.begun.full(joined(begun)) != nil, anew.start(joined(rest)) == nil, stump(rest) == nil else { return rest }
-        return begun.trimmingCharacters(in: CharacterSet(charactersIn: " .,…!")) + " " + rest.flat
+        return trim + " " + rest.flat
+    }
+
+    /// A partial command belongs to one conversation. While it is held an early
+    /// reflex must not consume the second half before it can be joined.
+    public struct Beginning {
+        private var piece: (text: String, at: Date)?
+
+        public init() {}
+        public mutating func clear() { piece = nil }
+        public func waiting(at now: Date = Date()) -> Bool {
+            guard let piece else { return false }
+            return (0..<12).contains(now.timeIntervalSince(piece.at))
+        }
+
+        /// A nil result leaves the mic listening. Speaking a question here
+        /// would mask the continuation and discard audio while the voice talks.
+        public mutating func take(_ text: String, listening: Bool, at now: Date = Date()) -> String? {
+            let start = waiting(at: now) ? piece?.text : nil
+            clear()
+            if Words.isStop(text) || Words.isGoodbye(text) { return text }
+            if Words.leadIn.full(text) == nil, Words.verdict(text) != nil, Words.onlyAnswer(text) { return text }
+            let all = start.map { Words.whole($0, text) } ?? text
+            guard Words.stump(all) != nil else { return all }
+            piece = (all, now)
+            if listening, Words.leadIn.full(all) != nil || Words.begun.full(Words.joined(all)) != nil { return nil }
+            return all
+        }
     }
 
     // MARK: does it ask for an answer
