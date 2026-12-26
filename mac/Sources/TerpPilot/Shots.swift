@@ -164,6 +164,21 @@ import TerpCore
                 end(); let got = await a; check("a question answered with \(name) gives \(got)", got == want)
             }
             t.stop(); await wait(0.3)
+            // The card and its controls use German. Approval still belongs to
+            // the original action, including after a wrong spoken answer.
+            t.prefs.language = .de
+            let message = "Zeile 1\n$1 “Ada”"
+            let translated = "Senden in Mail: “\(message)”"
+            async let german = t.pretendAsk("Send “\(message)” in Mail", caption: translated)
+            await wait(1) { t.phase == .holding }
+            check("German approval keeps the complete message", t.question == translated && t.line == "Soll ich das tun?")
+            t.said("Ja, lösch es")
+            check("a spoken delete cannot approve a send", t.phase == .holding)
+            if t.phase == .holding { t.said("Nein") }
+            if t.phase == .holding { t.reply(true) }
+            let sent = await german
+            check("German no declines the original send", !sent)
+            t.prefs.language = .en
             t.typing = true; await wait(0.4); check("typing makes the bar take the keyboard", bar.isKeyWindow); shot("try-typing", bar); t.typing = false; await wait(0.3); check("and gives it back", !bar.isKeyWindow)
             t.start(); check("the shortcut is ours", !t.shortcutTaken)
             let old = Set(NSApp.windows.map(\.windowNumber))

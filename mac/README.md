@@ -232,7 +232,7 @@ One thing to know: a model of your own, in your own network and without a key, g
 
 **Known limits**
 
-- Questions, settings and most phrases are in English. Everyday commands also work in German, Spanish, French, Portuguese and Italian.
+- Everyday commands work in English, German, Spanish, French, Portuguese and Italian. With German selected, the main listening controls and common approval prompts use German too. Text from a window, including button labels, stays in its original language. Most settings and some responses are still in English.
 - Apps that draw everything themselves, such as many games, need pictures switched on and a brain that can see them.
 - The app is not notarized, so macOS blocks a downloaded copy until you click [Open Anyway](#install).
 - Timers, alarms and plans work only while the Mac is awake and Terp is open.

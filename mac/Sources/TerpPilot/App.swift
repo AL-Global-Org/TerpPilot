@@ -120,9 +120,10 @@ struct TerpPilotApp: App {
             var lines = [""]
             for w in terp.question.flat.split(separator: " ") { if lines.last!.count + w.count > 58 { lines.append("") }; lines[lines.count - 1] += (lines.last!.isEmpty ? "" : " ") + w }
             lines.prefix(12).forEach { m.addItem(withTitle: $0.cut(90), action: nil, keyEquivalent: "") }
-            answer("No, Leave It", #selector(no(_:)))
+            let german = terp.prefs.language == .de
+            answer(german ? "Nein, lassen" : "No, Leave It", #selector(no(_:)))
             // Nobody should agree to something that is not shown.
-            if lines.count > 12 || lines.contains(where: { $0.count > 90 }) { add("Read All of It and Answer…", #selector(home)) } else { answer("Yes, Do It", #selector(yes(_:))) }
+            if lines.count > 12 || lines.contains(where: { $0.count > 90 }) { add(german ? "Alles lesen und antworten …" : "Read All of It and Answer…", #selector(home)) } else { answer(german ? "Ja, ausführen" : "Yes, Do It", #selector(yes(_:))) }
             m.addItem(.separator())
         }
         if terp.busy || terp.speaking { add("Stop What Terp Is Doing", #selector(stop)) }

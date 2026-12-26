@@ -239,7 +239,7 @@ public final class Pilot: @unchecked Sendable {
             do {
                 if k.act == "private", k.bool("off") {
                     guard services?.isPrivate(k.string("name") ?? "", screen) == true else { return finish(.fail, "That is not on the list of what is private.") }
-                    if let q = Gate.grave(k) { try await ask(q, at: nil) }
+                    if let q = Gate.grave(k) { try await ask(q, at: nil, source: .generated) }
                 }
                 try await serve(k)
                 if k.act == "private" { if !k.bool("list") { seal("What is private") }; return finish(k.bool("list") ? .answer : .done, told.joined(separator: " ")) }
@@ -836,12 +836,12 @@ public final class Pilot: @unchecked Sendable {
     private static let person = Rule(#"^\W*(?:to|cc|bcc|from|recipients?|an|à)\s*:|\S@\S+\.\w"#, .caseInsensitive)
     private static let buying = Rule(#"\b(?:pay|buy|purchase|order|checkout|check out|subscribe|donate|transfer|send|bid|book)\b"#, .caseInsensitive), money = Rule(#"[$€£¥₪₹]\s?\d|\d\s?(?:[$€£¥₪₹]|(?:usd|eur|gbp)\b)"#, .caseInsensitive)
 
-    private func ask(_ what: String, at frame: CGRect?) async throws {
+    private func ask(_ what: String, at frame: CGRect?, source: GermanText.Source = .literal) async throws {
         try check()
         let t = Date(), question = Slips.again(what, fix?.granted ?? [])
         if let frame { emit(.touch(frame, amber: true)) }
         emit(.hold(question)); held = true
-        let yes = await approve(question)
+        let yes = await GermanText.ask(what, source: source, original: question, language: tongue, approve: approve)
         emit(.released)
         waited += Date().timeIntervalSince(t)
         try check()
@@ -882,7 +882,16 @@ public final class Pilot: @unchecked Sendable {
             if let old = row { guard let now = s.row(old.id), now.kind == old.kind else { throw Trouble("that control is gone") }; row = now }
             let seen = try signature(step, s), what = risk() ?? step.told(row?.name)
             guard try signature(step, s) == seen else { throw Trouble("the window is changing right now, so there was nothing certain to ask about") }
-            try await ask(what, at: row?.frame); approved = what
+            // A button or menu item can itself be named "Shut down this Mac".
+            // Translate only a format we created, never a page's own label.
+            let source: GermanText.Source
+            if step.act == "click" && s.partial { source = .partial }
+            else if ["type", "replace"].contains(step.act) && !Gate.isOwn(s.bundle) { source = .generated }
+            else if step.act == "key", !Gate.isOwn(s.bundle),
+                    let keys = step.string("keys"),
+                    what == "Quit \(s.app) (\(keys))" || (what.hasPrefix("Send “") && s.focused()?.kind.holdsText == true) { source = .generated }
+            else { source = .literal }
+            try await ask(what, at: row?.frame, source: source); approved = what
             try s.readAll()
             guard try signature(step, s) == seen else { throw Trouble("the window changed while waiting for the yes, so the yes was dropped") }
             if let old = row { guard let now = s.row(old.id) else { throw Trouble("that control is gone") }; row = now }
@@ -1159,7 +1168,7 @@ public final class Pilot: @unchecked Sendable {
         guard var s = screen else { throw Trouble("there is no window in front; open the game first") }
         guard !Gate.isShell(s, nil) else { return finish(.fail, "\(s.app) is no game, so I don't play in it.") }
         if let q = Gate.start(spoken, s) {
-            do { try await ask(q, at: nil) } catch is Declined { return finish(.declined, "Okay, I don't play.") }
+            do { try await ask(q, at: nil, source: .generated) } catch is Declined { return finish(.declined, "Okay, I don't play.") }
             guard desktop.current()?.key == s.key else { return finish(.fail, "Another window is in front now, so the yes was dropped.") }
         }
         guard var now = await picture(s) else { return finish(.fail, "To play I have to see the game. Switch on “Pictures of windows” in Settings and allow it there.") }
@@ -1497,7 +1506,7 @@ public final class Pilot: @unchecked Sendable {
                         let step = try services?.ready(step, screen, heard: false) ?? step
                         let grave = Gate.grave(step)
                         let own = Knacks.question(step, spoken: words), n = kept
-                        if let q = grave ?? Gate.planted(step, spoken: words) ?? own { try await ask(q, at: nil) }
+                        if let q = grave ?? Gate.planted(step, spoken: words) ?? own { try await ask(q, at: nil, source: grave == nil ? .literal : .generated) }
                         // Also when it broke off: a part of it is done then, and "undo" must not reach behind it.
                         do { try await serve(step) } catch { if let q = grave ?? own, !(error is Trouble), !(error is Pass) { seal(q.cut(80)) }; throw error }
                         if let grave { seal(grave) } else if let own, kept == n { seal(own.cut(80)) }
@@ -1627,8 +1636,8 @@ public final class Pilot: @unchecked Sendable {
             let url = e.string("url") ?? ""
             guard let good = Gate.address(url) else { throw Trouble("that is not a web address I can open") }
             let new = Gate.carries(good.absoluteString, spoken: spoken, seen: screen, known: known)
-            if !new.isEmpty { try await ask("Open \(good.host ?? "a page") with “\(Gate.whole(new.joined(separator: " "), 300))” in the address", at: nil) }
-            else if Gate.does(good.absoluteString) { try await ask("Open \(Gate.whole(good.absoluteString, 300))", at: nil) }
+            if !new.isEmpty { try await ask("Open \(good.host ?? "a page") with “\(Gate.whole(new.joined(separator: " "), 300))” in the address", at: nil, source: .generated) }
+            else if Gate.does(good.absoluteString) { try await ask("Open \(Gate.whole(good.absoluteString, 300))", at: nil, source: .generated) }
             screen = try desktop.go(good.absoluteString, from: screen)
             if Gate.does(good.absoluteString) || !new.isEmpty { seal("Opening \(good.host ?? "that page")") }
         case "open": screen = try desktop.open(e.string("app") ?? "")
