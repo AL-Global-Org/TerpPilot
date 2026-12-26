@@ -19,7 +19,12 @@ import TerpCore
     private(set) var speaking = false
     private(set) var muted = false
     private(set) var quiet = false
-    private(set) var dictating = false
+    private(set) var dictating = false {
+        didSet {
+            if dictating { ears.trackDictation { [desktop] in desktop.current()?.key } }
+            else { ears.trackDictation(nil) }
+        }
+    }
     private(set) var failed = false
     typealias Next = Turn
     private(set) var waiting: [Next] = []
@@ -80,6 +85,12 @@ import TerpCore
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var pressed = Date()
     @ObservationIgnored private var pushing = false
+    @ObservationIgnored private var answeringByKey = false
+    var answerHint: String {
+        guard open, !muted else { return "Use the buttons to answer" }
+        if endAfter { return "Hold \(shortcut). \(tongue.choice)" }
+        return tongue.choice
+    }
     @ObservationIgnored private var escaped = Date.distantPast
     @ObservationIgnored private var isDown = false               // the key, at this moment
     @ObservationIgnored private var opening = false
@@ -134,6 +145,7 @@ import TerpCore
         pilot.approve = { [weak self] what in await self?.ask(what) ?? false }
         pilot.room = { [weak self] w in await MainActor.run { self.map { $0.watches.count < 12 || $0.watches.contains { $0.same(as: w) } } ?? false } }
         ears.heard = { [weak self] t, age in Task { @MainActor in if age == self?.ears.age { self?.hear(t, age: age) } } }
+        ears.serverHeard = { [weak self] phrase, age in self?.receive(phrase, age: age) }
         ears.broke = { [weak self] why in Task { @MainActor in self?.hangUp(); self?.tell(why, bad: true) } }
         ears.onServerNotice = { [weak self] note, age in
             Task { @MainActor in
@@ -237,13 +249,45 @@ import TerpCore
 
     private func keyDown() {
         pressed = Date(); pushing = !open && !opening; isDown = true
+        if open, endAfter, phase == .holding {
+            guard !settling, !speaking, Date() >= deaf, ears.holdForAnswer() else { return }
+            answeringByKey = true
+            sub = "Listening for your answer…"
+            return
+        }
         if open || opening { end() } else { call() }
     }
     /// By the user. What was dictated up to here still counts.
-    func end() { if pen { return penUp() }; if dictating, !busy, !heard.isEmpty { commit() }; hangUp() }          // never a yes that was only half said
+    func end() {
+        if pen { return penUp() }
+        // Only an explicit end of dictation drains text. Stop, mute, screen
+        // lock and cancelling an approval must still discard pending audio.
+        ears.finishCapture()
+        guard dictating, !busy, !settling else { hangUp(); return }
+        if !ears.transcribing {
+            if !heard.isEmpty, heardAge == ears.age { commit() }
+            hangUp()
+            return
+        }
+        settling = true
+        let mine = round
+        Task {
+            await ears.flush()
+            guard mine == round else { return }
+            if dictating, !busy, !heard.isEmpty, heardAge == ears.age { commit() }
+            hangUp()
+        }
+    }
     private func keyUp() {
         isDown = false
-        guard pushing, Date().timeIntervalSince(pressed) > 0.4 else { return }      // held down: push to talk
+        if answeringByKey {
+            answeringByKey = false
+            guard open, phase == .holding else { return }
+            sub = answerHint
+        } else {
+            guard pushing, Date().timeIntervalSince(pressed) > 0.4 else { return }      // held down: push to talk
+        }
+        ears.finishCapture()
         endAfter = true; settling = true
         let mine = round
         Task {
@@ -308,6 +352,7 @@ import TerpCore
         pilot.forgetOpenedApp()
         if open || opening { waker.before = ears.close() }
         if !keep, job != nil { sheet += 1 }                 // what should be written after this job is not any more: nobody knows where the cursor is then
+        answeringByKey = false
         round += 1; pen = false; penDone = false; marked = nil; open = false; opening = false; dictating = false; muted = false; ears.muted = false; endAfter = false; settling = false; heard = ""; aiming = nil
         if !busy { phase = .asleep; put("") }
         pilot.stopRolling(); if !keep { pilot.dropChoice() }
@@ -344,6 +389,34 @@ import TerpCore
 
     // MARK: hearing
 
+    private func receive(_ phrase: Ears.ServerPhrase, age: Int) {
+        guard open, !muted, age == ears.age else { return }
+        if !tongue.isOpen(phrase.latest), tongue.isStop(phrase.latest) { stop(); return }
+        if pen || phase == .holding { hear(phrase.text, age: age); return }
+        if dictating || phrase.window != nil {
+            // Final utterances are separate dictation units. In particular,
+            // “done” never becomes the last word of the preceding sentence.
+            ears.cut(ears.place, tell: false)
+            heard = ""; tried = ""; aiming = nil
+            guard dictating, !speaking, Date() >= deaf else { return }
+            lastWord = Date()
+            if Words.endsDictation(tongue.command(phrase.latest)) {
+                dictating = false
+                return tell("Dictation is off", aloud: false)
+            }
+            guard let target = phrase.window else {
+                return tell("I couldn't check the dictation window. Please repeat that.", bad: true, aloud: false)
+            }
+            let words = Words.mend(phrase.latest)
+            guard !Words.clean(words).isEmpty else { return }
+            aiming = target
+            write(words)
+            return
+        }
+        hear(phrase.text, age: age)
+    }
+
+
     @ObservationIgnored private var overheard = ""
     private func hear(_ text: String, age: Int? = nil) {
         guard open, !muted else { return }
@@ -357,7 +430,7 @@ import TerpCore
         let current = age ?? ears.age
         guard text != heard || current != heardAge else { return }
         heardAge = current
-        if dictating, heard.isEmpty { aiming = job == nil || unasked ? Task.detached { [desktop] in desktop.current()?.key } : nil }
+        if dictating, !pen, heard.isEmpty { aiming = job == nil || unasked ? Task.detached { [desktop] in desktop.current()?.key } : nil }
         if heard.isEmpty { readAhead() }
         heard = text; changedAt = Date(); lastWord = Date()
         if phase == .listening { line = text; sub = ""; yours = true; took = ""; shownAt = Date() }
@@ -449,7 +522,7 @@ import TerpCore
             beginning.clear()
             let yes = tongue.verdict(t, to: wants), own = job != nil && guest == nil          // a question for another program is not about what the user asked for
             if yes != true, own, let m = Slips.merged(t, into: doing) { asked = m.goal; fixing = m; instead = true; waiting = [Next(goal: m.goal)] + waiting.filter(\.alone); return reply(false) }          // "make that four": a no, and what is meant
-            guard let yes else { return put(line, tongue == .en ? "Please say yes or no" : tongue.choice) }
+            guard let yes else { return put(line, answerHint) }
             if !yes, !tongue.onlyAnswer(t), !tongue.isStop(t) { instead = true; asked = t; waiting = [Next(goal: t)] + waiting.filter(\.alone) }        // "no, send it to Ada instead"
             return reply(yes)
         }
@@ -518,12 +591,13 @@ import TerpCore
     /// `held`: with the key for dictation, which has a book of its own.
     private func write(_ t: String, held: Bool = false) {
         let desktop = desktop, tongue = tongue, before = writer, work = job, mine = sheet, book = held ? 0 : self.book
-        let aim = job == nil || unasked ? aiming ?? Task.detached { desktop.current()?.key } : nil; aiming = nil          // where it was said. It is not written anywhere else
+        let aim = aiming ?? (job == nil || unasked ? Task.detached { desktop.current()?.key } : nil); aiming = nil          // where it was said. It is not written anywhere else
         if job == nil { pilot.arm() }                       // from here on, "stop" is for this
         writer = Task.detached {
             await before?.value; await work?.value          // in the order they were said, and never into the middle of a job
+            let target = await aim?.value
             guard await MainActor.run(body: { self.sheet == mine && !self.spoiled.contains(book) }), let s = desktop.current() else { return }
-            if let aim, await aim.value != s.key { return await MainActor.run { self.tell("You went to another window, so I did not write “\(t.cut(40))”", bad: true, aloud: false) } }
+            if aim != nil, target != s.key { return await MainActor.run { self.tell("You went to another window, so I did not write “\(t.cut(40))”", bad: true, aloud: false) } }
             // In a terminal, typed words can run. Dictation stays out of there.
             let step = Step(["do": "type", "text": t])
             if Pilot.needsYes(step, s) { return await MainActor.run { self.tell("I don't dictate there. Click into a text box first.", aloud: self.wrong(book)) } }
@@ -560,6 +634,7 @@ import TerpCore
         guard prefs.ready else { return show("home") }
         voice.hush(); pen = true; penAt = Date()
         let desktop = desktop
+        aiming = Task.detached { desktop.current()?.key }
         marked = Task.detached { () -> (key: Int, text: String)? in
             guard let s = desktop.current(), !Pilot.needsYes(Step(["do": "type", "text": ""]), s), let t = s.selection else { return nil }
             return (s.key, t)
@@ -568,15 +643,17 @@ import TerpCore
     }
     private func penUp() {
         guard pen, !penDone else { return }
-        penDone = true
+        penDone = true; ears.finishCapture()
         if Date().timeIntervalSince(penAt) < 0.3 { hangUp(); return put("Hold \(penName), speak, then let go") }
         let mine = round
         Task {
             while self.opening && mine == self.round { try? await Task.sleep(for: .milliseconds(50)) }
+            guard mine == self.round, self.open else { return }
+            await self.ears.flush()
             try? await Task.sleep(for: .milliseconds(380)); guard mine == self.round, self.open else { return }          // the last word may still be on its way
             for _ in 0..<20 where Date().timeIntervalSince(self.changedAt) < 0.25 { try? await Task.sleep(for: .milliseconds(40)) }
             guard mine == self.round, self.open else { return }
-            let t = Words.mend(self.heard), was = self.marked, again = self.canUndo, aim = self.aiming
+            let t = self.heardAge == self.ears.age ? Words.mend(self.heard) : "", was = self.marked, again = self.canUndo, aim = self.aiming
             self.hangUp()
             guard !Words.clean(t).isEmpty else { return self.put("I heard nothing") }
             if again, Dictation.isUndo(t) { return self.begin("undo that", quick: false) }
@@ -759,7 +836,7 @@ import TerpCore
         let what = guest.map { "For \($0): \(step)" } ?? step
         askedAt = Date(); wants = step
         AccessibilityNotification.Announcement("TerpPilot asks: \(what.count > 300 ? what.cut(300) + " There is more on the screen." : what)").post()
-        phase = .holding; question = what; line = "Should I do this?"; sub = open && !muted ? tongue.choice : ""; yours = false
+        phase = .holding; question = what; line = "Should I do this?"; sub = answerHint; yours = false
         heard = ""; ears.cut(question: true)            // a yes from before the question does not count
         NSSound(named: "Pop")?.play()
         if open && !quiet && prefs.speaks && !NSWorkspace.shared.isVoiceOverEnabled { speak(what.count > 240 ? what.flat.cut(200) + " There is more on the screen. Should I?" : what.flat + ". Should I?") }
@@ -770,7 +847,7 @@ import TerpCore
     func click(_ yes: Bool, asked: Date? = nil) { if let asked, asked != askedAt { return }; if !yes || Date().timeIntervalSince(askedAt) > 0.6 { reply(yes) } }
     func reply(_ yes: Bool) {
         guard let a = answer else { return }
-        ears.answered(); heard = ""; tried = ""
+        answeringByKey = false; ears.answered(); heard = ""; tried = ""
         answer = nil; question = ""; phase = .working; line = yes ? "On it" : "Leaving it"; sub = ""
         voice.hush(); a.resume(returning: yes)
     }
