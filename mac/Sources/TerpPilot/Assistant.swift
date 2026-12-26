@@ -72,7 +72,7 @@ import TerpCore
     @ObservationIgnored private let penKey = Shortcut(2)
     @ObservationIgnored private let helpers: Helpers
     @ObservationIgnored private var brains = Brains()
-    @ObservationIgnored private var talk: [String] = [] { didSet { if talk.isEmpty { past = nil } } }
+    @ObservationIgnored private var talk: [String] = [] { didSet { if talk.isEmpty { past = nil; pilot.forgetPlan() } } }
     @ObservationIgnored private var asked = ""                   // the last request the user gave. Only that one is corrected by "no, make that four"
     @ObservationIgnored private var doing = ""                   // what the job now is about
     @ObservationIgnored private var fixing: Slips.Merged?        // what the job is stopped for
@@ -188,7 +188,7 @@ import TerpCore
         // Nobody is there to talk to: the microphone closes, and nothing waits for a yes.
         let away: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.waker.close(); if self.job != nil || self.speaking || self.dictating || self.phase == .holding { self.stop() }; self.hangUp() } }
         // The numbers belong to the window they were made for.
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let p = self?.pilot { Task.detached { p.lookAgain() } } } }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let p = self?.pilot { p.forgetPlan(); Task.detached { p.lookAgain() } } } }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.permits.look(); self?.listenForEscape() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] n in MainActor.assumeIsolated { self?.dozing = true }; away(n) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.dozing = false } }
@@ -509,6 +509,7 @@ import TerpCore
     /// A finished short command does not have to wait for the pause after it.
     private func early(_ t: String) {
         guard job == nil, !beginning.waiting(), pilot.onGrid(t) || tongue.stump(t) == nil else { return }
+        if pilot.continuesPlan(t) { return }       // "keep going … down" may still become a scroll
         if services.routine(for: t) != nil || Words.mode(tongue.command(t)) != nil || Words.voiceSpeed(tongue.command(t), current: prefs.voiceSpeed) != nil { return commit() }
         if helpers.asked(t) != nil { return }                       // no short command. The pause decides when it is all said
         begin(Slips.settled(t), quick: true)
@@ -577,7 +578,7 @@ import TerpCore
         }
         asked = t
         if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: t)); sub = "Next: \(t.cut(44))"; return }
-        if let r = services.routine(for: t) { asked = ""; return run(r) }
+        if !pilot.continuesPlan(t), let r = services.routine(for: t) { asked = ""; return run(r) }
         begin(t, quick: false)
     }
 
@@ -696,7 +697,11 @@ import TerpCore
     /// `marked`: the goal says how to change this selected text.
     private func begin(_ goal: String, quick: Bool, of: Int? = nil, after: Watch? = nil, fix: Slips.Fix? = nil, more: Bool = false, marked: String? = nil, alone: Bool = false) {
         unasked = alone
-        if marked == nil, let o = helpers.asked(goal) { chain = of; return help(o, goal) }
+        let direct = !alone && of == nil && after == nil && fix == nil && marked == nil
+        if marked == nil, !(direct && pilot.continuesPlan(goal)), let o = helpers.asked(goal) {
+            pilot.forgetPlan()
+            chain = of; return help(o, goal)
+        }
         rewrote = marked == nil && !quick ? .distantPast : marked == nil ? rewrote : Date()
         let more = more || of != nil && of == chain; chain = of; doing = goal; mending = fix
         voice.hush(); pilot.arm(); halting = false; trying = quick; streamed = ""
@@ -708,7 +713,7 @@ import TerpCore
             await pen?.value                                // what was dictated before is written first
             let o = await Task.detached { [pilot] () async -> Pilot.Outcome? in
                 if let after { return await pilot.follow(after, talk: past, armed: true) }
-                return await pilot.run(goal, talk: past, quick: quick, armed: true, more: more, fix: fix, marked: marked)
+                return await pilot.run(goal, talk: past, quick: quick, armed: true, more: more, fix: fix, marked: marked, direct: direct)
             }.value
             brains.done()
             await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }          // everything it told on the way has arrived by now
@@ -807,7 +812,8 @@ import TerpCore
     private func next() {
         guard !waiting.isEmpty, job == nil, !speaking, !pen else { return }          // a question of a job must not hear what is dictated with the key
         guard let i = turn else { return finishPush() }
-        if waiting[i].of == nil, let r = services.routine(for: waiting[i].goal) { let due = waiting[i].alone; waiting.replaceSubrange(i...i, with: steps(of: r, due: due)); return next() }
+        let resume = !waiting[i].alone && waiting[i].after == nil && waiting[i].fix == nil && pilot.continuesPlan(waiting[i].goal)
+        if !resume, waiting[i].of == nil, let r = services.routine(for: waiting[i].goal) { let due = waiting[i].alone; waiting.replaceSubrange(i...i, with: steps(of: r, due: due)); return next() }
         let n = waiting.remove(at: i)
         begin(n.goal, quick: false, of: n.of, after: n.after, fix: n.fix, more: n.fix?.isOne == true, alone: n.alone)
     }

@@ -57,6 +57,58 @@ struct PlanProgress {
         }
     }
 
+    /// An explicit continuation can carry the original request and checked edits
+    /// into a fresh plan. No tool replies, actions, approvals or form text survive.
+    struct Pause {
+        let goal: String
+        let checked: Int
+        let expires: Date
+        fileprivate let form: Form
+        fileprivate let marks: [Mark]
+
+        func stillApplies(_ screen: Screen?, now: Date = Date()) -> Bool {
+            guard now < expires, let screen else { return false }
+            return Form(screen) == form
+        }
+    }
+
+    /// Only the live, editable parts of the window matter. Ignore a moving clock.
+    /// The fingerprint is local to this process and is never an approval.
+    fileprivate struct Form: Equatable {
+        let key: Int, bundle: String, page: Int, title: Int, fields: Int
+        init?(_ s: Screen) {
+            guard !s.isClosed, !s.partial, s.dialog == nil else { return nil }
+            key = s.key; bundle = s.bundle; page = s.url.hashValue; title = s.title.hashValue
+            var hash = Hasher()
+            hash.combine(s.focused()?.id)
+            hash.combine(s.selection)
+            for r in s.rows where r.kind.holdsText || r.kind == .checkbox {
+                hash.combine(r.id); hash.combine(r.kind.rawValue); hash.combine(r.label)
+                hash.combine(r.hint); hash.combine(r.enabled); hash.combine(r.selected)
+                hash.combine(r.value.utf8.count >= 12_000 ? s.whole(r) : r.value)
+            }
+            fields = hash.finalize()
+        }
+    }
+
+    private var lastForm: Form?
+
+    init(resuming pause: Pause? = nil) {
+        // Do not pay for the same change twice, even across an explicit restart.
+        order = pause?.marks ?? []
+        recent = Set(order)
+    }
+
+    func pause(_ goal: String, _ ran: [Step], on screen: Screen?, prior: Pause?, now: Date = Date()) -> Pause? {
+        // Any unchecked edit, tool call, send, navigation or ambiguous click
+        // makes it unsafe to suggest an automatic continuation of this plan.
+        guard verified > 0, let lastForm, let screen, Form(screen) == lastForm,
+              ran.allSatisfy({ ["set", "type", "click", "focus", "scroll"].contains($0.act) }),
+              ran.filter({ ["set", "type", "click"].contains($0.act) }).count == verified else { return nil }
+        return Pause(goal: goal, checked: (prior?.checked ?? 0) + verified,
+                     expires: now.addingTimeInterval(300), form: lastForm, marks: order)
+    }
+
     private var recent: Set<Mark> = []
     private var order: [Mark] = []
     private(set) var verified = 0
@@ -89,13 +141,14 @@ struct PlanProgress {
         return text
     }
 
-    mutating func observe(_ edits: [Edit], on screen: Screen?, turn: Int) {
+    mutating func observe(_ edits: [Edit], on screen: Screen?, turn: Int, resumable: Bool = false) {
         guard let screen else { return }
         for edit in edits where edit.matches(screen) && recent.insert(edit.mark).inserted {
             order.append(edit.mark)
             if order.count > 512 { recent.remove(order.removeFirst()) }
             last = turn; verified += 1
         }
+        if resumable && last == turn { lastForm = Form(screen) }
     }
 
     mutating func shouldRefresh(_ turn: Int) -> Bool {

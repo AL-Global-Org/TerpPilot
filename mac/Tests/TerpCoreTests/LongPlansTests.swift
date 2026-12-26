@@ -38,6 +38,106 @@ import Testing
         #expect(checked.recap.contains("omitted") && checked.recap.count < 3000)
     }
 
+    private var stalled: [String] { Array(edits.prefix(2)) + Array(repeating: #"{"do":"look"}"#, count: 7) }
+    private var checklist: String {
+        goal + " " + (1...64).map { "Check item \($0)." }.joined(separator: " ") + " Do not submit or send the form."
+    }
+
+    @Test func explicitContinuationKeepsTheEndAndInspectsCurrentWork() async {
+        let s = form(), (p, b) = pilot(Desk(s), stalled + Array(edits.dropFirst(2)) + [done])
+        let first = await p.run(checklist, direct: true)
+        #expect(first?.status == .unproven && first?.say.contains("keep going") == true)
+        #expect(s.did.count == 2 && b.asked.count == 9)
+        let probe = await p.run("keep going", quick: true, direct: true)
+        #expect(probe == nil && b.asked.count == 9)
+        let next = await p.run("Keep going!", talk: ["user: a different task"], direct: true)
+        let prompt = b.asked.dropFirst(9).first ?? ""
+        #expect(prompt.contains(checklist) && prompt.contains("2 edits were verified"))
+        #expect(!prompt.contains("a different task") && prompt.contains("Row 3"))
+        #expect(next?.status == .done && s.did.count == 16)
+        #expect(s.rows.allSatisfy { $0.value == "Ada" })
+        let count = b.asked.count
+        let repeated = await p.run("keep going", direct: true)
+        #expect(repeated?.status == .ask && b.asked.count == count)
+    }
+
+    @Test(arguments: ["stop", "hang up", "privacy", "window", "url", "edit", "focus", "dialog", "title", "partial", "bundle"])
+    func aPauseBelongsToOneConversationAndForm(_ change: String) async {
+        let s = form(), (p, b) = pilot(Desk(s), stalled + [edits[2]])
+        let first = await p.run(goal, direct: true)
+        #expect(first?.say.contains("keep going") == true)
+        switch change {
+        case "stop": p.halt()
+        case "hang up": p.forgetOpenedApp()
+        case "privacy": p.forgetPlan()
+        case "window": s.key += 1
+        case "url": s.url = "https://example.org/other"
+        case "edit": s.rows[0].value = "Grace"
+        case "focus": s.at = 5
+        case "dialog": s.dialog = ["Save changes?"]
+        case "title": s.title = "Other draft"
+        case "partial": s.partial = true
+        case "bundle": s.bundle = "elsewhere"
+        default: Issue.record("Missing test setup")
+        }
+        let count = b.asked.count
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == count && s.did.count == 2)
+    }
+
+    @Test func continuationDoesNotGrantAnApproval() async {
+        let s = form()
+        s.rows.append(Row(id: 17, kind: .button, label: "Send"))
+        let (p, _) = pilot(Desk(s), stalled + [#"{"do":"click","id":17,"on":"Send"}"#])
+        var questions: [String] = []
+        p.approve = { questions.append($0); return false }
+        let first = await p.run(goal, direct: true)
+        #expect(first?.say.contains("keep going") == true && questions.isEmpty)
+        let next = await p.run("continue the task", direct: true)
+        #expect(next?.status == .declined && questions.count == 1 && s.did.count == 2)
+        #expect(!p.continuesPlan("continue"))
+    }
+
+    @Test func aChangeWhileFetchingTheNextStepStopsTheEdit() async {
+        let s = form(), (p, b) = pilot(Desk(s), stalled + [edits[2]])
+        _ = await p.run(goal, direct: true)
+        let before = b.asked.count
+        s.onRead = { page in
+            if b.asked.count > before { page.rows[0].value = "new owner" }
+        }
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == before + 1 && s.did.count == 2)
+        #expect(s.rows[0].value == "new owner" && s.rows[2].value.isEmpty)
+    }
+
+    @Test func noCarryOverToAProgramOrAStandingTask() async {
+        for guest in [true, false] {
+            let s = form(), (p, b) = pilot(Desk(s), stalled + [#"{"do":"ask","say":"Which task?"}"#])
+            _ = await p.run(checklist, direct: true)
+            let count = b.asked.count
+            _ = await p.run("keep going", guest: guest)
+            #expect(b.asked.dropFirst(count).allSatisfy { !$0.contains(checklist) && !$0.contains("edits were verified") })
+            #expect(!p.continuesPlan("continue") && s.did.count == 2)
+        }
+    }
+
+    @Test func expiredOrUnverifiedWorkNeverBecomesAContinuation() throws {
+        let s = form(), step = Step(["do": "set", "id": 1, "value": "Ada"])
+        let edit = try #require(PlanProgress.Edit(step, on: s))
+        var checked = PlanProgress()
+        s.rows[0].value = "Ada"
+        checked.observe([edit], on: s, turn: 1, resumable: true)
+        let now = Date()
+        let pause = try #require(checked.pause(goal, [step], on: s, prior: nil, now: now))
+        #expect(pause.stillApplies(s, now: now))
+        #expect(!pause.stillApplies(s, now: now.addingTimeInterval(300)))
+        #expect(checked.pause(goal, [step, Step(["do": "click", "id": 4])], on: s, prior: nil) == nil)
+        #expect(checked.pause(goal, [step, Step(["do": "run", "command": "echo hi"])], on: s, prior: nil) == nil)
+        var fresh = PlanProgress(resuming: pause)
+        fresh.observe([edit], on: s, turn: 1, resumable: true)
+        #expect(fresh.verified == 0)
+    }
+
     @Test func aGuestCannotRenew() async {
         let s = form(), (p, b) = pilot(Desk(s), edits + [done])
         let o = await p.run(goal, guest: true)
