@@ -175,6 +175,28 @@ private let gone = #"{"do":"fail","say":"not for me"}"#
     }
     @Test(arguments: [(Tongue.de, "schreib, dass ich nicht komme, und sende es"), (.de, "sende es nicht nur Ada"), (.es, "no, envíalo"), (.es, "no mandalo ya"), (.es, "ponlo sin fecha"), (.es, "invita a Ana, no a Luis"), (.fr, "envoie-le"), (.it, "no, invialo"), (.pt, "não esqueça, envia"), (.en, "no mandate")])
     func whatIsNot(_ t: Tongue, _ goal: String) { #expect(t.withheld(goal) == "", "\(goal)") }
+
+    @Test(arguments: [
+        ("Such die Datei, aber lösch sie nicht", "Löschen"),
+        ("Such die Datei, aber lösch sie nicht", "Delete"),
+        ("Leg es in den Korb, aber nicht kaufen", "Kaufen"),
+        ("Verfasse die Mail und nicht abschicken", "Absenden"),
+        ("Schreib Ada, aber schick es nicht ab", "Verschicken"),
+        ("Öffne das Bild, aber nicht teilen", "Teilen"),
+        ("Lies die Nachricht, aber nicht antworten", "Antworten"),
+        ("Zeig die Datei, aber nicht sichern", "Sichern"),
+        ("Öffne die App, aber nicht beenden", "Beenden")
+    ])
+    func respectsGermanInstructionsBeforeOfferingApproval(_ goal: String, _ label: String) async {
+        let s = mergedForm(); s.rows[2].label = label
+        let (p, _) = pilot(Desk(s), [#"{"do":"click","id":3}"#, gone]), log = MergedLog(p)
+        p.tongue = .de
+        _ = await p.run(goal)
+        #expect(s.pressed.isEmpty && log.asked.isEmpty, "\(goal) \(label)")
+        let ruling = goal + Tongue.de.withheld(goal)
+        #expect(Gate.forbids(label, ruling))
+        #expect(!Gate.forbids("Drucken", ruling))
+    }
     @Test func inviteIsNotSend() {
         let s = mergedForm(); s.rows[2].label = "Invite"
         #expect(Gate.ruledOut(Step(["do": "click", "id": 3]), s, goal: "write it but don't send it") == nil)

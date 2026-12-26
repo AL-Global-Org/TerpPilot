@@ -48,8 +48,12 @@ public enum Words {
     private static let doubts = Rule(#"^(?:(?:wait|uh|um|oh|hey) )*(?:are |is |will |did |do )?(?:you|it|that) (?:really )?(?:sure|right|correct)\b"#)
     private static let deeds: [Set<String>] = [["send", "post", "share", "publish", "submit", "reply"], ["delete", "remove", "erase", "trash", "discard", "clear", "empty"], ["buy", "pay", "order", "purchase"]]
     /// "Send it" is no yes to a question about deleting.
-    static func fits(_ said: [String], _ question: String) -> Bool {
-        let about = Set(clean(question.contains("in the dialog") ? question : String(question.prefix { $0 != ":" && $0 != "“" })))          // not what stands in the message itself
+    static func fits(_ said: [String], _ question: String, german: Bool = false) -> Bool {
+        // A draft can contain the words “in the dialog” too. Never widen
+        // the action to include that draft or a quoted window description.
+        let heading = String(question.prefix { $0 != ":" && $0 != "“" && !$0.isNewline })
+        let action = german ? GermanControls.action(heading) : nil
+        let about = Set(clean(action ?? heading))
         return deeds.allSatisfy { $0.isDisjoint(with: said) || !$0.isDisjoint(with: about) }
     }
     /// True for a clear yes to this question, false for a clear no, nil for anything else.
