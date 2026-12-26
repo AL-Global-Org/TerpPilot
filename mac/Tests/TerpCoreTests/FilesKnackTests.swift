@@ -93,7 +93,12 @@ private func files(_ t: String) -> [String: String]? { var s = FilesKnack().aske
 @Suite struct FilesOpening {
     @Test func newest() throws {
         let d = try FilesDesk()
-        try d.file("Downloads/old.pdf", ago: 90000); try d.file("Downloads/new.pdf", ago: 50); try d.file("Downloads/late.crdownload", ago: 1); try d.file("Downloads/empty.pdf", "", ago: 1); try d.file("Downloads/.hidden.pdf")
+        // At 00:30 a file from 25 hours ago is already two calendar days old.
+        let calendar = Calendar.current
+        d.clock = try #require(calendar.date(bySettingHour: 0, minute: 30, second: 0, of: d.clock))
+        let yesterday = try #require(calendar.date(byAdding: .day, value: -1, to: d.clock))
+        try d.file("Downloads/old.pdf", ago: d.clock.timeIntervalSince(yesterday))
+        try d.file("Downloads/new.pdf", ago: 50); try d.file("Downloads/late.crdownload", ago: 1); try d.file("Downloads/empty.pdf", "", ago: 1); try d.file("Downloads/.hidden.pdf")
         #expect(try d.say("open my newest download") == "Opened “new.pdf”."); #expect(d.opened == ["new.pdf"])
         d.opened = []; _ = try d.say("show the pdf I downloaded yesterday"); #expect(d.opened == ["old.pdf"])
         #expect(throws: Trouble.self) { try d.say("open the picture I downloaded yesterday") }
