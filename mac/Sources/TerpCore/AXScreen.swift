@@ -210,10 +210,12 @@ public final class AXScreen: Screen, @unchecked Sendable {
         func more() -> Bool { if barred { return false }; if visits < calls, out.count < most, Date() < end { return true }; short = true; return false }
 
         /// Everything written below an element, for rows and links without a name of their own.
+        var labelFields: Set<Int> = []
         func words(_ e: AXUIElement, _ depth: Int = 0) -> [String] {
             guard depth < 7, more(), let n = node(e) else { return [] }
             visits += 1
             if n.sub == "AXSecureTextField" || n.role == "AXSecureTextField" { return [] }
+            if n.role == "AXTextField" { labelFields.insert(number(e)) }
             if n.role == "AXStaticText" || n.role == "AXHeading" || n.role == "AXTextField" { return [(n.value as? String)?.flat ?? "", n.title].filter { !$0.isEmpty }.prefix(1).map { $0 } }
             if n.role == "AXImage" || n.role == "AXButton" { return n.about.isEmpty ? [] : [n.about] }
             return n.kids.prefix(40).flatMap { words($0, depth + 1) }
@@ -234,7 +236,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
                     // The page may have come up while this was being read. Nothing below it is looked at.
                     if isBrowser || !closed.isEmpty, closed.cover(app: app, bundle: bundle, title: heading, url: address, browser: isBrowser) != nil { barred = true; return }
                 }
-                if let f = n.frame?.intersection(clip), !f.isNull, f.width * f.height > (leaf.map { $0.area.width * $0.area.height } ?? 0) { leaf = Page(area: f, off: leaf?.off ?? []) }
+                if let f = n.frame?.intersection(clip), !f.isNull, f.width * f.height > (leaf.map { $0.area.width * $0.area.height } ?? 0) { leaf = Page(element: e, area: f, off: leaf?.off ?? []) }
             }
             if let f = n.frame, f.width > 1, f.height > 1 {
                 clip = Lay.clip(n.role, web: web, f, clip)
@@ -279,6 +281,8 @@ public final class AXScreen: Screen, @unchecked Sendable {
             case .image: if label.isEmpty { return }; chosen = nil
             default: if kind != .row && kind != .menu { chosen = chosen == true ? true : nil }
             }
+            let fromCells = kind == .row && label.isEmpty
+            if fromCells { labelFields.removeAll(keepingCapacity: true) }
             if label.isEmpty && (kind == .link || kind == .button || kind == .row || kind == .menu) { label = words(e).joined(separator: ", ").cut(300) }
             if label.isEmpty { label = n.help }
             if kind == .tab, !web, closed.names(label) { label = "private tab" }
@@ -287,6 +291,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
                 let id = number(e)
                 found[id] = e
                 out.append(Row(id: id, kind: kind, label: label, value: value, hint: n.hint, selected: chosen, enabled: n.enabled, frame: n.frame!.intersection(clip), url: n.url, web: web))
+                if fromCells { out[out.count - 1].labelFields = labelFields }
             }
             // What stands in a row can be worked too, but its plain words were already read.
             if kind == .row { for k in n.kids { inside(k, web: web, depth: depth + 1, clip: clip) } }
@@ -570,6 +575,10 @@ public final class AXScreen: Screen, @unchecked Sendable {
         return nil
     }
     public var selection: String? { holder()?.1 }
+    public var textRange: NSRange? {
+        guard !vault, !isClosed, let f = AX.element(root, kAXFocusedUIElementAttribute), !Self.secret(f) else { return nil }
+        return range(f)
+    }
 
     private func range(_ e: AXUIElement) -> NSRange? {
         var r = CFRange()
@@ -641,8 +650,11 @@ public final class AXScreen: Screen, @unchecked Sendable {
     // MARK: scrolling
 
     /// A page in a browser, or in an app made of one. `off`: what is in it, but not in sight.
-    private struct Page { var area: CGRect, off: [(e: AXUIElement, at: CGRect)] }
+    private struct Page { let element: AXUIElement; var area: CGRect, off: [(e: AXUIElement, at: CGRect)] }
     private var page: Page?
+    public var scrollAnchor: Int? {
+        lock.withLock { (scroller ?? page?.element).map { number($0) } }
+    }
 
     /// Never says it scrolled when nothing moved: browsers silently drop a turn of the wheel that is sent to them.
     public func scroll(_ to: String) throws {

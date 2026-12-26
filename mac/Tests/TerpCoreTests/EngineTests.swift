@@ -22,6 +22,7 @@ final class Fake: Screen {
     var onKey: (Fake, String) -> Void = { _, _ in }, takes = true
     func key(_ c: String) throws { did.append("key \(c)"); onKey(self, c) }
     func focus(_ r: Row) throws { if takes { at = r.id } }
+    var textRange: NSRange?, scrollAnchor: Int?
     var onScroll: (Fake) -> Void = { _ in }, selection: String?, place: CGRect?, stuck = false
     var scrolling: Error?
     func scroll(_ w: String) throws { if let scrolling { throw scrolling }; did.append("scroll \(w)"); onScroll(self) }

@@ -20,6 +20,8 @@ public struct Row: Sendable, Equatable {
     public var frame: CGRect            // in points, origin at the top left of the main screen
     public var url: String
     public var web: Bool
+    /// Text fields used to build a table row’s accessibility label, if it has no name of its own.
+    var labelFields: Set<Int> = []
 
     public init(id: Int, kind: Kind, label: String, value: String = "", hint: String = "", selected: Bool? = nil, enabled: Bool = true, frame: CGRect = .zero, url: String = "", web: Bool = false) {
         self.id = id; self.kind = kind; self.label = label; self.value = value; self.hint = hint
@@ -120,6 +122,10 @@ public protocol Screen: AnyObject {
     var frame: CGRect { get }
     /// What the user has selected, or nothing.
     var selection: String? { get }
+    /// UTF-16 offsets, including a caret with no selection, when available.
+    var textRange: NSRange? { get }
+    /// A stable area can remain visible while all its rows scroll away.
+    var scrollAnchor: Int? { get }
     /// Puts this in its place. Gives the way back.
     func replace(_ text: String) throws -> () throws -> Void
     /// The shortcut of a menu command, as it is written in the menu.
@@ -145,6 +151,8 @@ public extension Screen {
     func whole(_ row: Row) -> String { row.value }
     func focus(_ row: Row) throws { throw Trouble("\(row.name.json) does not take the cursor") }
     var selection: String? { nil }
+    var textRange: NSRange? { nil }
+    var scrollAnchor: Int? { nil }
     func replace(_ text: String) throws -> () throws -> Void { throw Trouble("nothing is selected") }
     func shortcut(_ path: [String]) -> String? { nil }
     func spot(_ path: [String]) -> (at: CGRect, name: String, last: Bool)? { nil }
