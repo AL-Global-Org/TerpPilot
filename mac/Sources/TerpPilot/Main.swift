@@ -49,8 +49,13 @@ struct MainView: View {
             }
             Spacer()
             VStack(alignment: .leading, spacing: 8) {
-                Key(text: terp.shortcut)
-                Text("Tap to talk, or hold it while you speak.").font(.system(size: 12)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                if let shortcut = terp.shortcut {
+                    Key(text: shortcut)
+                    Text("Tap to talk, or hold it while you speak.").font(.system(size: 12)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Talk shortcut unavailable").font(.system(size: 12)).foregroundStyle(Look.dim)
+                    Button("Retry shortcut") { terp.retryShortcut() }
+                }
             }.padding(.horizontal, 10).padding(.bottom, 18)
         }
         .padding(.horizontal, 12).frame(width: 192).background(Look.solid)
@@ -89,8 +94,10 @@ struct Home: View {
         if !terp.took.isEmpty { return terp.took }
         if terp.yours { return terp.ui("Go on, or pause and I start") }
         if terp.muted { return terp.ui("Terp hears nothing until you unmute it") }
-        if terp.prefs.language == .de && !terp.open { return "Drücke in einer App \(terp.shortcut) und sprich, oder schreibe hier." }
-        return terp.open ? terp.ui("Say it in your own words") : "Press \(terp.shortcut) in any app and talk, or type it here"
+        if terp.open { return terp.ui("Say it in your own words") }
+        let german = terp.prefs.language == .de
+        guard let shortcut = terp.shortcut else { return german ? "Klicke auf das Mikrofon oder schreibe hier." : "Click the microphone to talk, or type here" }
+        return german ? "Drücke in einer App \(shortcut) und sprich, oder schreibe hier." : "Press \(shortcut) in any app and talk, or type it here"
     }
 
     var body: some View {
@@ -255,7 +262,7 @@ struct HistoryPage: View {
         Page(title: "History") {
             if !terp.history.isEmpty { SearchBox(text: $find, name: "Search the history") }
         } content: {
-            if terp.history.isEmpty { Empty(title: "Nothing asked yet", hint: "Press \(terp.shortcut) and tell Terp to open something. What you ask, what it did and how long it took shows up here.") }
+            if terp.history.isEmpty { Empty(title: "Nothing asked yet", hint: (terp.shortcut.map { "Press \($0)" } ?? "Use Talk in the menu bar") + " and tell Terp to open something. What you ask, what it did and how long it took shows up here.") }
             else if days.isEmpty { Empty(title: "Nothing with “\(find)”", hint: "Try fewer or shorter words.") }
             ForEach(days, id: \.0) { day, rows in
                 Heading(text: day).padding(.top, day == days.first?.0 ? -26 : 0)

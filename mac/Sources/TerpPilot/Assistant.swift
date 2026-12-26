@@ -41,7 +41,8 @@ import TerpCore
     private(set) var privates: [Shut]
     private(set) var helped: [Helper] = []                       // what helpers work on, and what they found
     var prefs: Preferences { didSet { if prefs != oldValue { store.save("settings", prefs); applied(oldValue) } } }
-    private(set) var shortcutTaken = false
+    private(set) var shortcut: String?             // the one macOS actually registered
+    var shortcutTaken: Bool { !Shortcut.choices.indices.contains(prefs.shortcut) || shortcut != Shortcut.choices[prefs.shortcut].name }
     let permits = Permits(), overlay = Overlay()
     var levels: Levels { ears.levels }
     private var tongue: Tongue { prefs.language }
@@ -55,7 +56,11 @@ import TerpCore
     private(set) var open = false                                // the microphone is on
     private(set) var awaits = false                              // it is on, but only for "Hey Terp"
     var mood: Mark.Mood { phase == .holding ? .ask : phase == .working ? .working : failed ? .broken : open && !muted ? .on : .off }
-    var shortcut: String { Shortcut.choices[max(0, min(prefs.shortcut, Shortcut.choices.count - 1))].name }
+    func retryShortcut() {
+        // Keep the key-up event for a press already in progress.
+        guard !isDown else { return }
+        shortcut = key.use(prefs.shortcut)
+    }
 
     // MARK: parts
 
@@ -91,7 +96,10 @@ import TerpCore
     @ObservationIgnored private var answerPress: Ears.AnswerPress?
     var answerHint: String {
         guard open, !muted else { return ui("Use the buttons to answer") }
-        if endAfter, ears.needsAnswerHold { return tongue == .de ? "\(shortcut) gedrückt halten. \(tongue.choice)" : "Hold \(shortcut). \(tongue.choice)" }
+        if endAfter, ears.needsAnswerHold {
+            guard let shortcut else { return ui("Use the buttons to answer") }
+            return tongue == .de ? "\(shortcut) gedrückt halten. \(tongue.choice)" : "Hold \(shortcut). \(tongue.choice)"
+        }
         return tongue.choice
     }
     @ObservationIgnored private var escaped = Date.distantPast
@@ -196,7 +204,7 @@ import TerpCore
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main, using: away)
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] n in MainActor.assumeIsolated { self?.locked = true }; away(n) }
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.locked = false } }
-        shortcutTaken = !key.use(prefs.shortcut); penName = penKey.usePen() ?? ""; pilot.sight = { [weak self] s in await Camera.of(s, keep: await MainActor.run { self?.prefs.pictures == true }, hidden: { self?.desktop.hidden() ?? [] }, closed: self?.services.closed) }
+        retryShortcut(); penName = penKey.usePen() ?? ""; pilot.sight = { [weak self] s in await Camera.of(s, keep: await MainActor.run { self?.prefs.pictures == true }, hidden: { self?.desktop.hidden() ?? [] }, closed: self?.services.closed) }
         openGate()
         if CGPreflightScreenCaptureAccess() { Task.detached(priority: .utility) { Eyes.warm() } }
         // Escape twice ends everything, in whichever app the mouse is being moved. The Escape that Terp presses in a game does not count.
@@ -222,7 +230,7 @@ import TerpCore
         // What was said to one brain is not passed on to another.
         if prefs.brain != old.brain || prefs.serverAddress != old.serverAddress { talk = [] }
         if old.speaks && !prefs.speaks { voice.hush() }          // also in the middle of a sentence
-        if prefs.shortcut != old.shortcut { shortcutTaken = !key.use(prefs.shortcut) }
+        if prefs.shortcut != old.shortcut { retryShortcut() }
         if prefs.speechServer != old.speechServer { applySpeechServer() }
         overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded; DiagramWindow.shared.recorded = prefs.recorded
         brains.use(prefs)
@@ -525,7 +533,9 @@ import TerpCore
         switch door {
         case .ask(let t): typing = true; if !t.isEmpty { given = t }
         // A page could open the microphone and then talk to it through the speakers.
-        case .listen: if browser { tell("A link wanted me to listen. Press \(shortcut) if you want to talk", aloud: false) } else { call() }
+        case .listen:
+            if browser { tell("A link wanted me to listen. " + (shortcut.map { "Press \($0)" } ?? "Click the microphone in TerpPilot") + " if you want to talk", aloud: false) }
+            else { call() }
         }
     }
 

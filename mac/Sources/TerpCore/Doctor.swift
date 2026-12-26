@@ -56,9 +56,9 @@ public enum Doctor {
             }
         }
         if !f.speech { all.append(Check("Speech recognition", false, fix: "This Mac cannot turn speech into text by itself. You can still type")) }
-        else { all.append(Check("Speech recognition", f.model, seen: f.model ? "" : "its model is not here yet", fix: "Stay online and press \(f.shortcutName) once: macOS downloads it by itself", needed: false)) }
+        else { all.append(Check("Speech recognition", f.model, seen: f.model ? "" : "its model is not here yet", fix: "Stay online and choose Talk in TerpPilot’s menu bar. macOS downloads the model automatically", needed: false)) }
         all += brain(f)
-        if let free = f.shortcut { all.append(Check("Shortcut", free, seen: f.shortcutName, fix: "Another app uses it. Choose a different one in TerpPilot's Settings, under Talking")) }
+        if let free = f.shortcut { all.append(Check("Shortcut", free, seen: f.shortcutName, fix: "Retry or choose a different shortcut in TerpPilot's Settings, under Talking")) }
         else { all.append(Check("Shortcut", false, seen: "\(f.shortcutName), not known from here whether it is free", fix: elsewhere, needed: false)) }
         if f.speaks { all.append(Check("English voice", f.voice, fix: "System Settings, Accessibility, Spoken Content, System Voice: add an English one", needed: false)) }
         if let b = f.free { all.append(Check("Disk space", b >= 2_000_000_000, seen: size(b), fix: "Empty the Trash or move something big away. System Settings, General, Storage shows what is big", needed: b < 300_000_000)) }
