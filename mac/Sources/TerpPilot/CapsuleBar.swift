@@ -32,7 +32,7 @@ struct CapsuleBar: View {
     private var tiny: Bool { !near && !terp.typing && !asking && terp.phase == .listening && terp.line.isEmpty && !terp.undoable }
     /// Only there to show that the microphone is open for the phrase.
     private var calm: Bool { terp.awaits && !near && terp.phase == .asleep && terp.line.isEmpty }
-    private var words: String { terp.line.isEmpty ? (terp.open ? (terp.muted ? "Muted" : "Listening") : terp.awaits ? "Say “\(Wake.phrase)”" : "Terp") : terp.line }
+    private var words: String { terp.line.isEmpty ? (terp.open ? terp.ui(terp.muted ? "Muted" : "Listening") : terp.awaits ? "Say “\(Wake.phrase)”" : "Terp") : terp.line }
     private var width: CGFloat { tiny ? 60 : asking || terp.typing || terp.busy ? 420 : 420 }
 
     private var top: Bool { terp.prefs.spot?.top ?? false }
@@ -74,7 +74,7 @@ struct CapsuleBar: View {
             Mark(mood: terp.mood, levels: terp.levels, speaking: terp.speaking)
             if !tiny {
                 if box {
-                    TextField("Tell Terp what to do", text: $text).textFieldStyle(.plain).font(.system(size: 15)).focused($writing).onSubmit { if !foreign { send() } }.onExitCommand { leave() }
+                    TextField(terp.ui("Tell Terp what to do"), text: $text).textFieldStyle(.plain).font(.system(size: 15)).focused($writing).onSubmit { if !foreign { send() } }.onExitCommand { leave() }
                         .onKeyPress(.upArrow) { old(up: true) }.onKeyPress(.downArrow) { old(up: false) }
                         .onAppear { writing = true }
                 } else {
@@ -115,7 +115,7 @@ struct CapsuleBar: View {
     private var question: some View {
         let asked = terp.questionID
         return VStack(spacing: 10) {
-            Asked(text: terp.question, tall: 210).padding(.horizontal, 14).padding(.vertical, 12).background(Look.softer, in: .rect(cornerRadius: 14))
+            Asked(text: terp.question, tall: 210, language: terp.prefs.language).padding(.horizontal, 14).padding(.vertical, 12).background(Look.softer, in: .rect(cornerRadius: 14))
             HStack(spacing: 8) {
                 Button { terp.click(false, asked: asked) } label: { Text(terp.prefs.language == .de ? "Nein, lassen" : "No, leave it") }.buttonStyle(Pill(tall: 42, wide: true))
                 Button { terp.click(true, asked: asked) } label: { Text(terp.prefs.language == .de ? "Ja, ausführen" : "Yes, do it") }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))
@@ -154,14 +154,14 @@ struct CapsuleBar: View {
 
 /// The whole question. A long one scrolls and says so: nobody should agree to something that is not shown.
 struct Asked: View {
-    var text: String, tall: CGFloat
+    var text: String, tall: CGFloat, language: Tongue
     @State private var needs: CGFloat = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView {
                 Text(text).font(.system(size: 16)).lineSpacing(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { needs = $0 }
             }.frame(height: min(tall, max(20, needs))).scrollBounceBehavior(.basedOnSize)
-            if needs > tall { Label("Scroll to read all of it", systemImage: "arrow.down").font(.system(size: 13)).foregroundStyle(Look.amber) }
+            if needs > tall { Label(GermanText.localize("Scroll to read all of it", language: language), systemImage: "arrow.down").font(.system(size: 13)).foregroundStyle(Look.amber) }
         }
     }
 }

@@ -81,15 +81,16 @@ struct Home: View {
     @State private var recall = Recall()
     @FocusState private var writing: Bool
 
-    private var head: String { terp.line.isEmpty ? (terp.muted ? "Muted" : terp.open ? "Listening" : "What should I do?") : terp.line }
+    private var head: String { terp.line.isEmpty ? terp.ui(terp.muted ? "Muted" : terp.open ? "Listening" : "What should I do?") : terp.line }
     private var under: String {
         if !terp.sub.isEmpty { return terp.sub }
         if terp.phase == .holding { return terp.answerHint }
-        if terp.phase == .working { return "Working" }
+        if terp.phase == .working { return terp.ui("Working") }
         if !terp.took.isEmpty { return terp.took }
-        if terp.yours { return "Go on, or pause and I start" }
-        if terp.muted { return "Terp hears nothing until you unmute it" }
-        return terp.open ? "Say it in your own words" : "Press \(terp.shortcut) in any app and talk, or type it here"
+        if terp.yours { return terp.ui("Go on, or pause and I start") }
+        if terp.muted { return terp.ui("Terp hears nothing until you unmute it") }
+        if terp.prefs.language == .de && !terp.open { return "Drücke in einer App \(terp.shortcut) und sprich, oder schreibe hier." }
+        return terp.open ? terp.ui("Say it in your own words") : "Press \(terp.shortcut) in any app and talk, or type it here"
     }
 
     var body: some View {
@@ -119,7 +120,7 @@ struct Home: View {
 
     private var entry: some View {
         HStack(spacing: 8) {
-            TextField("Tell Terp what to do", text: $nav.text).textFieldStyle(.plain).font(.system(size: 16)).focused($writing).onSubmit(send).padding(.leading, 20)
+            TextField(terp.ui("Tell Terp what to do"), text: $nav.text).textFieldStyle(.plain).font(.system(size: 16)).focused($writing).onSubmit(send).padding(.leading, 20)
                 .onKeyPress(.upArrow) { put(recall.up(Recall.past(terp.history), now: nav.text)) }.onKeyPress(.downArrow) { put(recall.down(Recall.past(terp.history), now: nav.text)) }
                 .accessibilityHint("Arrow up brings back what you asked before")
             if terp.phase == .working || terp.speaking { Button("Stop") { terp.stop() }.buttonStyle(Pill(tall: 40)) }
@@ -142,7 +143,7 @@ private struct HoldCard: View {
     var body: some View {
         let asked = terp.questionID
         VStack(alignment: .leading, spacing: 14) {
-            Asked(text: terp.question, tall: 190)
+            Asked(text: terp.question, tall: 190, language: terp.prefs.language)
             HStack(spacing: 8) {
                 Button { terp.click(false, asked: asked) } label: { Text(terp.prefs.language == .de ? "Nein, lassen" : "No, leave it") }.buttonStyle(Pill(tall: 42, wide: true)).keyboardShortcut(.cancelAction)
                 Button { terp.click(true, asked: asked) } label: { Text(terp.prefs.language == .de ? "Ja, ausführen" : "Yes, do it") }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))

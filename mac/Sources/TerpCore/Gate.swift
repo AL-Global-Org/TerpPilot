@@ -188,18 +188,29 @@ public enum Gate {
     }
 
     /// What to ask first, or nothing. `typed` is the box last written in, and what. `picked`: something may have been selected since then.
-    static func risk(_ step: Step, _ s: Screen, typed: (box: String, text: String)?, spoken: String? = nil, known: @autoclosure () -> String = "", picked: Bool = false) -> String? {
+    static func risk(_ step: Step, _ s: Screen, typed: (box: String, text: String)?, spoken: String? = nil, known: @autoclosure () -> String = "", picked: Bool = false, present: (GermanText.Source) -> Void = { _ in }) -> String? {
         if let q = own(step, s) { return q }
         let app = s.app.isEmpty ? "this app" : s.app
         switch step.act {
         case "set", "type", "key", "replace":
             let what = step.string(["set": "value", "type": "text", "key": "keys", "replace": "text"][step.act]!) ?? ""
             let box = step.act == "set" ? s.row(step.id) : s.focused()
-            if isShell(s, box) || step.act == "key" && drives(what, s), !(step.act == "key" && reads(what, s)) { return "Type “\(whole(what.replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: "\n", with: " ⏎ ")))” in \(app)" }
-            if step.act == "replace", let old = s.selection, what.isEmpty || old.count > 1500 { return "\(what.isEmpty ? "Delete" : "Replace") the \(old.count) selected characters in \(app)" }
-            if step.act == "key" { return key(what, s, box, typed, spoken, known, picked) }
+            if isShell(s, box) || step.act == "key" && drives(what, s), !(step.act == "key" && reads(what, s)) {
+                let value = whole(what.replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: "\n", with: " ⏎ "))
+                present(.type(value, inApp: app, noBox: false))
+                return "Type “\(value)” in \(app)"
+            }
+            if step.act == "replace", let old = s.selection, what.isEmpty || old.count > 1500 {
+                present(.selection(old.count, inApp: app, delete: what.isEmpty))
+                return "\(what.isEmpty ? "Delete" : "Replace") the \(old.count) selected characters in \(app)"
+            }
+            if step.act == "key" { return key(what, s, box, typed, spoken, known, picked, present) }
             // Without a box, letters are commands of the page: "#" deletes a mail in Gmail.
-            if step.act == "type", let r = box, !r.kind.holdsText, s.isBrowser || r.web, !Film.isOpen(s.url) { return "Type “\(whole(what))” in \(app), where no text box is chosen. A page can take letters for commands" }
+            if step.act == "type", let r = box, !r.kind.holdsText, s.isBrowser || r.web, !Film.isOpen(s.url) {
+                let value = whole(what)
+                present(.type(value, inApp: app, noBox: true))
+                return "Type “\(value)” in \(app), where no text box is chosen. A page can take letters for commands"
+            }
             guard step.act == "set", let r = box else { return nil }
             switch r.kind {
             case .checkbox: return press(r, typed) ?? (r.selected == ["true", "on", "1", "yes", "checked"].contains(what.lowercased()) ? nil : opens(r, s))
@@ -226,7 +237,10 @@ public enum Gate {
                     else if let t = typed?.text, !t.isEmpty { what += ": “\(whole(t))”" }
                 }
             }
-            if s.partial { what += "\n(I could not read all of this window)" }
+            if s.partial {
+                present(.partial(what))
+                what += "\n(I could not read all of this window)"
+            }
             return what
         case "menu":
             let path = step.strings("path")
@@ -296,13 +310,16 @@ public enum Gate {
         }
     }
 
-    private static func key(_ keys: String, _ s: Screen, _ at: Row?, _ typed: (box: String, text: String)?, _ spoken: String?, _ known: () -> String, _ picked: Bool) -> String? {
+    private static func key(_ keys: String, _ s: Screen, _ at: Row?, _ typed: (box: String, text: String)?, _ spoken: String?, _ known: () -> String, _ picked: Bool, _ present: (GermanText.Source) -> Void) -> String? {
         guard let c = Chord(keys) else { return nil }                       // no such key: nothing will be pressed
         // A shortcut is judged by the menu command behind it: ⇧⌘D sends the mail.
         if !c.mods.isDisjoint(with: [.cmd, .ctrl, .alt]) {
             let path = s.command(c), name = path?.last ?? ""
             if let path, label(name) || path.dropFirst().contains(where: label) { return "\(path.dropFirst().joined(separator: " › ")) (\(keys)) in \(s.app)" + ((sends.has(name) || GermanControls.sends.has(name)) && at?.kind.holdsText == true && !at!.value.isEmpty ? ": “\(whole(s.whole(at!)))”" : "") }
-            if c.key == "q", c.mods.contains(.cmd) { return "Quit \(s.app) (\(keys))" }
+            if c.key == "q", c.mods.contains(.cmd) {
+                present(.quit(s.app, keys: keys))
+                return "Quit \(s.app) (\(keys))"
+            }
             if c.mods == [.cmd], ["o", "down"].contains(c.key), let why = files(s) { return why }
             // Nobody knows what an app does with a shortcut that is in none of its menus.
             if path == nil, !c.isPlain, c.key != "return", !c.erases { return "Press \(keys) in \(s.app)" }
@@ -321,7 +338,11 @@ public enum Gate {
                 let new = address(text).map { carries($0.absoluteString, spoken: spoken, seen: s, known: known()) } ?? []
                 return new.isEmpty && !script.has(text) && !(launches.has(s.bundle) && !Set(Words.clean(text)).isSubset(of: Words.clean(spoken))) && !leaks(text, spoken, s, at, known()) && !veiled(text, spoken, s, at, known()) && !(address(text).map { does($0.absoluteString) } ?? false) && !wordish.all(text.lowercased()).compactMap({ $0[0] }).contains(where: { isOdd($0) && !spoken.lowercased().contains($0) }) ? nil : "Search or open “\(whole(text, 400))”"
             }
-            return text.isEmpty ? "Press \(keys) in \(box.isEmpty ? s.app : box.cut(60))" : "Send “\(whole(text, 2000))” in \(box.isEmpty ? s.app : box.cut(60))"
+            let destination = box.isEmpty ? s.app : box.cut(60)
+            guard !text.isEmpty else { return "Press \(keys) in \(destination)" }
+            let content = whole(text, 2000)
+            present(.send(content, to: destination))
+            return "Send “\(content)” in \(destination)"
         }
         guard c.erases else { return nil }
         if let t = typed, let r = at, r.kind.holdsText, r.name == t.box, mine(s.whole(r), t.text, s.selection, one: c.mods.isEmpty, picked) { return nil }           // inside the text it just typed

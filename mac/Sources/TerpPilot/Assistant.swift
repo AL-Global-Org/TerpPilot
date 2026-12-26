@@ -45,6 +45,8 @@ import TerpCore
     let permits = Permits(), overlay = Overlay()
     var levels: Levels { ears.levels }
     private var tongue: Tongue { prefs.language }
+    /// Only fixed interface copy. Keep transcripts, model answers and the user's labels as they are.
+    func ui(_ phrase: String) -> String { GermanText.localize(phrase, language: tongue) }
     /// Open the main window, on this page.
     var show: (String) -> Void = { _ in }
 
@@ -88,8 +90,8 @@ import TerpCore
     @ObservationIgnored private var pushing = false
     @ObservationIgnored private var answerPress: Ears.AnswerPress?
     var answerHint: String {
-        guard open, !muted else { return "Use the buttons to answer" }
-        if endAfter, ears.needsAnswerHold { return "Hold \(shortcut). \(tongue.choice)" }
+        guard open, !muted else { return ui("Use the buttons to answer") }
+        if endAfter, ears.needsAnswerHold { return tongue == .de ? "\(shortcut) gedrückt halten. \(tongue.choice)" : "Hold \(shortcut). \(tongue.choice)" }
         return tongue.choice
     }
     @ObservationIgnored private var escaped = Date.distantPast
@@ -143,7 +145,7 @@ import TerpCore
         }
         services.changed = { [weak self] in Task { @MainActor in self?.refresh() } }
         pilot.emit = { [weak self] e in DispatchQueue.main.async { MainActor.assumeIsolated { self?.on(e) } } }          // in this order, and all of them before the job counts as over
-        pilot.approve = { [weak self] what in await self?.ask(what) ?? false }
+        pilot.approve = { [weak self] what in await self?.ask(what, caption: GermanText.approvalCaption) ?? false }
         pilot.room = { [weak self] w in await MainActor.run { self.map { $0.watches.count < 12 || $0.watches.contains { $0.same(as: w) } } ?? false } }
         ears.heard = { [weak self] t, age in Task { @MainActor in if age == self?.ears.age { self?.hear(t, age: age) } } }
         ears.serverHeard = { [weak self] phrase, age in self?.receive(phrase, age: age) }
@@ -152,7 +154,7 @@ import TerpCore
             Task { @MainActor in
                 guard let self, self.ears.age == age else { return }
                 if self.heardAge != age { self.heard = ""; self.tried = "" }
-                if self.phase == .holding { self.sub = "I couldn't hear that. Use the buttons to answer."; return }
+                if self.phase == .holding { self.sub = self.ui("I couldn't hear that. Use the buttons to answer."); return }
                 self.put(note)
             }
         }
@@ -252,7 +254,7 @@ import TerpCore
         pressed = Date(); pushing = !open && !opening; isDown = true
         if open, endAfter, ears.needsAnswerHold, phase == .holding {
             answerPress = ears.pressForAnswer(when: !settling && !speaking && Date() >= deaf)
-            if answerPress == .listening { sub = "Listening for your answer…" }
+            if answerPress == .listening { sub = ui("Listening for your answer…") }
             return
         }
         if open || opening { end() } else { call() }
@@ -326,7 +328,7 @@ import TerpCore
         opening = true; endAfter = false; woken = false; settling = false; failed = false; typing = false
         round += 1
         let mine = round, start = ears.open(after: waker.close())
-        if phase == .asleep { phase = .opening; put("One moment") }
+        if phase == .asleep { phase = .opening; put(ui("One moment")) }
         Task {
             let got = await start.value
             guard mine == round else { return }             // ended or opened again meanwhile
@@ -335,7 +337,7 @@ import TerpCore
                 open = true; heard = ""; tried = ""; lastWord = Date()
                 if phase == .opening { phase = .listening }
                 if pen { dictating = true }
-                if !busy { put(pen ? "Dictating" : "Listening", pen ? "Let go to write it" : "") }
+                if !busy { put(ui(pen ? "Dictating" : "Listening"), pen ? ui("Let go to write it") : "") }
                 NSSound(named: "Tink")?.play()
                 names(); if !pen { Task { await brains.warm().value; if mine == round { readAhead() } } }
             } catch {
@@ -371,7 +373,7 @@ import TerpCore
         if !busy { phase = .asleep; put("") }
         pilot.stopRolling(); if !keep { pilot.dropChoice() }
     }
-    func mute() { beginning.clear(); pilot.forgetOpenedApp(); muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(muted ? "Muted" : "Listening") }
+    func mute() { beginning.clear(); pilot.forgetOpenedApp(); muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(ui(muted ? "Muted" : "Listening")) }
 
     // MARK: "Hey Terp"
 
@@ -416,7 +418,7 @@ import TerpCore
             lastWord = Date()
             if Words.endsDictation(tongue.command(phrase.latest)) {
                 dictating = false
-                return tell("Dictation is off", aloud: false)
+                return tell(ui("Dictation is off"), aloud: false)
             }
             guard let target = phrase.window else {
                 return tell("I couldn't check the dictation window. Please repeat that.", bad: true, aloud: false)
@@ -559,7 +561,7 @@ import TerpCore
         if corrected(t) { return }
         if !pilot.onGrid(t) {
             guard let whole = beginning.take(t, listening: spoken && open && !endAfter, tongue: tongue) else {
-                if !busy { put(t, "Listening…") }
+                if !busy { put(t, ui("Listening…")) }
                 return
             }
             t = whole
@@ -570,7 +572,7 @@ import TerpCore
         case .hush: quiet = true; return tell("Quiet mode is on", aloud: false)
         case .loud: quiet = false; return tell("I can talk again")
         case .dictate where endAfter || isDown && pushing: return tell("Tap the key instead of holding it, then say “dictation”", aloud: false)          // the microphone is only open while the key is held
-        case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put("Dictating", "Say “done” to end"); return
+        case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put(ui("Dictating"), ui("Say “done” to end")); return
         case nil: break
         }
         asked = t
@@ -713,7 +715,7 @@ import TerpCore
             let shown = trial?.shown == true
             job = nil; trying = false; trial = nil; renewIfStale()
             guard let o else {                              // not a short command after all; the pause decides
-                if halting { halting = false; rested(); overlay.clear(); put(open ? "Stopped" : ""); finishPush() } else if shown || busy { begin(goal, quick: false, fix: fix) }
+                if halting { halting = false; rested(); overlay.clear(); put(open ? ui("Stopped") : ""); finishPush() } else if shown || busy { begin(goal, quick: false, fix: fix) }
                 return
             }
             if quick { asked = goal }
@@ -725,7 +727,7 @@ import TerpCore
     private func help(_ o: Helpers.Order, _ goal: String) {
         voice.hush(); trying = false; trial = nil; failed = false; undoable = false; rested()
         guard Helpers.points(o) else { return helped(goal, helpers.obey(o, searches: prefs.brain.searches)) }
-        put("One moment")
+        put(ui("One moment"))
         let desktop = desktop
         Task {                                              // "these three laptops": what is in front goes along, unless it is private
             let window = await Task.detached { () -> String? in
@@ -799,7 +801,7 @@ import TerpCore
     private func finishPush() {
         func free() -> Bool { endAfter && !settling && job == nil && !busy && !speaking && turn == nil }
         if free(), !heard.isEmpty { commit() }
-        if free() { let l = line == "Listening" ? "" : line, t = took, u = undoable; hangUp(keep: true); undoable = u; line = l; took = t; shownAt = Date() }
+        if free() { let l = !yours && line == ui("Listening") ? "" : line, t = took, u = undoable; hangUp(keep: true); undoable = u; line = l; took = t; shownAt = Date() }
     }
     /// An answer is spoken to its end before the next thing begins.
     private func next() {
@@ -820,7 +822,7 @@ import TerpCore
         if pen { hangUp() }
         halting = job != nil; voice.hush(); pilot.stopRolling(); pilot.halt(); pilot.dropChoice()
         if phase == .holding { reply(false) }
-        if job == nil { overlay.clear(); put(open ? "Stopped" : "") } else { line = "Stopping"; yours = false }
+        if job == nil { overlay.clear(); put(open ? ui("Stopped") : "") } else { line = ui("Stopping"); yours = false }
     }
 
     private func on(_ e: Pilot.Event) {
@@ -847,20 +849,26 @@ import TerpCore
     // MARK: asking
 
     @ObservationIgnored private var admission: UUID?
-    private func ask(_ step: String, admissionPrompt: Bool = false) async -> Bool {
+    private func ask(_ step: String, caption: String? = nil, admissionPrompt: Bool = false) async -> Bool {
         if halting { return false }
         // An approval takes ownership of the next press even when a quick
         // selection asks before it would have been promoted on the timer.
         if trying { trial?.shown = true; trying = false }
         if endAfter { settling = false }
-        let what = guest.map { "For \($0): \(step)" } ?? step
+        let german = tongue == .de
+        let body = german ? caption ?? step : step
+        let what = guest.map { german ? "Für \($0): \(body)" : "For \($0): \(body)" } ?? body
+        let more = german ? " Auf dem Bildschirm steht noch mehr." : " There is more on the screen."
         questionID = UUID(); askedAt = Date(); wants = step
         if admissionPrompt { admission = questionID }
-        AccessibilityNotification.Announcement("TerpPilot asks: \(what.count > 300 ? what.cut(300) + " There is more on the screen." : what)").post()
-        phase = .holding; question = what; line = "Should I do this?"; sub = answerHint; yours = false
+        AccessibilityNotification.Announcement((german ? "TerpPilot fragt: " : "TerpPilot asks: ") + (what.count > 300 ? what.cut(300) + more : what)).post()
+        phase = .holding; question = what; line = ui("Should I do this?"); sub = answerHint; yours = false
         heard = ""; ears.cut(question: true)            // a yes from before the question does not count
         NSSound(named: "Pop")?.play()
-        if open && !quiet && prefs.speaks && !NSWorkspace.shared.isVoiceOverEnabled { speak(what.count > 240 ? what.flat.cut(200) + " There is more on the screen. Should I?" : what.flat + ". Should I?") }
+        if open && !quiet && prefs.speaks && !NSWorkspace.shared.isVoiceOverEnabled {
+            let spoken = what.count > 240 ? what.flat.cut(200) + more : what.flat + "."
+            speak(spoken + (german ? " Soll ich das tun?" : " Should I?"), by: german ? .de : .en)
+        }
         return await withCheckedContinuation { answer = $0 }
     }
     /// The view or menu that started the click owns the answer, even if
@@ -919,7 +927,7 @@ import TerpCore
         let allowed = await ask("Let “\(who.name)” read your windows and work in them, until TerpPilot is quit.\(file)", admissionPrompt: true)
         let yes = allowed && admission == questionID && prefs.outside
         admission = nil
-        rested(); instead = false; put(yes ? "\(who.name) may use this Mac" : open ? "Listening" : "")
+        rested(); instead = false; put(yes ? "\(who.name) may use this Mac" : open ? ui("Listening") : "")
         return yes
     }
     /// A goal of another program. It gets nothing of what the user said, is not read out, and is not among the user's own requests.
@@ -952,7 +960,7 @@ import TerpCore
         guard guest != nil, !halting else { return }
         halting = true; pilot.halt()
         if phase == .holding { reply(false) }
-        line = "Stopping"; sub = guest.map { "For \($0)" } ?? ""; yours = false
+        line = ui("Stopping"); sub = guest.map { "For \($0)" } ?? ""; yours = false
     }
     /// What Claude Code has to be told, once.
     var gateLine: String { "claude mcp add terppilot -- \(Outside.quoted(Bundle.main.executablePath ?? "/Applications/TerpPilot.app/Contents/MacOS/TerpPilot")) --mcp" }
@@ -1062,7 +1070,7 @@ import TerpCore
     /// Listens without a microphone: `demoHear` brings the words instead. From there on everything is real.
     func demo() { prefs.ready = true; prefs.speaks = false; open = true; phase = .listening; ticker = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } } }
     func demoHear(_ t: String) { ears.levels.pretend(); hear(t) }
-    func pretendAsk(_ q: String) async -> Bool { await ask(q) }
+    func pretendAsk(_ q: String, caption: String? = nil) async -> Bool { await ask(q, caption: caption) }
     func pretend(_ p: Phase, open o: Bool = true, _ l: String, sub s: String = "", yours y: Bool = false, took t: String = "", question q: String = "", history h: [Record]? = nil, routines r: [Routine]? = nil, notes n: [String]? = nil, privates v: [Shut]? = nil, alarms a: [Alarm]? = nil, undo: Bool = false, watches w: [Watch] = [], plans p2: [Planned]? = nil) {
         ticker?.invalidate(); open = o; if y { ears.levels.pretend() }; phase = p; line = l; sub = s; yours = y; took = t; question = q; since = Date(); undoable = undo; watches = w
         if let h { history = h }; if let r { routines = r }; if let n { notes = n }; if let v { privates = v }; if let a { alarms = a }; if let p2 { plans = p2 }
