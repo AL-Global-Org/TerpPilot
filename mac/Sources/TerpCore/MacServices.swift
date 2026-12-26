@@ -248,11 +248,11 @@ public final class MacServices: Services, @unchecked Sendable {
         var text: String { lock.withLock { String(decoding: d, as: UTF8.self) } }
     }
     /// One of macOS's own small programs.
-    @discardableResult private func tool(_ path: String, _ args: [String]) throws -> String {
+    @discardableResult private func tool(_ path: String, _ args: [String], polls: Int = 600) throws -> String {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: path); p.arguments = args; p.standardOutput = out; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
         try p.run()
-        for _ in 0..<600 where p.isRunning { if stopped() { p.terminate(); throw Halt() }; Thread.sleep(forTimeInterval: 0.02) }
+        for _ in 0..<polls where p.isRunning { if stopped() { p.terminate(); throw Halt() }; Thread.sleep(forTimeInterval: 0.02) }
         if p.isRunning { p.terminate(); throw Trouble("macOS did not answer") }
         guard p.terminationStatus == 0 else { throw Trouble("macOS did not let me do that") }
         return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
@@ -304,6 +304,8 @@ public final class MacServices: Services, @unchecked Sendable {
             let was = Self.muted()
             guard Self.mute(act == "mute") else { throw Trouble("this sound device cannot be muted") }
             if let was, was != (act == "mute") { keep { Self.mute(was) } }
+        case "play song":
+            try Self.playSong { try self.tool("/usr/bin/osascript", ["-e", $0], polls: 200) }
         case "play", "pause":
             if let why = Self.leftAlone(act, Self.sounding()) {
                 if act == "play" { throw Trouble(why) }         // it does not play, so what was to come after it waits
@@ -362,6 +364,37 @@ public final class MacServices: Services, @unchecked Sendable {
         _ = try Self.appearance("set dark mode to \(on)")
         guard try Self.appearance("get dark mode") == "\(on)" else { throw Trouble("the appearance did not change") }
         keep { _ = try Self.appearance("set dark mode to \(was)") }
+    }
+
+    /// For an unspecified song use the user's Music queue or library. A
+    /// global media toggle could pause a video or restart a different player.
+    static func playSong(_ run: (String) throws -> String) throws {
+        let script = """
+        tell application id "com.apple.Music"
+            if player state is playing then return "playing"
+            try
+                play
+            on error
+                if not (exists track 1 of library playlist 1) then return "empty"
+                play track 1 of library playlist 1
+            end try
+            repeat 15 times
+                if player state is playing then return "playing"
+                delay 0.1
+            end repeat
+            if not (exists track 1 of library playlist 1) then return "empty"
+            return "stopped"
+        end tell
+        """
+        let result: String
+        do { result = try run(script).flat }
+        catch is Halt { throw Halt() }
+        catch { throw Trouble("Music did not answer. Check TerpPilot’s access to Music in Privacy & Security, Automation") }
+        switch result {
+        case "playing": return
+        case "empty": throw Trouble("Music has no song ready. Choose a song or playlist in Music first")
+        default: throw Trouble("Music did not confirm playback. Choose a song in Music and try again")
+        }
     }
 
     /// The media keys of the keyboard: whatever is playing answers.

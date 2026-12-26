@@ -65,10 +65,21 @@ public final class Pilot: @unchecked Sendable {
 
     private let lock = NSRecursiveLock()                // whoever is told something under it may answer with "stop" at once
     private var _halted = false
+    private struct OpenedApp {
+        let key: Int, bundle: String, name: String, at: Date
+    }
+    private var lastApp: OpenedApp?, openedHere: OpenedApp?
+    private var conversation = 0, startedIn = 0
+    private static let quitLast = Rule(#"(?:(?:and|then|now|please|can you|could you|would you|go ahead and) )*(?:shut (?:it|that app|this app) down|shut down (?:that|this) app|quit (?:it|that app|this app)|close (?:that app|this app))(?: (?:now|please|for me))*"#)
+
+    public func forgetOpenedApp() {
+        lock.withLock { lastApp = nil; conversation += 1 }
+    }
     private var asking: Brain?
     private var leave: (() -> Void)?                    // ends the wait for a brain that does not answer any more
     public var halted: Bool { lock.withLock { _halted } }
     public func halt() {
+        forgetOpenedApp()
         let (b, l) = lock.withLock { _halted = true; return (asking, leave) }
         l?()
         b?.stop()
@@ -133,7 +144,10 @@ public final class Pilot: @unchecked Sendable {
     private var firstLook: [Int: Seen] = [:], shownIDs: Set<Int> = [], shownAs: [Int: String] = [:]          // and the controls the brain was shown last
 
     private func finish(_ status: Status, _ say: String, aloud: Bool = true) -> Outcome {
-        Outcome(status: status, say: say, steps: steps, ms: Int(1000 * (Date().timeIntervalSince(started) - waited)), usedModel: usedModel, aloud: aloud && !say.isEmpty, undo: lock.withLock { past.last?.job == job })
+        lock.withLock {
+            lastApp = status == .done && startedIn == conversation && !self._halted ? openedHere : nil
+        }
+        return Outcome(status: status, say: say, steps: steps, ms: Int(1000 * (Date().timeIntervalSince(started) - waited)), usedModel: usedModel, aloud: aloud && !say.isEmpty, undo: lock.withLock { past.last?.job == job })
     }
 
     /// Carry out one goal. With `quick`, only what needs no model is done; otherwise nothing happens and nothing is returned.
@@ -144,6 +158,26 @@ public final class Pilot: @unchecked Sendable {
         if halted { return Outcome(status: .stopped, say: "", steps: [], ms: 0, usedModel: false, aloud: false) }
         steps = []; ran = []; filled = []; shownAs = [:]; aged = false; started = Date(); waited = 0; typed = nil; picked = false; draft = quick || Reflexes.isErase(goal) ? draft : nil; marking = nil; shownMark = false; moved = false; held = false; words = goal + " " + talk.filter { $0.hasPrefix("user:") }.joined(separator: " "); told = []; heard = ""; served = 0; usedModel = false; firstLook = [:]; prior = [:]; last = nil; eyes = false; glance = nil; before = nil; firstGlance = [:]; playing = false
         screen = desktop.current(); spoken = goal
+        openedHere = nil
+        startedIn = lock.withLock { conversation }
+        if quick && Reflexes.wantsSong(goal) { return nil }     // a title or an artist might follow
+        if Self.quitLast.full(Words.joined(goal)) != nil {
+            // A partial transcript might still acquire a target or a condition.
+            if quick { return nil }
+            guard !more, let last = lock.withLock({ lastApp }), (0..<30).contains(Date().timeIntervalSince(last.at)),
+                  let s = screen, last.key == s.key, last.bundle == s.bundle, last.name == s.app else {
+                return finish(.ask, "Which app should I quit?")
+            }
+            do {
+                try check()
+                try desktop.quitOpened(s)
+                let line = "Quit \(last.name)"
+                steps.append(line)
+                emit(.step(line, ok: true, ms: Int(1000 * Date().timeIntervalSince(started))))
+                return finish(.done, "", aloud: false)
+            } catch is Halt { return finish(.stopped, "", aloud: false) }
+            catch { return finish(.fail, plainly(error)) }
+        }
         var already: [String] = []
         if let c = lock.withLock({ choice }) {
             let i = Date() < c.until ? Reflexes.pick(goal, of: c.rows.count, sure: quick) : nil
@@ -172,7 +206,7 @@ public final class Pilot: @unchecked Sendable {
         if parts.dropLast().contains(where: Reflexes.isLater) { return finish(.fail, "I can tell you when something has happened, but I can't go on by myself then. Ask me only to tell you, and give me the rest afterwards.") }
         for (i, part) in parts.enumerated() {               // "open Hacker News and tell me the top story": the first half needs no thought
             if i < parts.count - 1, Reflexes.rolls(Reflexes.plain(part)) { break }
-            guard let done = await reflex(part) else { break }
+            guard let done = await reflex(part, quick: quick) else { break }
             if done.status != .done { return done }
             already.append(part)
             if already.count == parts.count { return done }
@@ -207,7 +241,7 @@ public final class Pilot: @unchecked Sendable {
 
     // MARK: reflexes
 
-    private func reflex(_ text: String) async -> Outcome? {
+    private func reflex(_ text: String, quick: Bool) async -> Outcome? {
         var read = false
         let look: () -> [Row] = { [self] in
             if !read { try? screen?.read(); read = true }
@@ -215,6 +249,12 @@ public final class Pilot: @unchecked Sendable {
         }
         let again = sought.flatMap { Reflexes.onward.full(Reflexes.plain(text)) != nil && $0.screen.key == screen?.key ? $0 : nil }
         guard let hit = again != nil ? .onward : Reflexes.find(text, screen: screen, desktop: desktop, rolling: rolling, rows: look) else { return nil }
+        // A window, location or condition can still follow the app name.
+        if quick {
+            if case .quit = hit { return nil }
+            if case .step(let args) = hit, args["do"] == "pc",
+               ["close", "close tab", "shut down"].contains(args["act"] ?? "") { return nil }
+        }
         // Nobody else can do these better. What goes wrong with them is told, not handed to a brain, which would set the timer twice, or undo what it should not.
         let own = switch hit { case .scroll, .arrange, .seek, .onward, .watch, .unwatch, .numbers, .aloud, .how, .step, .film: true; default: false }
         emit(.began); dropNumbers(); endGuide()
@@ -244,6 +284,10 @@ public final class Pilot: @unchecked Sendable {
                 try screen?.scroll(to); note("Scrolled \(to)")
             case .app(let name):
                 screen = try desktop.open(name); note("Opened \(screen?.app ?? name)")
+                if let s = screen, !s.bundle.isEmpty, s.bundle != "com.apple.finder",
+                   Words.joined(s.app) == Words.joined(name) || Words.joined(s.app) == MacDesktop.plain(name) || (name == "music" && s.bundle == "com.apple.Music") {
+                    openedHere = OpenedApp(key: s.key, bundle: s.bundle, name: s.app, at: Date())
+                }
             case .go(let url, let name):
                 screen = try desktop.go(url, from: screen); note("Went to \(name)")
             case .search(let box, let what, let address):
@@ -1122,6 +1166,7 @@ public final class Pilot: @unchecked Sendable {
                     if Self.actions.contains(step.act) { try await act(step) }
                     else if Self.reaching.contains(step.act) { try await reach(step) }
                     else if Self.hosted.contains(step.act) {
+                        if screen == nil, let why = Gate.powerMismatch(step, goal: spoken) { throw Trouble(why) }
                         if let s = screen, let why = Gate.ruledOut(step, s, goal: spoken) { throw Trouble(why) }
                         let grave = Gate.grave(step)
                         if let q = grave ?? Gate.planted(step, spoken: words) { try await ask(q, at: nil) }

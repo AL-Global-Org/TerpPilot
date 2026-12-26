@@ -163,7 +163,7 @@ public enum Reflexes {
 
     private static let aim = Rule(#"(?:(click|press|tap|hit|push)(?: on)?|(?:go|take me|bring me|get me|get)(?: back)?(?: over)? (?:to|on)|(?:go)|open(?: up)?|show(?: me)?|switch(?: back| over)? to|check|pull up|bring up|launch|start|select|choose) (?:(?:the|my|that|this|a) )?(.+)"#)
     private static let point = Rule(#"(?:circle|highlight|mark|point (?:at|to)|underline|show me where|where(?:'s| is)|find me)(?: (?:the|my|that|this))? (.+?)(?: is)?"#)
-    private static let close = Rule(#"(?:quit|exit|close)(?: out of)? (?:the |my |this |that )?(.+?)(?: (?:app|window|program))?"#)
+    private static let close = Rule(#"(?:quit|exit|close|shut down)(?: out of)? (?:the |my |this |that )?(.+?)(?: (?:app|window|program))?"#)
     private static let kindWord = Rule(#" (button|link|icon|page|section|option|menu|feed|timeline|screen|tab|field|box|checkbox)$"#)
     private static let joinedUp = Rule(#"\b(?:and|then|but)\b"#)
     private static let unfinished: Set<String> = ["the", "a", "an", "my", "to", "on", "of", "in", "for", "at", "with", "this", "that", "new", "um", "uh", "like"]
@@ -358,9 +358,13 @@ public enum Reflexes {
 
     /// What to do for these words in this window, or nothing. `rows` is only asked for when the words are about something in it.
     static func isErase(_ text: String) -> Bool { fixed.contains { $0.1 == .erase && $0.0.full(plain(text)) != nil } }
+    private static let anySong = Rule(#"(?:(?:hey|terp ?pilot|terp|please|now|and|can you|could you|would you|i want you to) )*(?:play|put on)(?: me)? (?:a song|a track|some music|any song)(?: (?:on|in|from) (?:apple )?music)?(?: (?:please|for me|now))*"#)
+    static func wantsSong(_ text: String) -> Bool { anySong.full(Words.joined(text)) != nil }
+
     public static func find(_ text: String, screen: Screen?, desktop: Desktop?, rolling: Bool = false, rows look: () -> [Row]) -> Reflex? {
         let said = plain(text), w = said.split(separator: " ").map(String.init)
         if said.isEmpty { return nil }
+        if wantsSong(text) { return pc("play song") }
         if let url = spelled(text) { return .go(url, String(url.dropFirst(8).dropLast())) }
         if numbering.full(said) != nil { return screen == nil ? nil : .numbers }
         if enough2.full(said) != nil { return .unwatch }
@@ -396,9 +400,10 @@ public enum Reflexes {
             return screen.flatMap { s in command(want, s.menuCommands()).map { .how(want, $0) } }          // not in the window, but in a menu
         }
         if let m = close.full(said), let name = m[1], !itself.contains(name) {
-            if let d = desktop, d.isRunning(name) {
-                if !said.hasSuffix(" window") { return .quit(name) }
-                return screen.map { Words.joined($0.app) == name } == true ? pc("close") : nil          // one window, not the whole app
+            let app = name == "apple music" ? "music" : name
+            if let d = desktop, d.isRunning(app) {
+                if !said.hasSuffix(" window") { return .quit(app) }
+                return screen.map { Words.joined($0.app) == app || Words.joined($0.app) == MacDesktop.plain(app) } == true ? pc("close") : nil          // one window, not the whole app
             }
             if said.hasPrefix("close "), let r = named(said, look()) { return .click(r) }
             return screen.flatMap { menuMatch(said, $0) }
@@ -417,6 +422,7 @@ public enum Reflexes {
             let name = Rule(#" (?:app|website|site|tab)$"#).replace(want, "")
             if let s = screen, homes[name] != nil || want.hasSuffix(" tab"), s.isBrowser, case _ = look(), let t = tab(name, s.tabs) { return .click(t) }
             let local = same.contains { $0.contains(name) }
+            if let d = desktop, name == "apple music", d.has("music") { return .app("music") }
             if let d = desktop, !local, d.has(name) { return .app(name) }
             if !local, let url = homes[name] { return .go(url, name) }
         }
