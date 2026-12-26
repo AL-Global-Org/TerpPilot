@@ -152,11 +152,16 @@ import Testing
         #expect(next?.say.contains("keep going") == true && b.asked.count == before + 8)
     }
 
-    @Test(arguments: ["from cell", "own name", "other cell", "selection"])
+    @Test(arguments: ["from cell", "own name", "other cell", "selection", "different order", "clipped", "swapped controls", "extra name"])
     func onlyTheRowNamedFromThisCellMayChangeItsLabel(_ test: String) throws {
         let s = form(2)
-        var row = Row(id: 3, kind: .row, label: "Old", selected: false)
-        if test != "own name" { row.labelFields = test == "other cell" ? [1] : [2] }
+        let prefix = test == "clipped" ? String(repeating: "x", count: 300) : ""
+        var row = Row(id: 3, kind: .row, label: (prefix + "Order A, Old").cut(300), selected: false)
+        let source = test == "other cell" ? 1 : 2
+        func parts(_ order: String, _ field: Int, _ value: String) -> [Row.NamePart] {
+            [.init(field: nil, text: (prefix + order).hashValue), .init(field: field, text: value.hashValue)]
+        }
+        if test != "own name" { row.nameParts = parts("Order A", source, "Old") }
         s.rows.append(row)
         let first = Step(["do": "set", "id": 1, "value": "Ada"])
         let verified = try #require(PlanProgress.Edit(first, on: s))
@@ -166,7 +171,10 @@ import Testing
         let pause = try #require(checked.pause(goal, [first], on: s, prior: nil))
         var live = PlanProgress.LiveForm(pause)
         let edit = try #require(PlanProgress.Edit(Step(["do": "set", "id": 2, "value": "New"]), on: s))
-        s.rows[1].value = "New"; s.rows[2].label = "New"
+        let order = ["different order", "clipped"].contains(test) ? "Order B" : "Order A"
+        s.rows[1].value = "New"; s.rows[2].label = (prefix + order + ", New").cut(300)
+        if test != "own name" { s.rows[2].nameParts = parts(order, test == "swapped controls" ? 1 : source, "New") }
+        if test == "extra name" { s.rows[2].nameParts.append(.init(field: nil, text: "More".hashValue)) }
         if test == "selection" { s.rows[2].selected = true }
         let accepted = live.accept(edit, on: s)
         #expect(accepted == (test == "from cell"))

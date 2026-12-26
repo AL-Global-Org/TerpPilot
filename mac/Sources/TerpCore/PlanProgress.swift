@@ -78,7 +78,16 @@ struct PlanProgress {
     fileprivate struct Form: Equatable {
         struct Field: Equatable {
             let identity: Int, value: Int, label: Int
-            let labelFields: Set<Int>
+            let nameParts: [Row.NamePart]
+
+            func sameName(as next: Field, except id: Int) -> Bool {
+                if nameParts == next.nameParts { return label == next.label }
+                // A table can reuse row and cell IDs after a sort. Only the edited
+                // cell's value may differ. Even a clipped record name must match.
+                return nameParts.count == next.nameParts.count && zip(nameParts, next.nameParts).allSatisfy { old, new in
+                    old == new || (old.field == id && new.field == id)
+                }
+            }
         }
 
         let key: Int, bundle: String, page: Int, title: Int, area: Int?
@@ -94,11 +103,11 @@ struct PlanProgress {
             for r in s.rows where r.kind.holdsText || [.checkbox, .radio, .popup, .slider, .tab, .row].contains(r.kind) {
                 guard visible[r.id] == nil else { return nil }
                 var shape = Hasher(), value = Hasher()
-                shape.combine(r.kind.rawValue); shape.combine(r.labelFields); shape.combine(r.hint)
+                shape.combine(r.kind.rawValue); shape.combine(r.hint)
                 shape.combine(r.web); shape.combine(r.enabled)
                 value.combine(r.selected)
                 value.combine(r.kind.holdsText && r.value.utf8.count >= 12_000 ? s.whole(r) : r.value)
-                visible[r.id] = Field(identity: shape.finalize(), value: value.finalize(), label: r.label.hashValue, labelFields: r.labelFields)
+                visible[r.id] = Field(identity: shape.finalize(), value: value.finalize(), label: r.label.hashValue, nameParts: r.nameParts)
             }
             fields = visible
         }
@@ -114,7 +123,7 @@ struct PlanProgress {
                 // AX can name a table row after the very cell we just edited.
                 // It may relabel that row, never change the selection or any other value.
                 return (key == id || field.value == after.value) &&
-                    (field.label == after.label || field.labelFields.contains(id))
+                    field.sameName(as: after, except: id)
             }
         }
     }

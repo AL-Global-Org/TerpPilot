@@ -200,14 +200,26 @@ public final class AXScreen: Screen, @unchecked Sendable {
         func more() -> Bool { if barred { return false }; if visits < calls, out.count < most, Date() < end { return true }; short = true; return false }
 
         /// Everything written below an element, for rows and links without a name of their own.
-        var labelFields: Set<Int> = []
+        var rowName: [Row.NamePart]?
         func words(_ e: AXUIElement, _ depth: Int = 0) -> [String] {
             guard depth < 7, more(), let n = node(e) else { return [] }
             visits += 1
             if n.sub == "AXSecureTextField" || n.role == "AXSecureTextField" { return [] }
-            if n.role == "AXTextField" { labelFields.insert(number(e)) }
-            if n.role == "AXStaticText" || n.role == "AXHeading" || n.role == "AXTextField" { return [(n.value as? String)?.flat ?? "", n.title].filter { !$0.isEmpty }.prefix(1).map { $0 } }
-            if n.role == "AXImage" || n.role == "AXButton" { return n.about.isEmpty ? [] : [n.about] }
+            if n.role == "AXStaticText" || n.role == "AXHeading" || n.role == "AXTextField" {
+                let value = (n.value as? String)?.flat ?? ""
+                let word = value.isEmpty ? n.title : value
+                if n.role == "AXTextField" {
+                    rowName?.append(.init(field: nil, text: n.title.hashValue))
+                    rowName?.append(.init(field: number(e), text: value.hashValue))
+                } else {
+                    rowName?.append(.init(field: nil, text: word.hashValue))
+                }
+                return word.isEmpty ? [] : [word]
+            }
+            if n.role == "AXImage" || n.role == "AXButton" {
+                rowName?.append(.init(field: nil, text: n.about.hashValue))
+                return n.about.isEmpty ? [] : [n.about]
+            }
             return n.kids.prefix(40).flatMap { words($0, depth + 1) }
         }
 
@@ -269,7 +281,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
             default: if kind != .row && kind != .menu { chosen = chosen == true ? true : nil }
             }
             let fromCells = kind == .row && label.isEmpty
-            if fromCells { labelFields.removeAll(keepingCapacity: true) }
+            rowName = fromCells ? [] : nil
             if label.isEmpty && (kind == .link || kind == .button || kind == .row || kind == .menu) { label = words(e).joined(separator: ", ").cut(300) }
             if label.isEmpty { label = n.help }
             if kind == .tab, !web, closed.names(label) { label = "private tab" }
@@ -278,7 +290,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
                 let id = number(e)
                 found[id] = e
                 out.append(Row(id: id, kind: kind, label: label, value: value, hint: n.hint, selected: chosen, enabled: n.enabled, frame: n.frame!.intersection(clip), url: n.url, web: web))
-                if fromCells { out[out.count - 1].labelFields = labelFields }
+                if let rowName { out[out.count - 1].nameParts = rowName }
             }
             // What stands in a row can be worked too, but its plain words were already read.
             if kind == .row { for k in n.kids { inside(k, web: web, depth: depth + 1, clip: clip) } }
