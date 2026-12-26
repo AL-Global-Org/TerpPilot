@@ -238,7 +238,9 @@ microphone opens and when you begin to speak, also for a short command. So it ha
 What you ask about your calendar, documents, files or the Mac itself is read on your Mac. If your brain is what looked it up, the answer goes to that brain as well. The weather, the check for updates, "is my internet working" and Homebrew go online, and only when you ask. [What is kept, and what leaves the Mac](PRIVACY.md), line by line.
 
 Apple turns speech into text on this Mac by default. **Use your own speech server** sends audio to the address in Settings.
-Choose a server you trust with your voice. While TerpPilot asks for approval, Apple handles the answer on this Mac. If Apple is unavailable, use the buttons to answer. **Try** sends half a second of silence.
+Choose a server you trust with your voice. Use HTTPS for another computer. TerpPilot refuses to send a key over HTTP unless the address is loopback. A keyless HTTP connection on a local network still carries unencrypted audio. **Try** sends half a second of silence.
+
+When you hold the talk key, releasing it stops capture. A phrase already recorded may finish processing. If a question comes up, use the buttons or wait for the question to finish, hold the key again and say yes or no. Apple handles spoken answers on this Mac. If Apple is unavailable, use the buttons.
 App names, routine names and button labels used as speech hints stay local.
 If the server fails, Apple retries that phrase and transcribes locally for 20 seconds. If both fail, repeat the request.
 Changing speech server settings cancels any unfinished phrase and uses Apple until the next call.

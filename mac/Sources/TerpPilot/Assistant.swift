@@ -280,7 +280,8 @@ import TerpCore
     }
     private func keyUp() {
         isDown = false
-        if answeringByKey {
+        let answering = answeringByKey
+        if answering {
             answeringByKey = false
             guard open, phase == .holding else { return }
             sub = answerHint
@@ -288,17 +289,25 @@ import TerpCore
             guard pushing, Date().timeIntervalSince(pressed) > 0.4 else { return }      // held down: push to talk
         }
         ears.finishCapture()
-        endAfter = true; settling = true
-        let mine = round
+        endAfter = true
+        if !answering, phase == .holding {
+            // A quick selection can ask before this first press ends. Its
+            // remaining speech must not become the answer to that question.
+            heard = ""; tried = ""; ears.cut(question: true)
+            sub = answerHint
+            return
+        }
+        settling = true
+        let mine = round, prompt = askedAt
         Task {
             // The microphone may still be opening, and the last word may still be on its way.
             while self.opening && mine == self.round { try? await Task.sleep(for: .milliseconds(50)) }
-            guard mine == self.round, self.open else { return }
+            guard mine == self.round, self.open, prompt == self.askedAt else { return }
             await self.ears.flush()
             try? await Task.sleep(for: .milliseconds(380)); guard mine == self.round, self.open else { return }
             for _ in 0..<20 where Date().timeIntervalSince(self.changedAt) < 0.25 { try? await Task.sleep(for: .milliseconds(40)) }
-            while self.trying { try? await Task.sleep(for: .milliseconds(40)) }
-            guard mine == self.round, self.open else { return }
+            while self.trying && self.phase != .holding && mine == self.round && prompt == self.askedAt { try? await Task.sleep(for: .milliseconds(40)) }
+            guard mine == self.round, self.open, prompt == self.askedAt else { return }
             self.settling = false
             if !self.heard.isEmpty, !self.speaking, self.heardAge == self.ears.age { self.commit() }          // also while something runs: then it waits its turn. An answer that is spoken would wipe it away
             self.finishPush()          // the numbers and the ring on the screen stay
@@ -833,6 +842,10 @@ import TerpCore
 
     private func ask(_ step: String) async -> Bool {
         if halting { return false }
+        // An approval takes ownership of the next press even when a quick
+        // selection asks before it would have been promoted on the timer.
+        if trying { trial?.shown = true; trying = false }
+        if endAfter { settling = false }
         let what = guest.map { "For \($0): \(step)" } ?? step
         askedAt = Date(); wants = step
         AccessibilityNotification.Announcement("TerpPilot asks: \(what.count > 300 ? what.cut(300) + " There is more on the screen." : what)").post()

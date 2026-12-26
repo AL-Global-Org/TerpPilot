@@ -312,6 +312,27 @@ import Testing
         #expect(events.log == ["local", "no"])
     }
 
+    @Test func approvalDuringTheFirstPressDoesNotTakeItsTailAsAnAnswer() async {
+        let events = Events()
+        let ears = Ears(recognize: { _, _, _ in events.add("remote"); return "yes" },
+                        local: { _ in events.add("local"); return "no" })
+        ears.serverHeard = { phrase, _ in events.add(phrase.latest) }
+        ears.configureSpeechServer(SpeechServerConfig(enabled: true), key: "")
+        #expect(ears.beginBatch())
+        let sound = [Float](repeating: 0.2, count: 4000)
+        ears.cut(question: true)
+        ears.capture(sound, age: ears.age)
+        ears.finishCapture()
+        ears.cut(question: true)
+        await ears.flush()
+        #expect(events.log.isEmpty)
+        #expect(ears.holdForAnswer())
+        ears.capture(sound, age: ears.age)
+        ears.finishCapture()
+        await ears.flush()
+        #expect(events.log == ["local", "no"])
+    }
+
     @Test func releaseDrainsOnlyWhatWasSpokenBeforeIt() async {
         let events = Events()
         let ears = Ears(recognize: { samples, _, _ in
