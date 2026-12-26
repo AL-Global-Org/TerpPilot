@@ -20,8 +20,12 @@ public struct Row: Sendable, Equatable {
     public var frame: CGRect            // in points, origin at the top left of the main screen
     public var url: String
     public var web: Bool
-    /// Text fields used to build a table row’s accessibility label, if it has no name of its own.
-    var labelFields: Set<Int> = []
+    /// Keep each part of a synthesized row name separate, even past the display limit.
+    struct NamePart: Sendable, Equatable {
+        let field: Int?
+        let text: Int
+    }
+    var nameParts: [NamePart] = []
 
     public init(id: Int, kind: Kind, label: String, value: String = "", hint: String = "", selected: Bool? = nil, enabled: Bool = true, frame: CGRect = .zero, url: String = "", web: Bool = false) {
         self.id = id; self.kind = kind; self.label = label; self.value = value; self.hint = hint
