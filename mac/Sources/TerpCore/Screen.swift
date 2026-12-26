@@ -26,6 +26,8 @@ public struct Row: Sendable, Equatable {
         let text: Int
     }
     var nameParts: [NamePart] = []
+    /// Finder can distinguish two folder names that differ only by whitespace.
+    var completion: String?
 
     public init(id: Int, kind: Kind, label: String, value: String = "", hint: String = "", selected: Bool? = nil, enabled: Bool = true, frame: CGRect = .zero, url: String = "", web: Bool = false) {
         self.id = id; self.kind = kind; self.label = label; self.value = value; self.hint = hint
@@ -72,6 +74,14 @@ public struct Halt: Error {}
 /// The user said no.
 struct Declined: Error { let what: String }
 
+/// What belongs to one native panel in this reading of the window.
+/// The field and buttons must be in the same panel, not behind each other.
+public struct ReturnPanel: Equatable, Sendable {
+    let id: Int
+    let controls: Set<Int>
+    let defaultButton: Int?
+}
+
 /// One window. The real one reads macOS accessibility; the tests have one made of plain values.
 public protocol Screen: AnyObject {
     var app: String { get }
@@ -102,6 +112,7 @@ public protocol Screen: AnyObject {
     func command(_ c: Chord) -> [String]?
     /// The words of a dialog that is open here, or nothing.
     var dialog: [String]? { get }
+    var returnPanels: [ReturnPanel] { get }
     /// There was more than could be read in time, so what is missing in `rows` may still be there.
     var partial: Bool { get }
     /// The same as `read`, but with more patience: for what a yes depends on.
@@ -160,6 +171,7 @@ public extension Screen {
     func retract(_ text: String) throws { throw Trouble("I can't take that back here") }
     func before(_ n: Int) -> String? { nil }
     var dialog: [String]? { nil }
+    var returnPanels: [ReturnPanel] { [] }
     var partial: Bool { false }
     var display: Bool { false }
     var cover: Shut? { nil }

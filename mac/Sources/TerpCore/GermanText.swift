@@ -37,6 +37,7 @@ public enum GermanText {
     enum Source {
         case literal, generated
         case send(String, to: String)
+        case fileReturn(app: String, field: String, value: String, selection: String?, warning: String?)
         case type(String, inApp: String, noBox: Bool)
         case selection(Int, inApp: String, delete: Bool)
         case quit(String, keys: String)
@@ -48,6 +49,10 @@ public enum GermanText {
             case .literal: return text
             case .generated: return GermanText.question(text)
             case .send(let message, let target): return "Senden in \(target): “\(message)”"
+            case .fileReturn(let app, let field, let value, let selection, let warning):
+                return "In \(app) im Feld „\(field)“ mit „\(value)“ die Eingabetaste drücken"
+                    + (selection.map { "\nAusgewählt ist „\($0)“" } ?? "")
+                    + (warning.map { "\nIm Dialog steht „\($0)“" } ?? "")
             case .type(let value, let app, let noBox):
                 return "Tippen in \(app): “\(value)”" + (noBox ? ". Dort ist kein Textfeld gewählt. Eine Seite kann Buchstaben als Befehle auffassen" : "")
             case .selection(let count, let app, let delete):
