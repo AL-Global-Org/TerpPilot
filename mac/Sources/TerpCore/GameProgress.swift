@@ -18,20 +18,72 @@ enum ChessMatch {
     private static let opponent = Rule(#"(?:waiting for (?:your |the )?opponent(?:['’]s move)?|opponent['’]s (?:move|turn)|(?:your )?opponent is thinking)[.…!]*"#, .caseInsensitive)
     private static let ours = Rule(#"(?:(?:it['’]s )?your (?:move|turn)|you (?:are )?to move)[.!]?"#, .caseInsensitive)
 
+    private static let moveNumber = Rule(#"move [0-9]{1,4}"#, .caseInsensitive)
+    private static let score = Rule(#"(?:1[–-]0|0[–-]1|½[–-]½|1/2[–-]1/2)[.!]?"#)
+
     struct Board {
-        var results: [String] = []
-        let waiting: Bool
-        init(_ sight: Sight, _ rows: [Row]) {
-            var other = false, us = false
-            let labels = rows.lazy.filter { $0.kind == .text }.flatMap { [$0.label, $0.value] }
-            for raw in sight.lines.map(\.text) + Array(labels) {
-                guard !raw.isEmpty, raw.utf8.count <= 160 else { continue }
-                let line = raw.flat
-                if result.full(line) != nil { results.append(line) }
-                if opponent.full(line) != nil { other = true }
-                if ours.full(line) != nil { us = true }
+        /// The position of a status on the window, independent of a window drag.
+        /// AX sometimes exposes no frame. Then use the same AX text row only.
+        private struct Slot {
+            let x: Int?, y: Int?, row: Int?
+            init(_ frame: CGRect, _ sight: Sight, _ id: Int? = nil) {
+                row = id
+                if !frame.isEmpty, !sight.frame.isEmpty {
+                    let p = sight.spot(CGPoint(x: frame.midX, y: frame.midY))
+                    x = p.0; y = p.1
+                } else { x = nil; y = nil }
             }
-            waiting = other && !us && results.isEmpty
+            func near(_ b: Slot) -> Bool {
+                if let x, let y, let bx = b.x, let by = b.y {
+                    return abs(x - bx) <= 140 && abs(y - by) <= 75
+                }
+                return row != nil && row == b.row
+            }
+        }
+
+        private var active: [Slot] = []
+        private var endings: [String: [Slot]] = [:]
+        private(set) var results: [String] = []
+        private(set) var move: Int?
+        private var us = false, other = false
+        var waiting: Bool { other && !us }
+        var hasStatus: Bool { !active.isEmpty }
+
+        init(_ sight: Sight, _ rows: [Row]) {
+            for line in sight.lines {
+                read(line.text, at: Slot(line.at, sight))
+            }
+            for row in rows where row.kind == .text {
+                let slot = Slot(row.frame, sight, row.id)
+                read(row.label, at: slot); read(row.value, at: slot)
+            }
+        }
+
+        private mutating func read(_ raw: String, at slot: Slot) {
+            guard !raw.isEmpty, raw.utf8.count <= 160 else { return }
+            let line = raw.flat
+            if opponent.full(line) != nil { other = true; active.append(slot) }
+            if ours.full(line) != nil { us = true; active.append(slot) }
+            if moveNumber.full(line) != nil, let n = Int(line.dropFirst(5)) {
+                move = max(move ?? 0, n); active.append(slot)
+            }
+            if result.full(line) != nil, score.full(line) == nil {
+                if endings[line] == nil { results.append(line) }
+                endings[line, default: []].append(slot)
+            }
+        }
+
+        func confirms(_ line: String, replacing prior: Board) -> Bool {
+            // A chat, another game's score and a result beside "Your turn"
+            // do not end this match. Require the result in a live status slot.
+            guard !us, !other, results.count == 1, let positions = endings[line] else { return false }
+            return positions.contains { end in prior.active.contains { end.near($0) } }
+        }
+
+        func advanced(from prior: Board) -> Bool {
+            guard active.contains(where: { here in prior.active.contains { here.near($0) } }) else { return false }
+            if let move, let before = prior.move, move > before { return true }
+            return waiting && prior.us && !prior.other
         }
     }
 }

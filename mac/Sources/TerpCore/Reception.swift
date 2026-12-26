@@ -30,6 +30,8 @@ public actor Reception {
 
     private let house: House, patience: Double, again: Double
     private var doors: [String: Door] = [:], jobs: [Int: Job] = [:]          // the last goal of each connection
+    private var pending: [UUID: Int] = [:]                                   // goals waiting for admission, by connection
+    private static let calledOff = Outside.Reply("This was called off before it began. Nothing was done.", bad: true)
     private var now: Int?                                                    // whose goal runs. Two connections of the same program are two programs
     private var count = 0, closed = false
     private var left: Set<Int> = [], dropped: [Int: Set<Outside.ID>] = [:]          // connections that have ended, and calls nobody waits for any more
@@ -52,8 +54,13 @@ public actor Reception {
         // These two are about the caller's own goal and show nothing else, so nobody has to be let in for them.
         if case .stop = c { return await stop(line) }
         if case .status(let wait) = c { return await status(line, wait) }
-        if let why = await house.shut() { return Outside.Reply("Not now: \(why). Nothing was done.", bad: true) }
-        if let no = await enter(who) { return no }
+        // Register before the first wait. A stop belongs to this connection, not to the
+        // program's shared admission prompt or to any new goal it gives us afterwards.
+        let ticket: UUID? = if case .ask = c { UUID() } else { nil }
+        if let ticket { pending[ticket] = line }
+        let refusal = await enter(who, ticket)
+        if let ticket, pending.removeValue(forKey: ticket) == nil { return Self.calledOff }
+        if let refusal { return refusal }
         switch c {
         case .windows:
             await house.tell("\(who.name) looks at your windows")
@@ -71,7 +78,10 @@ public actor Reception {
     // MARK: the door
 
     /// Nothing if it may come in.
-    private func enter(_ who: Caller) async -> Outside.Reply? {
+    private func enter(_ who: Caller, _ ticket: UUID?) async -> Outside.Reply? {
+        if let why = await house.shut() { return Outside.Reply("Not now: \(why). Nothing was done.", bad: true) }
+        if closed { return Outside.Reply(Outside.off, bad: true) }
+        if let ticket, pending[ticket] == nil { return Self.calledOff }
         switch doors[who.key] {
         case .open?: return nil
         case .no(let at)? where Date().timeIntervalSince(at) < again: return Outside.Reply("The user did not let \(who.name) in. Do not ask again now; tell them. Nothing was done.", bad: true)
@@ -88,7 +98,10 @@ public actor Reception {
             }
         }
         let end = Date().addingTimeInterval(patience)
-        while case .asking? = doors[who.key], Date() < end { try? await Task.sleep(for: .milliseconds(40)) }
+        while case .asking? = doors[who.key], Date() < end {
+            if let ticket, pending[ticket] == nil { return Self.calledOff }
+            try? await Task.sleep(for: .milliseconds(40))
+        }
         switch doors[who.key] {
         case .open?: return nil
         case .asking?: return Outside.Reply("TerpPilot is asking the user on their screen whether \(who.name) may use this Mac. Call this again in a moment. Nothing was done yet.", bad: true)
@@ -102,7 +115,7 @@ public actor Reception {
     private func begin(_ goal: String, _ id: Outside.ID, _ who: Caller, _ line: Int) async -> Outside.Reply {
         if closed { return Outside.Reply(Outside.off, bad: true) }
         // It may have waited for the user to let it in, and the program is gone or has thought better of it.
-        if left.contains(line) || dropped[line]?.remove(id) != nil { return Outside.Reply("This was called off before it began. Nothing was done.", bad: true) }
+        if left.contains(line) || dropped[line]?.remove(id) != nil { return Self.calledOff }
         if let now { return Outside.Reply(now == line ? "Your last goal is still running. Wait for it with status, or end it with stop. This one was not begun." : "TerpPilot is busy with something else. Try again in a moment. Nothing was done.", bad: true) }
         now = line; count += 1
         let mine = count
@@ -140,7 +153,11 @@ public actor Reception {
         return Outside.Reply(what.map { "It waits for the user's yes, on their screen: \($0.flat.cut(600).json). Only they can answer. Call status to hear how it ends." } ?? "Still at it. Call status to hear how it ends, or stop to end it.")
     }
     private func stop(_ line: Int) async -> Outside.Reply {
-        guard now == line, jobs[line]?.end == nil else { return Outside.Reply("Nothing of yours is running.") }
+        let waiting = pending.count
+        pending = pending.filter { $0.value != line }
+        guard now == line, jobs[line]?.end == nil else {
+            return Outside.Reply(pending.count < waiting ? "Stopped before starting. Nothing was done." : "Nothing of yours is running.")
+        }
         await end(line)
         return await status(line, 1)
     }

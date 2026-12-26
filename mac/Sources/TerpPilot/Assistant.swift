@@ -88,7 +88,7 @@ import TerpCore
     @ObservationIgnored private var answerPress: Ears.AnswerPress?
     var answerHint: String {
         guard open, !muted else { return "Use the buttons to answer" }
-        if endAfter { return "Hold \(shortcut). \(tongue.choice)" }
+        if endAfter, ears.needsAnswerHold { return "Hold \(shortcut). \(tongue.choice)" }
         return tongue.choice
     }
     @ObservationIgnored private var escaped = Date.distantPast
@@ -249,7 +249,7 @@ import TerpCore
 
     private func keyDown() {
         pressed = Date(); pushing = !open && !opening; isDown = true
-        if open, endAfter, phase == .holding {
+        if open, endAfter, ears.needsAnswerHold, phase == .holding {
             answerPress = ears.pressForAnswer(when: !settling && !speaking && Date() >= deaf)
             if answerPress == .listening { sub = "Listening for your answer…" }
             return
@@ -387,7 +387,7 @@ import TerpCore
     private func obey(_ t: String) {
         if tongue.isStop(t) { return stop() }
         let known = tongue.command(t)
-        if phase == .holding { call(); endAfter = true; woken = true; return put(line, "Say yes or no") }
+        if phase == .holding { call(); endAfter = true; woken = true; return put(line, tongue.choice) }
         if Words.isGoodbye(known) || tongue.verdict(t) != nil { return busy ? () : put("") }
         if Words.mode(known) == .dictate {
             call()
@@ -404,7 +404,7 @@ import TerpCore
 
     private func receive(_ phrase: Ears.ServerPhrase, age: Int) {
         guard open, !muted, age == ears.age else { return }
-        if !tongue.isOpen(phrase.latest), tongue.isStop(phrase.latest) { stop(); return }
+        if phrase.stops(tongue, dictating: dictating || pen) { stop(); return }
         if pen || phase == .holding { hear(phrase.text, age: age); return }
         if dictating || phrase.window != nil {
             // Final utterances are separate dictation units. In particular,
@@ -845,7 +845,8 @@ import TerpCore
 
     // MARK: asking
 
-    private func ask(_ step: String) async -> Bool {
+    @ObservationIgnored private var admission: Date?
+    private func ask(_ step: String, admissionPrompt: Bool = false) async -> Bool {
         if halting { return false }
         // An approval takes ownership of the next press even when a quick
         // selection asks before it would have been promoted on the timer.
@@ -853,6 +854,7 @@ import TerpCore
         if endAfter { settling = false }
         let what = guest.map { "For \($0): \(step)" } ?? step
         askedAt = Date(); wants = step
+        if admissionPrompt { admission = askedAt }
         AccessibilityNotification.Announcement("TerpPilot asks: \(what.count > 300 ? what.cut(300) + " There is more on the screen." : what)").post()
         phase = .holding; question = what; line = "Should I do this?"; sub = answerHint; yours = false
         heard = ""; ears.cut(question: true)            // a yes from before the question does not count
@@ -875,6 +877,10 @@ import TerpCore
     /// Opens or closes the way in, as the switch in Settings says.
     private func openGate() {
         gate?.stop(); gate = nil
+        if let pending = admission {
+            admission = nil
+            if phase == .holding, pending == askedAt { reply(false) }
+        }
         guard prefs.outside else { return }
         let g = OutsideServer(folder: store.folder, house: house())
         if let no = g.start() { tell(no, bad: true, aloud: false); Task { self.prefs.outside = false } } else { gate = g }
@@ -903,10 +909,12 @@ import TerpCore
     private func passing(_ what: String) { if idle { put(what) } }
     /// May this program come in? Asked once, until TerpPilot is quit. Nothing: the user is busy.
     private func admit(_ who: Caller) async -> Bool? {
-        guard idle else { return nil }
+        guard idle, prefs.outside else { return nil }
         halting = false
         let file = who.path.isEmpty ? "" : " Its file is \(who.path.cut(200))."
-        let yes = await ask("Let “\(who.name)” read your windows and work in them, until TerpPilot is quit.\(file)")
+        let allowed = await ask("Let “\(who.name)” read your windows and work in them, until TerpPilot is quit.\(file)", admissionPrompt: true)
+        let yes = allowed && admission == askedAt && prefs.outside
+        admission = nil
         rested(); instead = false; put(yes ? "\(who.name) may use this Mac" : open ? "Listening" : "")
         return yes
     }

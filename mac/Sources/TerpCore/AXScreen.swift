@@ -112,6 +112,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
     private var vault: Bool { Self.vaults.contains(bundle) }
     /// The label of a box whose content nobody is told.
     static let hidden = "password field"
+    public var currentPage: String { isBrowser && !isClosed ? Closed.page(window) : "" }
     /// The site that is in it right now, for whoever has to stay on one.
     public var host: String {
         guard isBrowser else { return "" }

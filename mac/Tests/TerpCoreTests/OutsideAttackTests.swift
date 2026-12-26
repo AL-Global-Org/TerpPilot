@@ -4,15 +4,17 @@ import Testing
 
 private final class AttackDoor: @unchecked Sendable {
     private let lock = NSLock()
-    private var _asked = 0, _ran: [String] = [], _open = false, yes: Bool
+    private var _asked = 0, _checked = 0, _ran: [String] = [], _open = false, yes: Bool
     init(_ yes: Bool, open: Bool = false) { self.yes = yes; _open = open }
     var asked: Int { lock.withLock { _asked } }
+    var checked: Int { lock.withLock { _checked } }
     var ran: [String] { lock.withLock { _ran } }
     func answer() { lock.withLock { _open = true } }
     var house: Reception.House {
         Reception.House(windows: { [] }, look: { _, _ in "" },
             admit: { [self] _ in lock.withLock { _asked += 1 }; while !lock.withLock({ _open }) { try? await Task.sleep(for: .milliseconds(5)) }; return yes },
-            run: { [self] g, _ in lock.withLock { _ran.append(g) }; return nil }, halt: {}, waits: { nil }, shut: { nil }, tell: { _ in }, log: { _ in })
+            run: { [self] g, _ in lock.withLock { _ran.append(g) }; return nil }, halt: {}, waits: { nil },
+            shut: { [self] in lock.withLock { _checked += 1 }; return nil }, tell: { _ in }, log: { _ in })
     }
 }
 private final class AttackWeb: @unchecked Sendable {
@@ -36,6 +38,24 @@ private final class AttackWeb: @unchecked Sendable {
         d.answer()
         let got = await x
         #expect(got.bad && d.ran == (way == 2 ? ["delete it"] : []))          // somebody else's cancel changes nothing
+    }
+    @Test func stopAtTheDoorOnlyEndsThisConnectionsPendingGoals() async {
+        let d = AttackDoor(true), r = Reception(d.house, patience: 5), a = Caller(key: "/a", name: "a", path: "/a")
+        // Two connections of the same program share one prompt, even with identical call IDs.
+        async let first = r.call(.ask("one"), id: .number(1), from: a, line: 1)
+        async let next = r.call(.ask("two"), id: .number(2), from: a, line: 1)
+        async let other = r.call(.ask("theirs"), id: .number(1), from: a, line: 2)
+        #expect(await until { d.checked == 3 && d.asked == 1 })
+        let stop = await r.call(.stop, id: .number(3), from: a, line: 1)
+        #expect(!stop.bad && stop.text.contains("Stopped"))
+        let cancelled = await [first, next]       // neither needs to wait for the user
+        #expect(cancelled.allSatisfy { $0.bad && $0.text.contains("called off") })
+        #expect(d.ran.isEmpty)
+        d.answer()
+        _ = await other
+        #expect(d.ran == ["theirs"])
+        _ = await r.call(.ask("fresh"), id: .number(4), from: a, line: 1)
+        #expect(d.ran == ["theirs", "fresh"] && d.asked == 1)
     }
     @Test func cancelledBeforeItCame() async {
         let d = AttackDoor(true, open: true), r = Reception(d.house, patience: 5), a = Caller(key: "/a", name: "a", path: "/a")

@@ -81,6 +81,12 @@ public final class Ears: @unchecked Sendable {
         public let text: String
         public let latest: String
         public let window: Task<Int?, Never>?
+
+        /// A final dictation segment is about to be written, with no further
+        /// settling pass. During ordinary speech “para” may still continue.
+        public func stops(_ tongue: Tongue, dictating: Bool) -> Bool {
+            tongue.isStop(latest) && (dictating || !tongue.isOpen(latest))
+        }
     }
     public var serverHeard: (@MainActor @Sendable (ServerPhrase, Int) -> Void)?
     public var age: Int { lock.withLock { cuts } }
@@ -275,6 +281,10 @@ public final class Ears: @unchecked Sendable {
             return self == .listening ? .submit : .ignore
         }
     }
+
+    /// A wake-initiated call also ends after the answer, but it keeps
+    /// listening. Only push-to-talk needs a second hold.
+    public var needsAnswerHold: Bool { lock.withLock { !accepting } }
 
     public func pressForAnswer(when ready: Bool) -> AnswerPress {
         ready && holdForAnswer() ? .listening : .blocked

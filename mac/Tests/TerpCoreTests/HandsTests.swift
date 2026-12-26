@@ -201,6 +201,54 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
         #expect(!ChessMatch.Board(see([("Opponent's turn", 1, 1), ("Your move", 2, 1)]), []).waiting)
     }
 
+    @Test func gameResultMustReplaceALiveStatus() {
+        let turn = ChessMatch.Board(see([("Your turn", 300, 90)]), [])
+        let winner = "Black won by checkmate"
+        let beside = ChessMatch.Board(see([("1-0", 300, 90), (winner, 900, 800)]), [])
+        #expect(!beside.confirms(winner, replacing: turn))
+        #expect(!beside.confirms("1-0", replacing: turn))
+        let contradictory = ChessMatch.Board(see([(winner, 300, 90), ("Your turn", 300, 100)]), [])
+        #expect(!contradictory.confirms(winner, replacing: turn))
+        let ended = ChessMatch.Board(see([(winner, 300, 90)]), [])
+        #expect(ended.confirms(winner, replacing: turn))
+        let clock = ChessMatch.Board(see([("Your turn", 300, 90), ("12:34", 720, 220)], 42), [])
+        #expect(!clock.advanced(from: turn))
+        let other = ChessMatch.Board(see([("Opponent's turn", 310, 95)], 42), [])
+        #expect(other.advanced(from: turn) && !other.advanced(from: other))
+    }
+
+    @Test func noSecondMoveOnAnotherGameAtTheSameSite() async {
+        let s = blank()
+        s.isBrowser = true; s.url = "https://lichess.org/first"
+        s.onTouch = { _, _ in s.url = "https://lichess.org/another" }
+        let key = #"{"do":"key","keys":"left"}"#
+        let (p, _) = pilot(Desk(s), [go, key + "\n" + key, key])
+        p.sight = { _ in see([("Your turn", 300, 90)]) }
+        p.approve = { _ in true }
+        let o = await p.run("Play a chess game")
+        #expect(o?.status == .stopped && s.touched.count == 1)
+    }
+
+    @Test func thinkingCannotEndAnUnplayedMatch() async {
+        let s = blank()
+        let (p, b) = pilot(Desk(s), [#"{"do":"think","needs":"nothing"}"#, #"{"do":"ask","say":"Which board?"}"#])
+        p.sight = { _ in see([("Your turn", 300, 90)]) }
+        let o = await p.run("Play a chess game")
+        #expect(o?.status == .ask && b.asked.last?.contains("Use play") == true)
+    }
+
+    @Test func aGuestCannotRequestAutomaticPicturesOfASparseWindow() async {
+        for guest in [true, false] {
+            let s = blank(), seen = Notes()
+            let (p, b) = pilot(Desk(s), [#"{"do":"ask","say":"Which item?"}"#])
+            p.sight = { _ in seen.add("camera"); return see([("private pixels", 200, 100)]) }
+            _ = await p.run("Inspect the visible controls for this request", guest: guest)
+            #expect(!b.asked.isEmpty)
+            #expect(seen.all.isEmpty == guest)
+            #expect(b.asked.contains(where: { $0.contains("private pixels") }) == !guest)
+        }
+    }
+
     @Test func oneHourWithoutProgressIsDifferentFromOneHourOfPlay() {
         var game = GameProgress(at: .zero, initial: ["1-0"])
         let old = game.observed(["1-0"], moved: true, at: .seconds(3590))
