@@ -117,7 +117,7 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
     @Test func noQuitOnAChangingTranscript() async {
         let s = Fake([]); s.app = "Music"; s.bundle = "com.apple.Music"
         let d = Desk(s), (p, b) = pilot(d, [])
-        for prefix in ["Shut down the Music", "close Music", "quit Music"] {
+        for prefix in ["Shut down the Music", "close Music", "quit Music", "close the Music window", "close this tab"] {
             #expect(Words.settles(prefix) > 1)
             let pending = await p.run(prefix, quick: true)
             #expect(pending == nil)
@@ -133,6 +133,8 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
         let s = Fake([]); s.app = "Google Chrome"; s.bundle = "com.google.Chrome"
         let d = Desk(s), (p, b) = pilot(d, [])
         d.apps.insert("chrome")
+        let partial = await p.run("close Chrome window", quick: true)
+        #expect(partial == nil && d.did.isEmpty)
         _ = await p.run("Open Chrome", quick: true)
         let done = await p.run("and shut it down")
         #expect(done?.status == .done)

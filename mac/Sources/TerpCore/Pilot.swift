@@ -249,8 +249,12 @@ public final class Pilot: @unchecked Sendable {
         }
         let again = sought.flatMap { Reflexes.onward.full(Reflexes.plain(text)) != nil && $0.screen.key == screen?.key ? $0 : nil }
         guard let hit = again != nil ? .onward : Reflexes.find(text, screen: screen, desktop: desktop, rolling: rolling, rows: look) else { return nil }
-        // A pause in “quit Music ... window” is not permission to quit the whole app.
-        if quick, case .quit = hit { return nil }
+        // A window, location or condition can still follow the app name.
+        if quick {
+            if case .quit = hit { return nil }
+            if case .step(let args) = hit, args["do"] == "pc",
+               ["close", "close tab", "shut down"].contains(args["act"] ?? "") { return nil }
+        }
         // Nobody else can do these better. What goes wrong with them is told, not handed to a brain, which would set the timer twice, or undo what it should not.
         let own = switch hit { case .scroll, .arrange, .seek, .onward, .watch, .unwatch, .numbers, .aloud, .how, .step, .film: true; default: false }
         emit(.began); dropNumbers(); endGuide()
