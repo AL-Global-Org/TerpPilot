@@ -113,13 +113,15 @@ struct CapsuleBar: View {
     }
 
     private var question: some View {
-        VStack(spacing: 10) {
+        let asked = terp.questionID
+        return VStack(spacing: 10) {
             Asked(text: terp.question, tall: 210).padding(.horizontal, 14).padding(.vertical, 12).background(Look.softer, in: .rect(cornerRadius: 14))
             HStack(spacing: 8) {
-                Button { terp.click(false) } label: { Text(terp.prefs.language == .de ? "Nein, lassen" : "No, leave it") }.buttonStyle(Pill(tall: 42, wide: true))
-                Button { terp.click(true) } label: { Text(terp.prefs.language == .de ? "Ja, ausführen" : "Yes, do it") }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))
+                Button { terp.click(false, asked: asked) } label: { Text(terp.prefs.language == .de ? "Nein, lassen" : "No, leave it") }.buttonStyle(Pill(tall: 42, wide: true))
+                Button { terp.click(true, asked: asked) } label: { Text(terp.prefs.language == .de ? "Ja, ausführen" : "Yes, do it") }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))
             }
         }
+        .id(asked)
         .padding(.horizontal, 14).padding(.bottom, 14).frame(width: 420)
     }
 

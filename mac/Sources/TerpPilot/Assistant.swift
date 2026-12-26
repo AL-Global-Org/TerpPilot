@@ -16,6 +16,7 @@ import TerpCore
     private(set) var since = Date()
     private(set) var took = ""
     private(set) var question = ""
+    private(set) var questionID = UUID()
     private(set) var speaking = false
     private(set) var muted = false
     private(set) var quiet = false
@@ -109,7 +110,7 @@ import TerpCore
     @ObservationIgnored private var sheet = 0                    // "stop" ends what is still to be written, "done" does not
     @ObservationIgnored private var halting = false
     @ObservationIgnored private var instead = false              // the no came with something else to do
-    @ObservationIgnored private(set) var askedAt = Date.distantPast
+    @ObservationIgnored private var askedAt = Date.distantPast
     @ObservationIgnored private var wants = ""                   // the question without "For Claude: " in front, to compare a yes with
     @ObservationIgnored private var writer: Task<Void, Never>?
     @ObservationIgnored private var looking = false              // at what is waited for
@@ -301,16 +302,16 @@ import TerpCore
             return
         }
         settling = true
-        let mine = round, prompt = askedAt
+        let mine = round, prompt = questionID
         Task {
             // The microphone may still be opening, and the last word may still be on its way.
             while self.opening && mine == self.round { try? await Task.sleep(for: .milliseconds(50)) }
-            guard mine == self.round, self.open, prompt == self.askedAt else { return }
+            guard mine == self.round, self.open, prompt == self.questionID else { return }
             await self.ears.flush()
             try? await Task.sleep(for: .milliseconds(380)); guard mine == self.round, self.open else { return }
             for _ in 0..<20 where Date().timeIntervalSince(self.changedAt) < 0.25 { try? await Task.sleep(for: .milliseconds(40)) }
-            while self.trying && self.phase != .holding && mine == self.round && prompt == self.askedAt { try? await Task.sleep(for: .milliseconds(40)) }
-            guard mine == self.round, self.open, prompt == self.askedAt else { return }
+            while self.trying && self.phase != .holding && mine == self.round && prompt == self.questionID { try? await Task.sleep(for: .milliseconds(40)) }
+            guard mine == self.round, self.open, prompt == self.questionID else { return }
             self.settling = false
             if !self.heard.isEmpty, !self.speaking, self.heardAge == self.ears.age { self.commit() }          // also while something runs: then it waits its turn. An answer that is spoken would wipe it away
             self.finishPush()          // the numbers and the ring on the screen stay
@@ -845,7 +846,7 @@ import TerpCore
 
     // MARK: asking
 
-    @ObservationIgnored private var admission: Date?
+    @ObservationIgnored private var admission: UUID?
     private func ask(_ step: String, admissionPrompt: Bool = false) async -> Bool {
         if halting { return false }
         // An approval takes ownership of the next press even when a quick
@@ -853,8 +854,8 @@ import TerpCore
         if trying { trial?.shown = true; trying = false }
         if endAfter { settling = false }
         let what = guest.map { "For \($0): \(step)" } ?? step
-        askedAt = Date(); wants = step
-        if admissionPrompt { admission = askedAt }
+        questionID = UUID(); askedAt = Date(); wants = step
+        if admissionPrompt { admission = questionID }
         AccessibilityNotification.Announcement("TerpPilot asks: \(what.count > 300 ? what.cut(300) + " There is more on the screen." : what)").post()
         phase = .holding; question = what; line = "Should I do this?"; sub = answerHint; yours = false
         heard = ""; ears.cut(question: true)            // a yes from before the question does not count
@@ -862,9 +863,12 @@ import TerpCore
         if open && !quiet && prefs.speaks && !NSWorkspace.shared.isVoiceOverEnabled { speak(what.count > 240 ? what.flat.cut(200) + " There is more on the screen. Should I?" : what.flat + ". Should I?") }
         return await withCheckedContinuation { answer = $0 }
     }
-    /// By the mouse. A click that was already on its way when the question came up is not a yes to it.
-    /// `asked`: when the question came up that was shown. Another one may have taken its place.
-    func click(_ yes: Bool, asked: Date? = nil) { if let asked, asked != askedAt { return }; if !yes || Date().timeIntervalSince(askedAt) > 0.6 { reply(yes) } }
+    /// The view or menu that started the click owns the answer, even if
+    /// the next prompt has exactly the same words. Keep the entry delay too.
+    func click(_ yes: Bool, asked: UUID) {
+        guard phase == .holding, asked == questionID else { return }
+        if !yes || Date().timeIntervalSince(askedAt) > 0.6 { reply(yes) }
+    }
     func reply(_ yes: Bool) {
         guard let a = answer else { return }
         answerPress = nil; ears.answered(); heard = ""; tried = ""
@@ -879,7 +883,7 @@ import TerpCore
         gate?.stop(); gate = nil
         if let pending = admission {
             admission = nil
-            if phase == .holding, pending == askedAt { reply(false) }
+            if phase == .holding, pending == questionID { reply(false) }
         }
         guard prefs.outside else { return }
         let g = OutsideServer(folder: store.folder, house: house())
@@ -913,7 +917,7 @@ import TerpCore
         halting = false
         let file = who.path.isEmpty ? "" : " Its file is \(who.path.cut(200))."
         let allowed = await ask("Let “\(who.name)” read your windows and work in them, until TerpPilot is quit.\(file)", admissionPrompt: true)
-        let yes = allowed && admission == askedAt && prefs.outside
+        let yes = allowed && admission == questionID && prefs.outside
         admission = nil
         rested(); instead = false; put(yes ? "\(who.name) may use this Mac" : open ? "Listening" : "")
         return yes
