@@ -77,6 +77,8 @@ public protocol Screen: AnyObject {
     var isBrowser: Bool { get }
     /// The site that is in it right now, if it is a browser.
     var host: String { get }
+    /// The live document, even if the browser switched tabs since read().
+    var currentPage: String { get }
     func read() throws
     func press(_ row: Row) throws
     func set(_ row: Row, _ value: String, add: Bool) throws
@@ -122,12 +124,15 @@ public protocol Screen: AnyObject {
     func called(_ at: CGPoint) -> String?
     /// Takes away what was just written, if it stands right before the cursor.
     func retract(_ text: String) throws
+    /// So much of what stands before the cursor, or nothing if this box does not tell.
+    func before(_ n: Int) -> String?
     /// The same window, read apart from this one.
     func twin() -> Screen
 }
 
 public extension Screen {
     var host: String { isBrowser ? Shut.site(url) : "" }
+    var currentPage: String { isBrowser ? url : "" }
     func whole(_ row: Row) -> String { row.value }
     func focus(_ row: Row) throws { throw Trouble("\(row.name.json) does not take the cursor") }
     var selection: String? { nil }
@@ -141,6 +146,7 @@ public extension Screen {
     func twin() -> Screen { self }
     func command(_ c: Chord) -> [String]? { nil }
     func retract(_ text: String) throws { throw Trouble("I can't take that back here") }
+    func before(_ n: Int) -> String? { nil }
     var dialog: [String]? { nil }
     var partial: Bool { false }
     var display: Bool { false }
@@ -164,6 +170,8 @@ public protocol Desktop: AnyObject {
     func current() -> Screen?
     func windows() -> [WindowInfo]
     func view(_ number: Int) throws -> Screen
+    /// The same window, only to be read: it stays where it is.
+    func peek(_ number: Int) throws -> Screen
     func open(_ app: String) throws -> Screen
     func go(_ url: String, from: Screen?) throws -> Screen
     func has(_ app: String) -> Bool
@@ -178,6 +186,7 @@ public protocol Desktop: AnyObject {
     func whole(_ number: Int) throws -> Screen
 }
 public extension Desktop {
+    func peek(_ number: Int) throws -> Screen { throw Trouble("I can only read the window in front here") }
     func quitOpened(_ target: Screen) throws {
         let name = Words.joined(target.app)
         guard let now = current(), now.key == target.key, now.bundle == target.bundle,
@@ -191,6 +200,8 @@ public extension Desktop {
 
 /// Sound, timers, memory and the like. Each call reads back what it did, and throws if it did not take.
 public protocol Services: AnyObject {
+    /// The step with what it is really about, before the user is asked. `heard`: their own words made it, and no model.
+    func ready(_ step: Step, _ screen: Screen?, heard: Bool) throws -> Step
     /// Gives words worth telling, or "".
     func serve(_ step: Step, _ screen: Screen?) throws -> String
     /// Facts for the brain: timers, notes, the time.
@@ -198,4 +209,7 @@ public protocol Services: AnyObject {
     /// Is this on the list of what the user keeps private? "This" is about the window.
     func isPrivate(_ name: String, _ screen: Screen?) -> Bool
 }
-public extension Services { func isPrivate(_ name: String, _ screen: Screen?) -> Bool { false } }
+public extension Services {
+    func isPrivate(_ name: String, _ screen: Screen?) -> Bool { false }
+    func ready(_ step: Step, _ screen: Screen?, heard: Bool) throws -> Step { step }
+}

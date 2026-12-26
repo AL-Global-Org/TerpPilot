@@ -1,0 +1,180 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import TerpCore
+
+private func browser(_ parts: [(Kind, String)], url: String = "https://shop.example/") -> Fake {
+    let s = Fake(parts.enumerated().map { i, p in Row(id: i + 1, kind: p.0, label: p.1, frame: CGRect(x: 10, y: 40 * i, width: 100, height: 30), web: true) })
+    s.app = "Safari"; s.bundle = "com.apple.Safari"; s.isBrowser = true; s.url = url
+    return s
+}
+/// Whatever is pressed takes the notice away.
+private func closing(_ s: Fake) -> Fake { s.onPress = { s, _ in s.rows.removeAll { $0.kind != .area } }; return s }
+@discardableResult private func browse(_ act: String, _ s: Fake?, text: String = "", keep: @escaping (@escaping () throws -> Void) -> Void = { _ in }) throws -> String {
+    try BrowsingKnack().serve(Step(["do": "browse", "act": act, "text": text]), Moment(screen: s, store: temporary(), keep: keep))
+}
+private func browseAct(_ t: String) -> String? { Knacks.asked(t).flatMap { $0["do"] == "browse" ? $0["act"] : nil } }
+private func trouble(_ job: () throws -> Void) -> String { do { try job(); return "" } catch { return "\(error)" } }
+
+@Suite struct BrowsingWords {
+    @Test(arguments: ["no cookies", "No cookies, please.", "reject the cookies", "Reject all cookies", "decline these stupid cookies", "don't accept the cookies", "get rid of the cookie banner", "only necessary cookies", "could you close the cookie notice", "hey terp, no cookies on this site"])
+    func cookies(_ t: String) { #expect(browseAct(t) == "no cookies", "\(t)") }
+    @Test(arguments: ["close this popup", "Close the pop-up.", "dismiss that overlay", "get rid of this newsletter popup"]) func popups(_ t: String) { #expect(browseAct(t) == "close popup", "\(t)") }
+    @Test(arguments: [("zoom in", "zoom in"), ("zoom in a little bit more", "zoom in"), ("make the page bigger", "zoom in"), ("zoom out again", "zoom out"), ("reset the zoom", "zoom reset"), ("zoom to 100 percent", "zoom reset"),
+                      ("how many tabs do I have open?", "count tabs"), ("how many tabs are open", "count tabs"), ("reopen the closed tab", "reopen tab"), ("bring back the last closed tab", "reopen tab"),
+                      ("open a private window", "private window"), ("open a new incognito window", "private window"), ("copy the link of this page", "copy address"), ("copy the url", "copy address"),
+                      ("bookmark this", "bookmark"), ("bookmark this page please", "bookmark"), ("add this page to my favorites", "bookmark")] as [(String, String)])
+    func others(_ t: String, _ act: String) { #expect(browseAct(t) == act, "\(t)") }
+    @Test func aTab() {
+        #expect(Knacks.asked("go to the tab with the invoice") == ["do": "browse", "act": "tab", "text": "invoice"])
+        #expect(Knacks.asked("switch back to my tab about flights to Lisbon")?["text"] == "flights to lisbon")
+    }
+    @Test(arguments: ["cookies", "accept the cookies", "accept all cookies", "clear my cookies", "delete the cookies", "get rid of my cookies", "search for cookies", "find me a recipe for cookies", "there are no cookies left in the jar", "no cookies for the kids tonight",
+                      "zoom", "open zoom", "zoom in on the chart", "join the zoom call", "make the text bigger", "close the window", "close this tab", "next tab", "new tab", "go to the youtube tab", "open the last tab", "go to the tab with the", "go to the tab with the invoice and print it",
+                      "this window is private", "send a private message", "copy the link", "copy this link", "click copy link", "copy that", "bookmark this tweet", "open bookmarks", "open the address book", "write a note that the banner is too big", "close the deal", "how many tablets do I have"])
+    func notThese(_ t: String) { #expect(browseAct(t) == nil, "\(t)") }
+    @Test func findingOnThePageIsLeftAlone() {
+        #expect(Knacks.asked("find refund policy on this page") == nil)
+        #expect(reflex("find refund policy on this page") == .seek("refund policy", false))
+    }
+    @Test func aTabByItsNameStillWorks() {
+        let s = Fake([Row(id: 1, kind: .tab, label: "YouTube"), Row(id: 2, kind: .tab, label: "Mail")]); s.isBrowser = true
+        #expect(reflex("go to the youtube tab", s) == .click(s.rows[0]))
+    }
+}
+
+@Suite struct BrowsingButtons {
+    @Test(arguments: ["Reject all", "Reject All Cookies", "Decline", "Deny", "Use necessary cookies only", "Allow only necessary cookies", "Only essential", "Continue without accepting →", "Do not consent", "I do not accept",
+                      "Alle ablehnen", "Ablehnen", "Nur notwendige Cookies verwenden", "Nur erforderliche Cookies erlauben", "Ohne Einwilligung fortfahren",
+                      "Tout refuser", "Refuser tous les cookies", "Continuer sans accepter", "Uniquement les cookies nécessaires", "Rechazar todo", "Rechazar todas las cookies", "Denegar", "Usar solo cookies necesarias", "Continuar sin aceptar", "Rifiuta tutti", "Alles weigeren"])
+    func aNo(_ t: String) { #expect(BrowsingKnack.does(t) == .no, "\(t)") }
+    @Test(arguments: ["Accept all", "Accept", "Allow all", "Accept selected", "I agree", "OK", "Alle akzeptieren", "Alle Cookies zulassen", "Zustimmen", "Tout accepter", "J'accepte", "Aceptar todo", "Aceptar", "Confirm My Choices", "Auswahl erlauben"])
+    func aYes(_ t: String) { #expect(BrowsingKnack.does(t) == .yes, "\(t)") }
+    @Test(arguments: ["Cookies Settings", "Manage options", "More options", "Customize", "Show details", "Einstellungen", "Weitere Optionen", "Cookie-Einstellungen", "Anpassen", "Personnaliser", "Paramétrer les cookies", "Plus d'options", "Configurar", "Más opciones", "Gestionar las preferencias"])
+    func more(_ t: String) { #expect(BrowsingKnack.does(t) == .more, "\(t)") }
+    @Test(arguments: ["Reject and subscribe", "Reject all for €3.99 a month", "Ablehnen und abonnieren", "Refuser et s'abonner", "Rechazar y suscribirse", "Strictly necessary cookies", "Cookie policy", "Refusal of delivery", "No-bake cookies", "Reject invitation and block", "Decline offer"])
+    func neitherNor(_ t: String) { let d = BrowsingKnack.does(t); #expect(d != .no && d != .more, "\(t)") }
+}
+
+@Suite struct BrowsingNotices {
+    static let banners: [(String, [(Kind, String)], String)] = [
+        ("OneTrust", [(.text, "By clicking “Accept All Cookies”, you agree to the storing of cookies on your device to enhance site navigation, analyze site usage, and assist in our marketing efforts."), (.link, "Cookie Policy"), (.button, "Cookies Settings"), (.button, "Reject All"), (.button, "Accept All Cookies"), (.button, "Close")], "Reject All"),
+        ("OneTrust de", [(.text, "Wenn Sie auf „Alle Cookies akzeptieren“ klicken, stimmen Sie der Speicherung von Cookies auf Ihrem Gerät zu. Wir verwenden Cookies, um die Navigation zu verbessern."), (.button, "Cookie-Einstellungen"), (.button, "Alle ablehnen"), (.button, "Alle Cookies akzeptieren")], "Alle ablehnen"),
+        ("OneTrust fr", [(.button, "Continuer sans accepter"), (.text, "Nous utilisons, avec nos partenaires, des cookies pour mesurer l'audience."), (.button, "Paramètres des cookies"), (.button, "Autoriser tous les cookies")], "Continuer sans accepter"),
+        ("Cookiebot", [(.text, "This website uses cookies"), (.text, "We use cookies to personalise content and ads, to provide social media features and to analyse our traffic."), (.checkbox, "Necessary"), (.checkbox, "Preferences"), (.checkbox, "Statistics"), (.checkbox, "Marketing"), (.button, "Show details"), (.button, "Use necessary cookies only"), (.button, "Allow selection"), (.button, "Allow all cookies")], "Use necessary cookies only"),
+        ("Cookiebot de", [(.text, "Diese Webseite verwendet Cookies"), (.text, "Wir verwenden Cookies, um Inhalte und Anzeigen zu personalisieren."), (.button, "Ablehnen"), (.button, "Auswahl erlauben"), (.button, "Alle zulassen")], "Ablehnen"),
+        ("Cookiebot es", [(.text, "Esta página web usa cookies"), (.text, "Las cookies de este sitio web se usan para personalizar el contenido."), (.button, "Denegar"), (.button, "Personalizar"), (.button, "Permitir todas")], "Denegar"),
+        ("Google", [(.text, "Before you continue to Google"), (.popup, "en"), (.link, "Sign in"), (.text, "We use cookies and data to"), (.text, "Deliver and maintain Google services"), (.text, "If you choose to “Reject all,” we will not use cookies for these additional purposes."), (.button, "Reject all"), (.button, "Accept all"), (.link, "More options")], "Reject all"),
+        ("Google de", [(.text, "Bevor Sie zu Google weitergehen"), (.text, "Wir verwenden Cookies und Daten, um"), (.button, "Alle ablehnen"), (.button, "Alle akzeptieren"), (.link, "Weitere Optionen")], "Alle ablehnen"),
+        ("Google fr", [(.text, "Avant d'accéder à Google"), (.text, "Nous utilisons des cookies et d'autres données pour"), (.button, "Tout refuser"), (.button, "Tout accepter"), (.link, "Plus d'options")], "Tout refuser"),
+        ("Google es", [(.text, "Antes de ir a Google"), (.text, "Utilizamos cookies y datos para lo siguiente:"), (.button, "Rechazar todo"), (.button, "Aceptar todo"), (.link, "Más opciones")], "Rechazar todo"),
+        ("Usercentrics", [(.text, "Privacy Settings"), (.text, "This site uses third-party website tracking technologies to provide and continually improve our services."), (.link, "Privacy Policy"), (.button, "More Information"), (.button, "Deny"), (.button, "Accept All")], "Deny"),
+        ("Usercentrics de", [(.text, "Privatsphäre-Einstellungen"), (.text, "Diese Seite nutzt Website-Tracking-Technologien und Cookies von Dritten, um ihre Dienste anzubieten."), (.button, "Einstellungen"), (.button, "Ablehnen"), (.button, "Alles akzeptieren")], "Ablehnen"),
+        ("Usercentrics fr", [(.text, "Paramètres de confidentialité"), (.text, "Ce site utilise des cookies et des technologies de suivi."), (.button, "Refuser"), (.button, "Tout accepter")], "Refuser")
+    ]
+    @Test func theNoIsPressedAndNothingElse() throws {
+        for (name, parts, no) in Self.banners {
+            let s = closing(browser([(.link, "Home"), (.button, "Menu")] + parts + [(.link, "Imprint")]))
+            #expect(throws: Never.self, "\(name)") { try browse("no cookies", s) }
+            #expect(s.did == ["press \(no)"], "\(name)")
+        }
+    }
+    @Test func inADialogThatSpeaksOfAgreeing() throws {
+        let b = Self.banners[0], s = closing(browser(b.1)); s.dialog = b.1.filter { $0.0 == .text }.map(\.1)
+        #expect(try browse("no cookies", s).contains("Reject All")); #expect(s.did == ["press Reject All"])
+    }
+    @Test func theSettingsOnce() throws {
+        let s = browser([(.text, "We value your privacy"), (.text, "We and our partners store and access information on a device, such as cookies."), (.button, "MORE OPTIONS"), (.button, "AGREE")])
+        s.onPress = { s, r in
+            if r.label == "MORE OPTIONS" { s.rows = ["REJECT ALL", "ACCEPT ALL", "SAVE & EXIT"].enumerated().map { Row(id: 20 + $0, kind: .button, label: $1, web: true) } } else { s.rows = [] }
+        }
+        let said = try browse("no cookies", s)
+        #expect(s.did == ["press MORE OPTIONS", "press REJECT ALL"]); #expect(said.contains("settings"))
+    }
+    @Test func settingsWithoutANo() throws {
+        let s = browser([(.text, "We use cookies"), (.button, "Settings"), (.button, "Accept all")])
+        s.onPress = { s, _ in s.rows = [Row(id: 20, kind: .text, label: "Your cookie preferences", web: true), Row(id: 21, kind: .checkbox, label: "Marketing", selected: true, web: true), Row(id: 22, kind: .button, label: "Settings", web: true), Row(id: 23, kind: .button, label: "Accept all", web: true)] }
+        let said = try browse("no cookies", s)
+        #expect(s.did == ["press Settings"]); #expect(said.contains("accepted nothing"))
+    }
+    @Test func neverAYes() {
+        for parts in [[(Kind.text, "We use cookies"), (.button, "Accept all"), (.link, "Learn more")], [(.text, "Wir verwenden Cookies"), (.button, "Alle akzeptieren"), (.button, "Ablehnen und abonnieren")], [(.text, "This site uses cookies"), (.button, "OK"), (.button, "Close")]] {
+            let s = closing(browser(parts)); #expect(trouble { try browse("no cookies", s) }.contains("no button to reject")); #expect(s.did.isEmpty)
+        }
+    }
+    @Test func noNoticeNoPress() {
+        for parts in [[(Kind.text, "Grandma's oatmeal cookies"), (.text, "Bake the cookies for ten minutes"), (.button, "No thanks"), (.button, "OK")], [(.text, "Ada wants to be your friend"), (.button, "Accept"), (.button, "Decline")]] {
+            let s = closing(browser(parts)); #expect(trouble { try browse("no cookies", s) }.contains("no cookie notice")); #expect(s.did.isEmpty)
+        }
+    }
+    @Test func aLinkToAnotherPageIsNoButton() {
+        let s = closing(browser([(.text, "We use cookies"), (.link, "Reject all"), (.button, "Accept")])); s.rows[1].url = "https://other.example/reject"
+        #expect(trouble { try browse("no cookies", s) }.contains("no button to reject")); #expect(s.did.isEmpty)
+        s.rows[1].url = "https://shop.example/#"; #expect(trouble { try browse("no cookies", s) } == "" && s.did == ["press Reject all"])
+    }
+    @Test func severalPartners() {
+        let s = closing(browser([(.text, "We use cookies"), (.button, "Reject"), (.button, "Reject"), (.button, "Accept")]))
+        #expect(trouble { try browse("no cookies", s) }.contains("2 buttons")); #expect(s.did.isEmpty)
+    }
+    @Test func itStays() { let s = browser(Self.banners[0].1); #expect(trouble { try browse("no cookies", s) }.contains("still there")); #expect(s.pressed.count == 1) }
+    @Test func theGateIsAsked() {
+        let s = browser([(.button, "Allow all"), (.button, "Allow only necessary cookies"), (.button, "Reject all"), (.link, "Reject all"), (.button, "Send"), (.button, "Settings")]); s.rows[3].url = "https://shop.example/unsubscribe"
+        s.dialog = ["By going on you agree to our terms"]
+        #expect(s.rows.map { BrowsingKnack.allowed($0, s) } == [false, true, true, false, false, true])
+    }
+}
+
+@Suite struct BrowsingPopups {
+    private let letter: [(Kind, String)] = [(.text, "Get 10% off your first order"), (.field, "Email address"), (.button, "Subscribe"), (.button, "No thanks"), (.button, "×")]
+    @Test func theCross() throws { let s = closing(browser(letter)); s.dialog = ["Subscribe to our newsletter"]; try browse("close popup", s); #expect(s.did == ["press ×"]) }
+    @Test func noThanks() throws { let s = closing(browser(Array(letter.dropLast()))); try browse("close popup", s); #expect(s.did == ["press No thanks"]) }
+    @Test func aCookieNoticeIsTurnedDown() throws { let s = closing(browser(BrowsingNotices.banners[0].1)); try browse("close popup", s); #expect(s.did == ["press Reject All"]) }
+    @Test func two() { let s = closing(browser([(.button, "Close"), (.text, "Hello"), (.button, "Close")])); #expect(trouble { try browse("close popup", s) }.contains("2 buttons")); #expect(s.did.isEmpty) }
+    @Test func whatIsWrittenStays() { let s = closing(browser(letter)); s.rows[1].value = "ada@example.com"; #expect(trouble { try browse("close popup", s) }.contains("written")); #expect(s.did.isEmpty) }
+    @Test func nothingThere() { let s = browser([(.button, "Close account"), (.button, "Subscribe")]); #expect(throws: Pass.self) { try browse("close popup", s) }; #expect(s.did.isEmpty) }
+}
+
+@Suite struct BrowsingTheBrowser {
+    private func tabs() -> Fake {
+        let s = browser([(.text, "Page")])
+        s.rows = ["Inbox - Mail", "Invoice 2041 - Hosting - Memory usage - 120 MB", "Flights to Lisbon", "Lisbon hotels"].enumerated().map { Row(id: $0 + 1, kind: .tab, label: $1, selected: $0 == 0) } + [Row(id: 9, kind: .tab, label: "Invoice", web: true)]
+        s.onPress = { s, r in for i in s.rows.indices { s.rows[i].selected = s.rows[i].id == r.id } }
+        return s
+    }
+    @Test func theTab() throws {
+        let s = tabs(); var back: [() throws -> Void] = []
+        try browse("tab", s, text: "invoice") { back.append($0) }; #expect(s.pressed == [2])
+        try back.first?(); #expect(s.pressed == [2, 1])
+        #expect(trouble { try browse("tab", s, text: "lisbon") }.contains("2 tabs")); #expect(s.pressed.count == 2)
+        try browse("tab", s, text: "lisbon flight"); #expect(s.pressed.last == 3)
+        #expect(throws: Pass.self) { try browse("tab", s, text: "memory usage") }
+        #expect(throws: Pass.self) { try browse("tab", s, text: "voice") }
+    }
+    @Test func counted() throws { #expect(try browse("count tabs", tabs()).contains("4 tabs")); #expect(try browse("count tabs", browser([])).contains("just this one")) }
+    @Test func theMenu() throws {
+        let s = browser([(.text, "Page")]), all = [["File", "New Private Window"], ["History", "Reopen Last Closed Tab"], ["Bookmarks", "Add Bookmark…"], ["View", "Zoom In"], ["View", "Zoom Out"], ["View", "Actual Size"]]
+        s.menus = all; var back: [() throws -> Void] = []
+        #expect(try browse("private window", s).contains("New Private Window"))
+        #expect(try browse("reopen tab", s).contains("no tab that came back"))
+        try browse("bookmark", s); try browse("zoom in", s) { back.append($0) }; try browse("zoom reset", s); try back.first?()
+        #expect(s.did == ["menu File/New Private Window", "menu History/Reopen Last Closed Tab", "menu Bookmarks/Add Bookmark…", "menu View/Zoom In", "menu View/Actual Size", "menu View/Zoom Out"])
+    }
+    @Test func aMenuInAnotherLanguage() throws {
+        let s = browser([(.text, "Seite")]); s.menus = [["Ablage", "Neues Fenster"]]; s.commands = ["shift+cmd+n": "Neues privates Fenster"]
+        #expect(try browse("private window", s).contains("Neues privates Fenster")); try browse("zoom in", s)
+        #expect(s.did == ["key shift+cmd+n", "key cmd+="])
+        s.bundle = "app.zen-browser.zen"; #expect(throws: Pass.self) { try browse("private window", s) }
+    }
+    @Test func aPageCalledLikeACommand() { let s = browser([]); s.menus = [["File", "New Private Window"], ["History", "New Private Window"]]; #expect(throws: Pass.self) { try browse("private window", s) }; #expect(s.did.isEmpty) }
+    @Test func elsewhere() throws {
+        let s = Fake(form); s.menus = [["View", "Zoom In"]]
+        try browse("zoom in", s); #expect(s.did == ["menu View/Zoom In"])
+        for a in ["no cookies", "close popup", "bookmark", "zoom out"] { #expect(throws: Pass.self) { try browse(a, s) } }
+        #expect(throws: Pass.self) { try browse("private window", nil) }; #expect(s.did.count == 1)
+    }
+    @Test func addresses() {
+        #expect(BrowsingKnack.address("https://a.example/x?y=1") != nil)
+        for u in ["", "about:blank", "javascript:alert(1)", "file:///etc/passwd", "favorites://"] { #expect(BrowsingKnack.address(u) == nil) }
+        #expect(trouble { try browse("copy address", browser([])) }.contains("clipboard"))
+    }
+}

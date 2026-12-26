@@ -7,6 +7,18 @@ public final class Levels: @unchecked Sendable {
     public static let count = 24
     private let lock = NSLock()
     private var bands = [Float](repeating: 0, count: count), loud: Float = 0
+    struct Pause {
+        private var floor: Float = 0.008
+        private var voice = Date.distantPast
+        mutating func take(_ level: Float, at now: Date) {
+            if level < floor * 2 { floor = min(0.03, max(0.003, floor * 0.97 + level * 0.03)) }
+            else { floor = min(0.03, floor * 0.998 + level * 0.002) }
+            if level > max(0.015, floor * 2.5) { voice = now }
+        }
+        func quiet(at now: Date) -> TimeInterval { max(0, now.timeIntervalSince(voice)) }
+    }
+    private var pause = Pause()
+    public var quietFor: TimeInterval { lock.withLock { pause.quiet(at: Date()) } }
     public init() {}
     public var now: [Float] { lock.withLock { bands } }
     public var loudness: Float { lock.withLock { loud } }
@@ -22,7 +34,7 @@ public final class Levels: @unchecked Sendable {
         }
     }
     #endif
-    public func rest() { lock.withLock { bands = bands.map { _ in 0 }; loud = 0 } }
+    public func rest() { lock.withLock { bands = bands.map { _ in 0 }; loud = 0; pause = Pause() } }
 
     private let setup = vDSP.FFT(log2n: 10, radix: .radix2, ofType: DSPSplitComplex.self)!
     private let window = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: 1024, isHalfWindow: false)
@@ -51,6 +63,7 @@ public final class Levels: @unchecked Sendable {
         }
         lock.withLock {
             loud = level
+            pause.take(level, at: Date())
             for b in 0..<Self.count { bands[b] += (out[b] - bands[b]) * (out[b] > bands[b] ? 0.65 : 0.22) }
         }
     }
@@ -68,6 +81,12 @@ public final class Ears: @unchecked Sendable {
         public let text: String
         public let latest: String
         public let window: Task<Int?, Never>?
+
+        /// A final dictation segment is about to be written, with no further
+        /// settling pass. During ordinary speech “para” may still continue.
+        public func stops(_ tongue: Tongue, dictating: Bool) -> Bool {
+            tongue.isStop(latest) && (dictating || !tongue.isOpen(latest))
+        }
     }
     public var serverHeard: (@MainActor @Sendable (ServerPhrase, Int) -> Void)?
     public var age: Int { lock.withLock { cuts } }
@@ -114,38 +133,57 @@ public final class Ears: @unchecked Sendable {
     }
     public var transcribing: Bool { lock.withLock { serverTask != nil || serverBuffer.hasSpeech } }
 
+    /// With a sieve these ears only wait for the phrase: the model gets sound while somebody speaks, and nothing in between.
+    private let sieve: WakeSieve?
+
     typealias Recognize = @Sendable ([Float], SpeechServerConfig, String) async throws -> String
     typealias Local = @Sendable ([Float]) async throws -> String
     private let recognize: Recognize
-    private let local: Local
+    private let localOverride: Local?
 
-    public convenience init() {
-        self.init(recognize: { try await SpeechServer.transcribe(samples: $0, config: $1, apiKey: $2) },
-                  local: { try await Ears.recognizeOnMac($0) })
+    public convenience init(sieve: WakeSieve? = nil) {
+        self.init(sieve: sieve, recognize: { try await SpeechServer.transcribe(samples: $0, config: $1, apiKey: $2) })
     }
 
-    init(recognize: @escaping Recognize, local: @escaping Local) {
-        self.recognize = recognize; self.local = local
+    init(sieve: WakeSieve? = nil, recognize: @escaping Recognize, local: Local? = nil) {
+        self.sieve = sieve
+        self.recognize = recognize
+        self.localOverride = local
     }
 
-    public static func locale() async -> Locale? {
-        let mine = Locale.current.language.languageCode?.identifier == "en" ? Locale.current : Locale(identifier: "en_US")
-        if let l = await SpeechTranscriber.supportedLocale(equivalentTo: mine) { return l }
-        return await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en_US"))
+    private func local(_ samples: [Float]) async throws -> String {
+        if let localOverride { return try await localOverride(samples) }
+        return try await Self.recognizeOnMac(samples, tongue: tongue)
+    }
+
+    private var _tongue = Tongue.en
+    /// Counts from the next time the microphone opens.
+    public var tongue: Tongue { get { lock.withLock { _tongue } } set { lock.withLock { _tongue = newValue } } }
+
+    /// Nothing if macOS cannot hear that language here. Never another language instead.
+    public static func locale(_ t: Tongue = .en) async -> Locale? {
+        let usual = Locale(identifier: t.region)
+        let mine = Locale.current.language.languageCode?.identifier == t.rawValue ? Locale.current : usual
+        for want in [mine, usual] {
+            if let l = await SpeechTranscriber.supportedLocale(equivalentTo: want), t.fits(l.identifier) { return l }
+        }
+        return nil
     }
 
     /// Makes sure the speech model is on this Mac. macOS downloads it once.
-    public static func prepare() async throws {
-        guard SpeechTranscriber.isAvailable, let l = await locale() else { throw Down("This Mac cannot turn speech into text by itself. You can still type.") }
+    public static func prepare(_ tongue: Tongue = .en) async throws {
+        guard SpeechTranscriber.isAvailable else { throw Down("This Mac cannot turn speech into text by itself. You can still type.") }
+        guard let l = await locale(tongue) else { throw Down("macOS cannot turn spoken \(tongue.english) into text on this Mac. You can still type, or choose another language in Settings.") }
         let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
         if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
     }
 
     private func listen() async throws -> AVAudioFormat {
-        try await Self.prepare()
-        guard let l = await Self.locale() else { throw Down("English speech is not available on this Mac.") }
+        let tongue = tongue
+        try await Self.prepare(tongue)
+        guard let l = await Self.locale(tongue) else { throw Down("\(tongue.english) speech is not available on this Mac.") }
         let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-        let a = SpeechAnalyzer(modules: [t], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        let a = SpeechAnalyzer(modules: [t], options: .init(priority: sieve == nil ? .userInitiated : .utility, modelRetention: .processLifetime))
         guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else { throw Down("The speech model did not load.") }
         try? await a.setContext(Self.context(lock.withLock { hints }))
         try await a.prepareToAnalyze(in: f)
@@ -244,6 +282,10 @@ public final class Ears: @unchecked Sendable {
         }
     }
 
+    /// A wake-initiated call also ends after the answer, but it keeps
+    /// listening. Only push-to-talk needs a second hold.
+    public var needsAnswerHold: Bool { lock.withLock { !accepting } }
+
     public func pressForAnswer(when ready: Bool) -> AnswerPress {
         ready && holdForAnswer() ? .listening : .blocked
     }
@@ -304,10 +346,21 @@ public final class Ears: @unchecked Sendable {
         if b.format != f {
             guard let made = fit(b, f) else { return }
             out = made
-        }
+        } else if sieve == nil { guard let mine = WakeSieve.own(b) else { return }; out = mine }          // it is read after this returns. The sieve has its own already
         guard out.frameLength > 0 else { return }
         lock.withLock { clock = clock + CMTime(value: CMTimeValue(out.frameLength), timescale: CMTimeScale(f.sampleRate)) }
         put.yield(AnalyzerInput(buffer: out))
+    }
+
+    private func sift(_ b: AVAudioPCMBuffer) {
+        guard let sieve else { return take(b) }
+        guard !muted else { return sieve.rest() }
+        guard let mine = WakeSieve.own(b) else { return }
+        let (through, over) = sieve.take(mine)
+        through.forEach(take)
+        guard over else { return }
+        let (a, at) = lock.withLock { (analyzer, clock) }
+        Task { try? await a?.finalize(through: at) }            // no more sound comes to tell the model that this was all
     }
 
     private static func extractMonoFloats(_ b: AVAudioPCMBuffer) -> [Float]? {
@@ -324,7 +377,7 @@ public final class Ears: @unchecked Sendable {
     func beginBatch() -> Bool {
         lock.withLock {
             invalidateBatch()
-            batching = speechServer.enabled && !speechServer.address.trimmingCharacters(in: .whitespaces).isEmpty
+            batching = sieve == nil && speechServer.enabled && !speechServer.address.trimmingCharacters(in: .whitespaces).isEmpty
             remoteAllowed = batching
             return batching
         }
@@ -429,11 +482,11 @@ public final class Ears: @unchecked Sendable {
 
     /// A finite local transcription has its own analyzer. It never installs a microphone tap,
     /// changes the streaming reader, or reports the previous call's audio to the next one.
-    private static func recognizeOnMac(_ samples: [Float]) async throws -> String {
-        try await prepare()
+    private static func recognizeOnMac(_ samples: [Float], tongue: Tongue) async throws -> String {
+        try await prepare(tongue)
         try Task.checkCancellation()
         let unavailable = Down("Apple speech recognition is unavailable.")
-        guard let language = await locale(), !samples.isEmpty,
+        guard let language = await locale(tongue), !samples.isEmpty,
               let src = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(SpeechServer.sampleRate), channels: 1, interleaved: false),
               let input = AVAudioPCMBuffer(pcmFormat: src, frameCapacity: AVAudioFrameCount(samples.count)),
               let channels = input.floatChannelData else { throw unavailable }
@@ -502,9 +555,10 @@ public final class Ears: @unchecked Sendable {
             return t
         }
     }
-    public func open() -> Task<Result<Void, Error>, Never> {
+    /// `before`: other ears that have to close first.
+    public func open(after before: Task<Void, Never>? = nil) -> Task<Result<Void, Error>, Never> {
         lock.withLock { accepting = true; answerKey = false }
-        return inTurn { do { try await self.start(); return .success(()) } catch { await self.end(); return .failure(error) } }
+        return inTurn { await before?.value; do { try await self.start(); return .success(()) } catch { await self.end(); return .failure(error) } }
     }
     @discardableResult public func close() -> Task<Void, Never> {
         lock.withLock { accepting = false; answerKey = false; batching = false; invalidateBatch() }
@@ -539,7 +593,7 @@ public final class Ears: @unchecked Sendable {
     private func tap(_ e: AVAudioEngine) throws {
         let i = e.inputNode, f = i.outputFormat(forBus: 0)
         guard f.sampleRate > 0, f.channelCount > 0 else { throw Down("No microphone found. Plug one in, then try again.") }
-        i.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] b, _ in self?.take(b) }        // nil: whatever the microphone gives at that moment
+        i.installTap(onBus: 0, bufferSize: sieve == nil ? 1024 : 4096, format: nil) { [weak self] b, _ in self?.sift(b) }        // nil: whatever the microphone gives at that moment
         e.prepare()
         do { try e.start() } catch { i.removeTap(onBus: 0); throw Down("The microphone could not be opened.") }
     }

@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import ServiceManagement
 import SwiftUI
@@ -19,9 +20,15 @@ private struct Line<Right: View>: View {
 }
 
 struct SettingsPage: View {
+    private var spoken: String {
+        let t = terp.prefs.language
+        if deaf { return "macOS cannot turn spoken \(t.english) into text on this Mac. You can still type it." }
+        return t == .en ? "What you speak with Terp, and what it answers in." : "Say yes and no in \(t.english), and short commands too. Terp's own short lines and this window stay English."
+    }
     @Bindable var terp: Assistant
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var voices: [AVSpeechSynthesisVoice] = []
+    @State private var deaf = false                 // this Mac cannot hear the chosen language
     var body: some View {
         Page(title: "Settings") {
             Heading(text: "Brain").padding(.top, -26)
@@ -31,11 +38,26 @@ struct SettingsPage: View {
                 Line(title: "Shortcut", about: terp.shortcutTaken ? "Another app uses this one. Choose a different one." : "Works in every app. Tap to talk, or hold it while you speak.") {
                     Picker("Shortcut", selection: $terp.prefs.shortcut) { ForEach(Shortcut.choices.indices, id: \.self) { Text(Shortcut.choices[$0].name).tag($0) } }.labelsHidden().fixedSize()
                 }
+                Line(title: "Language", about: spoken) {
+                    Picker("Language", selection: $terp.prefs.language) { ForEach(Tongue.allCases, id: \.self) { Text($0.name).tag($0) } }.labelsHidden().fixedSize()
+                }
+                Line(title: "Dictation", about: terp.penName.isEmpty ? "Other apps use all the keys for it. Say “start dictation” in a call instead." : "Hold it, speak, let go. With text selected, say how to change it, such as “shorter”.") { Key(text: terp.penName.isEmpty ? "–" : terp.penName) }
+                Line(title: "Start with a phrase", about: "Say “\(Wake.phrase), open YouTube”, without a key. The microphone is then open all the time, and the bar and the menu bar show it. It is closed while the screen is locked and while the Mac sleeps, and Terp does not listen while it speaks. Voices become text on this Mac only. What does not follow the phrase is forgotten within seconds, never saved and never sent. Anybody near your Mac can say it, and it takes some battery.") {
+                    Toggle("Start with a phrase", isOn: Binding(get: { terp.prefs.wake }, set: { on in terp.prefs.wake = on; if on, !terp.permits.mic { terp.permits.askMic() } })).labelsHidden().toggleStyle(Switch())
+                }
                 Line(title: "Answer out loud", about: "The speaker button on the bar does the same.") { Toggle("Answer out loud", isOn: $terp.prefs.speaks).labelsHidden().toggleStyle(Switch()) }
                 if terp.prefs.speaks {
-                    Line(title: "Voice", about: "Better ones are free in System Settings, Accessibility, Spoken Content.") {
-                        Picker("Voice", selection: Binding(get: { Voice.best(terp.prefs.voice)?.identifier ?? "" }, set: { terp.prefs.voice = $0; terp.sample($0) })) {
+                    Line(title: "Voice", about: voices.isEmpty ? "This Mac has no \(terp.prefs.language.english) voice yet. They are free in System Settings, Accessibility, Spoken Content." : "Better ones are free in System Settings, Accessibility, Spoken Content.") {
+                        Picker("Voice", selection: Binding(get: { Voice.best(terp.prefs.voice, terp.prefs.language)?.identifier ?? "" }, set: { terp.prefs.voice = $0; terp.sample($0) })) {
                             ForEach(voices, id: \.identifier) { Text($0.name).tag($0.identifier) }
+                        }.labelsHidden().fixedSize()
+                    }
+                    Line(title: "Voice speed", about: "Or say “speak faster”, “speak 20 percent slower”, or “set voice speed to 1.5”.") {
+                        Picker("Voice speed", selection: Binding(
+                            get: { terp.prefs.voiceSpeed },
+                            set: { terp.prefs.voiceSpeed = $0; terp.sample(terp.prefs.voice, speed: $0) }
+                        )) {
+                            ForEach(Set(Voice.speeds + [terp.prefs.voiceSpeed]).sorted(), id: \.self) { Text(Voice.speedLabel($0)).tag($0) }
                         }.labelsHidden().fixedSize()
                     }
                 }
@@ -54,12 +76,46 @@ struct SettingsPage: View {
             }
             Heading(text: "What Terp may do")
             Permissions(terp: terp, all: true)
+            DoctorView(terp: terp)
             Heading(text: "Never look at")
             Privates(terp: terp)
+            Heading(text: "Other agents")
+            Agents(terp: terp)
             Text("Terp asks before it sends, posts, deletes, buys or allows something, and before it types into a terminal. That is decided by its code, not by a model, and it can't be turned off.")
                 .font(.system(size: 13)).foregroundStyle(Look.dim).lineSpacing(3).padding(.top, 14).padding(.horizontal, 2)
         }
-        .onAppear { voices = Voice.all; terp.permits.look(); login = SMAppService.mainApp.status == .enabled }
+        .task(id: terp.prefs.language) {
+            let t = terp.prefs.language
+            voices = Voice.all(t); deaf = false
+            let none = await Ears.locale(t) == nil
+            if t == terp.prefs.language { deaf = none }
+        }
+        .onAppear { terp.permits.look(); login = SMAppService.mainApp.status == .enabled }
+    }
+}
+
+/// Claude Code, Codex and the like may ask Terp for something. Off until the user switches it on, here and nowhere else.
+struct Agents: View {
+    @Bindable var terp: Assistant
+    @State private var copied = false
+    private let about = "Programs such as Claude Code and Codex can then read your windows and give Terp goals to work on. You let each one in, the bar shows what it does, and Terp asks you, not them, before anything that needs a yes. What they read, most of them send to their own model. Windows you keep private stay private."
+    var body: some View {
+        Block {
+            Line(title: "Let other agents use this Mac", about: about) { Toggle("Let other agents use this Mac", isOn: $terp.prefs.outside).labelsHidden().toggleStyle(Switch()) }
+            if terp.prefs.outside {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("For Claude Code, paste this into a terminal once. Other programs that speak MCP start the same command.").font(.system(size: 13)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Text(terp.gateLine).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button(copied ? "Copied" : "Copy") { NSPasteboard.general.clearContents(); copied = NSPasteboard.general.setString(terp.gateLine, forType: .string) }.buttonStyle(Pill())
+                    }
+                }
+            }
+            if FileManager.default.fileExists(atPath: terp.gateBook.path) {
+                Line(title: "What they asked for", about: "Who, what and when. What was on the screen is not in it.") { Button("Show") { _ = NSWorkspace.shared.open(terp.gateBook) }.buttonStyle(Pill()) }
+            }
+        }
     }
 }
 
@@ -231,7 +287,8 @@ struct Permissions: View {
                     }
                 }
             }
-            row("Microphone", "Open only while you talk to Terp. Apple transcribes on this Mac unless you choose a speech server.", terp.permits.mic) { terp.permits.askMic() }
+            let capture = terp.prefs.wake ? "Open while you talk to Terp, and to wait for “\(Wake.phrase)”. The wake phrase stays on this Mac." : "Open only while you talk to Terp."
+            row("Microphone", capture + " Apple transcribes locally unless you choose a speech server.", terp.permits.mic) { terp.permits.askMic() }
             if all {
                 Line(title: "Pictures of windows", about: terp.prefs.brain == .apple ? "For games, drawings and apps without readable buttons. The brain on this Mac gets only the words in them." : "For games, drawings and apps without readable buttons. The picture goes to the brain you chose.") {
                     if terp.prefs.pictures && !terp.permits.picture { Button("Allow") { terp.permits.askPicture() }.buttonStyle(Pill()) }

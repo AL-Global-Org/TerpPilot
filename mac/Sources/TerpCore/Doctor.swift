@@ -1,0 +1,191 @@
+import Foundation
+
+/// Is everything here that Terp needs? What was found is plain data (`Facts`), so what follows from it can be tested anywhere.
+/// The looking itself is in the app, in DoctorChecks.swift. It opens nothing, changes nothing and asks macOS for nothing.
+public enum Doctor {
+    public struct Check: Codable, Equatable, Sendable {
+        public var name: String, ok: Bool, needed: Bool, seen: String, fix: String
+        public init(_ name: String, _ ok: Bool, seen: String = "", fix: String = "", needed: Bool = true) {
+            self.name = name; self.ok = ok; self.needed = needed; self.seen = seen; self.fix = ok ? "" : fix
+        }
+        var bad: Bool { !ok && needed }
+        var mark: String { ok ? "PASS" : needed ? "FIX " : "NOTE" }
+    }
+
+    /// `unknown`: macOS answers for the program that started this one, such as Terminal, so the answer would be about that.
+    public enum Permit: Sendable { case yes, no, unasked, unknown }
+    public enum Signature: Sendable { case none, broken, adhoc, certificate }
+    /// `key`: signed in with a key that costs per use, where a plan was meant.
+    public enum Sign: Sendable { case notNeeded, yes, no, key, unknown }
+
+    /// What was found on this Mac. It starts as a Mac where all is well.
+    public struct Facts: Sendable {
+        public var system = "26.0", major = 26, silicon = true
+        public var place = "/Applications/TerpPilot.app", home = "/Users/me", readOnly = false
+        public var signature = Signature.certificate
+        public var hands = Permit.yes, mic = Permit.yes, microphone = true, picture = Permit.yes, pictures = false
+        /// The apps that Terp steers by AppleScript, by name.
+        public var automation: [(app: String, permit: Permit)] = []
+        /// `speech`: this Mac can turn speech into text. `model`: its model is here already.
+        public var speech = true, model = true
+        public var brain = "", trouble: String?, untried = false, signed = Sign.notNeeded
+        /// Nothing: not known from here.
+        public var shortcut: Bool? = true
+        public var shortcutName = "⌃⌥L", speaks = true, voice = true
+        public var free: Int64? = 50_000_000_000, writable = true
+        public init() {}
+    }
+
+    private static let translocated = Rule(#"/AppTranslocation/"#)
+    static let elsewhere = "In TerpPilot open Settings and press Check everything: here macOS answers for the program that started this check"
+
+    public static func checks(_ f: Facts) -> [Check] {
+        var all = [Check("macOS", f.major >= 26, seen: f.system, fix: "TerpPilot needs macOS 26 or newer. System Settings, General, Software Update shows whether this Mac can have it"),
+                   Check("Apple silicon", f.silicon, fix: "TerpPilot needs a Mac with an M1 chip or newer"), place(f), signature(f.signature)]
+        all.append(permit("Accessibility", f.hands, fix: "\(HandsPane.place()): switch TerpPilot on. Is it on already? Then that entry belongs to an older build: quit TerpPilot, open it again and press Allow in its Settings"))
+        all.append(permit("Microphone allowed", f.mic, fix: "System Settings, Privacy & Security, Microphone: switch TerpPilot on. Until then you can type"))
+        all.append(Check("Microphone", f.microphone, fix: "macOS sees none. Plug one in, or a headset. Until then you can type", needed: false))
+        if f.pictures { all.append(permit("Pictures of windows", f.picture, fix: "System Settings, Privacy & Security, Screen & System Audio Recording: switch TerpPilot on, then quit it and open it again")) }
+        for a in f.automation {
+            let what = "Controlling \(a.app)"
+            switch a.permit {
+            case .yes: all.append(Check(what, true))
+            case .unasked: all.append(Check(what, true, seen: "not known until it is used. macOS asks the first time"))
+            case .no: all.append(Check(what, false, fix: "System Settings, Privacy & Security, Automation: switch on \(a.app) below TerpPilot", needed: false))
+            case .unknown: all.append(Check(what, false, seen: "not known from here", fix: elsewhere, needed: false))
+            }
+        }
+        if !f.speech { all.append(Check("Speech recognition", false, fix: "This Mac cannot turn speech into text by itself. You can still type")) }
+        else { all.append(Check("Speech recognition", f.model, seen: f.model ? "" : "its model is not here yet", fix: "Stay online and press \(f.shortcutName) once: macOS downloads it by itself", needed: false)) }
+        all += brain(f)
+        if let free = f.shortcut { all.append(Check("Shortcut", free, seen: f.shortcutName, fix: "Another app uses it. Choose a different one in TerpPilot's Settings, under Talking")) }
+        else { all.append(Check("Shortcut", false, seen: "\(f.shortcutName), not known from here whether it is free", fix: elsewhere, needed: false)) }
+        if f.speaks { all.append(Check("English voice", f.voice, fix: "System Settings, Accessibility, Spoken Content, System Voice: add an English one", needed: false)) }
+        if let b = f.free { all.append(Check("Disk space", b >= 2_000_000_000, seen: size(b), fix: "Empty the Trash or move something big away. System Settings, General, Storage shows what is big", needed: b < 300_000_000)) }
+        all.append(Check("Its own folder", f.writable, fix: "Settings and history cannot be saved. In your Library, Application Support, select the folder TerpPilot, press ⌘I, and allow yourself to read and write"))
+        return all
+    }
+
+    private static func permit(_ name: String, _ p: Permit, fix: String) -> Check {
+        switch p {
+        case .yes: Check(name, true)
+        case .no: Check(name, false, seen: "not allowed", fix: fix)
+        case .unasked: Check(name, false, seen: "not asked for yet", fix: "Press Allow in TerpPilot's Settings, under What Terp may do")
+        case .unknown: Check(name, false, seen: "not known from here", fix: elsewhere, needed: false)
+        }
+    }
+    /// Only ever says what kind of place it is, not its path.
+    private static func place(_ f: Facts) -> Check {
+        let n = "Where it is", move = "Quit TerpPilot, drag it into Applications in the Finder, and open it there. Permissions do not stick to a copy that lies here"
+        if translocated.has(f.place) { return Check(n, false, seen: "macOS runs it from a hidden copy, because it was opened where it was downloaded", fix: move) }
+        if f.place.hasPrefix("/Volumes/"), f.readOnly { return Check(n, false, seen: "on the disk image", fix: move) }
+        if !f.place.hasSuffix(".app") { return Check(n, false, seen: "not an app, but a program from a build folder", fix: "For daily use, run ./build.sh --install in the folder mac", needed: false) }
+        if f.place.hasPrefix("/Applications/") || f.place.hasPrefix(f.home + "/Applications/") { return Check(n, true, seen: "in Applications") }
+        return Check(n, false, seen: f.place.hasPrefix("/Volumes/") ? "on another disk" : "outside of Applications", fix: "It works there, but its permissions hold better in Applications: quit it, drag it there in the Finder, and open it again", needed: false)
+    }
+    private static func signature(_ s: Signature) -> Check {
+        let again = "Build it again with ./build.sh --install, or get a fresh copy"
+        switch s {
+        case .certificate: return Check("Signature", true, seen: "with a certificate")
+        case .adhoc: return Check("Signature", true, seen: "for this Mac only, so after each new build macOS wants its permissions again")
+        case .broken: return Check("Signature", false, seen: "something in the app was changed after it was signed", fix: again)
+        case .none: return Check("Signature", false, seen: "none, so macOS keeps no permission for it", fix: again)
+        }
+    }
+    private static func brain(_ f: Facts) -> [Check] {
+        guard !f.brain.isEmpty else { return [] }
+        if let t = f.trouble { return [Check("Brain, \(f.brain)", false, seen: t, fix: "Settings, Brain: put it right there, or choose another one. Short commands work without it")] }
+        var all = [Check("Brain, \(f.brain)", true, seen: f.untried ? "set up, but not asked. Try this brain in Settings does that" : "")]
+        switch f.signed {
+        case .notNeeded: break
+        case .yes: all.append(Check(signin, true))
+        case .no: all.append(Check(signin, false, fix: f.brain == "ChatGPT" ? "Run codex login in Terminal" : "Press Sign in in TerpPilot's Settings, under Brain"))
+        case .key: all.append(Check(signin, false, seen: "with a key, which would cost per use", fix: "Run codex login in Terminal and choose your ChatGPT plan"))
+        case .unknown: all.append(Check(signin, false, seen: "it did not say", fix: "Press Try this brain in TerpPilot's Settings", needed: false))
+        }
+        return all
+    }
+    private static let signin = "Signed in"
+    static func size(_ b: Int64) -> String { b >= 1_000_000_000 ? "\(b / 1_000_000_000) GB free" : "\(b / 1_000_000) MB free" }
+
+    // MARK: how it is told
+
+    public static func fine(_ all: [Check]) -> Bool { !all.contains { $0.bad } }
+    /// For whoever started it: 0 nothing needed is missing, 2 only a sign-in is, 1 anything else.
+    public static func code(_ all: [Check]) -> Int32 { fine(all) ? 0 : all.allSatisfy { !$0.bad || $0.name == signin } ? 2 : 1 }
+
+    public static func text(_ all: [Check]) -> String {
+        let lines = all.map { c in "    \(c.mark)  \(c.name)\(c.seen.isEmpty ? "" : ": " + c.seen)" + (c.ok ? "" : "\n          \(c.fix)") }
+        return (lines + ["", verdict(all)]).joined(separator: "\n")
+    }
+    public static func verdict(_ all: [Check]) -> String {
+        let n = all.filter(\.bad).count
+        return n == 0 ? "All that it needs is here" : "Not right yet: \(n)"
+    }
+    public static func json(_ all: [Check]) -> String {
+        struct Out: Codable { var ok: Bool, checks: [Check] }
+        let j = JSONEncoder(); j.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return (try? j.encode(Out(ok: fine(all), checks: all))).map { String(decoding: $0, as: UTF8.self) } ?? #"{"ok": false, "checks": []}"#
+    }
+    /// One or two sentences to be spoken.
+    public static func spoken(_ all: [Check]) -> String {
+        let bad = all.filter(\.bad), notes = all.filter { !$0.ok && !$0.needed }
+        func one(_ c: Check) -> String { "\(c.name): \(c.fix.prefix(1).lowercased() + c.fix.dropFirst())." }
+        if let first = bad.first { return bad.count == 1 ? "One thing is not right. " + one(first) : "\(bad.count) things are not right. The first is \(one(first)) Check everything in my Settings shows the rest." }
+        if let first = notes.first { return "Everything I need is here. " + (notes.count == 1 ? "One thing could be better. " : "\(notes.count) things could be better. ") + one(first) }
+        return "I checked, and everything I need is here."
+    }
+
+    // MARK: the report
+
+    /// To paste into a request for help. `facts`: what kind of Mac this is, a line each. Nothing is sent anywhere.
+    public static func report(_ all: [Check], facts: [String], names: [String], secrets: [String]) -> String {
+        func c(_ t: String) -> String { clean(t, names: names, secrets: secrets) }
+        return (facts.map(c) + [verdict(all)] + all.map { "\($0.mark)  \(c($0.name))" + ($0.seen.isEmpty ? "" : ": " + c($0.seen).cut(200)) }).joined(separator: "\n") + "\n"
+    }
+
+    private static let keys = Rule(#"\bbearer\s+\S+|\beyJ[\w.-]{10,}|\b(?:sk|pk|rk|gh[pousr]|github_pat|hf|xox[abeprs]|AIza)[-_]?[\w-]{12,}|(?<![\w/+-])(?=[\w/+]*\d)(?=[\w/+]*[a-z])[\w/+]{32,}={0,2}|\b(?=\w*\d)(?=\w*[a-z])[a-z\d_]{24,}\b|\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b"#, .caseInsensitive)
+    private static let told = Rule(#"\b((?:api[ _-]?)?key|token|secret|password|passwd)(["']?\s*[:=]\s*)(?!<)\S+"#, .caseInsensitive)
+    private static let mail = Rule(#"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"#)
+    private static let web = Rule(#"\b([a-z][a-z\d+.-]*://)(?!(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:/v1)?/?(?:[\s,;)]|\.?$|\.\s))\S+"#, .caseInsensitive)
+    /// Up to the next sign that ends a path. Names of folders have blanks in them, so rather too much goes than too little.
+    private static let path = Rule(#"(?:\bfile:/+|(?<![\w/:.~>])(?:~/|/(?=[\w.\x{E000}])))[^,;:"<>|()]*?(?=[,;:"<>|()]|\.\s|\.?$)"#)
+    private static let address = Rule(#"(?<![\d.])(?!127\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])|\b[\w-]+\.(?:local|lan|home|internal|corp|ts\.net)\b|(?<![\w:])(?!::1\b)(?:[\da-f]{0,4}:){2,7}[\da-f]{1,4}(?:%\w+)?(?![\w:])"#, .caseInsensitive)
+    private static let words = Rule(#"[^\s,]+"#)
+
+    /// Without what is nobody's business: who somebody is, folders, addresses, keys. Rather too much taken out than too little.
+    public static func clean(_ text: String, names: [String], secrets: [String]) -> String {
+        var t = text.flat.replacingOccurrences(of: "’", with: "'")
+        for s in secrets.sorted(by: { $0.count > $1.count }) where s.count > 7 { t = t.replacingOccurrences(of: s, with: "<key>") }
+        t = told.replace(keys.replace(t, "<key>"), "$1$2<key>")
+        t = mail.replace(t, "<e-mail>")
+        // The whole name and each part of it, the longest first. A sign of its own stands in for it until the paths are gone.
+        let who = names.map { $0.flat.replacingOccurrences(of: "’", with: "'") }
+        let parts = Set(who + who.flatMap { words.all($0).map { m in String(m.groups[0] ?? "") } }).filter { $0.count > 1 }
+        for n in parts.sorted(by: { $0.count > $1.count }) where !common.contains(n.lowercased()) {
+            t = Rule(#"(?<!\p{L})"# + NSRegularExpression.escapedPattern(for: n) + #"(?:'?s)?(?!\p{L})"#, .caseInsensitive).replace(t, "\u{E000}")
+        }
+        t = web.replace(path.replace(t, "<folder>"), "$1<address>")
+        return address.replace(t, "<address>").replacingOccurrences(of: "\u{E000}", with: "<name>")
+    }
+    /// Parts of a computer's name that say nothing about anybody.
+    private static let common: Set<String> = ["mac", "macbook", "imac", "studio", "mini", "pro", "air", "max", "ultra", "the", "of", "local", "macbook pro", "macbook air", "mac mini", "mac studio"]
+
+    // MARK: from the engine
+
+    /// Does the looking. The app sets it; nothing: there is no app, as in tests.
+    nonisolated(unsafe) public static var look: (@Sendable () async -> [Check])?
+
+    /// Waits for it, but not for ever: a program that is asked something may hang.
+    public static func wait(_ seconds: Double, stopped: () throws -> Void = {}, _ work: @escaping @Sendable () async -> [Check]) throws -> [Check] {
+        let box = Locked<[Check]?>(wrappedValue: nil), end = Date().addingTimeInterval(seconds)
+        let t = Task.detached { box.wrappedValue = await work() }
+        while Date() < end {
+            if let got = box.wrappedValue { return got }
+            do { try stopped() } catch { t.cancel(); throw error }
+            Thread.sleep(forTimeInterval: 0.03)
+        }
+        t.cancel()
+        throw Trouble("the check took too long. Something that I asked does not answer")
+    }
+}

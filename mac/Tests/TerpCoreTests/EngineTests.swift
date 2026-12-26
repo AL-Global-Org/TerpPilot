@@ -67,9 +67,31 @@ func pilot(_ d: Desk, _ lines: [String], _ services: Services? = nil) -> (Pilot,
     let b = Script(lines); return (Pilot(desktop: d, services: services, planner: { b }, thinker: { _ in b }), b)
 }
 func reflex(_ t: String, _ s: Fake? = Fake(form)) -> Reflex? { Reflexes.find(t, screen: s, desktop: Desk(s)) { s?.rows ?? [] } }
+/// Hundreds of tests begin at once and share a few threads. One that looks at the clock waits here until the others leave it some.
+func calm() async {
+    var quiet = 0, tries = 0
+    while quiet < 5, tries < 600 { let t = Date(); try? await Task.sleep(for: .milliseconds(20)); quiet = Date().timeIntervalSince(t) < 0.06 ? quiet + 1 : 0; tries += 1 }
+}
 func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory.appendingPathComponent("terp-test-\(UUID().uuidString)")) }
 
 @Suite struct PausesAndFollowUps {
+    @Test func multiplePausesStillUseTheLocalCommands() async throws {
+        var pending = Words.Beginning()
+        let lead = pending.take("I want you", listening: true)
+        let link = pending.take("to", listening: true)
+        let result = pending.take("open Music", listening: true)
+        #expect(lead == nil && link == nil && result == "I want you to open Music")
+        #expect(Words.whole("I want you", "open Music") == "I want you to open Music")
+        #expect(Reflexes.wantsSong("How about play a song"))
+        let s = Fake(form), (p, brain) = pilot(Desk(s), [])
+        let first = pending.take("How about", listening: true)
+        let more = pending.take("scroll down", listening: true)
+        let command = try #require(more)
+        let ran = await p.run(command)
+        #expect(first == nil && ran?.status == .done && brain.asked.isEmpty)
+        #expect(s.did == ["scroll down"])
+    }
+
     @Test func silenceDoesNotStartAJob() {
         let at = Date()
         for (start, rest, full) in [
@@ -510,6 +532,7 @@ extension Pilot.Outcome: @retroactive Equatable { public static func == (a: Self
         func fresh() {}
     }
     @Test func aBrainThatDoesNotListen() async {
+        Knacks.warm(); await calm()                         // the app has the patterns ready, too
         let d = Deaf(), p = Pilot(desktop: Desk(Fake(form)), services: nil, planner: { d }, thinker: { _ in d }), from = Date()
         Task { try? await Task.sleep(for: .milliseconds(200)); p.halt() }
         #expect(await p.run("tidy this window up for me")?.status == .stopped); #expect(Date().timeIntervalSince(from) < 3)

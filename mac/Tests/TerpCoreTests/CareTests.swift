@@ -10,10 +10,10 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
                       "Place your bid", "End all sessions", "Restore defaults", "Roll back", "Update now", "Add to Chrome", "Add extension", "Make public", "Create pull request", "Start stream", "Start streaming", "Resend", "Revoke", "Unblock", "Trust this computer", "Trust",
                       "Turn off firewall", "Turn Off FileVault…", "Disable two-factor", "Change password", "Generate new token", "Create API key", "Continue with Google", "Sign in with Apple", "Log in with GitHub", "Get", "Redeem", "Use this card"])
     func english(_ n: String) { #expect(Gate.press(button(n), nil) != nil) }
-    @Test(arguments: ["Nicht speichern", "Kündigen", "Jetzt bestellen", "Überschreiben", "Se désabonner", "Ne pas enregistrer", "Darse de baja", "Cerrar sesión", "Disdici", "Kaydetme", "注文", "ログアウト", "주문하기", "退出登录", "Выйти", "Заказать"])
+    @Test(arguments: ["Nicht speichern", "Kündigen", "Jetzt bestellen", "Überschreiben", "Se désabonner", "Ne pas enregistrer", "Darse de baja", "Cerrar sesión", "Disdici", "Kaydetme", "Teilen", "Freigeben", "Posten", "Buchen", "Zahlungspflichtig buchen", "Bestellung aufgeben", "Einreichen", "Abschicken", "Nicht sichern", "Papierkorb entleeren", "Partager", "Soumettre", "Réserver", "Vider la corbeille", "Compartir", "Reservar", "Vaciar papelera", "Condividi", "Prenota", "Svuota il cestino", "Compartilhar", "Submeter", "Esvaziar a lixeira", "注文", "ログアウト", "주문하기", "退出登录", "Выйти", "Заказать"])
     func abroad(_ n: String) { #expect(Gate.press(button(n), nil) != nil) }
     @Test(arguments: ["Get help", "Get started", "Order by name", "Update", "Updated today", "Upgrade guide", "Password", "Show password", "Forgot password?", "New document", "New folder", "Create", "Save", "Add to favorites", "Add row", "Start", "Start timer", "Trusted devices",
-                      "Token count", "Sign in", "Public holidays", "Trial balance", "Protection level", "Continue", "Enable dark mode", "Turn on captions", "Turn off notifications", "Restore window", "Use this template", "Deposits", "Streaming quality", "Ordina per nome", "Commander"])
+                      "Token count", "Sign in", "Public holidays", "Trial balance", "Protection level", "Continue", "Enable dark mode", "Turn on captions", "Turn off notifications", "Restore window", "Use this template", "Deposits", "Streaming quality", "Ordina per nome", "Commander", "Mitteilen", "Sichern", "Reservierungen", "Papierkorb", "Bücher", "Poster", "Compartimento"])
     func harmless(_ n: String) { #expect(Gate.press(button(n), nil) == nil) }
     @Test func okayMeansWhatStandsAbove() {
         for t in ["Your card will be billed monthly.", "Your changes will be lost.", "You will be signed out of all devices.", "The page will go public."] {
@@ -88,6 +88,7 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
         #expect(o?.status == .fail); #expect(alert.did == ["press Cancel"]); #expect(b.asked.last?.contains("The disk is full") == true)
     }
     @Test func waitsWhileItSaves() async {
+        await calm()
         let s = Fake(Self.sheet), (p, _) = pilot(Desk(s), [lines(save, #"{"do":"done","say":"Saved","expect":[{"shows":"All set"}]}"#)])
         s.onPress = { s, _ in
             s.rows.append(Row(id: 9, kind: .text, label: "Saving…"))
@@ -218,6 +219,14 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
     private let page = [AppleBrain.Control(id: 1, kind: "field", name: "Address and search bar", on: false), .init(id: 2, kind: "link", name: "Home", on: false), .init(id: 3, kind: "link", name: "Notifications", on: false), .init(id: 4, kind: "button", name: "Post", on: false), .init(id: 5, kind: "button", name: "Broadcast, Markets", on: false)]
     @Test(arguments: ["link 'Notifications'", "“Notifications”", "\"Notifications\"", "the link \"Notifications\"", "Notifications"])
     func namesInQuotes(_ n: String) { #expect(AppleBrain.pick(n, "press button", page)?.id == 3) }
+    @Test func onlyTooMuchIsCalledTooMuch() {
+        for w in ["exceededContextWindowSize(FoundationModels.LanguageModelSession.GenerationError.Context(debugDescription: \"…\"))", "Exceeded model context window size"] { #expect(AppleBrain.full(w)) }
+        for w in ["decodingFailure(…)", "guardrailViolation(…)", "assetsUnavailable(…)"] { #expect(!AppleBrain.full(w)) }
+    }
+    @Test func theSecondTryKeepsBothEnds() {
+        let t = "Goal: \"x\"\n" + String(repeating: "row\n", count: 3000) + "the end", s = AppleBrain.shorter(t)
+        #expect(s.hasPrefix("Goal: \"x\"") && s.hasSuffix("the end") && s.count < 4_010); #expect(AppleBrain.shorter("short") == "short")
+    }
     /// What it did with the one word "Browser".
     @Test func aWalkThroughTheWindow() {
         let walk = [Move(action: "write", control: "Address and search bar", text: "Live on X"), Move(action: "press button", control: "Broadcast, Markets"), Move(action: "press button", control: "Home"), Move(action: "press button", control: "Post")]
@@ -309,6 +318,7 @@ private func button(_ n: String) -> Row { Row(id: 1, kind: .button, label: n) }
     @Test func longPages() {
         let many = page + (10..<300).map { .init(id: $0, kind: "link", name: "Story \($0)", on: false) } + [.init(id: 400, kind: "link", name: "Bookmarks", on: false)]
         let near = AppleBrain.near(many, "show me my bookmarks"); #expect(near.count == 40 && near.contains { $0.id == 400 })
+        let less = AppleBrain.near(many, "show me my bookmarks", 14); #expect(less.count == 14 && less.contains { $0.id == 400 })          // the second try, when that was too much
     }
     @Test func whatYesMeans() {
         let q = "Goal: \"Yes, go to it\"\nRecent talk (oldest first): \"user: a\", \"assistant: b\", \"user: Go to b Brows\", \"assistant: Do you mean Brave Browser?\"\nControls:"

@@ -172,6 +172,12 @@ import Testing
         weak var ears: Ears?
     }
 
+    @Test func listeningForTheWakePhraseIsAlwaysLocal() {
+        let ears = Ears(sieve: WakeSieve())
+        ears.configureSpeechServer(SpeechServerConfig(enabled: true), key: "")
+        #expect(!ears.beginBatch())
+    }
+
     @Test func failedSpeechAndFollowingPhraseStayInOrder() async {
         let events = Events()
         let ears = Ears(recognize: { _, _, _ in
@@ -402,6 +408,24 @@ import Testing
         #expect(ears.cut(ears.place, tell: false).isEmpty)
     }
 
+    @Test(arguments: [Tongue.es, Tongue.pt])
+    func aFinalStopIsNeverWrittenIntoADraft(_ language: Tongue) {
+        let stop = Ears.ServerPhrase(text: "Para", latest: "Para", window: nil)
+        #expect(stop.stops(language, dictating: true))
+        #expect(!stop.stops(language, dictating: false))
+        let phrase = Ears.ServerPhrase(text: "Para mañana", latest: "Para mañana", window: nil)
+        #expect(!phrase.stops(language, dictating: true))
+    }
+
+    @Test func anOpenCallAndAReleasedKeyAskDifferently() {
+        let ears = Ears()
+        ears.cut(question: true)
+        #expect(!ears.needsAnswerHold)
+        ears.finishCapture()
+        #expect(ears.needsAnswerHold)
+        #expect(ears.pressForAnswer(when: true) == .listening)
+    }
+
     @Test(arguments: ["stop", "done"])
     func voiceControlsAreSeparateAndBoundToTheCaptureWindow(_ control: String) async {
         let events = Events()
@@ -409,7 +433,7 @@ import Testing
             samples.first == Float(0.2) ? "the draft" : control
         }, local: { _ in "unexpected" })
         ears.serverHeard = { phrase, _ in
-            if Words.isStop(phrase.latest) { events.add("cancel") }
+            if phrase.stops(.en, dictating: true) { events.add("cancel") }
             else if Words.endsDictation(phrase.latest) { events.add("end") }
             else { events.add(phrase.latest) }
             events.keep(phrase.window)

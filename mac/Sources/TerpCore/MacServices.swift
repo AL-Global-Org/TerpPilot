@@ -11,6 +11,8 @@ public final class MacServices: Services, @unchecked Sendable {
     public private(set) var notes: [String] { get { lock.withLock { _notes } } set { lock.withLock { _notes = newValue } } }
     public private(set) var routines: [Routine] { get { lock.withLock { _routines } } set { lock.withLock { _routines = newValue } } }
     public var changed: () -> Void = {}
+    /// The user had things forgotten: since then, or all of it. Whoever else holds some of it drops it now.
+    public var erased: (Date?) -> Void = { _ in }
     /// Where "undo" is kept.
     public var keep: (@escaping () throws -> Void) -> Void = { _ in }
     /// Asked while a command runs.
@@ -35,9 +37,12 @@ public final class MacServices: Services, @unchecked Sendable {
         if !alarms.isEmpty { s += "\nTimers: " + alarms.map { "\($0.what.isEmpty ? "timer" : $0.what.json) in \(max(1, Int($0.at.timeIntervalSinceNow / 60))) min" }.joined(separator: ", ") }
         if !notes.isEmpty { s += "\nWhat you know about the user: " + notes.map(\.json).joined(separator: ", ") }
         if !routines.isEmpty { s += "\nRoutines: " + routines.map(\.name.json).joined(separator: ", ") }
+        let m = moment(nil)
+        for f in Knacks.all.map({ $0.facts(m) }) where !f.isEmpty { s += "\n" + f }
         return s
     }
 
+    public func ready(_ step: Step, _ screen: Screen?, heard: Bool) throws -> Step { try Knacks.of(step.act)?.ready(step, moment(screen), heard: heard) ?? step }
     public func serve(_ step: Step, _ screen: Screen?) throws -> String {
         let back = try carry(step, screen)
         if ["timer", "remember", "forget", "routine", "private"].contains(step.act), lock.withLock({ unsaved }) { throw Trouble("that could not be saved on this Mac. Is the disk full?") }
@@ -69,9 +74,24 @@ public final class MacServices: Services, @unchecked Sendable {
         case "private": return try hush(step, screen)
         case "run": if practice { throw Trouble("run is not available here") }; return try run(step.string("command") ?? "")
         case "find": if practice { throw Trouble("find is not available here") }; return try find(step)
-        default: throw Trouble("\(step.act) is not available here")
+        default:
+            guard let k = Knacks.of(step.act) else { throw Trouble("\(step.act) is not available here") }
+            return try k.serve(step, moment(screen))
         }
     }
+    private func moment(_ s: Screen?) -> Moment {
+        Moment(screen: s, store: store, practice: practice, isPrivate: { [weak self] n in self?.isPrivate(n, nil) == true }, stopped: { [weak self] in self?.stopped() ?? true }, keep: { [weak self] back in self?.keep(back) }, erase: { [weak self] since, work in if let self { try self.erase(since, work) } else { throw Halt() } })
+    }
+    private func erase(_ since: Date?, _ work: () throws -> Void) throws {
+        // Behind the lock, or a timer that rings meanwhile would write the old lists once more. Read again also if it broke off.
+        defer { changed(); erased(since) }
+        try lock.withLock {
+            defer { _alarms = store.load("timers", []); _notes = store.load("memory", []); _routines = store.load("routines", []) }
+            try work()
+        }
+    }
+    /// What the knacks want to tell or do now. It may read files, so not on the main thread.
+    public func dueKnacks() -> [Due] { let m = moment(nil); return Knacks.all.flatMap { $0.due(m) } }
 
     /// The last thing could not be written, for instance on a full disk.
     public private(set) var unsaved = false
@@ -183,10 +203,15 @@ public final class MacServices: Services, @unchecked Sendable {
         p.arguments = ["-onlyin", FileManager.default.homeDirectoryForCurrentUser.path, q]
         p.standardOutput = out; p.standardError = FileHandle.nullDevice
         try p.run()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 6) { if p.isRunning { p.terminate() } }
+        let stop = stopped, end = Date().addingTimeInterval(6)
+        DispatchQueue.global().async { while p.isRunning { if Date() > end || stop() { p.terminate(); return }; Thread.sleep(forTimeInterval: 0.05) } }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let hits = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").map(String.init).filter { !$0.contains("/Library/") && !$0.contains("/node_modules/") && !$0.contains("/.") }
             .filter { !folder || Self.isFolder($0) }
+        p.waitUntilExit()
+        if stopped() { throw Halt() }
+        // Ended before it was through: then nothing found does not mean that there is nothing.
+        guard !hits.isEmpty || p.terminationReason == .exit else { throw Trouble("Spotlight took too long to search") }
         guard !hits.isEmpty else { return "No \(folder ? "folder" : "file") in the home folder has \(words.joined(separator: " and ")) in its name." }
         let date = { (p: String) in (try? FileManager.default.attributesOfItem(atPath: p)[.modificationDate] as? Date) ?? .distantPast }
         let (best, exact) = Self.ranked(hits.prefix(5000).map { ($0, date($0)) }, words), first = URL(fileURLWithPath: best[0])
@@ -253,7 +278,7 @@ public final class MacServices: Services, @unchecked Sendable {
         p.executableURL = URL(fileURLWithPath: path); p.arguments = args; p.standardOutput = out; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
         try p.run()
         for _ in 0..<polls where p.isRunning { if stopped() { p.terminate(); throw Halt() }; Thread.sleep(forTimeInterval: 0.02) }
-        if p.isRunning { p.terminate(); throw Trouble("macOS did not answer") }
+        if p.isRunning { p.terminate(); throw Unsure("macOS did not say whether that worked. It may be asking you something, or still be busy with it") }
         guard p.terminationStatus == 0 else { throw Trouble("macOS did not let me do that") }
         return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     }
@@ -319,9 +344,9 @@ public final class MacServices: Services, @unchecked Sendable {
         case "screen off": try tool("/usr/bin/pmset", ["displaysleepnow"])
         case "sleep": try tool("/usr/bin/pmset", ["sleepnow"])
         case "restart", "shut down", "log out":
-            do { try tool("/usr/bin/osascript", ["-e", "tell application \"System Events\" to \(act)"]) } catch let h as Halt { throw h } catch { throw Trouble("macOS did not let me do that. Allow TerpPilot to control System Events in System Settings, Privacy, Automation") }
+            do { try tool("/usr/bin/osascript", ["-e", "tell application \"System Events\" to \(act)"]) } catch let h as Halt { throw h } catch let u as Unsure { throw u } catch { throw Trouble("macOS did not let me do that. Allow TerpPilot to control System Events in System Settings, Privacy, Automation") }
         case "empty trash":
-            do { try tool("/usr/bin/osascript", ["-e", "tell application \"Finder\" to empty trash"]) } catch let h as Halt { throw h } catch { throw Trouble("the Trash could not be emptied. Allow TerpPilot to control the Finder in System Settings, Privacy, Automation") }
+            do { try tool("/usr/bin/osascript", ["-e", "tell application \"Finder\" to empty trash"]) } catch let h as Halt { throw h } catch let u as Unsure { throw u } catch { throw Trouble("the Trash could not be emptied. Allow TerpPilot to control the Finder in System Settings, Privacy, Automation") }
         case "wifi on", "wifi off":
             guard let d = Self.wifi(try tool("/usr/sbin/networksetup", ["-listallhardwareports"])) else { throw Trouble("this Mac has no Wi-Fi") }
             let on = act == "wifi on"

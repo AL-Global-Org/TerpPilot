@@ -97,6 +97,16 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
             _ = await p.run("clean this up"); #expect(n.all.first == "Delete" && s.touched.isEmpty == changes)
         }
     }
+    /// The switches that say what Terp may do are there. A place or a held key is no way around the question.
+    @Test(arguments: [#"{"do":"point","x":500,"y":500,"on":"Pictures of windows"}"#, #"{"do":"drag","from":[500,500],"to":[520,500],"on":"Pictures of windows"}"#, #"{"do":"hold","keys":"space"}"#], [false, true]) func itsOwnWindowAsks(_ j: String, _ play: Bool) async {
+        for (bundle, yes) in [("com.onlyterp.TerpPilot", false), ("com.onlyterp.TerpPilot", true), ("test.chess", false)] {
+            let s = blank(), n = Notes(), lines = (play ? [#"{"do":"play","goal":"win"}"#] : []) + [j, j]; s.bundle = bundle
+            let (p, _) = pilot(Desk(s), lines); p.sight = { _ in see([("Pictures of windows", 500, 500)]) }; p.approve = { n.add($0); return yes }
+            _ = await p.run(play ? "play this game for me" : "switch on the pictures")
+            if bundle == "test.chess" { #expect(!s.touched.isEmpty && n.all.isEmpty) }
+            else { #expect(n.all.first?.contains("in my own window") == true); #expect(s.touched.isEmpty == !yes) }
+        }
+    }
     @Test func theUserSaidNotTo() async {
         let s = blank(), (p, _) = pilot(Desk(s), [#"{"do":"point","x":500,"y":500,"on":"Send"}"#]); p.sight = { _ in see([("Send", 500, 500)]) }; p.approve = { _ in true }
         _ = await p.run("draw a cat but don't send it"); #expect(s.touched.isEmpty)
@@ -138,6 +148,116 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
         #expect(o?.status == .done && o?.say == "I won." && s.touched.count == 3)          // "done" beside a move does not count: first it looks
         #expect(b.asked[2].contains("three presses win") && b.asked[1].contains("You are now playing") && !b.asked[2].contains("You are now playing"))
     }
+    @Test func playPastAFalseEnding() async {
+        let s = blank(), key = #"{"do":"key","keys":"left"}"#, done = #"{"do":"done","say":"I won."}"#
+        let (p, b) = pilot(Desk(s), [go, key, key, key, done] + Array(repeating: key, count: 6))
+        p.sight = { _ in
+            let n = s.touched.count
+            let line = n == 9 ? "Black won by checkmate" : "Move \(n)"
+            return see([(line, 200, 100)], UInt8(20 * n))
+        }
+        let o = await p.run("Play a game of chess for me")
+        #expect(o?.status == .done && o?.say.contains("Black won by checkmate") == true)
+        #expect(s.touched.count == 9 && b.asked.count == 11)
+        #expect(b.asked[5].contains("no new game result"))
+        #expect(b.asked[9].contains("You are now playing"))
+    }
+
+    @Test func chessResultNeedsTheBoard() async {
+        let s = blank(), done = #"{"do":"done","say":"I won!"}"#
+        let (p, b) = pilot(Desk(s), [go] + Array(repeating: done, count: 6))
+        p.sight = { _ in see([("Checkmate in 3", 200, 100), ("Previous game 1-0", 200, 300)]) }
+        let o = await p.run("Play chess for me")
+        #expect(o?.status == .unproven && s.touched.isEmpty && b.asked.count == 5)
+    }
+
+    @Test func checkTheOpponentWithoutPrompting() async {
+        let s = blank(), (p, brain) = pilot(Desk(s), [go, #"{"do":"key","keys":"left"}"#])
+        var waits = 0
+        p.sight = { _ in
+            if s.touched.isEmpty { return see([("Your turn", 300, 100)]) }
+            waits += 1
+            return see([(waits == 1 ? "Opponent’s turn" : "Opponent resigned", 200, 100)], 80)
+        }
+        let o = await p.run("Play chess for me")
+        #expect(o?.status == .done && o?.say.contains("resigned") == true)
+        #expect(waits == 2 && s.touched.count == 1 && brain.asked.count == 2)
+    }
+
+    @Test func fullMatchOnly() {
+        let d = blank()
+        for goal in ["Play chess", "Finish this chess game", "Win a game of chess for me"] {
+            #expect(ChessMatch.requested(goal, in: d))
+        }
+        for goal in ["Play one move of chess", "Play chess for two minutes", "How should I play chess?", "Play a chess puzzle", "Play this game", "Open Chess"] {
+            #expect(!ChessMatch.requested(goal, in: d))
+        }
+        d.isBrowser = true; d.url = "https://lichess.org/example"
+        #expect(ChessMatch.requested("Keep playing", in: d))
+        let misleading = ["No checkmate", "Checkmate in 3", "White wins if you play e4", "Draw", "Previous game 1-0", "Can you win?"]
+        let view = see(misleading.map { ($0, 1, 1) })
+        #expect(ChessMatch.Board(view, [Row(id: 1, kind: .button, label: "Checkmate")]).results.isEmpty)
+        #expect(ChessMatch.Board(view, [Row(id: 1, kind: .text, label: "Draw by repetition")]).results == ["Draw by repetition"])
+        #expect(!ChessMatch.Board(see([("Opponent's turn", 1, 1), ("Your move", 2, 1)]), []).waiting)
+    }
+
+    @Test func gameResultMustReplaceALiveStatus() {
+        let turn = ChessMatch.Board(see([("Your turn", 300, 90)]), [])
+        let winner = "Black won by checkmate"
+        let beside = ChessMatch.Board(see([("1-0", 300, 90), (winner, 900, 800)]), [])
+        #expect(!beside.confirms(winner, replacing: turn))
+        #expect(!beside.confirms("1-0", replacing: turn))
+        let contradictory = ChessMatch.Board(see([(winner, 300, 90), ("Your turn", 300, 100)]), [])
+        #expect(!contradictory.confirms(winner, replacing: turn))
+        let ended = ChessMatch.Board(see([(winner, 300, 90)]), [])
+        #expect(ended.confirms(winner, replacing: turn))
+        let clock = ChessMatch.Board(see([("Your turn", 300, 90), ("12:34", 720, 220)], 42), [])
+        #expect(!clock.advanced(from: turn))
+        let other = ChessMatch.Board(see([("Opponent's turn", 310, 95)], 42), [])
+        #expect(other.advanced(from: turn) && !other.advanced(from: other))
+    }
+
+    @Test func noSecondMoveOnAnotherGameAtTheSameSite() async {
+        let s = blank()
+        s.isBrowser = true; s.url = "https://lichess.org/first"
+        s.onTouch = { _, _ in s.url = "https://lichess.org/another" }
+        let key = #"{"do":"key","keys":"left"}"#
+        let (p, _) = pilot(Desk(s), [go, key + "\n" + key, key])
+        p.sight = { _ in see([("Your turn", 300, 90)]) }
+        p.approve = { _ in true }
+        let o = await p.run("Play a chess game")
+        #expect(o?.status == .stopped && s.touched.count == 1)
+    }
+
+    @Test func thinkingCannotEndAnUnplayedMatch() async {
+        let s = blank()
+        let (p, b) = pilot(Desk(s), [#"{"do":"think","needs":"nothing"}"#, #"{"do":"ask","say":"Which board?"}"#])
+        p.sight = { _ in see([("Your turn", 300, 90)]) }
+        let o = await p.run("Play a chess game")
+        #expect(o?.status == .ask && b.asked.last?.contains("Use play") == true)
+    }
+
+    @Test func aGuestCannotRequestAutomaticPicturesOfASparseWindow() async {
+        for guest in [true, false] {
+            let s = blank(), seen = Notes()
+            let (p, b) = pilot(Desk(s), [#"{"do":"ask","say":"Which item?"}"#])
+            p.sight = { _ in seen.add("camera"); return see([("private pixels", 200, 100)]) }
+            _ = await p.run("Inspect the visible controls for this request", guest: guest)
+            #expect(!b.asked.isEmpty)
+            #expect(seen.all.isEmpty == guest)
+            #expect(b.asked.contains(where: { $0.contains("private pixels") }) == !guest)
+        }
+    }
+
+    @Test func oneHourWithoutProgressIsDifferentFromOneHourOfPlay() {
+        var game = GameProgress(at: .zero, initial: ["1-0"])
+        let old = game.observed(["1-0"], moved: true, at: .seconds(3590))
+        #expect(old == nil && !game.idle(at: .seconds(3601)))
+        _ = game.observed([], moved: false, at: .seconds(5000))
+        let stale = game.observed(["1-0"], moved: false, at: .seconds(7189))
+        #expect(stale == nil && game.idle(at: .seconds(7190)))
+    }
+
     @Test func moneyIsNoMove() async {
         let s = blank(), n = Notes(), (p, _) = pilot(Desk(s), [go, #"{"do":"point","x":500,"y":500,"on":"continue"}"#]); p.sight = { _ in see([("Buy 100 gems", 500, 500)]) }; p.approve = { n.add($0); return false }
         let o = await p.run("play this game for me"); #expect(o?.status == .declined && s.touched.isEmpty && n.all == ["Buy 100 gems"])
@@ -162,7 +282,7 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
         let o = await p.run("play this game for me"); #expect(o?.say == "won" && b.asked[1].contains("you have begun") && b.asked[2].contains("You are now playing"))
     }
     @Test func onlyTheUserStartsIt() async {
-        for (goal, bundle) in [("summarize this page", "test.browser"), ("play some lofi", "test.browser"), ("play this game for me", "com.apple.mail"), ("play this game for me", "com.tinyspeck.slackmacgap")] {
+        for (goal, bundle) in [("summarize this page", "test.browser"), ("put a video of cats on", "test.browser"), ("play this game for me", "com.apple.mail"), ("play this game for me", "com.tinyspeck.slackmacgap")] {
             let s = blank(); s.bundle = bundle; let (p, _) = pilot(Desk(s), [go, #"{"do":"point","x":5,"y":5,"on":"Archive"}"#]), n = Notes(); p.sight = { _ in see([("Archive", 5, 5)]) }; p.approve = { n.add($0); return false }
             let o = await p.run(goal); #expect(o?.status == .declined && s.touched.isEmpty && n.all.first?.hasPrefix("Play in") == true, "\(goal) \(bundle)")
         }
@@ -174,7 +294,9 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
     @Test func needsEyes() async { let s = blank(), (p, _) = pilot(Desk(s), [go]); let o = await p.run("play this game for me"); #expect(o?.status == .fail && o?.say.contains("Settings") == true) }
     @Test(.timeLimit(.minutes(1))) func stop() async {
         let s = blank(), (p, _) = pilot(Desk(s), [go] + (0..<200).map { _ in #"{"do":"wait","seconds":10}"# }); p.sight = { _ in see([("x", 1, 1)]) }
-        let t = Task { try? await Task.sleep(for: .milliseconds(200)); p.halt() }, from = Date(), o = await p.run("play this game for me"); await t.value; #expect(o?.status == .stopped && Date().timeIntervalSince(from) < 3)
+        // Counted from the stop itself: all tests begin at once, and on a small machine this one may wait for its turn.
+        let stop = Task { () -> Date in try? await Task.sleep(for: .milliseconds(200)); let at = Date(); p.halt(); return at }
+        let o = await p.run("play this game for me"), over = Date(), asked = await stop.value; #expect(o?.status == .stopped && over.timeIntervalSince(asked) < 3)
     }
     @Test(arguments: ["play this game for me", "play chess for me", "play the game", "keep playing"]) func isNoShortCommand(_ t: String) { #expect(reflex(t, blank()) == nil) }
 }

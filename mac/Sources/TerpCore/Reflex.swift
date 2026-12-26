@@ -21,6 +21,7 @@ public enum Reflex: Equatable {
     case unmark
     case choose([Row])                      // several have that name
     case numbers
+    case grid
     case seek(String, Bool)                 // the words, and upwards?
     case onward
     case arrange([Reflexes.Spot])
@@ -42,10 +43,15 @@ public enum Reflexes {
     /// Without the politeness, but still with where: "on this page" is no politeness.
     static func civil(_ text: String) -> String { thanks.replace(start.replace(Words.joined(text), ""), "") }
 
+    // "How about …" can be a question. Only these complete, reversible
+    // shortcuts get the same local route as the bare command.
+    private static let suggested = Rule(#"(?:how|what) about (scroll (?:up|down)|(?:go to|open) apple music)"#)
+
     /// The command without the politeness around it, and without a false start.
     public static func plain(_ text: String) -> String {
         var t = misheard.replace(Words.joined(text), "volume to ")
         t = start.replace(t + " ", "").trimmingCharacters(in: .whitespaces)
+        if let short = suggested.full(t)?[1] { return short }
         let told = things.replace(t, "")
         if told != t { t = start.replace(told + " ", "").trimmingCharacters(in: .whitespaces) }
         while let m = again.start(t) { t = String(t[m.range.upperBound...]) }
@@ -89,7 +95,7 @@ public enum Reflexes {
         (#"(?:take (?:a )?)?screen ?shot(?: (?:this|that|it))?"#, pc("screenshot")), (#"lock (?:the |my )?(?:screen|mac|computer)"#, pc("lock")),
         (#"(?:erase|clear|delete|remove|scratch)(?: all)?(?: of)? (?:the text|that text|what (?:you|i)(?: just)? (?:wrote|typed|said))"#, .erase),
         (#"undo(?: (?:it|that|this|everything|all of (?:it|that)))?(?: again)?|take (?:it|that) back|put (?:it|them|that|everything) back(?: (?:the way|how) (?:it was|they were))?"#, .step(["do": "undo"])),
-        (#"(?:clear|remove|erase|get rid of|hide) (?:the )?(?:marks?|circles?|drawings?|arrows?|numbers|hints|labels)|clear (?:it|that|the screen)"#, .unmark),
+        (#"(?:clear|remove|erase|get rid of|hide) (?:the )?(?:marks?|circles?|drawings?|arrows?|numbers|hints|labels)|clear (?:it|that|the screen)|"# + ungrid, .unmark),
     ].map { (Rule($0.0), $0.1) }
 
     private static func pc(_ act: String) -> Reflex { .step(["do": "pc", "act": act]) }
@@ -276,6 +282,7 @@ public enum Reflexes {
     /// "Open Hacker News and tell me the top story" is two requests, "search for salt and pepper" is one.
     public static func parts(_ text: String) -> [String] {
         if arrange(plain(text))?.count == 2 { return [text] }          // "put Safari left and move Notes right": both or none
+        if Knacks.asked(text) != nil { return [text] }                 // one knack has understood all of it
         if reminds.has(plain(text)) { return [text] }                  // "remind me in ten minutes to check the page and tell Ada": all of it is for then
         var out: [String] = [], at = text.startIndex, hunting = hunt.start(plain(text)) != nil
         // "Open Discord. Click general." The first has to be a command: "my sister moves on Monday. Write her a card" is one request.
@@ -303,6 +310,7 @@ public enum Reflexes {
     public static func shaped(_ text: String) -> Bool {
         let said = plain(text), w = said.split(separator: " ").map(String.init)
         if said.isEmpty { return false }
+        if let k = Knacks.asked(text) { return !unfinished.contains(w.last!) && !Knacks.open(k, said) }
         if Film.complete(said) || spelled(text) != nil || rolls(said) || paces.full(said) != nil { return true }
         if fixed.contains(where: { $0.0.full(said) != nil }) || longer(said) { return true }
         if let a = arrange(said) { return a.count == 2 }               // after one window there may come another
@@ -350,7 +358,7 @@ public enum Reflexes {
             let goals = between.split(rest).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             return goals.isEmpty ? nil : Step(["do": "routine", "name": name, "goals": goals])
         }
-        if !t.contains("?"), parts(t).count == 1, let n = note.full(t)?[1] { return Step(["do": "remember", "note": n.capital]) }
+        if !t.contains("?"), Knacks.asked(t) == nil, parts(t).count == 1, let n = note.full(t)?[1] { return Step(["do": "remember", "note": n.capital]) }
         return nil
     }
 
@@ -358,7 +366,7 @@ public enum Reflexes {
 
     /// What to do for these words in this window, or nothing. `rows` is only asked for when the words are about something in it.
     static func isErase(_ text: String) -> Bool { fixed.contains { $0.1 == .erase && $0.0.full(plain(text)) != nil } }
-    private static let anySong = Rule(#"(?:(?:hey|terp ?pilot|terp|please|now|and|can you|could you|would you|i want you to) )*(?:play|put on)(?: me)? (?:a song|a track|some music|any song)(?: (?:on|in|from) (?:apple )?music)?(?: (?:please|for me|now))*"#)
+    private static let anySong = Rule(#"(?:(?:hey|terp ?pilot|terp|please|now|and|can you|could you|would you|i want you to|how about) )*(?:play|put on)(?: me)? (?:a song|a track|some music|any song)(?: (?:on|in|from) (?:apple )?music)?(?: (?:please|for me|now))*"#)
     static func wantsSong(_ text: String) -> Bool { anySong.full(Words.joined(text)) != nil }
 
     public static func find(_ text: String, screen: Screen?, desktop: Desktop?, rolling: Bool = false, rows look: () -> [Row]) -> Reflex? {
@@ -367,7 +375,10 @@ public enum Reflexes {
         if wantsSong(text) { return pc("play song") }
         if let url = spelled(text) { return .go(url, String(url.dropFirst(8).dropLast())) }
         if numbering.full(said) != nil { return screen == nil ? nil : .numbers }
+        if gridding.full(said) != nil { return screen == nil ? nil : .grid }
+        if ["grid", "the grid"].contains(said), screen != nil, named("grid", look()) == nil, screen.flatMap({ menuMatch("grid", $0) }) == nil { return .grid }          // many apps have a button of that name
         if enough2.full(said) != nil { return .unwatch }
+        if let k = Knacks.asked(text) { return .step(k) }
         if aloud.full(said) != nil { return screen?.selection == nil ? nil : .aloud }
         if screen != nil, let e = toEdge(text) { return .scroll(e) }
         if screen != nil, let (what, up) = seek(text) { return .seek(what, up) }

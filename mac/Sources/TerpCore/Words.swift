@@ -48,7 +48,7 @@ public enum Words {
     private static let doubts = Rule(#"^(?:(?:wait|uh|um|oh|hey) )*(?:are |is |will |did |do )?(?:you|it|that) (?:really )?(?:sure|right|correct)\b"#)
     private static let deeds: [Set<String>] = [["send", "post", "share", "publish", "submit", "reply"], ["delete", "remove", "erase", "trash", "discard", "clear", "empty"], ["buy", "pay", "order", "purchase"]]
     /// "Send it" is no yes to a question about deleting.
-    private static func fits(_ said: [String], _ question: String) -> Bool {
+    static func fits(_ said: [String], _ question: String) -> Bool {
         let about = Set(clean(question.contains("in the dialog") ? question : String(question.prefix { $0 != ":" && $0 != "“" })))          // not what stands in the message itself
         return deeds.allSatisfy { $0.isDisjoint(with: said) || !$0.isDisjoint(with: about) }
     }
@@ -84,15 +84,8 @@ public enum Words {
     public static func endsDictation(_ text: String) -> Bool { done.full(joined(text)) != nil }
 
     private static let scratch = Rule(#"(?:(?:um|uh|no|wait|okay|oh|actually) )*(?:scratch|delete|erase|undo|remove|forget) (?:that|the last (?:one|bit|part|sentence|line)|that last (?:one|bit|part|sentence|line))"#)
-    private static let umStart = Rule(#"^(?:um+|uh+|uhm)[,.]? +"#, .caseInsensitive), um = Rule(#",? \b(?:um+|uh+|uhm)\b,?"#, .caseInsensitive)
-    private static let paragraph = Rule(#"[ ,.]*\bnew paragraph\b[,.]? *"#, .caseInsensitive), line = Rule(#"[ ,.]*\b(?:new|next) line\b[,.]? *"#, .caseInsensitive)
-
-    /// One spoken phrase as it should be written, or nil for "scratch that".
-    public static func dictated(_ text: String) -> String? {
-        if scratch.full(joined(text)) != nil { return nil }
-        let t = um.replace(umStart.replace(text.trimmingCharacters(in: .whitespaces), ""), "")
-        return line.replace(paragraph.replace(t, "\n\n"), "\n")
-    }
+    /// "Scratch that": what was dictated last should go.
+    public static func isScratch(_ text: String) -> Bool { scratch.full(joined(text)) != nil }
 
     private static let goodbye = Rule(#"(?:(?:okay|ok|alright|all right|cool|great|perfect|thank you|thanks|thank|you|terp ?pilot|terp|well|now|so|that's (?:it|all)(?: for (?:now|today))?|we're done|i'm done|please|just|and|you can|can you|you may|go ahead and|bye|goodbye) )*(?:turn (?:yourself|your self) off|turn off yourself|shut (?:yourself|your self) (?:off|down)|hang up|end (?:the|this) call|stop listening|go to sleep|sign off|(?:good ?bye|bye bye|bye|see you later|see you|talk to you later|good night)(?: terp ?pilot| terp)?)(?: (?:now|please|terp ?pilot|terp|thanks|thank you|bro|man))*"#)
     /// Done, and the microphone should close. "Turn it off" is about something else.
@@ -107,7 +100,7 @@ public enum Words {
 
     /// How many seconds of quiet mean that this is all. After half a sentence more is likely to come.
     public static func settles(_ text: String) -> Double {
-        if half.has(text) || stump(text) != nil { return 1.8 }
+        if half.has(text) || stump(text) != nil || Slips.hangs(text) { return 1.8 }
         if closing.has(text) { return 1.4 }
         if text.contains("?") || wish.has(text) { return 0.7 }
         return telling.has(text) ? 1.4 : 0.75
@@ -144,7 +137,11 @@ public enum Words {
             if first.hasSuffix(" to"), cleanRest.hasPrefix("to ") {
                 return String(trim.dropLast(2)) + rest.flat
             }
+            if cleanRest == "to", first.hasSuffix("want you") || first.hasSuffix("need you") { return trim + " to" }
             guard stump(rest) == nil, !isStop(rest), verdict(rest) == nil, restartsLeadIn.start(cleanRest) == nil else { return rest }
+            if first == "i want you" || first == "i need you", Rule(#"^(?:open|launch|go|scroll|play)\b"#).has(cleanRest) {
+                return trim + " to " + rest.flat
+            }
             // "No, I" followed by a self-contained verb ("scroll down") is a fresh start, not "No, I scroll down".
             if Rule(#"^\W*no\b"#, .caseInsensitive).start(begun) != nil && anew.start(cleanRest) != nil { return rest }
             return trim + " " + rest.flat
@@ -156,7 +153,7 @@ public enum Words {
     /// A partial command belongs to one conversation. While it is held an early
     /// reflex must not consume the second half before it can be joined.
     public struct Beginning {
-        private var piece: (text: String, at: Date)?
+        private var piece: (text: String, at: Date, tongue: Tongue)?
 
         public init() {}
         public mutating func clear() { piece = nil }
@@ -167,14 +164,21 @@ public enum Words {
 
         /// A nil result leaves the mic listening. Speaking a question here
         /// would mask the continuation and discard audio while the voice talks.
-        public mutating func take(_ text: String, listening: Bool, at now: Date = Date()) -> String? {
-            let start = waiting(at: now) ? piece?.text : nil
+        public mutating func take(_ text: String, listening: Bool, tongue: Tongue = .en, at now: Date = Date()) -> String? {
+            let start = waiting(at: now) && piece?.tongue == tongue ? piece?.text : nil
             clear()
+            if tongue != .en {
+                guard !tongue.isStop(text), tongue.verdict(text) == nil, !Words.isGoodbye(tongue.command(text)) else { return text }
+                let all = start.map { tongue.whole($0, text) } ?? text
+                guard tongue.stump(all) != nil else { return all }
+                piece = (all, now, tongue)
+                return listening ? nil : all
+            }
             if Words.isStop(text) || Words.isGoodbye(text) { return text }
             if Words.leadIn.full(text) == nil, Words.verdict(text) != nil, Words.onlyAnswer(text) { return text }
             let all = start.map { Words.whole($0, text) } ?? text
             guard Words.stump(all) != nil else { return all }
-            piece = (all, now)
+            piece = (all, now, tongue)
             if listening, Words.leadIn.full(all) != nil || Words.begun.full(Words.joined(all)) != nil { return nil }
             return all
         }
@@ -186,4 +190,51 @@ public enum Words {
     private static let asks = Rule(#"\b(?:tell (?:me|us)|what|what's|which|who|who's|when|where|why|how|read|explain|summari[sz]e|sum up|short version|tldr|describe|check|is there|are there|do i|did|let me know|find out|look up|count)\b"#, .caseInsensitive)
     /// Is part of the request something to be told, or only something to be done?
     public static func wantsWords(_ text: String) -> Bool { text.contains("?") && !polite.has(text) || asks.has(text) }
+
+    // MARK: voice speed
+
+    // The whole sentence has to be about how Terp talks. "Read page 2" and "text Sam that we talk at 2" are requests like any other.
+    private static let speedLead = #"(?:(?:hey|ok|okay|terp|terp ?pilot|please|now|and|so|just|actually|no|yeah|oh|wait|can you|could you|would you|will you|i want you to|i need you to|i'd like you to) )*"#
+    private static let speedTail = #"(?: (?:please|terp|terp ?pilot|thanks|thank you|now|again|for me|from now on|bro|man))*"#
+    private static let speedTalk = #"(?:(?:speak|talk)(?: (?:to me|out loud|aloud))?|read (?:to me|out loud|aloud))"#
+    private static let speedName = #"(?:(?:the|your|my) )?(?:(?:voice|speech|speaking|talking) (?:speed|rate)|speed of your (?:voice|speech))"#
+    private static let speedCount = #"\d+(?:\.\d+)?(?: ?(?:x|%|times|percent))?"#
+    private static let speedBit = #"(?:(?:just|even|much|way|slightly|somewhat|a tad|a little|a little bit|a bit|a lot) )*"#
+    private static let speedNumber = Rule(#"(\d+(?:\.\d+)?) ?(%|percent)?"#)
+    private static let speedNoise = Rule(#"\.(?!\d)|[^\p{L}\p{N}'.% ]+"#)
+
+    private static func speedRule(_ core: String) -> Rule { Rule(speedLead + "(?:" + core + ")" + speedTail) }
+    /// `more`: "faster" and its kin. `less`: what it is too much of now, as in "you talk too slow". `verb` and `way`: "speed" and "up". `raise`: "raise the voice speed".
+    private static func speedTurn(more: String, less: String, verb: String, way: String, raise: String) -> Rule {
+        let by = "(?: (?:by )?\(speedCount))?"
+        let talks = "\(speedTalk) \(speedBit)(?:\(speedCount) )?(?:\(more))(?: a (?:little|bit|little bit|lot))?\(by)"
+        let voice = "make your (?:voice|speech) \(speedBit)(?:\(speedCount) )?(?:\(more))\(by)|\(verb) \(way) (?:your (?:voice|speech|talking)|when you(?:'re)? (?:talk|speak|talking|speaking))\(by)|\(verb) your (?:voice|speech) \(way)\(by)"
+        let named = "(?:\(raise)) \(speedName)\(by)|\(speedName) (?:\(way)|\(more))\(by)"
+        let wrong = "(?:you're|you are|you) (?:talk|speak|talking|speaking) \(speedBit)too (?:\(less))|(?:don't|do not|stop) (?:talk|speak|talking|speaking) (?:so|too|that) (?:\(less))"
+        return speedRule("\(talks)|\(voice)|\(named)|\(wrong)")
+    }
+    private static let speedFaster = speedTurn(more: "faster|quicker|quickly|more quickly|fast", less: "slow|slowly", verb: "speed", way: "up", raise: "increase|raise|turn up")
+    private static let speedSlower = speedTurn(more: "slower|slowly|more slowly|slow", less: "fast|quickly|quick", verb: "slow", way: "down", raise: "decrease|reduce|lower|turn down")
+    private static let speedReset = speedRule(#"reset \#(speedName)(?: (?:back )?to (?:normal|default))?|(?:(?:set|change|put|turn) \#(speedName) (?:back )?to|(?:go|change|switch) back to) (?:the |your )?(?:normal|default|regular)(?: (?:voice|speech|speaking|talking) (?:speed|rate))?|\#(speedTalk) (?:normally|normal|(?:at |in )?(?:a |the |your )?(?:normal|default|regular) (?:speed|rate|pace))|(?:normal|default|regular) (?:voice|speech|speaking|talking) (?:speed|rate)"#)
+    private static let speedSet = speedRule(#"(?:set|change|put|turn|make) \#(speedName) (?:to |at )?\#(speedCount)(?: speed)?|\#(speedName) (?:to |at )?\#(speedCount)|\#(speedTalk) at (?:\d+(?:\.\d+)? ?(?:x|%|times|percent)(?: (?:the )?(?:normal )?speed)?|(?:[01]\.\d+|2\.0)(?: speed)?|[12] speed)|(?:speak|talk)(?: to me)? \d+(?:\.\d+)? ?(?:x|%|percent)"#)
+    private static let speedDouble = speedRule(#"\#(speedTalk) (?:twice as (?:fast|quickly)|(?:at )?(?:double|twice)(?: the)?(?: normal)? speed)"#)
+    private static let speedHalf = speedRule(#"\#(speedTalk) (?:half as (?:fast|quickly)|(?:at )?half(?: the)?(?: normal)? speed)"#)
+
+    /// The new speed of Terp's voice, if that is all the sentence asks for: "speak faster", "talk 20% slower", "set voice speed to 1.5".
+    public static func voiceSpeed(_ text: String, current: Double) -> Double? {
+        let t = speedNoise.replace(text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "×", with: "x"), " ").flat
+        func clamp(_ v: Double) -> Double { min(2.0, max(0.75, (v * 20).rounded() / 20)) }
+        if speedReset.full(t) != nil { return 1.0 }
+        if speedDouble.full(t) != nil { return clamp(current * 2) }
+        if speedHalf.full(t) != nil { return clamp(current / 2) }
+        let faster = speedFaster.full(t) != nil, slower = speedSlower.full(t) != nil, sets = speedSet.full(t) != nil
+        guard faster || slower || sets else { return nil }
+        guard let m = speedNumber.find(t), let raw = m[1].flatMap(Double.init) else { return clamp(current + (faster ? 0.15 : -0.15)) }
+        // "Speak 10 faster" can only mean percent.
+        let percent = m[2] != nil || raw >= 5, n = percent ? raw / 100 : raw
+        if sets { return (0.25...5).contains(n) ? clamp(n) : nil }
+        if percent { return clamp(current * (faster ? 1 + n : 1 - n)) }
+        if n > 1 { return clamp(faster ? current * n : current / n) }
+        return clamp(current + (n == 0 || n == 1 ? 0.15 : n) * (faster ? 1 : -1))
+    }
 }

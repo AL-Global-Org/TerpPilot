@@ -24,6 +24,25 @@ import TerpCore
         }
     }
 
+    /// `TerpPilot --idle SECONDS`: how much of a processor core the bar needs while nothing happens, and then the window with it.
+    static func idle(_ seconds: Double) {
+        let t = Assistant(store: Store(folder: FileManager.default.temporaryDirectory.appendingPathComponent("terp-try-\(UUID().uuidString)")))
+        t.prefs.ready = true; t.prefs.speaks = false; t.prefs.bar = true
+        let bar = CapsulePanel(t); setvbuf(stdout, nil, _IOLBF, 0)
+        func used() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
+        func measure(_ what: String) async {
+            try? await Task.sleep(for: .seconds(2.5))
+            let from = used(), at = Date(); try? await Task.sleep(for: .seconds(seconds))
+            print("\(what): \((1000 * (used() - from) / Date().timeIntervalSince(at)).rounded() / 10) % of a core")
+        }
+        Task { @MainActor in
+            await measure("only the bar")
+            let w = Delegate.window(MainView(terp: t, nav: Nav())); w.orderFront(nil); await measure("the bar and the window")
+            w.contentView = nil; w.close(); await measure("the window closed again")
+            withExtendedLifetime(bar) { exit(0) }
+        }
+    }
+
     /// `TerpPilot --drag FOLDER`: moves the bar about with a mouse that is made up and only its own window hears of.
     static func drag(to folder: String) {
         let dir = URL(fileURLWithPath: folder); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -175,6 +194,7 @@ import TerpCore
             ("home", window(true, .home)), ("home-heard", window(true, .home) { $0.pretend(.listening, "Add an order for Dana, two wall clocks", yours: true) }),
             ("home-working", window(true, .home) { $0.pretend(.working, "Wrote “Dana” in Customer") }), ("home-hold", window(true, .home) { $0.pretend(.holding, "Should I do this?", question: "Send: “Hi, we’ll be closed on Monday, December 28.”") }),
             ("home-timer", window(true, .home) { $0.pretend(.asleep, open: false, "", alarms: [Alarm(at: Date() + 540, what: "pasta"), Alarm(at: Date() + 3000, what: "call Ada back")]) }),
+            ("home-plans", window(true, .home) { $0.pretend(.asleep, open: false, "", alarms: [Alarm(at: Date() + 540, what: "pasta")], plans: [Planned(title: "Alarm", when: "Tomorrow at 6:30 AM", icon: "alarm"), Planned(title: "Open my calendar", when: "Every weekday at 9:00 AM", icon: "repeat")]) }), ("examples", window(true, .say)),
             ("home-watch", window(true, .home) { $0.pretend(.asleep, open: false, "", alarms: [Alarm(at: Date() + 540, what: "pasta")], watches: [Watch(picture: "“Build Succeeded” in Xcode", "Xcode")]) }), ("home-undo", window(true, .home) { $0.pretend(.listening, "Safari left half, Notes right half", took: "0.2 s", undo: true) }),
             ("numbers", numbered()), ("history", window(true, .history) { $0.pretend(.asleep, open: false, "", history: past) }), ("history-empty", window(true, .history)), ("routines", window(true, .routines) { $0.pretend(.asleep, open: false, "", routines: rs) }), ("routines-empty", window(true, .routines)),
             ("memory", window(true, .memory) { $0.pretend(.asleep, open: false, "", notes: ["Prefers metric units", "Mom's birthday is on the 4th of May"]) }), ("settings", window(true, .settings)), ("settings-all", { let w = window(true, .settings) { $0.prefs.brain = .server }; w.setContentSize(NSSize(width: 960, height: 1720)); return w }()),
@@ -185,6 +205,7 @@ import TerpCore
             ("cap-tiny", capsule { $0.pretend(.listening, "") }), ("cap-heard", capsule { $0.pretend(.listening, "Add an order for Dana, two wall clocks, high priority, and then tell me how many there are", yours: true) }),
             ("cap-working", capsule { $0.pretend(.working, "Wrote “Dana” in Customer") }), ("cap-hold", capsule { $0.pretend(.holding, "Should I do this?", sub: "Say yes or no", question: "Send: “Hi, we’ll be closed on Monday, December 28.”") }),
             ("cap-done", capsule { $0.pretend(.listening, "I added a high-priority order for Dana for two wall clocks.", took: "4.9 s") }), ("cap-undo", capsule { $0.pretend(.listening, "Safari left half, Notes right half", took: "0.2 s", undo: true) }), ("cap-which", capsule { $0.pretend(.listening, "Which one? Say its number", took: "0.0 s") }), ("cap-hover", capsule(true) { $0.pretend(.listening, "") }), ("cap-silent", capsule(true) { $0.prefs.speaks = false; $0.pretend(.listening, "") }), ("cap-off", capsule { $0.pretend(.asleep, open: false, "") }),
+            ("diagram", DiagramWindow.sample(dark: true)), ("diagram-light", DiagramWindow.sample(dark: false)),
             ("cap-type", capsule { $0.pretend(.asleep, open: false, ""); $0.typing = true }),
         ]
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

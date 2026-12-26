@@ -1,0 +1,108 @@
+# Problems and answers
+
+For the Mac version. Windows has [a page of its own](../../docs/PROBLEMS.md).
+
+Always first: ask Terp "is everything working?", or press **Check everything** in Settings. In Terminal it is this:
+
+```bash
+/Applications/TerpPilot.app/Contents/MacOS/TerpPilot --doctor
+```
+
+It changes nothing and makes macOS ask you for nothing. Every line says PASS, FIX with what to do, or NOTE for what is only advice. `--doctor --json` gives the same to a program. About permissions, Settings knows
+more: a check started in Terminal gets macOS's answer for Terminal, so it says "not known from here" instead of guessing.
+
+## Setting it up
+
+**macOS says that it can't check TerpPilot, and does not open it.**
+That is Gatekeeper. TerpPilot is not notarized by Apple, so a copy that came from the internet or from another Mac is stopped. The best way is to [build it yourself](../README.md#install): what you built on this Mac opens without that. If you were given a copy and
+trust where it comes from, try to open it once, then look in System Settings, Privacy & Security, for **Open Anyway**. Do not switch Gatekeeper off for it.
+
+**The check says "from a hidden copy" or "on the disk image".**
+macOS runs a downloaded app from a hidden place until you move it, and permissions do not stick there. Quit TerpPilot, drag it into Applications in the Finder, and open it there.
+
+**`./build.sh` stops.**
+You need macOS 26 and Xcode 26 or later, not the Command Line Tools alone. Open Xcode once, so that it can finish its own setup.
+
+**Does it run on an Intel Mac, or on an older macOS?**
+No. It needs Apple silicon and macOS 26.
+
+## Permissions
+
+**I switched Accessibility on, and Terp still says "Allow".**
+Often it was built again. macOS then sees a new app, and the old entry stays in the list, switched on and without effect.
+
+1. Quit TerpPilot and open it again.
+2. Press **Allow** in its Settings, and switch it on in the list once more. Terp removes the old entry by itself.
+3. Still not? Take TerpPilot off the list with the minus button, and add it again with the plus button.
+
+**I have to do that after every build.**
+Yes, as long as it is signed for this Mac only. With your own certificate it stays: `SIGN_ID="Developer ID Application: ..." ./build.sh --install`.
+
+**Pictures of windows are on, but it sees none.**
+Allow TerpPilot in System Settings, Privacy & Security, Screen & System Audio Recording, then quit it and open it again. The brain has to be able to see pictures, too.
+
+**"macOS did not let me do that", for dark mode, music or the Trash.**
+System Settings, Privacy & Security, Automation: below TerpPilot, switch on the app it is about. macOS asks about each app only once, so a no from long ago still counts.
+
+## Talking to it
+
+**Nothing happens when I press ⌃⌥L.**
+Look for the five bars in the menu bar: without them, TerpPilot is not running. If they are there, another app may use that key. Settings, Talking says so and offers others.
+
+**It does not hear me.**
+Check System Settings, Privacy & Security, Microphone. Then look at System Settings, Sound, Input: the right microphone has to be chosen, and the bar there has to move when you speak. Until it works you can type: click the menu bar icon and choose **Type…**.
+
+**The first time, it takes long before it listens.**
+macOS downloads its speech model once. Stay online for that.
+
+**It answers a video, or somebody else in the room.**
+It hears what the microphone hears. Pause what is playing, or hold the key only while you speak.
+
+**It does not speak.**
+Settings, **Answer out loud**. The speaker on the bar does the same.
+
+## The brain
+
+**"This Mac cannot run Apple Intelligence", or it is not switched on.**
+Turn it on in System Settings, Apple Intelligence & Siri. After that macOS downloads the model, which can take a while; until then Terp says that it is still downloading. If your Mac, your language or your region does not have it, choose another brain in
+Settings. Short commands such as "open Notes" or "scroll down" never need one.
+
+**It keeps asking back, or gets longer jobs wrong.**
+Apple's model is small. Choose a larger brain for longer jobs.
+
+**Claude Code or Antigravity is signed out.**
+Settings, Brain, **Sign in**. The Claude app keeps its own sign-in to itself, so Terp needs one of its own, once.
+
+**ChatGPT is signed out.**
+Run `codex login` in Terminal and choose your ChatGPT plan. With a key it would cost per use, so Terp does not use Codex that way.
+
+**My own model does not answer.**
+Press **Find models**, then **Try this brain**. If it runs on another machine, macOS also has to allow TerpPilot under Privacy & Security, Local Network. The check only asks a server on this Mac; for others it says "not asked".
+
+## Doing things
+
+**Nothing happens in one app.**
+Try "show numbers". If the buttons get numbers, say the number. If only a few or none do, the app does not tell macOS what is in its window, as many games and drawing apps do not. Then switch on **Pictures of windows**, and Terp works by sight, with your real mouse.
+If nothing happens in any app, it is the Accessibility permission. See above.
+
+**It says that it is private.**
+The app or site is on your list under Settings, **Never look at**. Password managers are always left alone, and that cannot be changed.
+
+**It pressed the wrong thing.**
+Say "undo that". It takes back what your last request wrote or moved. What was sent stays sent. **History** lists each step.
+
+**It asks too often.**
+What sends, buys, deletes or installs always asks, and that cannot be turned off. If it asked about something harmless, tell us the words on the button.
+
+**TerpPilot disappeared.**
+There is [a crash in macOS itself](MANUAL.md#what-was-tested) that no app can prevent. Open it again, and look at what your last request has done before you repeat it.
+
+## Everything else
+
+**How do I update it?** Quit it, run `git pull` and `./build.sh --install` in the folder `mac`, and open it. Settings and history stay. The permissions may have to be given again, see above.
+
+**How do I get rid of it?** Turn off **Open at login** in Settings, quit it, and move TerpPilot from Applications to the Trash. Settings, history, notes and routines are in `~/Library/Application Support/TerpPilot`; to lose them too, move that folder to the Trash. A key you saved is in
+the Keychain, under `com.onlyterp.TerpPilot`.
+
+**How do I ask for help?** Press **Copy report** in Settings, or run the check above with `--report`. It says what kind of Mac this is and what the check found, and takes out names, folders, addresses and keys. Look it over, then paste it into
+[a new issue](https://github.com/OnlyTerp/TerpPilot/issues/new/choose). Nothing is sent by itself.

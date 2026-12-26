@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+@testable import TerpCore
+
+private func looked(_ change: (inout Doctor.Facts) -> Void = { _ in }) -> [Doctor.Check] { var f = Doctor.Facts(); f.brain = "On this Mac"; change(&f); return Doctor.checks(f) }
+private func row(_ name: String, _ all: [Doctor.Check]) -> Doctor.Check? { all.first { $0.name == name } }
+
+@Suite struct DoctorsWords {
+    @Test(arguments: ["Is everything working?", "is everything okay", "Is everything set up correctly?", "What's wrong with you?", "what’s wrong with you", "Hey Terp, what is wrong with you?", "What's wrong with Terp?", "is something wrong with you", "Are you working properly?", "why aren't you working",
+                      "check yourself", "run a self check", "run a health check on yourself", "do you have all the permissions you need", "is TerpPilot working?"])
+    func his(_ t: String) { #expect(Knacks.asked(t) == ["do": "doctor"]) }
+    @Test(arguments: ["what's wrong", "what's wrong with this", "what's wrong with my mac", "what's wrong with this page", "is everything working on this page", "is everything okay on the website", "check everything", "check all", "check it", "is the printer working", "are you there", "are you working on it",
+                      "what is wrong with you people", "is everything working in the spreadsheet", "run diagnostics", "open doctor", "is everyone okay", "is everything okay with mom", "test", "why don't you work on the report", "what's wrong with", "are you working tomorrow", "write is everything working"])
+    func notHis(_ t: String) { #expect(DoctorKnack().asked(Reflexes.plain(t), t) == nil) }
+    @Test func practiceTouchesNothing() { #expect(throws: Trouble.self) { try DoctorKnack().serve(Step(["do": "doctor"]), Moment(store: temporary())) } }
+    @Test func waits() async throws {
+        await calm()
+        #expect(try Doctor.wait(5) { [Doctor.Check("a", true)] }.count == 1)
+        #expect(throws: Trouble.self) { try Doctor.wait(0.1) { try? await Task.sleep(nanoseconds: 3_000_000_000); return [] } }
+        #expect(throws: Halt.self) { try Doctor.wait(5, stopped: { throw Halt() }) { try? await Task.sleep(nanoseconds: 3_000_000_000); return [] } }
+    }
+}
+
+@Suite struct DoctorsFindings {
+    @Test func allWell() {
+        let all = looked()
+        #expect(all.allSatisfy { $0.ok && $0.fix.isEmpty }); #expect(Doctor.code(all) == 0); #expect(Doctor.spoken(all) == "I checked, and everything I need is here.")
+    }
+    @Test func everyFaultHasAFix() {
+        let all = looked { f in
+            f.major = 15; f.silicon = false; f.place = "/Volumes/TerpPilot/TerpPilot.app"; f.readOnly = true; f.signature = .none; f.hands = .no; f.mic = .unasked; f.microphone = false; f.pictures = true; f.picture = .no
+            f.automation = [("Finder", .no)]; f.model = false; f.signed = .no; f.shortcut = false; f.voice = false; f.free = 1000; f.writable = false
+        }
+        #expect(all.allSatisfy { !$0.fix.isEmpty || $0.ok }); #expect(all.filter(\.ok).map(\.name) == ["Brain, On this Mac"]); #expect(Doctor.code(all) == 1)
+    }
+    @Test(arguments: [("/private/var/folders/ab/T/AppTranslocation/1234/d/TerpPilot.app", true, false, true), ("/Volumes/TerpPilot/TerpPilot.app", true, false, true), ("/Volumes/Big/TerpPilot.app", false, false, false), ("/Users/me/Downloads/TerpPilot.app", false, false, false),
+                      ("/Users/me/x/.build/debug", false, false, false), ("/Applications/TerpPilot.app", false, true, true), ("/Users/me/Applications/TerpPilot.app", false, true, true)])
+    func places(_ path: String, _ readOnly: Bool, _ ok: Bool, _ needed: Bool) {
+        let c = row("Where it is", looked { $0.place = path; $0.readOnly = readOnly })
+        #expect(c?.ok == ok); #expect(c?.needed == needed); #expect(c?.seen.contains("/") == false)
+    }
+    @Test func fromATerminalItDoesNotGuess() {
+        let all = looked { $0.hands = .unknown; $0.mic = .unknown; $0.shortcut = nil }
+        for n in ["Accessibility", "Microphone allowed", "Shortcut"] { #expect(row(n, all)?.ok == false); #expect(row(n, all)?.needed == false) }
+        #expect(Doctor.code(all) == 0)
+    }
+    @Test func signingIn() {
+        #expect(Doctor.code(looked { $0.signed = .no }) == 2); #expect(Doctor.code(looked { $0.signed = .key }) == 2); #expect(Doctor.code(looked { $0.signed = .unknown }) == 0)
+        #expect(Doctor.code(looked { $0.signed = .no; $0.hands = .no }) == 1)
+        let gone = looked { $0.trouble = "Needs the Codex app."; $0.signed = .no }
+        #expect(row("Signed in", gone) == nil); #expect(Doctor.code(gone) == 1)
+    }
+    @Test func picturesOnlyIfWanted() { #expect(row("Pictures of windows", looked { $0.picture = .no }) == nil) }
+    @Test func told() throws {
+        let all = looked { $0.hands = .no; $0.model = false }
+        let t = Doctor.text(all)
+        #expect(t.contains("    FIX   Accessibility: not allowed\n          System Settings")); #expect(t.contains("    NOTE  Speech recognition")); #expect(t.hasSuffix("Not right yet: 1"))
+        let o = try #require(JSONSerialization.jsonObject(with: Data(Doctor.json(all).utf8)) as? [String: Any]), rows = try #require(o["checks"] as? [[String: Any]])
+        #expect(o["ok"] as? Bool == false); #expect(rows.count == all.count); #expect(Set(rows[0].keys) == ["name", "ok", "needed", "seen", "fix"])
+        #expect(Doctor.spoken(all).hasPrefix("One thing is not right. Accessibility: "))
+        #expect(Doctor.spoken(looked { $0.model = false }).hasPrefix("Everything I need is here. One thing"))
+    }
+}
+
+@Suite struct DoctorsReport {
+    private func clean(_ t: String) -> String { Doctor.clean(t, names: ["adal", "Ada Lovelace", "Ada’s MacBook Pro", "Adas-MacBook-Pro.local"], secrets: ["hunter2hunter2"]) }
+    @Test(arguments: ["/Users/adal/My Secret Plans/tax.pdf", "at ~/Documents/Divorce Papers is", "file:///Users/other/Secret Thing/x", "/Volumes/Secret Disk", "https://secret.example.com/v1?key=abc", "http://me:secret@127.0.0.1:8080/v1", "Bearer secretsecretsecret", "sk-ant-secret0123456789", "token: secret",
+                      "api_key=secret", "password = secret", "secret@example.com", "secret-box.local", "ollama at secret.ts.net", "ghp_secret0123456789abcdef", "eyJsecretsecret.abc.def", "\"/private/var/secret/a\"", "ssh://secret/x"])
+    func gone(_ t: String) { let c = clean(t).lowercased(); #expect(!["secret", "divorce", "plans", "disk", "thing", "tax"].contains { c.contains($0) }, "\(c)") }
+    @Test func who() {
+        #expect(clean("Hello Ada, from ADAL on Ada's MacBook Pro") == "Hello <name>, from <name> on <name>")
+        #expect(clean("Lovelace") == "<name>"); #expect(!clean("x hunter2hunter2 y").contains("hunter2"))
+        #expect(clean("nothing at 192.168.1.20, port 1234") == "nothing at <address>, port 1234")
+        #expect(clean("fe80::1c2b:3d4e:5f60:7182 and fd00::5") == "<address> and <address>")
+        #expect(clean("id 123e4567-e89b-12d3-a456-426614174000") == "id <key>")
+        #expect(clean("0123456789abcdef0123456789abcdef") == "<key>")
+    }
+    @Test(arguments: ["TerpPilot 0.1.0", "macOS 26.1, Build 25B78", "Chip: Apple M5 Ultra", "Screens: 2560 x 1440 at 2x", "http://127.0.0.1:11434/v1", "Your own local model, qwen3-coder-30b-a3b-instruct-q4", "claude-opus-5-6", "for this Mac only, so after each new build macOS wants its permissions again", "Adapter", "50 GB free", "⌃⌥L", "and/or 24/7"])
+    func stays(_ t: String) { #expect(clean(t) == t) }
+    @Test func whole() {
+        let r = Doctor.report(looked { $0.trouble = "Ada, http://10.0.0.5:1234/v1 did not answer" }, facts: ["TerpPilot 0.1.0"], names: ["Ada Lovelace"], secrets: [])
+        #expect(r.hasPrefix("TerpPilot 0.1.0\nNot right yet: 1\nPASS  macOS: 26.0\n")); #expect(r.contains("FIX   Brain, On this Mac: <name>, http://<address> did not answer")); #expect(!r.contains("10.0.0.5"))
+    }
+}

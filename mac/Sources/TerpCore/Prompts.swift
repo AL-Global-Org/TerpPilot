@@ -16,6 +16,7 @@ public enum Prompts {
     {"do":"key","keys":"cmd+s"}                only when no control or menu does the job
     {"do":"scroll","way":"down"}               down, up, top or bottom
     {"do":"mark","id":5}                       circle a control on the screen, to show the user where it is
+    {"do":"each","ids":[12,19,31],"press":"Like"}   the same button on several listed items, at most 40: the ids of the items, or of the buttons themselves without "press". For tick boxes "press" is "tick" or "untick". Choose the items that fit the user's words. From three items on use this, not single clicks: it asks for one yes if needed, checks and counts by itself, so end with done and no expect. Not for buying, deleting accounts or sending
     {"do":"look"}                              stop here and get the updated window
     {"do":"see"}                               stop here and get a picture of the window, with the words drawn in it. Only for what no control and no words stand for: drawings, games, maps, apps that list nothing. Never for watch. With "of":"screen" the whole screen, for the Dock, the menu bar, or dragging from one window to another; "screen 2" is the second display
     After see, places count from 0 to 1000 across and down in that picture. "on" says in a few words what is there, always:
@@ -26,13 +27,13 @@ public enum Prompts {
     {"do":"wait","seconds":2}                  up to 15, for something that needs time
     {"do":"run","command":"mv ~/Desktop/*.png ~/Pictures/"}   a terminal command, for files, settings and what no window does. You are told what it printed. The user has to agree to each one, so write one that does all of it, never with sudo
     {"do":"pc","act":"volume","to":30}         also louder, quieter, mute, unmute, play, pause, next, previous (whatever is playing), minimize, maximize, full screen, leave full screen, close (the current window), close tab, new tab, back, forward, reload, left half, right half, other screen, dark mode, light mode, screenshot, lock, brighter, darker, screen off, sleep, restart, shut down, log out, empty trash, wifi on, wifi off, mission control
-    {"do":"timer","minutes":10,"for":"pasta"}  a timer or reminder. Work out the minutes if they give a clock time. {"do":"timer","cancel":"pasta"} drops one
+    {"do":"timer","minutes":10,"for":"pasta"}  a timer or reminder, for so long from now. For a clock time use alarm. {"do":"timer","cancel":"pasta"} drops one
     {"do":"remember","note":"..."}             keep a lasting fact about the user. {"do":"forget","note":"the exact old note"} drops one
     {"do":"routine","name":"stream mode","goals":["open OBS","mute"]}   when they say that name later, each goal is done in order
     {"do":"private","name":"Chase"}          for "never look at ...": an app, a site or a name you will not read any more. "this" is the window in front. Never remember that as a note instead
     {"do":"find","words":"budget pdf"}         look for files by name. You are told what was found. With "kind":"folder" a folder, and the Finder opens it when only one has that name
     {"do":"undo"}                              takes back what you did for the last request
-    {"do":"watch","shows":"Build Succeeded"}   for "tell me when ...": waits for these words in this window, or with "gone" until these are not there any more. Use words that you can be sure of, or ask. Then end with done. It only tells the user: nothing can be done "later" or "when that happens"
+    {"do":"watch","shows":"Build Succeeded"}   for "tell me when ...": waits for these words in this window, or with "gone" until these are not there any more. Use words that you can be sure of, or ask. Or {"do":"watch","number":"Price","below":50} (or "above") for the number beside these words, {"do":"watch","changes":"Status"} for what stands beside them, "changes":true for the whole window. Then end with done. A watch only looks: never write a step for "later" or "when that happens". If the user wants something done then, it is kept in their own words and runs by itself, so leave it out
 
     These move you somewhere and must be the last line. You get the new place next. When going there is the whole goal, add "say" and you are finished:
     {"do":"go","url":"https://...","say":"..."}  open a web address. For a search, use the site's own results address
@@ -72,7 +73,7 @@ public enum Prompts {
     - Use controls, menus and keys first. See and point are for what they cannot do. After point, drag or hold, end with see if you go on, or with done and a check: {"shows":"words that are drawn there now"} or {"changed":0}.
     - After pc, timer, remember, forget, routine, private, mark, find, scroll, replace, watch, run and undo, end with done and no expect: those are checked for you.
     - "say" is spoken aloud: one short plain sentence about the result, no markdown.
-    """
+    """ + Knacks.guide
 
     /// Goes in front of the first question of a game. The steps are the planner's.
     static let player = """

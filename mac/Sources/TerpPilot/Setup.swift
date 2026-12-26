@@ -32,18 +32,23 @@ enum BrainKind: String, Codable, CaseIterable, Identifiable {
     /// Brains whose sign-in Terp can start.
     var login: Login? { switch self { case .claude: ClaudeBrain.login; case .antigravity: AntigravityBrain.login; default: nil } }
     var staysHere: Bool { self == .apple }
+    /// Can it look something up on the web?
+    var searches: Bool { self != .apple && self != .server }
 }
 
 struct Preferences: Codable, Equatable {
     var ready = false                   // first-run setup is done
     var brain = BrainKind.apple
     var chatgptModel = "", claudeModel = "claude-sonnet-5-6", thinkerModel = "claude-opus-5-6", geminiModel = "gemini-4-hydrogen-low", geminiThinker = "gemini-4-neon-medium", serverAddress = "http://127.0.0.1:11434/v1", serverModel = "", serverSees = false, serverThinks = false
-    var speaks = true, voice = ""
+    var speaks = true, voice = "", voiceSpeed = 1.0
+    var language = Tongue.en            // what the user speaks, and what the brains answer in
     var speechServer = SpeechServerConfig()
     var shortcut = 0
     var bar = false                     // stays on screen while Terp is asleep
     var spot: Spot?                     // where the user dragged it
+    var wake = false                    // waits for "Hey Terp", with the microphone open
     var pointer = true, recorded = true, pictures = false
+    var outside = false                 // other programs may ask Terp for something
 
     init() {}
     /// Settings from an older version may lack what is new. Those keep their defaults.
@@ -52,7 +57,7 @@ struct Preferences: Codable, Equatable {
         let c = try d.container(keyedBy: CodingKeys.self)
         func get<T: Decodable>(_ k: CodingKeys, _ v: inout T) { if let x = try? c.decode(T.self, forKey: k) { v = x } }
         get(.ready, &ready); get(.brain, &brain); get(.chatgptModel, &chatgptModel); get(.claudeModel, &claudeModel); get(.thinkerModel, &thinkerModel); get(.geminiModel, &geminiModel); get(.geminiThinker, &geminiThinker); get(.serverAddress, &serverAddress); get(.serverModel, &serverModel); get(.serverSees, &serverSees); get(.serverThinks, &serverThinks)
-        get(.speaks, &speaks); get(.voice, &voice); get(.speechServer, &speechServer); get(.shortcut, &shortcut); get(.bar, &bar); get(.spot, &spot); get(.pointer, &pointer); get(.recorded, &recorded); get(.pictures, &pictures)
+        get(.speaks, &speaks); get(.voice, &voice); get(.speechServer, &speechServer); get(.voiceSpeed, &voiceSpeed); get(.language, &language); get(.shortcut, &shortcut); get(.bar, &bar); get(.wake, &wake); get(.spot, &spot); get(.pointer, &pointer); get(.recorded, &recorded); get(.pictures, &pictures); get(.outside, &outside)
     }
 }
 
@@ -86,24 +91,34 @@ enum Keychain {
 final class Shortcut {
     static let choices: [(name: String, code: Int, mods: Int)] = [("⌃⌥L", kVK_ANSI_L, controlKey | optionKey), ("⌥Space", kVK_Space, optionKey), ("⌃⌥Space", kVK_Space, controlKey | optionKey), ("⇧⌘J", kVK_ANSI_J, shiftKey | cmdKey), ("F6", kVK_F6, 0)]
     var down: () -> Void = {}, up: () -> Void = {}
+    /// Hold it, speak, let go: it is written where the cursor is. The first of these that no other app has.
+    static let pens: [(name: String, code: Int, mods: Int)] = [("⌃⌥D", kVK_ANSI_D, controlKey | optionKey), ("⌃⌥E", kVK_ANSI_E, controlKey | optionKey), ("⌃⌥W", kVK_ANSI_W, controlKey | optionKey), ("⌃⌥T", kVK_ANSI_T, controlKey | optionKey), ("F7", kVK_F7, 0)]
     private var key: EventHotKeyRef?, handler: EventHandlerRef?
+    private let id: UInt32
 
-    init() {
+    /// Every one of them hears of every key, so each has a number of its own.
+    init(_ id: UInt32 = 1) {
+        self.id = id
         var kinds = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)), EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
         InstallEventHandler(GetApplicationEventTarget(), { _, e, me in
             let s = Unmanaged<Shortcut>.fromOpaque(me!).takeUnretainedValue()
+            var which = EventHotKeyID()
+            let told = GetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &which)
+            guard told == noErr, which.id == s.id else { return OSStatus(eventNotHandledErr) }
             GetEventKind(e) == UInt32(kEventHotKeyPressed) ? s.down() : s.up()
             return noErr
         }, 2, &kinds, Unmanaged.passUnretained(self).toOpaque(), &handler)
     }
     deinit { if let key { UnregisterEventHotKey(key) }; if let handler { RemoveEventHandler(handler) } }
     /// False if another app holds that key already.
-    @discardableResult func use(_ n: Int) -> Bool {
+    @discardableResult func use(_ n: Int) -> Bool { take(Self.choices[min(max(0, n), Self.choices.count - 1)]) }
+    private func take(_ c: (name: String, code: Int, mods: Int)) -> Bool {
         if let key { UnregisterEventHotKey(key) }
         key = nil
-        let c = Self.choices[min(max(0, n), Self.choices.count - 1)]
-        return RegisterEventHotKey(UInt32(c.code), UInt32(c.mods), EventHotKeyID(signature: 0x54455250, id: 1), GetApplicationEventTarget(), 0, &key) == noErr
+        return RegisterEventHotKey(UInt32(c.code), UInt32(c.mods), EventHotKeyID(signature: 0x54455250, id: id), GetApplicationEventTarget(), 0, &key) == noErr
     }
+    /// Gives the name of the one it got, or nothing.
+    func usePen() -> String? { Self.pens.first { take($0) }?.name }
 }
 
 /// macOS's own voice, made on this Mac.
@@ -113,18 +128,24 @@ final class Shortcut {
     private var queued: [ObjectIdentifier] = [], last = Date.distantPast
     override init() { super.init(); mouth.delegate = self }
 
-    static var all: [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.identifier.contains("eloquence") }
+    static func all(_ t: Tongue) -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter { t.fits($0.language) && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.identifier.contains("eloquence") }
             .sorted { ($0.quality.rawValue, $1.name) > ($1.quality.rawValue, $0.name) }
     }
-    static func best(_ id: String) -> AVSpeechSynthesisVoice? {
-        AVSpeechSynthesisVoice(identifier: id) ?? all.first { $0.quality != .default } ?? AVSpeechSynthesisVoice(language: "en-US")
+    /// The chosen one, if it speaks that language.
+    static func best(_ id: String, _ t: Tongue) -> AVSpeechSynthesisVoice? {
+        if let v = AVSpeechSynthesisVoice(identifier: id), t.fits(v.language) { return v }
+        let better = all(t).first { $0.quality != .default }
+        return better ?? AVSpeechSynthesisVoice(language: t.region.replacingOccurrences(of: "_", with: "-"))
     }
+    static let speeds: [Double] = [0.75, 0.90, 1.00, 1.15, 1.25, 1.40, 1.50, 1.75, 2.00]
+    static func speedLabel(_ s: Double) -> String { String(format: "%.2f×", s) }
+    static func rate(for speed: Double) -> Float { Float(min(0.80, max(0.35, 0.52 + (speed - 1.0) * 0.28))) }
     private static let marks = Rule(#"[*_`#]+"#), links = Rule(#"https?://\S+"#)
     /// Several in a row are spoken one after the other.
-    func say(_ text: String, voice: String) {
+    func say(_ text: String, voice: String, _ t: Tongue, speed: Double = 1.0) {
         let u = AVSpeechUtterance(string: Self.marks.replace(Self.links.replace(text, "a link"), ""))
-        u.voice = Self.best(voice); u.rate = 0.52; u.postUtteranceDelay = 0
+        u.voice = Self.best(voice, t); u.rate = Self.rate(for: speed); u.postUtteranceDelay = 0
         guard !u.speechString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let id = ObjectIdentifier(u), long = 12 + Double(u.speechString.count) * 0.13
         said[id] = u; queued.append(id)
