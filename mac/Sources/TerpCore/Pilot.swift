@@ -875,22 +875,19 @@ public final class Pilot: @unchecked Sendable {
         if let why = Gate.ruledOut(step, s, goal: ruling) { throw Trouble(why) }
         var approved: String?
         // In a game its own buttons are moves, too.
-        func risk() -> String? { playing && step.act == "click" && !Gate.isOwn(s.bundle) ? Gate.reach([s.row(step.id)?.name ?? ""], on: "", playing: true) : Gate.risk(step, s, typed: written(s), spoken: words, known: known, picked: picked) ?? (guest ? Guests.question(step, s) : nil) }
+        func risk(present: (GermanText.Source) -> Void = { _ in }) -> String? {
+            if playing && step.act == "click" && !Gate.isOwn(s.bundle) {
+                return Gate.reach([s.row(step.id)?.name ?? ""], on: "", playing: true)
+            }
+            return Gate.risk(step, s, typed: written(s), spoken: words, known: known, picked: picked, present: present) ?? (guest ? Guests.question(step, s) : nil)
+        }
         if risk() != nil {
             // The question and what is compared afterwards come from the same look at the window.
             try s.readAll()
             if let old = row { guard let now = s.row(old.id), now.kind == old.kind else { throw Trouble("that control is gone") }; row = now }
-            let seen = try signature(step, s), what = risk() ?? step.told(row?.name)
+            var source: GermanText.Source = .literal
+            let seen = try signature(step, s), what = risk(present: { source = $0 }) ?? step.told(row?.name)
             guard try signature(step, s) == seen else { throw Trouble("the window is changing right now, so there was nothing certain to ask about") }
-            // A button or menu item can itself be named "Shut down this Mac".
-            // Translate only a format we created, never a page's own label.
-            let source: GermanText.Source
-            if step.act == "click" && s.partial { source = .partial }
-            else if ["type", "replace"].contains(step.act) && !Gate.isOwn(s.bundle) { source = .generated }
-            else if step.act == "key", !Gate.isOwn(s.bundle),
-                    let keys = step.string("keys"),
-                    what == "Quit \(s.app) (\(keys))" || (what.hasPrefix("Send “") && s.focused()?.kind.holdsText == true) { source = .generated }
-            else { source = .literal }
             try await ask(what, at: row?.frame, source: source); approved = what
             try s.readAll()
             guard try signature(step, s) == seen else { throw Trouble("the window changed while waiting for the yes, so the yes was dropped") }
@@ -1636,8 +1633,13 @@ public final class Pilot: @unchecked Sendable {
             let url = e.string("url") ?? ""
             guard let good = Gate.address(url) else { throw Trouble("that is not a web address I can open") }
             let new = Gate.carries(good.absoluteString, spoken: spoken, seen: screen, known: known)
-            if !new.isEmpty { try await ask("Open \(good.host ?? "a page") with “\(Gate.whole(new.joined(separator: " "), 300))” in the address", at: nil, source: .generated) }
-            else if Gate.does(good.absoluteString) { try await ask("Open \(Gate.whole(good.absoluteString, 300))", at: nil, source: .generated) }
+            if !new.isEmpty {
+                let host = good.host ?? "a page", data = Gate.whole(new.joined(separator: " "), 300)
+                try await ask("Open \(host) with “\(data)” in the address", at: nil, source: .open(host, carrying: data))
+            } else if Gate.does(good.absoluteString) {
+                let target = Gate.whole(good.absoluteString, 300)
+                try await ask("Open \(target)", at: nil, source: .open(target, carrying: nil))
+            }
             screen = try desktop.go(good.absoluteString, from: screen)
             if Gate.does(good.absoluteString) || !new.isEmpty { seal("Opening \(good.host ?? "that page")") }
         case "open": screen = try desktop.open(e.string("app") ?? "")
