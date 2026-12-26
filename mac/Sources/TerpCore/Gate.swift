@@ -336,7 +336,10 @@ public enum Gate {
                   (panel.defaultButton == nil || panel.defaultButton == $0.id) }) else { return nil }
         let value = s.whole(r)
         guard !value.isEmpty, value.count <= 2000, !value.contains(where: \.isNewline) else { return nil }
-        let warning = words.first(where: { concern($0) || lost.has(plain($0)) }).map { whole($0, 400) }
+        // A permission notice can precede a separate overwrite warning.
+        // Keep both in the question. Compare all panel rows again after the yes.
+        let alerts = words.filter { concern($0) || lost.has(plain($0)) }
+        let warning = alerts.isEmpty ? nil : whole(alerts.joined(separator: " · "), 800)
         present(.fileReturn(app: s.app, field: name, value: value, warning: warning))
         return "Press Return in \(s.app), in the “\(name)” field with “\(value)”"
             + (warning.map { "\nThe dialog says “\($0)”" } ?? "")

@@ -861,7 +861,8 @@ public final class Pilot: @unchecked Sendable {
         let details: String
         let focus: Row?
         let panels: [ReturnPanel]
-        let buttons: [Row]
+        let panelRows: [Row]
+        let panelWords: [String]?
         let incomplete: Bool
     }
 
@@ -880,9 +881,10 @@ public final class Pilot: @unchecked Sendable {
         let focus = isReturn ? s.focused() : nil
         let panels = focus.map { row in s.returnPanels.filter { $0.controls.contains(row.id) } } ?? []
         let members = Set(panels.flatMap(\.controls))
-        let buttons = members.isEmpty ? [] : s.rows.filter { $0.kind == .button && members.contains($0.id) }
+        let panelRows = members.isEmpty ? [] : s.rows.filter { members.contains($0.id) }
         let details = "\(s.key)|\(title)|\(s.url)|\(prices)|\(whom)|\(s.dialog?.joined(separator: "¦") ?? "")|\(s.row(step.id).map { "\($0.kind)\($0.label)" } ?? "-")|\(boxes)|\(chosen)|\(["key", "type", "replace", "menu"].contains(step.act) ? (s.focused()?.wording ?? "-") + "|" + (s.selection ?? "") : "")"
-        return ApprovalState(details: details, focus: focus, panels: panels, buttons: buttons, incomplete: isReturn && s.partial)
+        return ApprovalState(details: details, focus: focus, panels: panels, panelRows: panelRows,
+                             panelWords: panels.isEmpty ? nil : s.dialog, incomplete: isReturn && s.partial)
     }
     /// What moves on by itself in a title: "(3) Inbox", "Inbox (12)", "Inbox, 4 unread". Other numbers may mean something: "Invoice (12)", "Booking 10:30", "Delete 2 messages".
     static let counter = Rule(#"^\s*[(\[]\d[\d.,]*\+?[)\]]|(?<=\b(?:inbox|unread|chats|messages|notifications|mentions|posteingang|réception|entrada)) ?[(\[]\d[\d.,]*\+?[)\]]|(?<=^|[,|•·—–-] )\d[\d.,]*\+? (?=(?:unread|new (?:messages?|notifications?|e?mails?|chats?)|notifications?)\b)|(?<=[,|•·—–-] )\d[\d.,]*\+? (?=messages?\b)"#, .caseInsensitive)

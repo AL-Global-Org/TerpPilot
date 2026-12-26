@@ -535,8 +535,9 @@ extension Pilot.Outcome: @retroactive Equatable { public static func == (a: Self
     @Test(arguments: ["Replace the existing document?", "Allow access to Documents?", "Delete all other copies?", "Your edits will be lost"])
     func warningsStayInThePrompt(_ warning: String) throws {
         let s = form()
-        s.dialog = ["Save As", warning]
+        s.dialog = ["Save As", "Allow access to this folder?", warning]
         let question = try #require(Gate.risk(key, s, typed: nil))
+        #expect(question.contains("Allow access to this folder?"))
         #expect(question.contains(warning) && question.contains("report  1.csv"))
     }
 
@@ -563,22 +564,25 @@ extension Pilot.Outcome: @retroactive Equatable { public static func == (a: Self
         #expect(raw?.hasPrefix("Send “/private/tmp/report.csv”") == true)
     }
 
-    @Test(arguments: ["unchanged", "denied", "default", "label", "focus", "same name", "partial", "gone", "warning"])
+    @Test(arguments: ["unchanged", "denied", "default", "label", "focus", "same name", "partial", "gone", "warning", "destination"])
     func theSameReturnMustStillBeInFront(_ change: String) async {
         let s = form()
         s.rows.append(Row(id: 4, kind: .field, label: "Save As:", value: "report  1.csv"))
+        s.rows.append(Row(id: 5, kind: .text, label: "Documents"))
+        s.returnPanels = [ReturnPanel(id: 10, controls: [1, 2, 3, 5], defaultButton: 3)]
         let (p, _) = pilot(Desk(s), [#"{"do":"key","keys":"return"}"#])
         var questions = [String]()
         p.approve = { prompt in
             questions.append(prompt)
             switch change {
-            case "default": s.returnPanels = [ReturnPanel(id: 10, controls: [1, 2, 3], defaultButton: 2)]
+            case "default": s.returnPanels = [ReturnPanel(id: 10, controls: [1, 2, 3, 5], defaultButton: 2)]
             case "label": s.rows[2].label = "Replace"
             case "focus": s.at = 4
-            case "same name": s.returnPanels = [ReturnPanel(id: 11, controls: [1, 2, 3], defaultButton: 3)]
+            case "same name": s.returnPanels = [ReturnPanel(id: 11, controls: [1, 2, 3, 5], defaultButton: 3)]
             case "partial": s.partial = true
             case "gone": s.returnPanels = []
             case "warning": s.dialog = ["Permanently replace the other file?"]
+            case "destination": s.rows[4].label = "Public"
             default: break
             }
             return change != "denied"
