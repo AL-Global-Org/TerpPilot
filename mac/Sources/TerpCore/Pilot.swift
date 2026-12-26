@@ -1159,19 +1159,38 @@ public final class Pilot: @unchecked Sendable {
         let home = s.host
         func away(_ n: Int) -> Outcome { finish(.stopped, "Another page is there now, so I stopped playing after \(n) moves.", aloud: false) }
         var notes: [String] = how.flat.isEmpty ? [] : [how.flat], log: [String] = [], moves = 0, dead = 0, bad = 0, idle = 0, trouble = "", turn = 0
-        let end = Date().addingTimeInterval(3600)
-        while Date() < end {
+        let chess = !guest && ChessMatch.requested(goal, in: s)
+        let clock = ContinuousClock(), began = clock.now
+        var board = ChessMatch.Board(now, s.rows)
+        var progress = GameProgress(at: .zero, initial: board.results)
+        var changed = false
+        while !progress.idle(at: began.duration(to: clock.now)) {
             try check()
             guard let f = try await ahead() else { return finish(.stopped, "Something else is in front of the game, so I stopped playing after \(moves) moves.", aloud: false) }
             if f.key != s.key {
                 guard still(f, s) else { return finish(.stopped, "You went to \(f.app), so I stopped playing after \(moves) moves.", aloud: false) }
                 s = f; screen = f; guard let g = await sight(s) else { return finish(.fail, "I can't see the game any more.") }; now = g
+                try check(); try? s.read()
+                board = ChessMatch.Board(now, s.rows)
             }
             guard s.host == home else { return away(moves) }
+            let result = progress.observed(board.results, moved: changed && !guest, at: began.duration(to: clock.now))
+            changed = false
+            if chess {
+                if let result, moves > 0 { return finish(.done, "The board says “\(result)”.") }
+                if board.waiting {
+                    // Keep Stop and focus checks live while the opponent thinks. No planner calls here.
+                    for _ in 0..<12 { try check(); try? await Task.sleep(for: .milliseconds(50)) }
+                    guard let view = await sight(s) else { return finish(.fail, "I can't see the game any more.") }
+                    try check(); now = view; try? s.read(); board = ChessMatch.Board(now, s.rows)
+                    continue
+                }
+            }
             glance = (s.key, now); heard = String((heard + " " + now.text).suffix(20_000))
             if turn % 8 == 0 { brain.fresh() }              // what matters is in the notes
             let controls = s.rows.filter { $0.kind != .text && $0.kind != .image }.prefix(40).map { $0.line(120) }.joined(separator: "\n")
             var q = (turn % 8 == 0 ? Prompts.player + "\n\n" : "") + "The user asked: \(goal.json)\nGame: \(s.title.json) in \(s.app.json). Move \(moves + 1)."
+            if chess { q += "\nPlay this chess game through its result. Keep going after a few moves. If it is their turn, wait. Never start a second game." }
             if !notes.isEmpty { q += "\nYour notes: " + notes.suffix(8).map(\.json).joined(separator: ", ") }
             if !log.isEmpty { q += "\nYour last moves: " + log.suffix(10).joined(separator: "; ") }
             if !trouble.isEmpty { q += "\nProblem: \(trouble.flat)" }
@@ -1216,19 +1235,26 @@ public final class Pilot: @unchecked Sendable {
                 case "ask": return finish(.ask, e.say)
                 case "fail": return finish(.fail, e.say.isEmpty ? "I can't go on in this game." : e.say)
                 default:
-                    if made == 0, !waited { return finish(.done, e.say.isEmpty ? "I played \(moves) moves." : e.say) }
-                    trouble = "you said it was over in the same answer as a move or a wait. Look at the game now, and say done only if it shows that"
+                    if made == 0, !waited {
+                        if !chess { return finish(.done, e.say.isEmpty ? "I played \(moves) moves." : e.say) }
+                        guard progress.mayRetryEnding() else { return finish(.unproven, "I couldn't confirm a result on the chessboard. Please check the game.") }
+                        trouble = "I see no new game result. Continue the same match, or ask if you cannot see the board."
+                    } else {
+                        trouble = "you said it was over in the same answer as a move or a wait. Look at the game now, and say done only if it shows that"
+                    }
                 }
             }
             for _ in 0..<(made > 0 ? 12 : 1) { try check(); try? await Task.sleep(for: .milliseconds(20)) }          // so that the picture shows what came of it
             guard var after = await sight(s) else { return finish(.fail, "I can't see the game any more.") }
             try check()
             if made > 0, !after.differs(now) { for _ in 0..<17 { try check(); try? await Task.sleep(for: .milliseconds(20)) }; after = await sight(s) ?? after; try check() }
-            dead = made > 0 && !after.differs(now) ? dead + 1 : made > 0 ? 0 : dead
+            changed = made > 0 && after.differs(now)
+            dead = changed ? 0 : made > 0 ? dead + 1 : dead
             if dead > 7 { return finish(.unproven, "The game does not react to me any more, so I stopped after \(moves) moves.") }
             now = after; try? s.read()
+            if chess { board = ChessMatch.Board(now, s.rows) }
         }
-        return finish(.done, "I played for an hour and stopped after \(moves) moves. Say play on to go on.")
+        return finish(.unproven, "I couldn't confirm progress in the game for an hour. Please check it.")
     }
 
     // MARK: undo. Everything that one request did goes back together.
@@ -1466,6 +1492,9 @@ public final class Pilot: @unchecked Sendable {
             var kind = ending?.act ?? ""
             // Once it watches, nothing is left to do but wait, however often a model wants to look again.
             if trouble == nil, already.isEmpty, !failed, ["", "look", "see"].contains(kind), !ran.isEmpty, ran.allSatisfy({ $0.act == "watch" }) { return finish(.done, after?.used?.vow ?? Self.promise) }
+            if !guest, trouble == nil, ["answer", "done"].contains(kind), ChessMatch.requested(goal, in: screen) {
+                trouble = "Opening the board or making a few moves does not finish a match. Use play once the game is ready, or ask what is missing."
+            }
             if kind == "answer", trouble == nil, ran.count > served, !tongue.wantsWords(goal), !failed { trouble = "you did something, so end with done and a check that shows it worked" }
             if kind == "answer" && failed && trouble == nil { trouble = "you said this was done and the check failed, so end with done and a check that holds now, or with fail" }
             if kind == "done", trouble == nil, halves, one {
@@ -1487,7 +1516,7 @@ public final class Pilot: @unchecked Sendable {
                 case "go", "open", "window":
                     do {
                         try await move(e, words)
-                        if !e.say.isEmpty, !(halves && one) { return finish(.done, e.say) }
+                        if !e.say.isEmpty, !(halves && one), guest || !ChessMatch.requested(goal, in: screen) { return finish(.done, e.say) }
                         halves = false                      // it sees now where it is, and goes on from there
                         await settle()
                     } catch is Declined { return finish(.declined, "Okay, I left that page alone.\(soFar())") }

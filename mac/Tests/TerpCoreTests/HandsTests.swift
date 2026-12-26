@@ -148,6 +148,68 @@ private func blank() -> Fake { let s = Fake([]); s.app = "Chess"; s.bundle = "te
         #expect(o?.status == .done && o?.say == "I won." && s.touched.count == 3)          // "done" beside a move does not count: first it looks
         #expect(b.asked[2].contains("three presses win") && b.asked[1].contains("You are now playing") && !b.asked[2].contains("You are now playing"))
     }
+    @Test func playPastAFalseEnding() async {
+        let s = blank(), key = #"{"do":"key","keys":"left"}"#, done = #"{"do":"done","say":"I won."}"#
+        let (p, b) = pilot(Desk(s), [go, key, key, key, done] + Array(repeating: key, count: 6))
+        p.sight = { _ in
+            let n = s.touched.count
+            let line = n == 9 ? "Black won by checkmate" : "Move \(n)"
+            return see([(line, 200, 100)], UInt8(20 * n))
+        }
+        let o = await p.run("Play a game of chess for me")
+        #expect(o?.status == .done && o?.say.contains("Black won by checkmate") == true)
+        #expect(s.touched.count == 9 && b.asked.count == 11)
+        #expect(b.asked[5].contains("no new game result"))
+        #expect(b.asked[9].contains("You are now playing"))
+    }
+
+    @Test func chessResultNeedsTheBoard() async {
+        let s = blank(), done = #"{"do":"done","say":"I won!"}"#
+        let (p, b) = pilot(Desk(s), [go] + Array(repeating: done, count: 6))
+        p.sight = { _ in see([("Checkmate in 3", 200, 100), ("Previous game 1-0", 200, 300)]) }
+        let o = await p.run("Play chess for me")
+        #expect(o?.status == .unproven && s.touched.isEmpty && b.asked.count == 5)
+    }
+
+    @Test func checkTheOpponentWithoutPrompting() async {
+        let s = blank(), (p, brain) = pilot(Desk(s), [go, #"{"do":"key","keys":"left"}"#])
+        var waits = 0
+        p.sight = { _ in
+            if s.touched.isEmpty { return see([("Your turn", 300, 100)]) }
+            waits += 1
+            return see([(waits == 1 ? "Opponent’s turn" : "Opponent resigned", 200, 100)], 80)
+        }
+        let o = await p.run("Play chess for me")
+        #expect(o?.status == .done && o?.say.contains("resigned") == true)
+        #expect(waits == 2 && s.touched.count == 1 && brain.asked.count == 2)
+    }
+
+    @Test func fullMatchOnly() {
+        let d = blank()
+        for goal in ["Play chess", "Finish this chess game", "Win a game of chess for me"] {
+            #expect(ChessMatch.requested(goal, in: d))
+        }
+        for goal in ["Play one move of chess", "Play chess for two minutes", "How should I play chess?", "Play a chess puzzle", "Play this game", "Open Chess"] {
+            #expect(!ChessMatch.requested(goal, in: d))
+        }
+        d.isBrowser = true; d.url = "https://lichess.org/example"
+        #expect(ChessMatch.requested("Keep playing", in: d))
+        let misleading = ["No checkmate", "Checkmate in 3", "White wins if you play e4", "Draw", "Previous game 1-0", "Can you win?"]
+        let view = see(misleading.map { ($0, 1, 1) })
+        #expect(ChessMatch.Board(view, [Row(id: 1, kind: .button, label: "Checkmate")]).results.isEmpty)
+        #expect(ChessMatch.Board(view, [Row(id: 1, kind: .text, label: "Draw by repetition")]).results == ["Draw by repetition"])
+        #expect(!ChessMatch.Board(see([("Opponent's turn", 1, 1), ("Your move", 2, 1)]), []).waiting)
+    }
+
+    @Test func oneHourWithoutProgressIsDifferentFromOneHourOfPlay() {
+        var game = GameProgress(at: .zero, initial: ["1-0"])
+        let old = game.observed(["1-0"], moved: true, at: .seconds(3590))
+        #expect(old == nil && !game.idle(at: .seconds(3601)))
+        _ = game.observed([], moved: false, at: .seconds(5000))
+        let stale = game.observed(["1-0"], moved: false, at: .seconds(7189))
+        #expect(stale == nil && game.idle(at: .seconds(7190)))
+    }
+
     @Test func moneyIsNoMove() async {
         let s = blank(), n = Notes(), (p, _) = pilot(Desk(s), [go, #"{"do":"point","x":500,"y":500,"on":"continue"}"#]); p.sight = { _ in see([("Buy 100 gems", 500, 500)]) }; p.approve = { n.add($0); return false }
         let o = await p.run("play this game for me"); #expect(o?.status == .declined && s.touched.isEmpty && n.all == ["Buy 100 gems"])

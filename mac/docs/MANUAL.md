@@ -192,7 +192,9 @@ and only you can answer a question; nothing a program sends can do that or chang
 ## Games
 
 Open the game, put its window in front, and say "play this game for me", with a goal if you like: "play until level 3". Terp looks, makes a move, and
-looks again, until the game is over, you say stop, another app comes to the front, eight moves in a row change nothing, or an hour is over.
+looks again. It stops when the game is over, you say stop, another app comes to the front, eight moves in a row change nothing, or an hour passes without a move changing the picture.
+
+For a whole chess match, say "play a game of chess for me". Terp looks for a new result on the board. If the board says it is your opponent’s turn, it waits there without asking the model again. If the model keeps claiming the match ended and no result appears, Terp asks you to check the board.
 
 Switch on **Pictures of windows** in Settings and allow Screen Recording; macOS wants Terp opened again after that. It also needs a brain that can see
 pictures. For a model of your own, press **Try this brain**: Terp shows it a picture and finds out. A brain that cannot see gets only the
