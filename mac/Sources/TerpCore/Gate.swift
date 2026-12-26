@@ -347,11 +347,15 @@ public enum Gate {
         guard !value.isEmpty, value.count <= 2000, !value.contains(where: \.isNewline) else { return nil }
         // A permission notice can precede a separate overwrite warning.
         // Keep both in the question. Compare all panel rows again after the yes.
-        var alerts = words.filter { concern($0) || lost.has(plain($0)) }
-        if completions { alerts += members.filter { $0.kind == .row && $0.selected == true }.map(\.name) }
+        let selected = completions ? members.filter { $0.kind == .row && $0.selected == true } : []
+        guard selected.count <= 1 else { return nil }
+        let selection = selected.first.map { $0.completion ?? $0.name }
+        if let selection, selection.isEmpty || selection.count > 2000 || selection.contains(where: \.isNewline) { return nil }
+        let alerts = words.filter { concern($0) || lost.has(plain($0)) }
         let warning = alerts.isEmpty ? nil : whole(alerts.joined(separator: " · "), 800)
-        present(.fileReturn(app: s.app, field: name, value: value, warning: warning))
+        present(.fileReturn(app: s.app, field: name, value: value, selection: selection, warning: warning))
         return "Press Return in \(s.app), in the “\(name)” field with “\(value)”"
+            + (selection.map { "\nSelected “\($0)”" } ?? "")
             + (warning.map { "\nThe dialog says “\($0)”" } ?? "")
     }
 

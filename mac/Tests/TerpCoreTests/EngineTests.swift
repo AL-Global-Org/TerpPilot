@@ -540,11 +540,37 @@ extension Pilot.Outcome: @retroactive Equatable { public static func == (a: Self
         s.returnPanels = [ReturnPanel(id: 10, controls: [1, 2], defaultButton: nil)]
         let question = try #require(Gate.risk(key, s, typed: nil))
         #expect(question.hasPrefix("Press Return in Finder") && question.contains("/Users/Shared"))
+        s.rows[1].label = "/Users/Shared/Team Files"
+        s.rows[1].completion = "/Users/Shared/Team  Files"
+        var source: GermanText.Source = .literal
+        let exact = try #require(Gate.risk(key, s, typed: nil, present: { source = $0 }))
+        #expect(exact.contains("Selected “/Users/Shared/Team  Files”") && !exact.contains("Team Files"))
+        let german = try #require(GermanText.caption(exact, source: source, repeated: false, language: .de))
+        #expect(german.contains("Ausgewählt ist „/Users/Shared/Team  Files“"))
         s.bundle = "test.notes"
         #expect(Gate.risk(key, s, typed: nil)?.hasPrefix("Send") == true)
         s.bundle = "com.apple.finder"
         s.returnPanels = [ReturnPanel(id: 10, controls: [1, 2], defaultButton: 9)]
         #expect(Gate.risk(key, s, typed: nil)?.hasPrefix("Send") == true)
+    }
+
+    @Test func changingOnlyTheSpacingOfACompletionDropsTheYes() async {
+        let s = form()
+        s.app = "Finder"; s.bundle = "com.apple.finder"
+        s.rows = [Row(id: 1, kind: .field, label: "Go to Folder", value: "/Users/Sh"),
+                  Row(id: 2, kind: .row, label: "/Users/Shared/Team Files", selected: true)]
+        s.rows[1].completion = "/Users/Shared/Team  Files"
+        s.returnPanels = [ReturnPanel(id: 10, controls: [1, 2], defaultButton: nil)]
+        let (p, _) = pilot(Desk(s), [#"{"do":"key","keys":"return"}"#])
+        var questions: [String] = []
+        p.approve = { prompt in
+            questions.append(prompt)
+            s.rows[1].completion = "/Users/Shared/Team Files"
+            return true
+        }
+        _ = await p.run("accept the selected folder in this panel for me")
+        #expect(questions.count == 1 && questions.first?.contains("Team  Files") == true)
+        #expect(s.did.isEmpty)
     }
 
     @Test(arguments: ["Replace the existing document?", "Allow access to Documents?", "Delete all other copies?", "Your edits will be lost"])

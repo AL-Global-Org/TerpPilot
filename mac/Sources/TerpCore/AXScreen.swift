@@ -152,7 +152,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
     private static let wanted = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXEnabledAttribute, kAXSelectedAttribute,
                                  kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXPlaceholderValueAttribute, "AXURL", kAXHelpAttribute, kAXVisibleRowsAttribute]
     private struct Node {
-        let role, sub, title, about, hint, help: String, value: CFTypeRef?, enabled: Bool, selected: Bool?, frame: CGRect?, kids: [AXUIElement], url: String
+        let role, sub, title, about, hint, help, original: String, value: CFTypeRef?, enabled: Bool, selected: Bool?, frame: CGRect?, kids: [AXUIElement], url: String
     }
     private func node(_ e: AXUIElement) -> Node? {
         guard let v = AX.many(e, Self.wanted), v.count == Self.wanted.count else { return nil }
@@ -165,7 +165,8 @@ public final class AXScreen: Screen, @unchecked Sendable {
         func s(_ i: Int) -> String { (ok(i) as? String ?? "").flat }
         let p = AX.point(ok(7)), z = AX.size(ok(8)), rows = ok(13) as? [AXUIElement] ?? []
         let secret = s(1) == "AXSecureTextField" || s(0) == "AXSecureTextField"
-        return Node(role: s(0), sub: s(1), title: s(2), about: s(3), hint: s(10), help: s(12), value: secret ? nil : ok(4), enabled: (ok(5) as? Bool) ?? true, selected: ok(6) as? Bool,
+        return Node(role: s(0), sub: s(1), title: s(2), about: s(3), hint: s(10), help: s(12),
+                    original: secret ? "" : (ok(s(2).isEmpty ? 3 : 2) as? String ?? ""), value: secret ? nil : ok(4), enabled: (ok(5) as? Bool) ?? true, selected: ok(6) as? Bool,
                     frame: p.flatMap { o in z.map { CGRect(origin: o, size: $0) } }, kids: rows.isEmpty ? ok(9) as? [AXUIElement] ?? [] : rows,
                     url: (ok(11) as? URL)?.absoluteString ?? ok(11) as? String ?? "")
     }
@@ -210,7 +211,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
         func more() -> Bool { if barred { return false }; if visits < calls, out.count < most, Date() < end { return true }; short = true; return false }
 
         /// Everything written below an element, for rows and links without a name of their own.
-        var rowName: [Row.NamePart]?
+        var rowName: [Row.NamePart]?, completion: [String]?
         func words(_ e: AXUIElement, _ depth: Int = 0) -> [String] {
             guard depth < 7, more(), let n = node(e) else { return [] }
             visits += 1
@@ -218,6 +219,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
             if n.role == "AXStaticText" || n.role == "AXHeading" || n.role == "AXTextField" {
                 let value = (n.value as? String)?.flat ?? ""
                 let word = value.isEmpty ? n.title : value
+                if !word.isEmpty { completion?.append(value.isEmpty ? n.original : (n.value as? String ?? word)) }
                 if n.role == "AXTextField" {
                     rowName?.append(.init(field: nil, text: n.title.hashValue))
                     rowName?.append(.init(field: number(e), text: value.hashValue))
@@ -295,6 +297,8 @@ public final class AXScreen: Screen, @unchecked Sendable {
             }
             let fromCells = kind == .row && label.isEmpty
             rowName = fromCells ? [] : nil
+            let chosenFolder = kind == .row && chosen == true && !web && bundle.lowercased() == "com.apple.finder" && (asking || topDialog)
+            completion = chosenFolder && fromCells ? [] : nil
             if label.isEmpty && (kind == .link || kind == .button || kind == .row || kind == .menu) { label = words(e).joined(separator: ", ").cut(300) }
             if label.isEmpty { label = n.help }
             if kind == .tab, !web, closed.names(label) { label = "private tab" }
@@ -304,6 +308,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
                 found[id] = e
                 out.append(Row(id: id, kind: kind, label: label, value: value, hint: n.hint, selected: chosen, enabled: n.enabled, frame: n.frame!.intersection(clip), url: n.url, web: web))
                 if let rowName { out[out.count - 1].nameParts = rowName }
+                if chosenFolder { out[out.count - 1].completion = completion?.joined(separator: ", ") ?? n.original }
             }
             // What stands in a row can be worked too, but its plain words were already read.
             if kind == .row { for k in n.kids { inside(k, web: web, depth: depth + 1, clip: clip) } }

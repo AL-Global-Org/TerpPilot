@@ -26,6 +26,8 @@ public struct Row: Sendable, Equatable {
         let text: Int
     }
     var nameParts: [NamePart] = []
+    /// Finder can distinguish two folder names that differ only by whitespace.
+    var completion: String?
 
     public init(id: Int, kind: Kind, label: String, value: String = "", hint: String = "", selected: Bool? = nil, enabled: Bool = true, frame: CGRect = .zero, url: String = "", web: Bool = false) {
         self.id = id; self.kind = kind; self.label = label; self.value = value; self.hint = hint
