@@ -92,6 +92,22 @@ private func buttonRisk(_ name: String, _ kind: Kind = .button, url: String = ""
         #expect(Tongue.de.verdict("Schick es ab", to: "Löschen (cmd+d) in Senden: “Hallo”") == nil)
     }
 
+    @Test func aNounInAnAppWarningCannotAuthorizeAnAction() throws {
+        let q = try #require(buttonRisk("OK", dialog: ["Post will be permanently deleted."]))
+        #expect(Tongue.en.verdict("Yes, send it", to: q) == nil)
+        #expect(Tongue.en.verdict("Yes", to: q) == true)
+        for warning in ["Post will be permanently deleted.", "Order will be removed.", "Send history will be deleted?",
+                        "Delete these files and send them?", "Send these messages and delete the originals?"] {
+            let prompt = "OK, in the dialog “\(warning)”"
+            for answer in ["Yes, send it", "Yes, delete it", "Yes, buy it"] {
+                #expect(Tongue.en.verdict(answer, to: prompt) != true, "\(answer) / \(warning)")
+            }
+        }
+        #expect(Tongue.en.verdict("Yes, send it", to: "OK, in the dialog “Send this message?”") == true)
+        #expect(Tongue.de.verdict("Ja, lösch es", to: "Weiter, in the dialog “Diese Dateien endgültig löschen?”") == true)
+        #expect(Tongue.de.verdict("Schick es ab", to: "Weiter, in the dialog “Diese Dateien endgültig löschen?”") == nil)
+    }
+
     @Test func discardStillNeedsConsentAndCannotBeChangedToSave() {
         for (discard, save) in [("Nicht sichern", "Sichern"), ("Nicht speichern", "Speichern")] {
             let goal = "Klick auf " + discard

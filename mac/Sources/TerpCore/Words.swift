@@ -47,14 +47,18 @@ public enum Words {
 
     private static let doubts = Rule(#"^(?:(?:wait|uh|um|oh|hey) )*(?:are |is |will |did |do )?(?:you|it|that) (?:really )?(?:sure|right|correct)\b"#)
     private static let deeds: [Set<String>] = [["send", "post", "share", "publish", "submit", "reply"], ["delete", "remove", "erase", "trash", "discard", "clear", "empty"], ["buy", "pay", "order", "purchase"]]
-    // Only the leading action in a confirmation constructed by Gate.dialog.
-    // Phrases anywhere else in a document, draft or page are not a deed.
-    private static let confirmation = Rule(#"(?:ok|okay|yes|continue|proceed|confirm|ja|weiter|fortfahren), in the dialog “(send|submit|post|publish|share|reply|delete|remove|erase|discard|clear|empty|buy|pay|order|purchase|senden|löschen)\b[^“”\n]*”"#, .caseInsensitive)
+    // A noun can look like a verb: "Post will be permanently deleted".
+    // An explicit reply to a generic OK must match a whole, unambiguous
+    // confirmation, never an arbitrary word from an app's dialog.
+    private static let confirmation = Rule(#"(?:ok|okay|yes|continue|proceed|confirm|ja|weiter|fortfahren), in the dialog “(?:"# +
+        #"(?:permanently )?(delete|remove|erase|discard)(?: (?:(?:this|the|these|all|all the|selected|\d+) )?(?:files?|documents?|items?|photos?|messages?|drafts?|posts?|changes?))?(?: permanently)?|"# +
+        #"(send)(?: (?:(?:the|this|these|selected) )?(?:messages?|emails?|repl(?:y|ies)|invitations?))?(?: now)?|"# +
+        #"(?:(?:diese |die )?(?:datei|dateien|nachricht|nachrichten) )?(?:endgültig )?(löschen)|(senden))\?”"#, .caseInsensitive)
     /// "Send it" is no yes to a question about deleting.
     static func fits(_ said: [String], _ question: String, german: Bool = false) -> Bool {
         // A draft can contain the words “in the dialog” too. Never widen
         // the action to include that draft or a quoted window description.
-        let heading = confirmation.full(question)?[1] ?? String(question.prefix { $0 != ":" && $0 != "“" && !$0.isNewline })
+        let heading = confirmation.full(question)?.first ?? String(question.prefix { $0 != ":" && $0 != "“" && !$0.isNewline })
         let action = german ? GermanControls.action(heading) : nil
         let about = Set(clean(action ?? heading))
         return deeds.allSatisfy { $0.isDisjoint(with: said) || !$0.isDisjoint(with: about) }
