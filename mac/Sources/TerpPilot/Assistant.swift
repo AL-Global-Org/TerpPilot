@@ -71,6 +71,12 @@ import TerpCore
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var pressed = Date()
     @ObservationIgnored private var pushing = false
+    @ObservationIgnored private var answeringByKey = false
+    var answerHint: String {
+        guard open, !muted else { return "Use the buttons to answer" }
+        if endAfter { return "Hold \(shortcut) to answer yes or no" }
+        return "Say yes or no"
+    }
     @ObservationIgnored private var escaped = Date.distantPast
     @ObservationIgnored private var isDown = false               // the key, at this moment
     @ObservationIgnored private var opening = false
@@ -203,6 +209,12 @@ import TerpCore
 
     private func keyDown() {
         pressed = Date(); pushing = !open && !opening; isDown = true
+        if open, endAfter, phase == .holding {
+            guard !settling, !speaking, Date() >= deaf, ears.holdForAnswer() else { return }
+            answeringByKey = true
+            sub = "Listening for your answer…"
+            return
+        }
         if open || opening { end() } else { call() }
     }
     /// By the user. What was dictated up to here still counts.
@@ -227,7 +239,13 @@ import TerpCore
     }
     private func keyUp() {
         isDown = false
-        guard pushing, Date().timeIntervalSince(pressed) > 0.4 else { return }      // held down: push to talk
+        if answeringByKey {
+            answeringByKey = false
+            guard open, phase == .holding else { return }
+            sub = answerHint
+        } else {
+            guard pushing, Date().timeIntervalSince(pressed) > 0.4 else { return }      // held down: push to talk
+        }
         ears.finishCapture()
         endAfter = true; settling = true
         let mine = round
@@ -289,6 +307,7 @@ import TerpCore
     func hangUp(keep: Bool = false) {
         if open || opening { ears.close() }
         if !keep, job != nil { sheet += 1 }                 // what should be written after this job is not any more: nobody knows where the cursor is then
+        answeringByKey = false
         round += 1; open = false; opening = false; dictating = false; muted = false; ears.muted = false; endAfter = false; settling = false; heard = ""; aiming = nil
         if !busy { phase = .asleep; put("") }
         pilot.stopRolling(); if !keep { pilot.dropChoice() }
@@ -315,8 +334,10 @@ import TerpCore
             guard let target = phrase.window else {
                 return tell("I couldn't check the dictation window. Please repeat that.", bad: true, aloud: false)
             }
+            let words = Words.mend(phrase.latest)
+            guard !Words.clean(words).isEmpty else { return }
             aiming = target
-            write(Words.mend(phrase.latest))
+            write(words)
             return
         }
         hear(phrase.text, age: age)
@@ -402,7 +423,7 @@ import TerpCore
         guard prefs.ready else { return show("home") }
         lastWord = Date()
         if phase == .holding {
-            guard let yes = Words.verdict(t, to: question) else { return put(line, "Please say yes or no") }
+            guard let yes = Words.verdict(t, to: question) else { return put(line, answerHint) }
             if !yes, !Words.onlyAnswer(t), !Words.isStop(t) { instead = true; waiting = [Next(goal: t)] }        // "no, send it to Ada instead"
             return reply(yes)
         }
@@ -561,7 +582,7 @@ import TerpCore
         if halting { return false }
         askedAt = Date()
         AccessibilityNotification.Announcement("TerpPilot asks: \(what.count > 300 ? what.cut(300) + " There is more on the screen." : what)").post()
-        phase = .holding; question = what; line = "Should I do this?"; sub = open && !muted ? "Say yes or no" : ""; yours = false
+        phase = .holding; question = what; line = "Should I do this?"; sub = answerHint; yours = false
         heard = ""; ears.cut(question: true)            // a yes from before the question does not count
         NSSound(named: "Pop")?.play()
         if open && !quiet && prefs.speaks && !NSWorkspace.shared.isVoiceOverEnabled { speak(what.count > 240 ? what.flat.cut(200) + " There is more on the screen. Should I?" : what.flat + ". Should I?") }
@@ -572,7 +593,7 @@ import TerpCore
     func click(_ yes: Bool, asked: Date? = nil) { if let asked, asked != askedAt { return }; if !yes || Date().timeIntervalSince(askedAt) > 0.6 { reply(yes) } }
     func reply(_ yes: Bool) {
         guard let a = answer else { return }
-        ears.answered(); heard = ""; tried = ""
+        answeringByKey = false; ears.answered(); heard = ""; tried = ""
         answer = nil; question = ""; phase = .working; line = yes ? "On it" : "Leaving it"; sub = ""
         voice.hush(); a.resume(returning: yes)
     }

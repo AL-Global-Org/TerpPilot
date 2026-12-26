@@ -79,7 +79,7 @@ struct Home: View {
     private var head: String { terp.line.isEmpty ? (terp.muted ? "Muted" : terp.open ? "Listening" : "What should I do?") : terp.line }
     private var under: String {
         if !terp.sub.isEmpty { return terp.sub }
-        if terp.phase == .holding { return terp.open ? "Say yes or no" : "Nothing happens until you answer" }
+        if terp.phase == .holding { return terp.answerHint }
         if terp.phase == .working { return "Working" }
         if !terp.took.isEmpty { return terp.took }
         if terp.yours { return "Go on, or pause and I start" }

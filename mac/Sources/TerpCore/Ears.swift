@@ -101,14 +101,14 @@ public final class Ears: @unchecked Sendable {
     private var dictationWindow: (@Sendable () -> Int?)?
     private var atStart: Task<Int?, Never>?
     private struct Utterance: Sendable { let samples: [Float], window: Task<Int?, Never>? }
-    private var answering = false
+    private var answering = false, answerKey = false
     private var serverQueue: [Utterance] = []
     private var serverTask: Task<Void, Never>?
     private let serverBuffer = ServerSpeechBuffer()
     public var muted: Bool {
         get { lock.withLock { _muted } }
         set {
-            lock.withLock { _muted = newValue; if newValue && batching { invalidateBatch() } }
+            lock.withLock { _muted = newValue; if newValue { answerKey = false; if batching { invalidateBatch() } } }
             if newValue { levels.rest() }
         }
     }
@@ -211,7 +211,7 @@ public final class Ears: @unchecked Sendable {
             let now = max(clock, told); from = max(from, min(place ?? now, now)); invalidateBatch()
             kept = place == nil ? [] : kept.compactMap { p in left(p.raw, p.start, p.end, true).map { Piece(raw: p.raw, text: $0, start: p.start, end: p.end) } }
             if let i = seen.lastIndex(where: { $0.end <= from }), i > 0 { seen.removeFirst(i) }
-            if question { hard = from; answering = true }
+            if question { hard = from; answering = true; answerKey = false }
             return (analyzer, min(from, clock), telling.cut(kept.map(\.text).joined().flat), cuts)
         }
         if tell, !more.isEmpty { heard(more, age) }
@@ -223,14 +223,24 @@ public final class Ears: @unchecked Sendable {
     /// cuts (for example after speaking the prompt) must keep the answer local.
     public func answered() {
         lock.withLock {
-            answering = false
+            answering = false; answerKey = false
             if batching { invalidateBatch() }
         }
     }
 
     /// Stop accepting samples synchronously, including when the input is still
     /// opening. The next explicit open is the only operation that resumes capture.
-    public func finishCapture() { lock.withLock { accepting = false } }
+    public func finishCapture() { lock.withLock { accepting = false; answerKey = false } }
+
+    /// A second, deliberate key press can answer the current question only.
+    /// This never reopens the ordinary command or server upload path.
+    public func holdForAnswer() -> Bool {
+        lock.withLock {
+            guard answering, !accepting, !answerKey, !_muted else { return false }
+            answerKey = true
+            return true
+        }
+    }
 
     /// Window lookup begins at the start of speech, never when the server replies.
     public func trackDictation(_ window: (@Sendable () -> Int?)?) {
@@ -262,7 +272,7 @@ public final class Ears: @unchecked Sendable {
     }
 
     private func take(_ b: AVAudioPCMBuffer) {
-        let (quiet, batch, age, appleReady) = lock.withLock { (_muted || !accepting, batching, cuts, format.flatMap { f in feed.map { (f, $0) } }) }
+        let (quiet, batch, age, appleReady) = lock.withLock { (_muted || !(accepting || answerKey), batching, cuts, format.flatMap { f in feed.map { (f, $0) } }) }
         guard !quiet else { return }
         if let c = b.floatChannelData { levels.take(UnsafeBufferPointer(start: c[0], count: Int(b.frameLength)), rate: b.format.sampleRate) }
         if batch {
@@ -313,7 +323,7 @@ public final class Ears: @unchecked Sendable {
 
     func capture(_ samples: [Float], age: Int) {
         lock.withLock {
-            guard accepting, batching, !_muted, age == cuts else { return }
+            guard accepting || answerKey, batching, !_muted, age == cuts else { return }
             let began = !serverBuffer.hasSpeech
             let utterance = serverBuffer.append(samples)
             if began, serverBuffer.hasSpeech || utterance != nil {
@@ -373,7 +383,7 @@ public final class Ears: @unchecked Sendable {
                     text = try await local(samples)
                 }
                 let clean = text.flat
-                guard !clean.isEmpty else { continue }
+                guard !Words.clean(clean).isEmpty else { continue }
                 await publish(clean, window: utterance.window, age: age)
             } catch {
                 // A partial command must not run when its remaining words were lost.
@@ -477,11 +487,11 @@ public final class Ears: @unchecked Sendable {
         }
     }
     public func open() -> Task<Result<Void, Error>, Never> {
-        lock.withLock { accepting = true }
+        lock.withLock { accepting = true; answerKey = false }
         return inTurn { do { try await self.start(); return .success(()) } catch { await self.end(); return .failure(error) } }
     }
     @discardableResult public func close() -> Task<Void, Never> {
-        lock.withLock { accepting = false; batching = false; invalidateBatch() }
+        lock.withLock { accepting = false; answerKey = false; batching = false; invalidateBatch() }
         return inTurn { await self.end() }
     }
     public func stop() async { await close().value }
