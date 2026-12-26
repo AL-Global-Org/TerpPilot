@@ -221,7 +221,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
                     // The page may have come up while this was being read. Nothing below it is looked at.
                     if isBrowser || !closed.isEmpty, closed.cover(app: app, bundle: bundle, title: heading, url: address, browser: isBrowser) != nil { barred = true; return }
                 }
-                if let f = n.frame?.intersection(clip), !f.isNull, f.width * f.height > (leaf.map { $0.area.width * $0.area.height } ?? 0) { leaf = Page(area: f, off: leaf?.off ?? []) }
+                if let f = n.frame?.intersection(clip), !f.isNull, f.width * f.height > (leaf.map { $0.area.width * $0.area.height } ?? 0) { leaf = Page(element: e, area: f, off: leaf?.off ?? []) }
             }
             if let f = n.frame, f.width > 1, f.height > 1 {
                 clip = Lay.clip(n.role, web: web, f, clip)
@@ -555,6 +555,10 @@ public final class AXScreen: Screen, @unchecked Sendable {
         return nil
     }
     public var selection: String? { holder()?.1 }
+    public var textRange: NSRange? {
+        guard !vault, !isClosed, let f = AX.element(root, kAXFocusedUIElementAttribute), !Self.secret(f) else { return nil }
+        return range(f)
+    }
 
     private func range(_ e: AXUIElement) -> NSRange? {
         var r = CFRange()
@@ -626,8 +630,11 @@ public final class AXScreen: Screen, @unchecked Sendable {
     // MARK: scrolling
 
     /// A page in a browser, or in an app made of one. `off`: what is in it, but not in sight.
-    private struct Page { var area: CGRect, off: [(e: AXUIElement, at: CGRect)] }
+    private struct Page { let element: AXUIElement; var area: CGRect, off: [(e: AXUIElement, at: CGRect)] }
     private var page: Page?
+    public var scrollAnchor: Int? {
+        lock.withLock { (scroller ?? page?.element).map { number($0) } }
+    }
 
     /// Never says it scrolled when nothing moved: browsers silently drop a turn of the wheel that is sent to them.
     public func scroll(_ to: String) throws {

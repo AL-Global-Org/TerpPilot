@@ -124,6 +124,79 @@ import Testing
         #expect(s.did.last == "scroll down" && s.rows[2].value != "Ada")
     }
 
+    @Test func anIntentionalScrollRevealsTheNextField() async {
+        let scroll = #"{"do":"scroll","way":"down"}"# + "\n" + #"{"do":"set","id":3,"value":"stale"}"#
+        let end = #"{"do":"done","say":"Filled the rows.","expect":[{"id":3,"value":"Ada"}]}"#
+        let s = form(2), (p, b) = pilot(Desk(s), stalled + [scroll, edits[2], end])
+        _ = await p.run("Fill each of the three rows with Ada.", direct: true)
+        s.onScroll = { page in
+            page.rows.removeFirst()
+            page.rows.append(Row(id: 3, kind: .field, label: "Row 3"))
+        }
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .done && s.rows.last?.value == "Ada")
+        #expect(b.asked.dropFirst(10).first?.contains("Row 3") == true)
+        #expect(!s.did.contains(where: { $0.contains("stale") }))
+    }
+
+    @Test func aReturningRowMustStillMatch() throws {
+        let s = form(2), step = Step(["do": "set", "id": 1, "value": "Ada"])
+        s.scrollAnchor = 17
+        let edit = try #require(PlanProgress.Edit(step, on: s))
+        var checked = PlanProgress()
+        s.rows[0].value = "Ada"
+        checked.observe([edit], on: s, turn: 1, resumable: true)
+        let pause = try #require(checked.pause(goal, [step], on: s, prior: nil))
+        var live = PlanProgress.LiveForm(pause)
+        let old = s.rows
+        s.rows = [Row(id: 3, kind: .field, label: "Row 3")]
+        let revealed = live.scrolled(s)
+        #expect(revealed)
+        s.rows = old
+        s.rows[0].value = "Surprise"
+        let changed = live.scrolled(s)
+        #expect(!changed)
+        s.rows = old
+        s.scrollAnchor = 18
+        let otherArea = live.scrolled(s)
+        #expect(!otherArea)
+    }
+
+    @Test func appendUsesTheUTF16EndOfTheSameField() throws {
+        let s = form(2), value = "Ada 😀", step = Step(["do": "set", "id": 1, "value": value])
+        let edit = try #require(PlanProgress.Edit(step, on: s))
+        var checked = PlanProgress()
+        s.rows[0].value = value; s.at = 1; s.textRange = NSRange(location: value.utf16.count, length: 0)
+        checked.observe([edit], on: s, turn: 1, resumable: true)
+        let pause = try #require(checked.pause(goal, [step], on: s, prior: nil))
+        let live = PlanProgress.LiveForm(pause)
+        #expect(live.canAppend(s))
+        s.textRange = NSRange(location: value.count, length: 0)
+        #expect(!live.canAppend(s))
+    }
+
+    @Test(arguments: ["moved", "unknown", "in the middle", "selection"])
+    func noTestWritesToDiscoverTheCursor(_ change: String) async {
+        let s = form(), (p, _) = pilot(Desk(s), stalled + [#"{"do":"type","text":"!"}"#])
+        if change != "unknown" { s.textRange = NSRange(location: change == "moved" ? 3 : 1, length: change == "selection" ? 1 : 0) }
+        _ = await p.run(goal, direct: true)
+        if change == "moved" { s.textRange = NSRange(location: 1, length: 0) }
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && s.did.count == 2)
+    }
+
+    @Test(arguments: [Kind.popup, .radio, .slider, .tab, .row])
+    func aChangedChoiceInvalidatesTheOffer(_ kind: Kind) async {
+        let s = form(), (p, b) = pilot(Desk(s), stalled + [edits[2]])
+        s.rows.append(Row(id: 17, kind: kind, label: "Shipping", value: "Normal", selected: false))
+        _ = await p.run(goal, direct: true)
+        let before = b.asked.count
+        if kind == .popup || kind == .slider { s.rows[16].value = "Express" }
+        else { s.rows[16].selected = true }
+        let next = await p.run("keep going", direct: true)
+        #expect(next?.status == .ask && b.asked.count == before && s.did.count == 2)
+    }
+
     @Test func continuationDoesNotGrantAnApproval() async {
         let s = form()
         s.rows.append(Row(id: 17, kind: .button, label: "Send"))

@@ -111,6 +111,10 @@ public protocol Screen: AnyObject {
     var frame: CGRect { get }
     /// What the user has selected, or nothing.
     var selection: String? { get }
+    /// UTF-16 offsets, including a caret with no selection, when available.
+    var textRange: NSRange? { get }
+    /// A stable area can remain visible while all its rows scroll away.
+    var scrollAnchor: Int? { get }
     /// Puts this in its place. Gives the way back.
     func replace(_ text: String) throws -> () throws -> Void
     /// The shortcut of a menu command, as it is written in the menu.
@@ -136,6 +140,8 @@ public extension Screen {
     func whole(_ row: Row) -> String { row.value }
     func focus(_ row: Row) throws { throw Trouble("\(row.name.json) does not take the cursor") }
     var selection: String? { nil }
+    var textRange: NSRange? { nil }
+    var scrollAnchor: Int? { nil }
     func replace(_ text: String) throws -> () throws -> Void { throw Trouble("nothing is selected") }
     func shortcut(_ path: [String]) -> String? { nil }
     func spot(_ path: [String]) -> (at: CGRect, name: String, last: Bool)? { nil }

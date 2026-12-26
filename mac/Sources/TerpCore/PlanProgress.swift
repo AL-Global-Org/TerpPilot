@@ -72,34 +72,43 @@ struct PlanProgress {
         }
     }
 
-    /// Track the editable controls separately. A checked edit can change its own
-    /// value and move focus, but cannot vouch for an unrelated field or page.
+    /// Track controls separately. A checked edit can change its own value
+    /// and move focus, but cannot vouch for another field or page.
     fileprivate struct Form: Equatable {
-        let key: Int, bundle: String, page: Int, title: Int
-        let focus: Int?, selection: Int?, layout: Int
-        let values: [Int: Int]
+        struct Field: Equatable {
+            let identity: Int, value: Int
+        }
+
+        let key: Int, bundle: String, page: Int, title: Int, area: Int?
+        let focus: Int?, selection: Int?, range: NSRange?
+        let fields: [Int: Field]
 
         init?(_ s: Screen) {
             guard !s.isClosed, !s.partial, s.dialog == nil else { return nil }
             key = s.key; bundle = s.bundle; page = s.url.hashValue; title = s.title.hashValue
-            focus = s.focused()?.id; selection = s.selection?.hashValue
-            var shape = Hasher(), fields: [Int: Int] = [:]
-            for r in s.rows where r.kind.holdsText || r.kind == .checkbox {
-                guard fields[r.id] == nil else { return nil }
-                shape.combine(r.id); shape.combine(r.kind.rawValue); shape.combine(r.label)
-                shape.combine(r.hint); shape.combine(r.enabled)
-                var value = Hasher()
+            area = s.scrollAnchor
+            focus = s.focused()?.id; selection = s.selection?.hashValue; range = s.textRange
+            var visible: [Int: Field] = [:]
+            for r in s.rows where r.kind.holdsText || [.checkbox, .radio, .popup, .slider, .tab, .row].contains(r.kind) {
+                guard visible[r.id] == nil else { return nil }
+                var shape = Hasher(), value = Hasher()
+                shape.combine(r.kind.rawValue); shape.combine(r.label); shape.combine(r.hint)
+                shape.combine(r.web); shape.combine(r.enabled)
                 value.combine(r.selected)
-                value.combine(r.value.utf8.count >= 12_000 ? s.whole(r) : r.value)
-                fields[r.id] = value.finalize()
+                value.combine(r.kind.holdsText && r.value.utf8.count >= 12_000 ? s.whole(r) : r.value)
+                visible[r.id] = Field(identity: shape.finalize(), value: value.finalize())
             }
-            layout = shape.finalize(); values = fields
+            fields = visible
+        }
+
+        func sameWindow(_ next: Form) -> Bool {
+            key == next.key && bundle == next.bundle && page == next.page && title == next.title && area == next.area
         }
 
         func agrees(with next: Form, except id: Int) -> Bool {
-            key == next.key && bundle == next.bundle && page == next.page && title == next.title &&
-            layout == next.layout && values.keys.contains(id) &&
-            values.allSatisfy { $0.key == id || next.values[$0.key] == $0.value }
+            sameWindow(next) && fields.count == next.fields.count && fields[id] != nil &&
+            fields[id]?.identity == next.fields[id]?.identity &&
+            fields.allSatisfy { $0.key == id || next.fields[$0.key] == $0.value }
         }
     }
 
@@ -108,12 +117,24 @@ struct PlanProgress {
     struct LiveForm {
         private var form: Form
         private var seen: Set<Mark>
+        private var known: [Int: Form.Field]
 
-        init(_ pause: Pause) { form = pause.form; seen = Set(pause.marks) }
+        init(_ pause: Pause) {
+            form = pause.form; known = pause.form.fields
+            seen = Set(pause.marks)
+        }
 
         func unchanged(_ screen: Screen?) -> Bool {
             guard let screen else { return false }
             return Form(screen) == form
+        }
+
+        /// A type step is checked as an append. Never discover a moved or
+        /// unknown insertion point by writing into the middle of a draft.
+        func canAppend(_ screen: Screen?) -> Bool {
+            guard let s = screen, let r = s.focused(), r.id == form.focus, r.kind.holdsText,
+                  form.fields[r.id] != nil, let at = s.textRange, at == form.range else { return false }
+            return at.length == 0 && at.location == s.whole(r).utf16.count
         }
 
         func repeats(_ edit: Edit) -> Bool { seen.contains(edit.mark) }
@@ -122,7 +143,20 @@ struct PlanProgress {
             guard edit.matches(s), let next = Form(s),
                   form.agrees(with: next, except: edit.mark.control) else { return false }
             form = next
+            known[edit.mark.control] = next.fields[edit.mark.control]
             seen.insert(edit.mark)
+            return true
+        }
+
+        /// Only our own scroll can reveal a new group of controls. Match the
+        /// same scroll area or an overlapping control. Check returning rows too.
+        mutating func scrolled(_ s: Screen) -> Bool {
+            guard let next = Form(s), form.sameWindow(next), form.focus == next.focus,
+                  form.selection == next.selection, form.range == next.range,
+                  form.area != nil || next.fields.keys.contains(where: { form.fields[$0] != nil }),
+                  next.fields.allSatisfy({ known[$0.key] == nil || known[$0.key] == $0.value }) else { return false }
+            form = next
+            known.merge(next.fields, uniquingKeysWith: { current, _ in current })
             return true
         }
     }

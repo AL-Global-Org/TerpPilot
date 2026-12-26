@@ -1550,11 +1550,24 @@ public final class Pilot: @unchecked Sendable {
                     if waits, Self.actions.subtracting(["scroll", "mark"]).union(Self.reaching).union(["run", "play", "shortcut", "each"]).contains(step.act) || step.act == "pc" { throw Trouble("the user only wants to be told, so nothing may be pressed or written. Use watch, a timer, or ask") }
                     if Self.actions.contains(step.act) {
                         let edit = guest || waits ? nil : PlanProgress.Edit(step, on: screen)
+                        if step.act == "type", live?.canAppend(screen) == false {
+                            brain.stop()
+                            return finish(.ask, "I can't verify the cursor is at the end. Where should the text go?")
+                        }
                         if let edit, live?.repeats(edit) == true {
                             brain.stop()
                             return finish(.ask, "I already checked that edit. What still needs doing?")
                         }
                         try await act(step, stillValid: { matchesForm() })
+                        if step.act == "scroll", live != nil {
+                            await settle()
+                            try check()
+                            guard let s = screen, (try? s.read()) != nil, live?.scrolled(s) == true,
+                                  matchesForm() else { return changedForm() }
+                            // Don't follow another step based on the previous viewport.
+                            ending = Step(["do": "look"])
+                            continue
+                        }
                         if let edit {
                             if live != nil {
                                 guard let s = screen, (try? s.read()) != nil,
