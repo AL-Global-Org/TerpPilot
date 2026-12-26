@@ -126,11 +126,20 @@ public enum Words {
     )
     private static let tiny: Set<String> = ["hi", "no", "ok", "up", "go", "on", "in", "so", "do", "yo", "ya", "me", "we", "it", "ai", "tv", "pc", "hm", "x"]
     private static let hums = Rule(#"(?:(?:u+h*m+|u+h+|h+m+|e+r+m*|a+h+)(?: |$))+"#)
+    // Use the same boundaries as the complete shortcuts. "Write play a" is dictation.
+    private enum Missing { case down, song, artist }
+    private static func missing(_ t: String) -> Missing? {
+        if t.hasSuffix("shut it"), Pilot.quitsOpenedApp(t + " down") { return .down }
+        if t.hasSuffix(" a"), Reflexes.wantsSong(t + " song") { return .song }
+        if t.hasSuffix(" by"), Reflexes.wantsSong(String(t.dropLast(3))) { return .artist }
+        return nil
+    }
+
     /// Only the start of a request: "Open", "Click on", "Can you", "I want you to". Gives what to ask back. A scrap of a word, such as "Sc", is one too.
     public static func stump(_ text: String) -> String? {
         let w = clean(text), t = w.joined(separator: " ")
         if let m = begun.full(t), let v = m[1] { return v.capital + " what?" }
-        if leadIn.full(text) != nil { return "Go on?" }
+        if leadIn.full(text) != nil || missing(t) != nil { return "Go on?" }
         if half.has(text), w.count < 3, w.allSatisfy({ ["and", "or", "but", "so", "because", "then", "to", "the", "a", "an", "some", "of", "with", "for", "like", "um", "uh"].contains($0) }) { return "Say that again?" }
         if hums.full(t) != nil { return "Say that again?" }
         if w.count == 1, t.count < 3, !tiny.contains(t), Int(t) == nil, t.allSatisfy({ $0.isASCII }) { return "I only caught “\(text.flat)”. Say it again?" }
@@ -141,15 +150,28 @@ public enum Words {
     /// "Open", a pause, "the browser": one request. "I want you to", a pause, "open Excel": one request too. What begins anew stands by itself.
     public static func whole(_ begun: String, _ rest: String) -> String {
         let trim = begun.trimmingCharacters(in: CharacterSet(charactersIn: " .,…!?"))
+        let first = joined(begun), cleanRest = joined(rest)
+        if let part = missing(first) {
+            // Keep the whole tail, including any condition or different destination.
+            let word = cleanRest.split(separator: " ").first
+            switch part {
+            case .down: guard word == "down" else { return rest }
+            case .song: guard word == "song" || word == "track" else { return rest }
+            case .artist:
+                guard !cleanRest.isEmpty, anew.start(cleanRest) == nil, restartsLeadIn.start(cleanRest) == nil,
+                      verdict(rest) == nil, !isGoodbye(rest), !Pilot.quitsOpenedApp(rest),
+                      !Reflexes.wantsSong(rest), !Reflexes.shaped(rest) else { return rest }
+            }
+            return trim + " " + rest.flat
+        }
         if leadIn.full(begun) != nil {
-            let cleanRest = joined(rest)
             // A recognizer can repeat some or all of the last segment when restarted.
-            let first = joined(begun)
             if cleanRest == first || cleanRest.hasPrefix(first + " ") { return rest }
             if first.hasSuffix(" to"), cleanRest.hasPrefix("to ") {
                 return String(trim.dropLast(2)) + rest.flat
             }
             if cleanRest == "to", first.hasSuffix("want you") || first.hasSuffix("need you") { return trim + " to" }
+            if missing(first + " " + cleanRest) != nil { return trim + " " + rest.flat }
             guard stump(rest) == nil, !isStop(rest), verdict(rest) == nil, restartsLeadIn.start(cleanRest) == nil else { return rest }
             if first == "i want you" || first == "i need you", Rule(#"^(?:open|launch|go|scroll|play|set|start)\b"#).has(cleanRest) {
                 return trim + " to " + rest.flat
@@ -158,7 +180,7 @@ public enum Words {
             if Rule(#"^\W*no\b"#, .caseInsensitive).start(begun) != nil && anew.start(cleanRest) != nil { return rest }
             return trim + " " + rest.flat
         }
-        guard Self.begun.full(joined(begun)) != nil, anew.start(joined(rest)) == nil, stump(rest) == nil else { return rest }
+        guard Self.begun.full(first) != nil, anew.start(cleanRest) == nil, stump(rest) == nil else { return rest }
         return trim + " " + rest.flat
     }
 
@@ -172,6 +194,13 @@ public enum Words {
         public func waiting(at now: Date = Date()) -> Bool {
             guard let piece else { return false }
             return (0..<12).contains(now.timeIntervalSince(piece.at))
+        }
+
+        /// Preview a split request without consuming it while the recognizer is still revising the tail.
+        func needsPause(_ text: String) -> Bool {
+            let start = waiting() && piece?.tongue == .en ? piece?.text : nil
+            let all = start.map { Words.whole($0, text) } ?? text
+            return Pilot.quitsOpenedApp(all) || Reflexes.wantsSong(all) || Words.missing(Words.joined(all)) != nil
         }
 
         /// A nil result leaves the mic listening. Speaking a question here
@@ -191,7 +220,8 @@ public enum Words {
             let all = start.map { Words.whole($0, text) } ?? text
             guard Words.stump(all) != nil else { return all }
             piece = (all, now, tongue)
-            if listening, Words.leadIn.full(all) != nil || Words.begun.full(Words.joined(all)) != nil { return nil }
+            let command = Words.joined(all)
+            if listening, Words.leadIn.full(all) != nil || Words.begun.full(command) != nil || Words.missing(command) != nil { return nil }
             return all
         }
     }

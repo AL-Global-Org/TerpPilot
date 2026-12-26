@@ -99,6 +99,10 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
             let request = Words.whole(start, rest)
             #expect(Reflexes.clock(Reflexes.plain(request))?.seconds == 660)
         }
+        let polite = Words.whole("How about", "a timer for ten minutes, please?")
+        #expect(Reflexes.clock(Reflexes.plain(polite))?.seconds == 600)
+        #expect(Reflexes.clock(Reflexes.plain("What about a timer for an hour and ten minutes, for me?"))?.seconds == 4200)
+        #expect(Reflexes.plain("How about a timer for 5 minutes and send it").hasPrefix("how about "))
         #expect(Reflexes.plain("How about delete the file") == "how about delete the file")
         #expect(Reflexes.clock(Reflexes.plain("How about a timer for 10 minutes and send the file")) == nil)
     }
@@ -209,6 +213,20 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
         let again = await p.run("shut it down")
         #expect(again?.status == .ask)
         #expect(d.did.count == 2)
+        #expect(b.asked.isEmpty)
+    }
+
+    @Test func aSplitQuitKeepsTheOriginalAppAndDoesNotCallTheModel() async throws {
+        let s = Fake([]); s.app = "Music"; s.bundle = "com.apple.Music"
+        let d = Desk(s), (p, b) = pilot(d, [])
+        var pending = Words.Beginning()
+        _ = await p.run("Go to Apple Music")
+        let start = pending.take("and shut it", listening: true)
+        #expect(start == nil && d.did == ["open music"])
+        let tail = pending.take("down", listening: true)
+        let goal = try #require(tail)
+        let result = await p.run(goal)
+        #expect(result?.status == .done && d.did == ["open music", "quit music"])
         #expect(b.asked.isEmpty)
     }
 
@@ -347,6 +365,7 @@ func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory
         #expect(Gate.ruledOut(shut, s, goal: "and shut it down") != nil)
         #expect(Gate.ruledOut(shut, s, goal: "shut it down") != nil)
         #expect(Gate.ruledOut(shut, s, goal: "shut down Apple Music") != nil)
+        #expect(Gate.ruledOut(shut, s, goal: "Go to Apple Music and shut it down") != nil)
         #expect(Gate.ruledOut(shut, s, goal: "turn off") != nil)
         #expect(Gate.ruledOut(reboot, s, goal: "restart it") != nil)
         #expect(Gate.ruledOut(logout, s, goal: "log out of Gmail") != nil)
