@@ -106,7 +106,7 @@ struct TerpPilotApp: App {
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         func add(_ t: String, _ a: Selector, _ k: String = "") { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.target = self }
-        add(terp.open ? "Stop Listening" : "Talk (\(terp.shortcut))", #selector(talk)); add("Type…", #selector(type))
+        add(terp.open ? "Stop Listening" : (terp.shortcut.map { "Talk (\($0))" } ?? "Talk"), #selector(talk)); add("Type…", #selector(type))
         if terp.open { add(terp.muted ? "Unmute" : "Mute", #selector(mute)) }
         if terp.awaits { m.addItem(withTitle: "Microphone Open for “\(Wake.phrase)”", action: nil, keyEquivalent: "") }
         if terp.prefs.wake { add("Stop Waiting for “\(Wake.phrase)”", #selector(unwake)) }

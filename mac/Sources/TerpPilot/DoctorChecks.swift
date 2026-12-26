@@ -42,7 +42,7 @@ enum DoctorChecks {
         await brain(p, &f)
 
         f.shortcut = shortcut
-        f.shortcutName = Shortcut.choices[max(0, min(p.shortcut, Shortcut.choices.count - 1))].name
+        f.shortcutName = Shortcut.choices.indices.contains(p.shortcut) ? Shortcut.choices[p.shortcut].name : "Unknown shortcut"
         f.speaks = p.speaks
         f.voice = AVSpeechSynthesisVoice.speechVoices().contains { $0.language.hasPrefix("en") }
         f.free = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
@@ -141,8 +141,9 @@ enum DoctorChecks {
     // MARK: in the app
 
     @MainActor static func look(_ t: Assistant) async -> [Doctor.Check] {
-        let p = t.prefs, free = !t.shortcutTaken
-        let f = await Task.detached { await facts(p, shortcut: free, own: true) }.value
+        let p = t.prefs, active = t.shortcut
+        var f = await Task.detached { await facts(p, shortcut: active != nil, own: true) }.value
+        if let active { f.shortcutName = active }
         return Doctor.checks(f)
     }
     /// So that "is everything working?" can be answered.
