@@ -817,8 +817,18 @@ public final class Pilot: @unchecked Sendable {
 
     // MARK: the gate
 
+    /// A key can target a different field with the same caption, or a panel
+    /// can change its default button without changing any static text.
+    private struct ApprovalState: Equatable {
+        let details: String
+        let focus: Row?
+        let panels: [ReturnPanel]
+        let buttons: [Row]
+        let incomplete: Bool
+    }
+
     /// What a yes covers: this window and page, this control as it reads now, everything written or chosen in it, and what is selected.
-    private func signature(_ step: Step, _ s: Screen) throws -> String {
+    private func signature(_ step: Step, _ s: Screen) throws -> ApprovalState {
         let boxes = s.rows.filter { $0.kind.holdsText }.map { "\($0.label)=\(s.whole($0))" }.joined(separator: "¦")
         let runs = Film.isOpen(s.url) ? Film.slider(s.rows)?.id : nil           // a video that plays moves its own slider
         let chosen = s.rows.filter { $0.selected == true && [.row, .tab, .radio, .checkbox].contains($0.kind) || $0.kind == .popup || $0.kind == .slider && $0.id != runs }.map { "\($0.id) \($0.label)=\($0.value)" }.joined(separator: "¦")
@@ -828,7 +838,13 @@ public final class Pilot: @unchecked Sendable {
         let whom = s.rows.filter { $0.kind == .text && (Pilot.person.has($0.label)) }.map(\.label).joined(separator: "¦")
         let prices = buys ? s.rows.filter { Pilot.money.has($0.label) }.map(\.label).joined(separator: "¦") : ""
         let title = Pilot.counter.replace(s.title, "").flat
-        return "\(s.key)|\(title)|\(s.url)|\(prices)|\(whom)|\(s.dialog?.joined(separator: "¦") ?? "")|\(s.row(step.id).map { "\($0.kind)\($0.label)" } ?? "-")|\(boxes)|\(chosen)|\(["key", "type", "replace", "menu"].contains(step.act) ? (s.focused()?.wording ?? "-") + "|" + (s.selection ?? "") : "")"
+        let isReturn = step.act == "key" && Chord(step.string("keys") ?? "")?.key == "return"
+        let focus = isReturn ? s.focused() : nil
+        let panels = focus.map { row in s.returnPanels.filter { $0.controls.contains(row.id) } } ?? []
+        let members = Set(panels.flatMap(\.controls))
+        let buttons = members.isEmpty ? [] : s.rows.filter { $0.kind == .button && members.contains($0.id) }
+        let details = "\(s.key)|\(title)|\(s.url)|\(prices)|\(whom)|\(s.dialog?.joined(separator: "¦") ?? "")|\(s.row(step.id).map { "\($0.kind)\($0.label)" } ?? "-")|\(boxes)|\(chosen)|\(["key", "type", "replace", "menu"].contains(step.act) ? (s.focused()?.wording ?? "-") + "|" + (s.selection ?? "") : "")"
+        return ApprovalState(details: details, focus: focus, panels: panels, buttons: buttons, incomplete: isReturn && s.partial)
     }
     /// What moves on by itself in a title: "(3) Inbox", "Inbox (12)", "Inbox, 4 unread". Other numbers may mean something: "Invoice (12)", "Booking 10:30", "Delete 2 messages".
     static let counter = Rule(#"^\s*[(\[]\d[\d.,]*\+?[)\]]|(?<=\b(?:inbox|unread|chats|messages|notifications|mentions|posteingang|réception|entrada)) ?[(\[]\d[\d.,]*\+?[)\]]|(?<=^|[,|•·—–-] )\d[\d.,]*\+? (?=(?:unread|new (?:messages?|notifications?|e?mails?|chats?)|notifications?)\b)|(?<=[,|•·—–-] )\d[\d.,]*\+? (?=messages?\b)"#, .caseInsensitive)

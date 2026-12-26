@@ -89,6 +89,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
     @Locked public private(set) var rows: [Row] = []
     @Locked public private(set) var frame = CGRect.zero
     @Locked public private(set) var dialog: [String]? = nil
+    @Locked public private(set) var returnPanels: [ReturnPanel] = []
     @Locked public private(set) var partial = false
     public let key: Int, isBrowser: Bool
     let pid: pid_t, root: AXUIElement, window: AXUIElement
@@ -185,6 +186,7 @@ public final class AXScreen: Screen, @unchecked Sendable {
     private func read(_ seconds: Double, _ most: Int) throws {
         lock.lock(); defer { lock.unlock() }
         covered.at = .distantPast
+        returnPanels = []
         do { try check() } catch { rows = []; elements = [:]; dialog = nil; throw error }
         guard let top = node(window) else {
             rows = []; elements = [:]           // nothing old may be pressed
@@ -192,6 +194,14 @@ public final class AXScreen: Screen, @unchecked Sendable {
         }
         heading = top.title; frame = top.frame ?? .zero
         var out: [Row] = [], found: [Int: AXUIElement] = [:], address = "", visits = 0, barred = false, asking = top.role == "AXSheet" || ["AXDialog", "AXSystemDialog"].contains(top.sub), short = false
+        let topDialog = asking || ["AXApplicationDialog", "AXApplicationAlertDialog"].contains(top.sub)
+        var panels: [ReturnPanel] = []
+        func rememberPanel(_ element: AXUIElement, from start: Int) {
+            let members = out[start...]
+            guard members.contains(where: { $0.kind == .field && !$0.web }) else { return }
+            let button = AX.element(element, kAXDefaultButtonAttribute)
+            panels.append(ReturnPanel(id: number(element), controls: Set(members.map(\.id)), defaultButton: button.map(number)))
+        }
         let calls = most * 7
         scroller = nil; scrollArea = 0; page = nil
         var leaf: Page?
@@ -212,7 +222,10 @@ public final class AXScreen: Screen, @unchecked Sendable {
         func walk(_ e: AXUIElement, _ n: Node, web: Bool, depth: Int, clip: CGRect) {
             visits += 1
             guard depth < 60, more() else { return }
-            if n.role == "AXSheet" || ["AXDialog", "AXSystemDialog", "AXApplicationDialog", "AXApplicationAlertDialog"].contains(n.sub) { asking = true }
+            let panel = n.role == "AXSheet" || ["AXDialog", "AXSystemDialog", "AXApplicationDialog", "AXApplicationAlertDialog"].contains(n.sub)
+            let start = out.count, nativePanel = panel && !web
+            if panel { asking = true }
+            defer { if nativePanel { rememberPanel(e, from: start) } }
             var web = web, clip = clip
             if n.role == "AXWebArea" {
                 web = true
@@ -285,10 +298,12 @@ public final class AXScreen: Screen, @unchecked Sendable {
             else { for k in n.kids { inside(k, web: web, depth: depth + 1, clip: clip) } }
         }
         for k in top.kids where more() { if let n = node(k) { walk(k, n, web: false, depth: 1, clip: view) } }
+        if topDialog { asking = true; rememberPanel(window, from: 0) }
         // An open menu belongs to the app, not to the window.
         for m in AX.elements(root, kAXChildrenAttribute) where AX.string(m, kAXRoleAttribute) == kAXMenuRole { for k in AX.elements(m, kAXChildrenAttribute) { if let n = node(k) { walk(k, n, web: false, depth: 1, clip: .infinite) } } }
         if barred { rows = []; elements = [:]; site = address; dialog = nil; covered.at = .distantPast; throw Closed.no }
         rows = out; elements = found; site = address; partial = short; page = leaf
+        returnPanels = panels
         dialog = asking ? out.filter { $0.kind == .text }.map(\.label) : nil
         if numbers.count > 8000 { let live = Set(found.keys); numbers = numbers.filter { live.contains($0.value) } }       // a page that is open for days
         if address.isEmpty && isBrowser || out.count < (isElectron ? 12 : 4) { try wake(seconds, most) }

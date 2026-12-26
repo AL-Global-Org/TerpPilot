@@ -257,12 +257,15 @@ public enum Gate {
     // What an "OK" under it would mean.
     private static let grave = Rule(#"\b(?:allow|access|permission|grant|permanently|can(?:['’]t|not) be undone|install|replace|pay|charged?|subscri\w+|agree|terms|restart|reset|empty|submit|post|share|transfer|quit|control|billed|trial|renews?|upgrade|overwrit\w+|(?:be|go) public|(?:will|may) be (?:lost|deleted|removed|erased|cleared|published)|for good|irreversible|sign(?:ed)? (?:you )?out|log(?:ged)? (?:you )?out|firewall|reboot)\b"#, .caseInsensitive)
     private static let closes = Rule(#"^\W*(?:close|keep)(?: (?:anyway|it|file|tab|window|download))?\W*$"#, .caseInsensitive), lost = Rule(#"\b(?:(?:will|may|might) be lost|(?:lose|losing) (?:\w+ ){0,3}(?:changes|work|edits)|(?:harm|damage) your|malware|malicious|dangerous)\b"#, .caseInsensitive)
+    private static func concern(_ word: String) -> Bool {
+        label(word) || strong.has(word) || grave.has(word) || grave.has(plain(word)) || GermanControls.grave.has(word)
+    }
     /// "OK" says nothing by itself. What it means stands above it.
     private static func dialog(_ name: String, _ words: [String]) -> String? {
         // "Close" and "Keep" go back, unless the dialog says that this is what does the harm.
         if closes.has(name), let about = words.first(where: { lost.has(plain($0)) }) { return "\(name.cut(60)), in the dialog “\(whole(about, 400))”" }
         guard !label(name), GermanControls.back.full(name) == nil, !backs.has(name) || steps.has(name),
-              let about = words.first(where: { label($0) || strong.has($0) || grave.has($0) || grave.has(plain($0)) || GermanControls.grave.has($0) }) else { return nil }
+              let about = words.first(where: concern) else { return nil }
         return "\(name.isEmpty ? "A button" : name.cut(60)), in the dialog “\(whole(about, 400))”"
     }
 
@@ -310,6 +313,35 @@ public enum Gate {
         }
     }
 
+    /// Describe the actual keystroke in a native file panel. A path in a
+    /// message box is still a message. This never waives an approval.
+    private static func fileReturn(_ s: Screen, _ focused: Row?, _ present: (GermanText.Source) -> Void) -> String? {
+        guard !s.isBrowser, !s.isClosed, !s.partial, let words = s.dialog,
+              let r = focused, r.kind == .field, r.enabled, !r.web, s.row(r.id) == r else { return nil }
+        let panels = s.returnPanels.filter { $0.controls.contains(r.id) }
+        guard panels.count == 1, let panel = panels.first else { return nil }
+        let name = (r.label.flat.isEmpty ? r.hint : r.label).flat
+            .trimmingCharacters(in: CharacterSet(charactersIn: ":： "))
+        let actions: Set<String>
+        switch name.lowercased() {
+        case "save as", "speichern unter", "sichern unter": actions = ["save", "sichern", "speichern"]
+        case "export as", "exportieren als": actions = ["export", "exportieren"]
+        case "go to folder", "go to the folder", "gehe zum ordner": actions = ["go", "öffnen", "gehe zu"]
+        case "file name", "filename", "dateiname": actions = ["open", "save", "öffnen", "speichern", "sichern"]
+        default: return nil
+        }
+        let buttons = s.rows.filter { panel.controls.contains($0.id) && $0.kind == .button && !$0.web && $0.enabled }
+        guard buttons.contains(where: { ["cancel", "abbrechen"].contains($0.label.flat.lowercased()) }),
+              buttons.contains(where: { actions.contains($0.label.flat.lowercased()) &&
+                  (panel.defaultButton == nil || panel.defaultButton == $0.id) }) else { return nil }
+        let value = s.whole(r)
+        guard !value.isEmpty, value.count <= 2000, !value.contains(where: \.isNewline) else { return nil }
+        let warning = words.first(where: { concern($0) || lost.has(plain($0)) }).map { whole($0, 400) }
+        present(.fileReturn(app: s.app, field: name, value: value, warning: warning))
+        return "Press Return in \(s.app), in the “\(name)” field with “\(value)”"
+            + (warning.map { "\nThe dialog says “\($0)”" } ?? "")
+    }
+
     private static func key(_ keys: String, _ s: Screen, _ at: Row?, _ typed: (box: String, text: String)?, _ spoken: String?, _ known: () -> String, _ picked: Bool, _ present: (GermanText.Source) -> Void) -> String? {
         guard let c = Chord(keys) else { return nil }                       // no such key: nothing will be pressed
         // A shortcut is judged by the menu command behind it: ⇧⌘D sends the mail.
@@ -332,6 +364,7 @@ public enum Gate {
         if c.key == "return" {
             // A new line. In a page a box of one line has none: there every return sends the form.
             if at.map({ $0.kind.holdsText && (!$0.web || $0.kind == .area) }) ?? !s.isBrowser, c.mods == [.alt] || c.mods == [.shift] && at?.web == true { return nil }
+            if c.mods.isEmpty, let question = fileReturn(s, at, present) { return question }
             if searches(box, at?.hint ?? "") {
                 // A search tells the site what is searched for, and an address opens a page. Words the user did not say need a yes there, too.
                 guard s.isBrowser || launches.has(s.bundle), let spoken, !text.isEmpty else { return nil }
