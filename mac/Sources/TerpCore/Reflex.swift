@@ -43,10 +43,15 @@ public enum Reflexes {
     /// Without the politeness, but still with where: "on this page" is no politeness.
     static func civil(_ text: String) -> String { thanks.replace(start.replace(Words.joined(text), ""), "") }
 
+    // "How about …" can be a question. Only these complete, reversible
+    // shortcuts get the same local route as the bare command.
+    private static let suggested = Rule(#"(?:how|what) about (scroll (?:up|down)|(?:go to|open) apple music)"#)
+
     /// The command without the politeness around it, and without a false start.
     public static func plain(_ text: String) -> String {
         var t = misheard.replace(Words.joined(text), "volume to ")
         t = start.replace(t + " ", "").trimmingCharacters(in: .whitespaces)
+        if let short = suggested.full(t)?[1] { return short }
         let told = things.replace(t, "")
         if told != t { t = start.replace(told + " ", "").trimmingCharacters(in: .whitespaces) }
         while let m = again.start(t) { t = String(t[m.range.upperBound...]) }
@@ -361,7 +366,7 @@ public enum Reflexes {
 
     /// What to do for these words in this window, or nothing. `rows` is only asked for when the words are about something in it.
     static func isErase(_ text: String) -> Bool { fixed.contains { $0.1 == .erase && $0.0.full(plain(text)) != nil } }
-    private static let anySong = Rule(#"(?:(?:hey|terp ?pilot|terp|please|now|and|can you|could you|would you|i want you to) )*(?:play|put on)(?: me)? (?:a song|a track|some music|any song)(?: (?:on|in|from) (?:apple )?music)?(?: (?:please|for me|now))*"#)
+    private static let anySong = Rule(#"(?:(?:hey|terp ?pilot|terp|please|now|and|can you|could you|would you|i want you to|how about) )*(?:play|put on)(?: me)? (?:a song|a track|some music|any song)(?: (?:on|in|from) (?:apple )?music)?(?: (?:please|for me|now))*"#)
     static func wantsSong(_ text: String) -> Bool { anySong.full(Words.joined(text)) != nil }
 
     public static func find(_ text: String, screen: Screen?, desktop: Desktop?, rolling: Bool = false, rows look: () -> [Row]) -> Reflex? {

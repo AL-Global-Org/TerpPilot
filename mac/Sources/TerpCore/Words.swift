@@ -135,7 +135,11 @@ public enum Words {
             if first.hasSuffix(" to"), cleanRest.hasPrefix("to ") {
                 return String(trim.dropLast(2)) + rest.flat
             }
+            if cleanRest == "to", first.hasSuffix("want you") || first.hasSuffix("need you") { return trim + " to" }
             guard stump(rest) == nil, !isStop(rest), verdict(rest) == nil, restartsLeadIn.start(cleanRest) == nil else { return rest }
+            if first == "i want you" || first == "i need you", Rule(#"^(?:open|launch|go|scroll|play)\b"#).has(cleanRest) {
+                return trim + " to " + rest.flat
+            }
             // "No, I" followed by a self-contained verb ("scroll down") is a fresh start, not "No, I scroll down".
             if Rule(#"^\W*no\b"#, .caseInsensitive).start(begun) != nil && anew.start(cleanRest) != nil { return rest }
             return trim + " " + rest.flat
@@ -147,7 +151,7 @@ public enum Words {
     /// A partial command belongs to one conversation. While it is held an early
     /// reflex must not consume the second half before it can be joined.
     public struct Beginning {
-        private var piece: (text: String, at: Date)?
+        private var piece: (text: String, at: Date, tongue: Tongue)?
 
         public init() {}
         public mutating func clear() { piece = nil }
@@ -158,14 +162,21 @@ public enum Words {
 
         /// A nil result leaves the mic listening. Speaking a question here
         /// would mask the continuation and discard audio while the voice talks.
-        public mutating func take(_ text: String, listening: Bool, at now: Date = Date()) -> String? {
-            let start = waiting(at: now) ? piece?.text : nil
+        public mutating func take(_ text: String, listening: Bool, tongue: Tongue = .en, at now: Date = Date()) -> String? {
+            let start = waiting(at: now) && piece?.tongue == tongue ? piece?.text : nil
             clear()
+            if tongue != .en {
+                guard !tongue.isStop(text), tongue.verdict(text) == nil, !Words.isGoodbye(tongue.command(text)) else { return text }
+                let all = start.map { tongue.whole($0, text) } ?? text
+                guard tongue.stump(all) != nil else { return all }
+                piece = (all, now, tongue)
+                return listening ? nil : all
+            }
             if Words.isStop(text) || Words.isGoodbye(text) { return text }
             if Words.leadIn.full(text) == nil, Words.verdict(text) != nil, Words.onlyAnswer(text) { return text }
             let all = start.map { Words.whole($0, text) } ?? text
             guard Words.stump(all) != nil else { return all }
-            piece = (all, now)
+            piece = (all, now, tongue)
             if listening, Words.leadIn.full(all) != nil || Words.begun.full(Words.joined(all)) != nil { return nil }
             return all
         }

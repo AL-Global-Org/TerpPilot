@@ -75,6 +75,23 @@ func calm() async {
 func temporary() -> Store { Store(folder: FileManager.default.temporaryDirectory.appendingPathComponent("terp-test-\(UUID().uuidString)")) }
 
 @Suite struct PausesAndFollowUps {
+    @Test func multiplePausesStillUseTheLocalCommands() async throws {
+        var pending = Words.Beginning()
+        let lead = pending.take("I want you", listening: true)
+        let link = pending.take("to", listening: true)
+        let result = pending.take("open Music", listening: true)
+        #expect(lead == nil && link == nil && result == "I want you to open Music")
+        #expect(Words.whole("I want you", "open Music") == "I want you to open Music")
+        #expect(Reflexes.wantsSong("How about play a song"))
+        let s = Fake(form), (p, brain) = pilot(Desk(s), [])
+        let first = pending.take("How about", listening: true)
+        let more = pending.take("scroll down", listening: true)
+        let command = try #require(more)
+        let ran = await p.run(command)
+        #expect(first == nil && ran?.status == .done && brain.asked.isEmpty)
+        #expect(s.did == ["scroll down"])
+    }
+
     @Test func silenceDoesNotStartAJob() {
         let at = Date()
         for (start, rest, full) in [

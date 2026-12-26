@@ -16,7 +16,7 @@ public enum Tongue: String, Codable, CaseIterable, Sendable {
     /// Is this language or voice, "pt-BR" or "de_AT", one of it?
     public func fits(_ code: String) -> Bool { code.lowercased().prefix { $0.isLetter } == rawValue }
     /// Shown under a question.
-    public var choice: String { switch self { case .en: "Say yes or no"; case .de: "Say “ja” or “nein”"; case .es: "Say “sí” or “no”"; case .fr: "Say “oui” or “non”"; case .pt: "Say “sim” or “não”"; case .it: "Say “sì” or “no”" } }
+    public var choice: String { switch self { case .en: "Say yes or no"; case .de: "Sag „Ja“ oder „Nein“"; case .es: "Say “sí” or “no”"; case .fr: "Say “oui” or “non”"; case .pt: "Say “sim” or “não”"; case .it: "Say “sì” or “no”" } }
     public var sample: String {
         switch self {
         case .en: "Hi, this is how I sound."; case .de: "Hallo, so klinge ich."; case .es: "Hola, así sueno yo."; case .fr: "Bonjour, voici ma voix."; case .pt: "Olá, é assim que eu falo."; case .it: "Ciao, questa è la mia voce."
@@ -67,10 +67,30 @@ public enum Tongue: String, Codable, CaseIterable, Sendable {
     // MARK: how a sentence is meant
 
     /// How many seconds of quiet mean that this is all.
-    public func settles(_ text: String) -> Double { isOpen(text) ? 0.4 : lingo?.settles(text) ?? Words.settles(text) }
-    /// Only the start of a request. Known in English only: elsewhere the brain asks.
-    public func stump(_ text: String) -> String? { self == .en ? Words.stump(text) : nil }
-    public func whole(_ begun: String, _ rest: String) -> String { self == .en ? Words.whole(begun, rest) : rest }
+    public func settles(_ text: String) -> Double {
+        if self == .de, GermanStart.fragment(text) { return 1.8 }
+        return isOpen(text) ? 0.4 : lingo?.settles(text) ?? Words.settles(text)
+    }
+
+    /// In German the verb can still be coming even after the recognizer
+    /// stops revising the first few words. Both the early and normal paths wait.
+    public func speechContinues(quietFor: TimeInterval, unchangedFor: TimeInterval) -> Bool {
+        self == .de && quietFor < 0.65 && unchangedFor < 4
+    }
+
+    public func stump(_ text: String) -> String? {
+        if self == .en { return Words.stump(text) }
+        return self == .de && GermanStart.fragment(text) ? "Wie geht der Satz weiter?" : nil
+    }
+
+    public func whole(_ begun: String, _ rest: String) -> String {
+        if self == .en { return Words.whole(begun, rest) }
+        guard self == .de, GermanStart.fragment(begun), !isStop(rest), verdict(rest) == nil,
+              !GermanStart.fragment(rest), GermanStart.anew.start(Lingo.plain(rest)) == nil else { return rest }
+        let first = Lingo.plain(begun), next = Lingo.plain(rest)
+        if first == next || next.hasPrefix(first + " ") { return rest }
+        return begun.trimmingCharacters(in: CharacterSet(charactersIn: " .,…!?")) + " " + rest.flat
+    }
     /// One spoken phrase for `Dictation.Sheet`, or nil for "scratch that". English signs are put in there, those of the other languages here.
     public func dictated(_ text: String) -> String? {
         guard let lingo else { return Words.isScratch(text) ? nil : text }
@@ -375,4 +395,15 @@ final class Lingo: @unchecked Sendable {
     func isLater(_ text: String) -> Bool { later.start(bare(Self.plain(text))) != nil }
     /// "Neue Zeile" while something is dictated.
     func breaks(_ text: String) -> String { lines.reduce(text.trimmingCharacters(in: .whitespaces)) { $1.0.replace($0, $1.1) } }
+}
+
+// German phrase boundaries adapted from #83. Reuse the six-language
+// command and approval paths, including their stricter yes/no rules.
+private enum GermanStart {
+    private static let verbs = #"offne|starte|geh(?:e)?|klick(?:e)?|druck(?:e)?|wahl(?:e)?|wechsel|wechsle|schreib(?:e)?|tipp(?:e)?|such(?:e)?|find(?:e)?|zeig(?:e)?|sag(?:e)?|schalt(?:e)?|stell(?:e)?|setz(?:e)?|trag(?:e)?|losch(?:e)?|entfern(?:e)?|verschieb(?:e)?|zieh(?:e)?|scroll(?:e)?|mach(?:e)?|schließ(?:e)?|schliess(?:e)?|schick(?:e)?|send(?:e)?"#
+    private static let starts = "(?:\(verbs))(?: (?:mir|mal|auf|nach|zu|zum|zur|in))?(?: (?:der|die|den|dem|ein|eine|einen|mein|meine|meinen))?"
+    private static let fragments = #"(?:was|wer|wo|wann|wie|warum|wieso|weshalb|welche[rsnm]?|(?:was|wer|wo|wann|wie|warum|wieso|weshalb) (?:ist|sind|war|waren|wird|werden|hat|haben|kann|kannst|soll|muss|steht|stehen|gibt|liegt|liegen|kommt|kommen|macht|machen|passiert|heisst|heißt|bedeutet|kostet|kosten|braucht|brauchen|sagt|sagen)(?: (?:der|die|den|dem|ein|eine|einen|einem|mein|meine|meinen))?|wie (?:spat|viel|viele|lange|oft|hoch|gross|groß|weit|alt)(?: (?:ist|sind|war|waren))?|(?:kannst|konntest|wurdest|magst|darfst) du(?: (?:mir|mal|bitte))?|ich (?:mochte|will|brauche|hatte gern|wurde gern)(?: (?:ein|eine|einen|den|die|das|mal|bitte))?)"#
+    static let begun = Rule("(?:(?:hey|ok|okay|bitte|terp|und|dann|jetzt|also|kannst du|konntest du|ich mochte|ich will) )*(?:\(starts)|\(fragments))")          // "Lösch das" is complete
+    static let anew = Rule("^(?:(?:bitte|terp|nein|ok|okay|hey|kannst du|konntest du) )*(?:\(verbs)|spiel(?:e)?|pause|stopp?|halt|abbrechen|vergiss|was|wer|wo|wann|warum|wie|welche[rsnm]?|ja|nein|lies|merk|erinner(?:e)?)\\b")
+    static func fragment(_ text: String) -> Bool { begun.full(Lingo.plain(text)) != nil }
 }

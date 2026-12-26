@@ -84,7 +84,7 @@ struct Home: View {
     private var head: String { terp.line.isEmpty ? (terp.muted ? "Muted" : terp.open ? "Listening" : "What should I do?") : terp.line }
     private var under: String {
         if !terp.sub.isEmpty { return terp.sub }
-        if terp.phase == .holding { return terp.open ? "Say yes or no" : "Nothing happens until you answer" }
+        if terp.phase == .holding { return terp.open ? terp.prefs.language.choice : "Nothing happens until you answer" }
         if terp.phase == .working { return "Working" }
         if !terp.took.isEmpty { return terp.took }
         if terp.yours { return "Go on, or pause and I start" }
@@ -143,8 +143,8 @@ private struct HoldCard: View {
         VStack(alignment: .leading, spacing: 14) {
             Asked(text: terp.question, tall: 190)
             HStack(spacing: 8) {
-                Button { terp.click(false) } label: { Text("No, leave it") }.buttonStyle(Pill(tall: 42, wide: true)).keyboardShortcut(.cancelAction)
-                Button { terp.click(true) } label: { Text("Yes, do it") }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))
+                Button { terp.click(false) } label: { Text(terp.prefs.language == .de ? "Nein, lassen" : "No, leave it") }.buttonStyle(Pill(tall: 42, wide: true)).keyboardShortcut(.cancelAction)
+                Button { terp.click(true) } label: { Text(terp.prefs.language == .de ? "Ja, ausführen" : "Yes, do it") }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))
             }
         }
         .padding(16).background(Look.softer, in: .rect(cornerRadius: 22)).overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Look.amber, lineWidth: 1.5))

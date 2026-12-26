@@ -87,6 +87,52 @@ private func tongueBar(_ s: String) -> [String] { s.components(separatedBy: "|")
     }
 }
 
+@Suite struct GermanPauses {
+    @Test func completeTheThoughtOnlyInTheSameLanguage() {
+        let at = Date()
+        for (start, end, wanted) in [
+            ("Wie spät", "ist es", "Wie spät ist es"),
+            ("Kannst du mir", "die Uhrzeit sagen", "Kannst du mir die Uhrzeit sagen"),
+            ("Ich möchte", "Safari öffnen", "Ich möchte Safari öffnen"),
+            ("Öffne", "Zeig mir das Wetter", "Zeig mir das Wetter"),
+            ("Öffne", "Öffne Safari", "Öffne Safari")
+        ] {
+            var phrase = Words.Beginning()
+            #expect(Tongue.de.settles(start) == 1.8)
+            let partial = phrase.take(start, listening: true, tongue: .de, at: at)
+            let full = phrase.take(end, listening: true, tongue: .de, at: at.addingTimeInterval(4))
+            #expect(partial == nil && full == wanted)
+            #expect(!phrase.waiting(at: at.addingTimeInterval(5)))
+        }
+        for (tongue, word) in [(Tongue.de, "Ja"), (.de, "Nein"), (.de, "Stopp"), (.es, "Safari"), (.en, "Safari")] {
+            var phrase = Words.Beginning()
+            _ = phrase.take("Öffne", listening: true, tongue: .de)
+            let fresh = phrase.take(word, listening: true, tongue: tongue)
+            #expect(fresh == word && !phrase.waiting())
+        }
+        var phrase = Words.Beginning()
+        _ = phrase.take("Öffne", listening: true, tongue: .de, at: at)
+        let late = phrase.take("Safari", listening: true, tongue: .de, at: at.addingTimeInterval(12))
+        #expect(late == "Safari")
+        #expect(Tongue.de.stump("Lösch das") == nil)
+        #expect(Tongue.de.verdict("Genau") == nil)
+    }
+
+    @Test func speakingDelaysEvenTheEarlyPath() {
+        var pause = Levels.Pause()
+        let at = Date()
+        pause.take(0.18, at: at)
+        pause.take(0.001, at: at.addingTimeInterval(0.25))
+        let early = pause.quiet(at: at.addingTimeInterval(0.32))
+        #expect(Tongue.de.speechContinues(quietFor: early, unchangedFor: 0.32))
+        #expect(!Tongue.en.speechContinues(quietFor: early, unchangedFor: 0.32))
+        #expect(!Tongue.de.speechContinues(quietFor: pause.quiet(at: at.addingTimeInterval(0.7)), unchangedFor: 0.7))
+        pause.take(0.18, at: at.addingTimeInterval(1))
+        #expect(Tongue.de.speechContinues(quietFor: pause.quiet(at: at.addingTimeInterval(1.1)), unchangedFor: 1.1))
+        #expect(!Tongue.de.speechContinues(quietFor: 0.0, unchangedFor: 4.0))
+    }
+}
+
 @Suite struct TongueAnswers {
     @Test(arguments: [
         (Tongue.es, "sí|Sí, hazlo.|Sí, bórralo.|Vale, hazlo|sí por favor|Sí, por qué no.|Sí, ¿por qué no?", "si|Vale.|Claro.|¿sí o qué?|sí, el de la izquierda está abierto|Si quieres|gracias|¿Sí?|Sí, y...|Bórralo.|Claro, por qué no.|¿Por qué no?|¿Estás seguro?", "No.|No, déjalo|sí, pero espera|No, no hay problema."),

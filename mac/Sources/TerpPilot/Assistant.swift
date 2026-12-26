@@ -396,6 +396,7 @@ import TerpCore
             if phase == .holding { let v = Slips.hangs(heard) ? nil : tongue.verdict(heard, to: wants); if still > (v == true ? 0.85 : v == false ? 0.35 : 1.2) { commit() } }
             else if pen {}                                  // it is written when the key is let go
             else if trying {}                               // the short command decides first, or it would be done twice
+            else if !dictating, !pilot.onGrid(heard), tongue.speechContinues(quietFor: ears.levels.quietFor, unchangedFor: still) {}
             else if !busy, !dictating, tried != heard, still > 0.32, pilot.chooses(heard) || !pilot.mayChoose(heard) && (Reflexes.shaped(tongue.command(heard)) || services.routine(for: heard) != nil) {
                 tried = heard; early(heard)
             } else if still > (dictating ? 0.9 : pilot.onGrid(heard) ? 0.75 : tongue.settles(heard)) { commit() }
@@ -474,8 +475,8 @@ import TerpCore
         if Slips.isDropped(t) { beginning.clear(); if !busy, job == nil { put("Okay") }; return }          // "open Notes, no, never mind"
         t = Slips.settled(t)                                // "open Notes, no, Mail"
         if corrected(t) { return }
-        if tongue == .en, !pilot.onGrid(t) {
-            guard let whole = beginning.take(t, listening: spoken && open && !endAfter) else {
+        if !pilot.onGrid(t) {
+            guard let whole = beginning.take(t, listening: spoken && open && !endAfter, tongue: tongue) else {
                 if !busy { put(t, "Listening…") }
                 return
             }

@@ -7,6 +7,18 @@ public final class Levels: @unchecked Sendable {
     public static let count = 24
     private let lock = NSLock()
     private var bands = [Float](repeating: 0, count: count), loud: Float = 0
+    struct Pause {
+        private var floor: Float = 0.008
+        private var voice = Date.distantPast
+        mutating func take(_ level: Float, at now: Date) {
+            if level < floor * 2 { floor = min(0.03, max(0.003, floor * 0.97 + level * 0.03)) }
+            else { floor = min(0.03, floor * 0.998 + level * 0.002) }
+            if level > max(0.015, floor * 2.5) { voice = now }
+        }
+        func quiet(at now: Date) -> TimeInterval { max(0, now.timeIntervalSince(voice)) }
+    }
+    private var pause = Pause()
+    public var quietFor: TimeInterval { lock.withLock { pause.quiet(at: Date()) } }
     public init() {}
     public var now: [Float] { lock.withLock { bands } }
     public var loudness: Float { lock.withLock { loud } }
@@ -22,7 +34,7 @@ public final class Levels: @unchecked Sendable {
         }
     }
     #endif
-    public func rest() { lock.withLock { bands = bands.map { _ in 0 }; loud = 0 } }
+    public func rest() { lock.withLock { bands = bands.map { _ in 0 }; loud = 0; pause = Pause() } }
 
     private let setup = vDSP.FFT(log2n: 10, radix: .radix2, ofType: DSPSplitComplex.self)!
     private let window = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: 1024, isHalfWindow: false)
@@ -51,6 +63,7 @@ public final class Levels: @unchecked Sendable {
         }
         lock.withLock {
             loud = level
+            pause.take(level, at: Date())
             for b in 0..<Self.count { bands[b] += (out[b] - bands[b]) * (out[b] > bands[b] ? 0.65 : 0.22) }
         }
     }
